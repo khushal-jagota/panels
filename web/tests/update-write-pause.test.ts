@@ -86,6 +86,17 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1][1]?.body).toBe(body);
   expect(settleRefusedWrite).toHaveBeenCalledWith("retained-action");
+
+  // A destructive confirmation cannot survive the same refusal or a later screen replacement.
+  vi.mocked(retainRefusedWrite).mockClear();
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } }));
+  const remove = () => clientFetch("/api/tickets/sample?confirmation=sample&force=true", { method: "DELETE" });
+  expect((await remove()).status).toBe(503);
+  expect((await remove()).status).toBe(503);
+  observeUpdateAdmission(status(), false);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 
 afterEach(() => vi.unstubAllGlobals());

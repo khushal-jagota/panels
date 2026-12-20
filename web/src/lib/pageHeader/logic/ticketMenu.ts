@@ -12,6 +12,7 @@ export function ticketMenuGroups(ticket: {
   moveMachine: () => void;
   saveStartingBranch: (branch: string) => void;
   recheckCleanup: () => void;
+  deleteTicket: () => void;
 }): PageMenuEntry[][] {
   const open: PageMenuEntry[] = ticket.terminal ? [] : [
     { id: "backlog", label: ticket.backlogged ? "Resume ticket" : "Backlog ticket", disabled: ticket.busy,
@@ -22,6 +23,7 @@ export function ticketMenuGroups(ticket: {
   return [
     [...open, { id: "starting-branch", label: "Starting branch", value: branch || "Project default",
       field: { value: branch, placeholder: "Project default", save: actions.saveStartingBranch } }],
-    [{ id: "cleanup", label: "Recheck Worker cleanup", disabled: ticket.busy, run: actions.recheckCleanup }]
+    [{ id: "cleanup", label: "Recheck Worker cleanup", disabled: ticket.busy, run: actions.recheckCleanup }],
+    [{ id: "delete", label: "Delete ticket…", disabled: ticket.busy, destructive: true, run: actions.deleteTicket }]
   ];
 }

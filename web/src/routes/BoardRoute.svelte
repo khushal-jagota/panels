@@ -29,6 +29,7 @@
   import LazyRegion from "../components/LazyRegion.svelte";
   import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
+  import TicketDeletionDialog, { provideTicketDeletion } from "../components/TicketDeletionDialog.svelte";
   import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
   import StageTopLine from "../components/stage/StageTopLine.svelte";
@@ -369,6 +370,12 @@
   /* The right-click menu on a row. A long press on a phone keeps opening the row's preview,
    * so a right-click that comes from touch only stops the browser's own link menu. */
   let rowMenu = $state<{ key: number; target: RailRowMenuTarget; at: { x: number; y: number } | null; row: HTMLElement; byKeyboard: boolean } | null>(null);
+  let deletion: TicketDeletionDialog;
+  provideTicketDeletion((id, manager) => {
+    // Drop the menu's retained Ticket query before its record can disappear.
+    if (rowMenu?.target.kind === "ticket" && rowMenu.target.id === id) rowMenu = null;
+    deletion.open(id, manager);
+  });
   let lastPointerType = "";
   function rowMenuTarget(row: HTMLElement): RailRowMenuTarget | null {
     const href = row.getAttribute("href") ?? "";
@@ -428,6 +435,7 @@
 </script>
 
 <svelte:window onpointerdowncapture={pressOutsideRowMenu} />
+<TicketDeletionDialog bind:this={deletion} />
 <!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead}>
