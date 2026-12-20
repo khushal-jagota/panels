@@ -33,10 +33,9 @@ CANVAS = 1024
 LANCZOS = Image.Resampling.LANCZOS
 
 # A master on a flat background can be cut out. The cut-out gives the iPhone
-# dark and tinted icons and a padded maskable web icon. `small_crop` is the
+# dark and tinted icons. `small_crop` is the
 # square that the 16px and 32px favicons show, so the face stays readable.
-# `felt` is a figure-free strip of background, mirrored to pad the maskable icon.
-HELMET = {"background": (252, 203, 4), "felt": (0, 0, 120, 400), "small_crop": (112, 0, 912, 800)}
+HELMET = {"background": (252, 203, 4), "small_crop": (112, 0, 912, 800)}
 ICONS = {
     "centered-83-original": {"file": "centered-83-original.png", **HELMET},
     "side-glance-edge": {"file": "side-glance-edge.png", **HELMET},
@@ -57,30 +56,6 @@ def cut_out(art, background):
     figure = mask.point(lambda value: 0 if value == 128 else 255)
     figure = figure.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(5))
     return figure.filter(ImageFilter.GaussianBlur(1.2))
-
-
-def felt(art, box):
-    """A clean background of the master's own felt, mirrored from a figure-free strip."""
-    patch = art.crop(box)
-    tile = Image.new("RGB", (patch.width * 2, patch.height * 2))
-    tile.paste(patch, (0, 0))
-    tile.paste(ImageOps.mirror(patch), (patch.width, 0))
-    tile.paste(ImageOps.flip(patch), (0, patch.height))
-    tile.paste(ImageOps.flip(ImageOps.mirror(patch)), (patch.width, patch.height))
-    out = Image.new("RGB", (CANVAS, CANVAS))
-    for x in range(0, CANVAS, tile.width):
-        for y in range(0, CANVAS, tile.height):
-            out.paste(tile, (x, y))
-    return out
-
-
-def padded(art, figure, felt_box, scale):
-    """The figure scaled down on its own felt, anchored to the bottom edge it stands on."""
-    size = round(CANVAS * scale)
-    out = felt(art, felt_box)
-    small = art.resize((size, size), LANCZOS)
-    out.paste(small, ((CANVAS - size) // 2, CANVAS - size), figure.resize((size, size), LANCZOS))
-    return out
 
 
 def dark(art, figure):
@@ -202,11 +177,10 @@ def main(name):
     save(mac(art), DESKTOP / "icon.png")
     write_mac_icon(art, DESKTOP)
 
-    # Web. A maskable icon must keep the figure inside the central 80% circle.
+    # Web. Use the full picture for both regular and masked installs.
     save(art, STATIC / "apple-touch-icon.png", 180)
     save(art, STATIC / "icon-192.png", 192)
     save(art, STATIC / "icon-512.png", 512)
-    save(padded(art, figure, config["felt"], 0.8) if figure else art, STATIC / "icon-maskable-512.png", 512)
     save(small(art, config["small_crop"], 32), STATIC / "favicon-32.png")
     small(art, config["small_crop"], 32).save(
         STATIC / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32)],
@@ -214,15 +188,19 @@ def main(name):
     )
 
     # The landing page is one self-contained file: its favicon and masthead mark are inline.
-    picture = BytesIO()
-    art.crop(config["small_crop"]).resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
-    inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
     page = SITE.read_text()
-    page, count = re.subn(
-        r'(<link rel="icon" href="|<header class="mast"><img src=")data:image/[a-z]+;base64,[A-Za-z0-9+/=]+',
-        lambda match: match.group(1) + inline, page,
-    )
-    assert count == 2, f"expected the favicon and masthead mark in {SITE}, found {count}"
+    for tag, image in (
+        ('<link rel="icon" href="', art.crop(config["small_crop"])),
+        ('<header class="mast"><img src="', art),
+    ):
+        picture = BytesIO()
+        image.resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
+        inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
+        page, count = re.subn(
+            re.escape(tag) + r"data:image/[a-z]+;base64,[A-Za-z0-9+/=]+",
+            tag + inline, page,
+        )
+        assert count == 1, f"expected one {tag} in {SITE}, found {count}"
     SITE.write_text(page)
 
 
