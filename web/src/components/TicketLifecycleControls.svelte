@@ -10,6 +10,7 @@
   import { machineName, type TicketLocale } from "../lib/ticketMachines";
   import { ticketMenuGroups } from "../lib/pageHeader/logic/ticketMenu";
   import { recheckWorkerCleanup, workerCleanupMessage } from "../lib/workerCleanup";
+  import { ticketDeletion } from "./TicketDeletionDialog.svelte";
   import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
@@ -27,6 +28,7 @@
     /** Rows that only the right-click menu has, put first. */
     lead?: PageMenuEntry[];
   } = $props();
+  const askDelete = ticketDeletion();
   const machines = createQuery(() => queries.machines());
   let move = $state<{ openDialog: () => void } | null>(null);
   let busy = $state(false);
@@ -65,6 +67,7 @@
   }, {
     setBacklogged: backlogged => void act(() =>
       mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} })),
+    deleteTicket: () => askDelete(ticket.id, ticket.manager_id ?? null),
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),
     recheckCleanup: () => void act(async () => {

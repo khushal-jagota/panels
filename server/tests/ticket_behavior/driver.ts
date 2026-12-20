@@ -106,7 +106,8 @@ export interface Actor {
   unblock(ticket: string, blocker: string): Promise<Response>;
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
-  delete(ticket: string): Promise<Response>;
+  preview_delete(ticket: string): Promise<Response>;
+  delete(ticket: string, confirmation?: string, force?: boolean): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
   /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
@@ -532,7 +533,13 @@ export async function open_world(): Promise<World> {
       unblock: (ticket, blocker) => as('DELETE', `/collections/blockers/${ticket}/${blocker}`),
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
-      delete: (ticket) => as('DELETE', `/tickets/${ticket}`),
+      preview_delete: (ticket) => as('GET', `/tickets/${ticket}/deletion`),
+      delete: (ticket, confirmation, force = false) =>
+        as(
+          'DELETE',
+          `/tickets/${ticket}` +
+            (confirmation === undefined ? '' : `?confirmation=${confirmation}&force=${force}`),
+        ),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.
