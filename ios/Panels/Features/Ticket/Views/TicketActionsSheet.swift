@@ -41,7 +41,6 @@ struct TicketActionsSheet: View {
             }
         }
         .presentationDetents([.medium])
-        .presentationBackground(PanelsTheme.surface)
         .disabled(progress != nil)
         .interactiveDismissDisabled(progress != nil || action.busy)
         .alert(deletion?.title ?? "", isPresented: Binding(
