@@ -1,6 +1,7 @@
 """Make every Panels app icon file from one master picture.
 
-Usage: python3 scripts/app-icons/make_app_icons.py side-glance-edge
+Usage: python3 scripts/app-icons/make_app_icons.py centered-83-original
+       python3 scripts/app-icons/make_app_icons.py side-glance-edge
        python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
        python3 scripts/app-icons/make_app_icons.py emerald-drape-17
 
@@ -37,6 +38,7 @@ LANCZOS = Image.Resampling.LANCZOS
 # `felt` is a figure-free strip of background, mirrored to pad the maskable icon.
 HELMET = {"background": (252, 203, 4), "felt": (0, 0, 120, 400), "small_crop": (112, 0, 912, 800)}
 ICONS = {
+    "centered-83-original": {"file": "centered-83-original.png", **HELMET},
     "side-glance-edge": {"file": "side-glance-edge.png", **HELMET},
     "deadpan-helmet-22": {"file": "deadpan-helmet-22.jpg", **HELMET},
     "emerald-drape-17": {"file": "emerald-drape-17.jpg", "background": None, "small_crop": (128, 0, 896, 768)},
