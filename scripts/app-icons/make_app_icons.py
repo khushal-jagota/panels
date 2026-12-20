@@ -33,14 +33,13 @@ CANVAS = 1024
 LANCZOS = Image.Resampling.LANCZOS
 
 # A master on a flat background can be cut out. The cut-out gives the iPhone
-# dark and tinted icons. `small_crop` is the
-# square that the 16px and 32px favicons show, so the face stays readable.
-HELMET = {"background": (252, 203, 4), "small_crop": (112, 0, 912, 800)}
+# dark and tinted icons.
+HELMET = {"background": (252, 203, 4)}
 ICONS = {
     "centered-83-original": {"file": "centered-83-original.png", **HELMET},
     "side-glance-edge": {"file": "side-glance-edge.png", **HELMET},
     "deadpan-helmet-22": {"file": "deadpan-helmet-22.jpg", **HELMET},
-    "emerald-drape-17": {"file": "emerald-drape-17.jpg", "background": None, "small_crop": (128, 0, 896, 768)},
+    "emerald-drape-17": {"file": "emerald-drape-17.jpg", "background": None},
 }
 
 
@@ -131,9 +130,9 @@ def write_mac_icon(art, folder):
         (folder / "icon.icns").write_bytes((compiled / "Panels.icns").read_bytes())
 
 
-def small(art, crop, size):
+def small(art, size):
     # Reduce in two steps and sharpen, so the eyes survive at favicon sizes.
-    face = art.crop(crop).resize((size * 4, size * 4), LANCZOS)
+    face = art.resize((size * 4, size * 4), LANCZOS)
     return face.resize((size, size), LANCZOS).filter(ImageFilter.UnsharpMask(1, 60, 2))
 
 
@@ -181,21 +180,19 @@ def main(name):
     save(art, STATIC / "apple-touch-icon.png", 180)
     save(art, STATIC / "icon-192.png", 192)
     save(art, STATIC / "icon-512.png", 512)
-    save(small(art, config["small_crop"], 32), STATIC / "favicon-32.png")
-    small(art, config["small_crop"], 32).save(
+    favicon = small(art, 32)
+    save(favicon, STATIC / "favicon-32.png")
+    favicon.save(
         STATIC / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32)],
-        append_images=[small(art, config["small_crop"], 16)],
+        append_images=[small(art, 16)],
     )
 
     # The landing page is one self-contained file: its favicon and masthead mark are inline.
     page = SITE.read_text()
-    for tag, image in (
-        ('<link rel="icon" href="', art.crop(config["small_crop"])),
-        ('<header class="mast"><img src="', art),
-    ):
-        picture = BytesIO()
-        image.resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
-        inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
+    picture = BytesIO()
+    art.resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
+    inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
+    for tag in ('<link rel="icon" href="', '<header class="mast"><img src="'):
         page, count = re.subn(
             re.escape(tag) + r"data:image/[a-z]+;base64,[A-Za-z0-9+/=]+",
             tag + inline, page,
