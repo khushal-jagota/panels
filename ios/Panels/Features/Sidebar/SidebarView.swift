@@ -98,7 +98,7 @@ struct SidebarView: View {
         return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
             Text(title)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, look: look, owner: owner, signal: signal))
+        .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
         .accessibilityLabel(title)
         .accessibilityValue(signal?.spokenState ?? "")
         .accessibilityIdentifier(identifier)
@@ -352,7 +352,7 @@ private struct SidebarUsageCard: View {
                             // The driver's colour, as the desktop's card takes it; a source no driver
                             // names takes the desktop's neutral grey.
                             SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: Color(hex: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
+                                                color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
                                                 now: now)
                         }
                         if accounts.accounts.isEmpty { note("No account reports limits yet.") }
@@ -405,7 +405,7 @@ private struct SidebarUsageAccount: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PanelsTheme.Space.sm) {
                 // The desktop shows the driver's own icon, drawn in the driver's colour (Claude
-                // orange, Codex white); the bundled marks are single-colour, so they take it.
+                // orange, Codex monochrome); the bundled marks are single-colour, so they take it.
                 ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
                 Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
@@ -485,7 +485,7 @@ private struct UsageBarSweep: View {
     @State private var travelled = false
     var body: some View {
         GeometryReader { track in
-            LinearGradient(colors: [.clear, .white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, PanelsTheme.lift.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(width: track.size.width * 0.36)
                 .offset(x: travelled ? track.size.width * 1.0 : -track.size.width * 0.36)
         }
@@ -512,23 +512,41 @@ private struct SidebarPlaceStyle: ButtonStyle {
     }
 }
 
+private struct SidebarTitleBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 /// The card owns the crop. Its name sets the height and never competes with the signal for space.
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let title: String
     let look: AvatarLook?
-    let owner: AvatarOwner
     let signal: ConversationSignal?
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
+    @Environment(\.colorScheme) private var scheme
     private var colours: ColourSteps {
-        guard let look else { return PanelsTheme.PageKit.steel }
-        return PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look.colour)]
+        let palette = scheme == .light ? PanelsTheme.PageKit.paperColours : PanelsTheme.PageKit.avatarColours
+        return palette[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
 
     func makeBody(configuration: Configuration) -> some View {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
+        let narrow = width <= 306
+        let size: CGFloat = narrow ? 88 : 104
+        let cardWidth = width - 2 * Rail.inset
+        // Reserve the portrait, insets, gap and signal before testing whole words.
+        let nameWidth = cardWidth - size - 24 - Rail.gap - 16
+        let font = UIFont.systemFont(ofSize: titleSize, weight: .semibold)
+        let stacked = cardWidth < inlineWidth || title.split(whereSeparator: \.isWhitespace).contains { word in
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: -0.014 * titleSize]
+            return (String(word) as NSString).size(withAttributes: attributes).width > nameWidth
+        }
         let name = configuration.label
             .font(.system(size: titleSize, weight: .semibold))
             .tracking(-0.014 * titleSize)
@@ -536,10 +554,11 @@ private struct SidebarPortraitStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.Web.strong)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+            .anchorPreference(key: SidebarTitleBounds.self, value: .bounds) { $0 }
             .frame(maxWidth: .infinity, minHeight: Rail.titleLine, alignment: .leading)
 
         Group {
-            if width - 2 * Rail.inset < inlineWidth {
+            if stacked {
                 VStack(alignment: .leading, spacing: Rail.gap) {
                     HStack {
                         portrait(size: 72)
@@ -550,8 +569,6 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }.padding(12)
             } else {
                 // The shell offers 85% of the window, so a 360 pt phone gives the panel 306 pt.
-                let narrow = width <= 306
-                let size: CGFloat = narrow ? 88 : 104
                 HStack(spacing: Rail.gap) {
                     name
                     mark
@@ -564,7 +581,16 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }
             }
         }
-        .background { SidebarScene(owner: owner, colours: colours) }
+        .backgroundPreferenceValue(SidebarTitleBounds.self) { anchor in
+            if let look, let anchor {
+                GeometryReader { geometry in
+                    let title = geometry[anchor]
+                    let protect = !stacked && (title.height > lineHeight || title.maxX >= geometry.size.width - 80)
+                    SidebarScene(character: look.avatar.character, colours: colours, light: scheme == .light,
+                                 title: protect ? title : nil, stacked: stacked, size: geometry.size)
+                }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
         .modifier(SidebarPressReport(pressed: configuration.isPressed))
@@ -574,6 +600,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
         ZStack {
             if let look {
                 FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
+                    .id(look.avatar.character)
             }
         }.frame(width: size, height: size)
     }
