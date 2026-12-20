@@ -3,8 +3,16 @@
 The Ticket page reads its full detail and saved workflow. Older records use the
 worker-type manifest. The workflow supplies stage names, completion counts,
 approval limits, and the next stage. The parent name precedes the read-only title.
-The recap shows three lines, with Show more and Show less. The action menu keeps
-recap, backlog/resume, and copy-link actions.
+The recap shows three lines, with Show more and Show less. The action menu includes
+recap, backlog/resume, Copy link and Delete ticket. Completed Tickets keep Copy
+link and Delete ticket.
+
+The deletion alert uses a fresh server preview. It names the Ticket and any
+Tickets that lose a block. It warns about permanent loss of artifacts and
+unpushed work. A new Worker or a changed preview requires fresh consent.
+Only **Stop and delete** permits a stop. Deletion never enters the Outbox.
+After a lost reply, the phone checks the result without another delete request.
+A confirmed deletion closes the sheet and returns to the previous screen.
 
 Pending proposals use the same recessed card and decision controls as Review.
 The note and actions stay above the conversation line. Approve opens How far,

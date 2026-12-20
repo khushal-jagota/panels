@@ -95,7 +95,7 @@ Backlog pauses the next automatic Worker step. The stage, any parked proposal, t
 
 Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
 
-The owner can delete one Ticket from its ••• menu or from the sidebar’s right-click menu. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
+The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
 The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Panels asks again. **Stop and delete** stops the Worker first. If Panels cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
 
