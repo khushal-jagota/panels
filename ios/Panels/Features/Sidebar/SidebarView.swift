@@ -512,9 +512,9 @@ private struct SidebarPlaceStyle: ButtonStyle {
     }
 }
 
-private struct SidebarTitleBounds: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+private struct SidebarTitleSize: PreferenceKey {
+    static var defaultValue: CGSize? { nil }
+    static func reduce(value: inout CGSize?, nextValue: () -> CGSize?) {
         value = nextValue() ?? value
     }
 }
@@ -530,6 +530,8 @@ private struct SidebarPortraitStyle: ButtonStyle {
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+    @Environment(\.layoutDirection) private var direction
     private var colours: ColourSteps {
         let palette = scheme == .light ? PanelsTheme.PageKit.paperColours : PanelsTheme.PageKit.avatarColours
         return palette[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
@@ -539,9 +541,11 @@ private struct SidebarPortraitStyle: ButtonStyle {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
         let narrow = width <= 306
         let size: CGFloat = narrow ? 88 : 104
+        let inset: CGFloat = 12
+        let leading = size + inset
         let cardWidth = width - 2 * Rail.inset
         // Reserve the portrait, insets, gap and signal before testing whole words.
-        let nameWidth = cardWidth - size - 24 - Rail.gap - 16
+        let nameWidth = cardWidth - leading - inset - Rail.gap - 16
         let font = UIFont.systemFont(ofSize: titleSize, weight: .semibold)
         let stacked = cardWidth < inlineWidth || title.split(whereSeparator: \.isWhitespace).contains { word in
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: -0.014 * titleSize]
@@ -554,10 +558,14 @@ private struct SidebarPortraitStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.Web.strong)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .anchorPreference(key: SidebarTitleBounds.self, value: .bounds) { $0 }
+            .background {
+                GeometryReader { label in
+                    Color.clear.preference(key: SidebarTitleSize.self, value: label.size)
+                }
+            }
             .frame(maxWidth: .infinity, minHeight: Rail.titleLine, alignment: .leading)
 
-        Group {
+        ZStack {
             if stacked {
                 VStack(alignment: .leading, spacing: Rail.gap) {
                     HStack {
@@ -566,14 +574,14 @@ private struct SidebarPortraitStyle: ButtonStyle {
                         mark
                     }
                     name
-                }.padding(12)
+                }.padding(inset)
             } else {
                 // The shell offers 85% of the window, so a 360 pt phone gives the panel 306 pt.
                 HStack(spacing: Rail.gap) {
                     name
                     mark
                 }
-                .padding(12)
+                .padding(inset)
                 .padding(.leading, size)
                 .frame(minHeight: 96)
                 .overlay(alignment: .bottomLeading) {
@@ -581,14 +589,12 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 }
             }
         }
-        .backgroundPreferenceValue(SidebarTitleBounds.self) { anchor in
-            if let look, let anchor {
-                GeometryReader { geometry in
-                    let title = geometry[anchor]
-                    let protect = !stacked && (title.height > lineHeight || title.maxX >= geometry.size.width - 80)
-                    SidebarScene(character: look.avatar.character, colours: colours, light: scheme == .light,
-                                 title: protect ? title : nil, stacked: stacked, size: geometry.size)
-                }
+        .backgroundPreferenceValue(SidebarTitleSize.self) { label in
+            GeometryReader { card in
+                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, light: scheme == .light,
+                                       scale: scale, card: card.size, stacked: stacked, label: label,
+                                       leading: leading, lineHeight: lineHeight, direction: direction)
+                SidebarScene(print: print)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
