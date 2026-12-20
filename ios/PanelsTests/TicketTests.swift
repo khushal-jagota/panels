@@ -1,4 +1,5 @@
 import XCTest
+import os
 import UniformTypeIdentifiers
 @testable import Panels
 
@@ -36,6 +37,31 @@ final class TicketTests: XCTestCase {
         try await client.setTicketApprovalLimit(ticket.id, ceiling: "done", holder: Principal(kind: "owner", id: "owner"))
         let delivery = try await client.requestTicketRecap(ticket.id)
         XCTAssertNil(delivery.note)
+    }
+
+    func testDeletionNeedsFreshStopConsentAndOnlyReadsAfterLostReply() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TicketStubProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = APIClient(baseURL: URL(string: "https://delete-stub.invalid")!, session: session)
+        let id = try ticket().id
+        TicketStubProtocol.deletionRequests.withLock { $0 = [] }
+        let idle = TicketDeletionPreview(title: "Atlas", blocks: [], stopRequired: false, confirmation: "idle")
+        guard case .confirm(let active, changed: true) = await client.deleteTicket(id, confirmed: idle),
+              active.stopRequired else { return XCTFail("A new Worker needs fresh consent") }
+
+        guard case .unknown = await client.deleteTicket(id, confirmed: active) else {
+            return XCTFail("A different Ticket's 404 cannot confirm deletion")
+        }
+        guard case .deleted = await client.previewDeletion(id, reason: .check) else {
+            return XCTFail("A matching not_found confirms deletion")
+        }
+        let path = "/api/tickets/\(id)"
+        XCTAssertEqual(TicketStubProtocol.deletionRequests.withLock { $0 }, [
+            "DELETE \(path)?confirmation=idle", "GET \(path)/deletion",
+            "DELETE \(path)?confirmation=active&force=true", "GET \(path)/deletion", "GET \(path)/deletion"
+        ])
     }
 
     func testConsequencesRemainsAReviewBoundary() throws {
@@ -141,6 +167,7 @@ final class TicketTests: XCTestCase {
 }
 
 private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
+    static let deletionRequests = OSAllocatedUnfairLock(initialState: [String]())
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -158,10 +185,34 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
                     data.append(buffer, count: count)
                 }
             }
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let body: [String: Any]
+            if url.host == "delete-stub.invalid" {
+                XCTAssertTrue(data.isEmpty)
+                body = [:]
+            } else {
+                body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            }
             var response = "{}"
             var status = 200
-            if url.host == "refusal-stub.invalid" {
+            if url.host == "delete-stub.invalid" {
+                let step = Self.deletionRequests.withLock { requests in
+                    requests.append("\(request.httpMethod!) \(url.path)" + (url.query.map { "?" + $0 } ?? ""))
+                    return requests.count
+                }
+                switch step {
+                case 1:
+                    status = 409
+                    response = #"{"error":{"code":"already_running","message":"Worker started"}}"#
+                case 2:
+                    response = #"{"title":"Atlas","blocks":[],"stop_required":true,"confirmation":"active"}"#
+                case 3: throw URLError(.networkConnectionLost)
+                case 4, 5:
+                    status = 404
+                    let id = step == 4 ? "other" : "t_02zd37tz"
+                    response = #"{"error":{"code":"not_found","message":"Ticket missing","detail":{"ticket_id":"\#(id)"}}}"#
+                default: XCTFail("Unexpected request after deletion")
+                }
+            } else if url.host == "refusal-stub.invalid" {
                 status = 409
                 response = #"{"error":{"message":"Ticket changed. Refresh before trying again."}}"#
             } else if url.host == "edit-stub.invalid" {

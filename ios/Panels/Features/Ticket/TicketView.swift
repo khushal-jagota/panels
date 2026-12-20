@@ -4,6 +4,7 @@ import UIKit
 struct TicketView: View {
     let ticketID: String
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openRoute) private var openRoute
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
     private var detail: TicketDetail? { resource.value?.detail }
@@ -18,6 +19,7 @@ struct TicketView: View {
     @State private var artifactError: String?
     @State private var scopeOpen = false
     @State private var actionsOpen = false
+    @State private var deleted = false
     @State private var stepsOpen = false
     @State private var configurationOpen = false
     @State private var decision = TicketDecisionState()
@@ -81,9 +83,15 @@ struct TicketView: View {
                 }
             }
         }
-        .sheet(isPresented: $actionsOpen) {
+        .sheet(isPresented: $actionsOpen, onDismiss: {
+            if deleted {
+                dismiss()
+                Task { await store.refresh() }
+            }
+        }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, baseURL: store.baseURL,
+                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
+                    onDeleted: { deleted = true; actionsOpen = false },
                     askForRecap: {
                         let delivery = try await store.client.requestTicketRecap(ticketID)
                         if let note = delivery.note { throw APIError(status: 0, message: note) }
