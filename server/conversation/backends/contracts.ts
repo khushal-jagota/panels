@@ -60,6 +60,13 @@ export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
 export class SessionContinuityFailed extends SessionLoadFailed {}
 export class PromptWriteRefused extends BackendAdapterError {}
+/**
+ * A pre-send refusal for a message the agent cannot read: it carries a file attachment, and the
+ * agent ignores file links. It keeps every `PromptWriteRefused` rule (nothing sent, draft kept),
+ * but the delivery layer maps it to the `attachment_not_supported` reason, which the client turns
+ * into an actionable sentence. The error text stays server-side and is never sent to the client.
+ */
+export class PromptAttachmentUnsupported extends PromptWriteRefused {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
 export class DeliveryCancelled extends Error {}

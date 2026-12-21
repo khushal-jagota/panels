@@ -19,6 +19,9 @@ import type {
   ChildReference,
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
+import { PromptAttachmentUnsupported } from '../conversation/backends/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { error_outcome } from './machine/runner/logic/outcomes.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -1460,5 +1463,99 @@ test('a recovered steer settles from its exact late native result without resend
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
+  }
+});
+
+// The Ticket risk on a remote Ticket: the executor must carry the attachment refusal across the
+// relay and across a home restart, map it to its own reason, and leak no backend text. An older
+// home, which ignores the discriminator, must still refuse to write rather than treat it as a spawn.
+test('an unsupported attachment refusal keeps its reason across the executor and a restart', async () => {
+  // The executor serializes the real error under the shared write-refusal tag with a narrow
+  // discriminator, so an older home refuses to write plainly and a newer home reads the attachment
+  // reason. The synthetic message names a file to prove no recorded row ever carries it.
+  const f = await remote_fixture();
+  try {
+    const produced = error_outcome(
+      f.command,
+      new PromptAttachmentUnsupported('would ignore secret.pdf'),
+    );
+    expect(produced.result.error_type).toBe('PromptWriteRefused');
+    expect(produced.result.refusal_subtype).toBe('attachment_not_supported');
+    // The home reconstructs the subtype and the delivery maps it to the attachment reason.
+    const fate = await f.finish(produced);
+    expect(fate).toBeInstanceOf(PromptDeliveryRefused);
+    expect((fate as PromptDeliveryRefused).refusal_reason).toBe('attachment_not_supported');
+    const rows = f.store.read_events_after('core', 0);
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('secret.pdf');
+    for (const row of rows.filter((entry) => entry.kind === 'prompt_delivery_refused'))
+      expect((row.payload as { refusal_detail: string | null }).refusal_detail ?? null).toBeNull();
+  } finally {
+    await f.close();
+  }
+
+  // After a home restart the retained write_prompt is still pending. Its late native outcome must
+  // resume through recovery, record the attachment reason once with no detail, and never resend.
+  const g = await remote_fixture('after_stop');
+  const envelope = {
+    command_id: g.command.command_id,
+    command_sequence: 1,
+    created_at_vps_ms: 1,
+    child_command: g.command,
+  };
+  g.database.write((tx) => {
+    tx.run(
+      "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,?,?,?,?,?,'waiting',1,?)",
+      [
+        g.command.command_id,
+        g.reference.executor_incarnation,
+        'write_prompt',
+        'core',
+        g.reference.child_id,
+        g.command.turn!.turn_number,
+        JSON.stringify(envelope),
+        ORIGINAL_MAC_MACHINE_ID,
+      ],
+    );
+    tx.run(
+      'INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+      [g.command.command_id, 'core:sender'],
+    );
+  });
+  void g.sending.catch(() => {});
+  g.offline();
+  const restarted = g.restore();
+  try {
+    await g.proxy.detach();
+    await g.sending.catch(() => {});
+    // No pre-inserted refusal: the late native outcome itself drives the recovered refusal.
+    await g
+      .finish(error_outcome(g.command, new PromptAttachmentUnsupported('would ignore secret.pdf')))
+      .catch(() => {});
+    await vi.waitFor(() =>
+      expect(restarted.core.conversations.get('core')!.reserved_turn).toBeNull(),
+    );
+    const rows = restarted.store.read_events_after('core', 0);
+    const receipts = rows.filter(
+      (event) =>
+        'sender_message_id' in event.payload && event.payload.sender_message_id === 'sender',
+    );
+    // One recipient receipt with the attachment reason and no detail, a refused lifecycle summary,
+    // no leaked synthetic text, and no second prompt on the wire.
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0].kind).toBe('prompt_delivery_refused');
+    expect((receipts[0].payload as { refusal_reason: string }).refusal_reason).toBe(
+      'attachment_not_supported',
+    );
+    expect(
+      (receipts[0].payload as { refusal_detail: string | null }).refusal_detail ?? null,
+    ).toBeNull();
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('secret.pdf');
+    expect(
+      restarted.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
+    ).toBe('refused');
+    expect(g.prompts).toHaveLength(1);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await g.close();
   }
 });
