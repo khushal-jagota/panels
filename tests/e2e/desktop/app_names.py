@@ -18,16 +18,32 @@ def shot(name):
     time.sleep(1.3)
     run('screencapture','-x',str(pathlib.Path(out)/(label+'-'+name+'.png')))
 bundle='/Applications/Personnel.app' if os.path.isdir('/Applications/Personnel.app') else '/Applications/Panels.app'
+def click(x,y):
+    js('ObjC.import("CoreGraphics"); for (const n of [1,2]) $.CGEventPost(0, $.CGEventCreateMouseEvent(null,n,$.CGPointMake('+str(x)+','+str(y)+'),0))')
 if label=='enable':
-    run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
-    time.sleep(7)
-    shot('settings')
-    apple('tell application "System Events" to tell process "System Settings" to get entire contents of window 1')
-    js('ObjC.import("CoreGraphics"); for (const n of [1,2]) $.CGEventPost(0, $.CGEventCreateMouseEvent(null,n,$.CGPointMake(818,125),0))')
-    shot('allowed')
+    for i in range(4):
+        run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
+        time.sleep(5)
+        shot('settings'+str(i))
+        if apple('tell application "System Events" to tell process "System Settings" to get name of window 1')=='Personnel':
+            click(819,125)
+            time.sleep(.8)
+            click(785,207)
+            shot('allowed')
+            break
+        js('ObjC.import("CoreGraphics"); $.CGEventPost(0,$.CGEventCreateMouseEvent(null,5,$.CGPointMake(701,535),0));$.CGEventPost(0, $.CGEventCreateScrollWheelEvent(null,0,1,-29))')
+        shot('list')
+        apple('tell application "System Settings" to quit')
+        time.sleep(2)
     apple('tell application "System Settings" to quit')
+    apple('tell application "Finder" to activate')
+    time.sleep(1)
     sys.exit(0)
-if label in ['updated','fresh']: shot('notification')
+if label in ['updated','fresh']:
+    shot('notification')
+    click(968,10)
+    shot('center')
+    apple('tell application "System Events" to key code 53')
 if label=='old':
     run('clang','-Wno-deprecated-declarations','-fobjc-arc','-framework','AppKit','-framework','CoreServices','tests/e2e/desktop/login_probe.m','-o',os.environ['RUNNER_TEMP']+'/probe')
 if label!='fresh':

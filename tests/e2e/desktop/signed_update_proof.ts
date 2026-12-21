@@ -84,8 +84,9 @@ const peer = createServer((request, response) => {
     case '/api/notifications/desktop':
       if (notify) {
         notify = false;
+        log('Fictional notification sent to '+request.headers['x-panels-client']);
         response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        response.end('data: '+JSON.stringify({ title: 'Studio', body: 'Review the draft', route: '/review', tag: 'review' })+'\n\n');
+        response.end('data: '+JSON.stringify({ title: 'Studio', body: 'Review the draft', route: '/review', tag: 'review'+Date.now() })+'\n\n');
       } else response.writeHead(404).end();
       break;
     case '/latest-mac.yml':
@@ -236,7 +237,7 @@ try {
         await delay(6000);
         execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, 'enable', String(processIds()[0])], { stdio: 'inherit' });
         notify = true;
-        await delay(5500);
+        await delay(5700);
       }
       execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, label, String(processIds()[0])], { stdio: 'inherit' });
     }
