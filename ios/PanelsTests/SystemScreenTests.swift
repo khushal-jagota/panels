@@ -84,6 +84,13 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(usage.periods.last?.label, "2026-10-26")
         XCTAssertEqual(usage.periods.count, 7)
         XCTAssertEqual(usage.periods.first?.totalTokens, 0)
+        // Risk: the Devices answer from the home does not decode, or an app that sent no name has no title.
+        // The JSON is the test home's answer to GET /api/devices, with fictional devices.
+        let devices = try APIClient.decoder().decode(DevicesList.self, from: Data(#"{"home":{"name":"Studio Mac mini","icon":"desktop"},"devices":[{"kind":"ios","device_id":"80E77E89","name":"iPhone","added_at":1783162800,"last_used_at":1783162800,"this_device":true},{"kind":"desktop","device_id":"oak-mac","name":null,"added_at":1779706800,"last_used_at":1783162800,"this_device":false}]}"#.utf8))
+        XCTAssertEqual(devices.home.name, "Studio Mac mini")
+        XCTAssertEqual(devices.devices.map(\.title), ["iPhone", "Mac app"])
+        XCTAssertEqual(devices.devices.map(\.thisDevice), [true, false])
+        XCTAssertEqual(devices.devices.last?.added, Date(timeIntervalSince1970: 1779706800))
     }
     // Risk: an unknown backend draws nothing, a bundled full-colour mark is replaced or
     // tinted by the server's icon, or an SVG the phone cannot draw leaves a blank.

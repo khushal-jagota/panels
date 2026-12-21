@@ -36,6 +36,13 @@ enum SharedServerAddress {
         write(Data(url.absoluteString.utf8), for: account)
     }
 
+    /// After Remove: the share sheet no longer knows the home.
+    static func forget() { remove(account) }
+
+    static func remove(_ key: String) {
+        SecItemDelete(query(key) as CFDictionary)
+    }
+
     static func write(_ data: Data, for key: String) {
         guard SecItemUpdate(query(key) as CFDictionary, [kSecValueData: data] as CFDictionary) == errSecItemNotFound else { return }
         var item = query(key)

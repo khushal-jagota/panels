@@ -59,6 +59,11 @@ extension MessageTransport {
         guard !NativeBuildGate.requiresUpdate(baseURL) else {
             throw APIError(status: 426, message: NativeBuildGate.message)
         }
+        guard !DeviceRemoval.isRemoved(from: baseURL) else {
+            // Tell the app again: the first refusal may have come while no screen was listening.
+            DeviceRemoval.refused(by: baseURL)
+            throw APIError(status: 410, message: DeviceRemoval.message)
+        }
         var request = URLRequest(url: target)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(NativeBuildGate.build, forHTTPHeaderField: "X-Panels-iOS-Build")
@@ -76,6 +81,10 @@ extension MessageTransport {
                 if let url = http.url { NativeBuildGate.requireUpdate(url) }
                 throw APIError(status: 426, message: NativeBuildGate.message)
             }
+        }
+        if http.statusCode == 410, (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code == DeviceRemoval.code {
+            DeviceRemoval.refused(by: http.url)
+            throw APIError(status: 410, message: DeviceRemoval.message)
         }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
@@ -230,24 +239,55 @@ extension MessageTransport {
 }
 
 /// An installation identifier, independent of notification permission and credentials.
+/// The app and its share extension read one id from the keychain group they share, so one
+/// iPhone is one row on the Devices list.
 enum NativeClientIdentity {
-    private static let deviceID: String = {
-        let key = "panels.client.deviceID"
-        if let saved = UserDefaults.standard.string(forKey: key) { return saved }
-        let created = UUID().uuidString
-        UserDefaults.standard.set(created, forKey: key)
-        return created
+    private static let defaultsKey = "panels.client.deviceID"
+    private static let keychainKey = "clientDeviceID"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cached: String?
+
+    static var deviceID: String {
+        lock.withLock {
+            if let cached { return cached }
+            let shared = SharedServerAddress.data(for: keychainKey).map { String(decoding: $0, as: UTF8.self) }
+            // Earlier builds kept the id only in the target's own defaults. It is kept there too,
+            // so the id holds when the keychain refuses a write, as in an unsigned build.
+            let id = shared ?? UserDefaults.standard.string(forKey: defaultsKey) ?? UUID().uuidString
+            if shared == nil { SharedServerAddress.write(Data(id.utf8), for: keychainKey) }
+            if UserDefaults.standard.string(forKey: defaultsKey) != id { UserDefaults.standard.set(id, forKey: defaultsKey) }
+            cached = id
+            return id
+        }
+    }
+
+    /// After Remove: the next request comes from a new installation.
+    static func forget() {
+        lock.withLock {
+            SharedServerAddress.remove(keychainKey)
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+            cached = nil
+        }
+    }
+
+    /// What the Devices list calls this phone. Apple gives apps only "iPhone" or "iPad".
+    static let name: String = {
+        var system = utsname()
+        uname(&system)
+        let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return machine.hasPrefix("iPad") ? "iPad" : "iPhone"
     }()
 
     private struct Identity: Encodable {
         let kind = "ios"
         let device_id: String
+        let name: String
         let version: String
         let build: Int?
     }
 
     static func header() throws -> String {
-        let identity = Identity(device_id: deviceID, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
+        let identity = Identity(device_id: deviceID, name: name, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
         return String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
     }
 }
