@@ -224,7 +224,6 @@ try {
     const context = browser.contexts()[0]!;
     return context.pages()[0] ?? await context.waitForEvent('page');
   }
-  if (scenario === 'upgrade') feed = releases.b;
   let app = launch();
   const output = () => readFileSync(logPath, 'utf8');
   const assertStillA = () => {
@@ -241,6 +240,15 @@ try {
     if (scenario === 'fresh') await inspect('fresh');
     else {
       assert.equal(installedVersion(), '0.0.4365');
+      await inspect('setup');
+      assert(app.kill('SIGTERM'));
+      await until(() => processIds().length === 0, 'exit after Keep in Dock');
+      await delay(4000);
+      execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+      feed = releases.b;
+      app = launch();
+      page = await connect();
+      await delay(4500);
       await inspect('old');
       for (const [label, target] of [['updated', releases.b], ['again', releases.c]] as const) {
         if (label === 'again') {

@@ -28,27 +28,33 @@ def apple(script):
 def shot(name):
     time.sleep(1.6)
     run('screencapture','-x',str(out/(phase+'-'+name+'.png')))
-name='Personnel' if phase=='old' else 'Regular Staff'
+name='Personnel' if phase in ['old','setup'] else 'Regular Staff'
 app=Path('/Applications')/(name+'.app')
 identity='com.khushaljagota.panels.desktop'
 dock='tell application "System Events" to tell list 1 of process "Dock" to '
 item='(first UI element whose name is "'+name+'")'
 events='tell application "System Events" to '
 window=events+'tell (first process whose unix id is '+pid+') to '
-if phase=='old':
+if phase=='setup':
     apple(events+'make login item at end with properties {path:"'+str(app)+'", hidden:false}')
     apple(dock+'perform action "AXShowMenu" of '+item)
     time.sleep(.8)
     apple(dock+'click menu item "Keep in Dock" of menu 1 of menu item "Options" of menu 1 of '+item)
     apple(events+'key code 53')
     time.sleep(3)
+    shot('pinned')
+    sys.exit(0)
 copies=[]
 for f in Path('/Applications').glob('*.app'):
     try: meta=plistlib.loads((f/'Contents/Info.plist').read_bytes())
     except (OSError,plistlib.InvalidFileException):continue
     if meta.get('CFBundleIdentifier')==identity:copies.append(str(f))
 pins=plistlib.loads(subprocess.check_output(['defaults','export','com.apple.dock','-']))['persistent-apps']
-matches=[(index,tile) for index,tile in enumerate(pins) if tile.get('tile-data',{}).get('bundle-identifier')==identity]
+def relevant(t):
+    data=t.get('tile-data',{})
+    return data.get('bundle-identifier')==identity or data.get('file-label') in ['Personnel','Panels','Regular Staff'] or '/Personnel.app' in str(data.get('file-data'))
+matches=[(index,tile) for index,tile in enumerate(pins) if relevant(tile)]
+print('Dock records:',[(i,t.get('GUID'),t['tile-data'].get('file-label'),t['tile-data'].get('bundle-identifier'),t['tile-data'].get('file-data')) for i,t in enumerate(pins)],flush=True)
 assert len(matches)==1,matches
 index,tile=matches[0]
 data=tile['tile-data']
