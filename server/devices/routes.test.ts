@@ -1,0 +1,100 @@
+/** Distinct risk: a removed app keeps working, is recorded again, or another kind of client can be
+ * removed. No test covers the Devices routes or the refusal. Reuse the schema seed, the real
+ * middleware and Fastify injection, with no listener. */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { expect, test } from 'vitest';
+import { createDatabaseFromSeed } from '../core/database/index.ts';
+import { application_schema_seed } from '../core/database/admission.ts';
+import { loadConfig } from '../core/config.ts';
+import { buildClock } from '../core/clock.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { installMiddleware } from '../core/http/middleware.ts';
+import { registerArea } from '../core/authority/register.ts';
+import { WriteAdmission } from '../environments/write_admission.ts';
+import { seed_home_machine_row } from '../environments/bootstrap.ts';
+import { routes } from './routes.ts';
+
+test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'panels-devices-'));
+  const path = join(root, 'test.sqlite');
+  const database = createDatabaseFromSeed(path, application_schema_seed, () => {});
+  database.write(seed_home_machine_row);
+  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const clock = buildClock(config);
+  const app = Fastify();
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
+    else reply.send(error);
+  });
+  installMiddleware(app, config, new WriteAdmission(join(root, 'barrier')), undefined, {
+    database,
+    clock,
+  });
+  registerArea(app, { prefix: '/api', routes }, { database, config, clock });
+  const identity = (kind: string, device_id: string, name?: string) =>
+    // New enough to pass the version gate, which is not under test here.
+    JSON.stringify({
+      kind,
+      device_id,
+      version: '1',
+      build: 1e6,
+      bridge_version: 1e3,
+      ...(name ? { name } : {}),
+    });
+  const phone = identity('ios', 'fern-phone', 'iPhone 15');
+  const mac = identity('desktop', 'oak-mac', 'Oak');
+  const call = (client: string, method: 'GET' | 'DELETE' = 'GET', url = '/api/devices') =>
+    app.inject({ method, url, headers: { 'x-panels-client': client } });
+  for (const client of [
+    phone,
+    mac,
+    identity('browser', 'birch-tab'),
+    identity('machine', 'agents-box'),
+    identity('cli', 'terminal'),
+  ])
+    expect((await call(client)).statusCode).toBe(200);
+
+  const list = (await call(mac)).json();
+  expect(list.home).toEqual({ name: 'Home', icon: 'server' });
+  expect(list.devices[0]).toMatchObject({ device_id: 'oak-mac', name: 'Oak', this_device: true });
+  expect(new Set(list.devices.map((d: { device_id: string }) => d.device_id))).toEqual(
+    new Set(['oak-mac', 'birch-tab', 'fern-phone']),
+  );
+  expect(list.devices.find((d: { kind: string }) => d.kind === 'ios')).toMatchObject({
+    name: 'iPhone 15',
+    this_device: false,
+    added_at: expect.any(Number),
+    last_used_at: expect.any(Number),
+  });
+
+  // Not this device, and not an agent machine.
+  expect((await call(mac, 'DELETE', '/api/devices/desktop/oak-mac')).statusCode).toBe(400);
+  expect((await call(mac, 'DELETE', '/api/devices/machine/agents-box')).statusCode).toBe(404);
+
+  expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).json()).toEqual({
+    removed: true,
+  });
+  const refused = await call(phone);
+  expect(refused.statusCode).toBe(410);
+  expect(refused.json().error.code).toBe('device_removed');
+  expect(
+    (await call(mac))
+      .json()
+      .devices.map((d: { device_id: string }) => d.device_id)
+      .sort(),
+  ).toEqual(['birch-tab', 'oak-mac']);
+  // The refusal did not record the phone again, and a second Remove finds nothing.
+  expect(
+    database.read((sql) =>
+      sql.get('SELECT removed_at IS NOT NULL AS removed FROM client_versions WHERE device_id=?', [
+        'fern-phone',
+      ]),
+    ),
+  ).toEqual({ removed: 1 });
+  expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).statusCode).toBe(404);
+  // The phone erases itself and comes back as a new installation.
+  expect((await call(identity('ios', 'fern-phone-2'))).statusCode).toBe(200);
+});
