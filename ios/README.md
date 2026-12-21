@@ -668,9 +668,10 @@ with the same ID until the server answers. The local message and its server row
 share one visual identity and position. Only a refusal shows: a "Not delivered"
 line with its reason under the message, Try again, and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
-delivery says why the message was not delivered. A message the server holds, such as attachments or a model change
-waiting for the turn to end, appears above the composer with the server's reason,
-Steer in and removal, including after relaunch. Receipts settle delivery even when
+delivery says why the message was not delivered. Only the full conversation shows
+the queue above the composer. Long queues scroll in place. After a relaunch,
+the queue still offers Steer in and removal for each message the server holds.
+Receipts settle delivery even when
 the corresponding row falls outside the loaded window.
 System and other-agent prompts retain their sender labels in the thread and latest
 line; only owner prompts are attributed to You. Conversation pages share one refresh
