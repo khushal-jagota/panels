@@ -536,15 +536,14 @@ private struct ConversationControls: View {
             if !model.heldPrompts.isEmpty {
                 VStack(spacing: 4) {
                     ForEach(model.heldPrompts, id: \.heldPromptId) { held in
-                        VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
                             Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
-                            HStack {
-                                Spacer(minLength: 8)
-                                Button("Steer in") { changeQueue(held, discard: false) }
-                                Button { changeQueue(held, discard: true) } label: {
-                                    Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
-                                }.accessibilityLabel("Remove queued message")
-                            }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Steer in") { changeQueue(held, discard: false) }
+                                .fixedSize(horizontal: true, vertical: false)
+                            Button { changeQueue(held, discard: true) } label: {
+                                Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
+                            }.accessibilityLabel("Remove queued message")
                         }.font(ConversationTypography.body).padding(.horizontal, 12)
                             .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
                     }
