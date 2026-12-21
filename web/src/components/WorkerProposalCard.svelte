@@ -13,7 +13,6 @@
 
 <script lang="ts">
   import Button from "./Button.svelte";
-  import { fold } from "../lib/motion/fold";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
@@ -58,7 +57,7 @@
     /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
      *  proposal's own text is already on another screen and this stands in for a conversation composer. */
     composerOnly?: boolean;
-    step?: { heading: Snippet; open: boolean; bodyId: string };
+    step?: boolean;
     /** Actions about the queue rather than the proposal (Skip, Open ticket): they come before
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
@@ -225,7 +224,22 @@
     scopePicker?.openApproval(button, from instanceof HTMLElement && revisionSlot?.contains(from) ? from : null);
   }
 
+  // The Ticket keeps the approver beside the stage heading even when its body is closed.
+  export const stepHeader = { approver, picker, get inert() { return disabled || busy || resolved; } };
 </script>
+
+{#snippet approver()}
+  <div class="approver" class:in-step={step}>
+    <span class="approver-label">Approver</span>
+    <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
+  </div>
+{/snippet}
+
+{#snippet picker()}
+  <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
+    approvalCeiling={nextCeiling} bind:controller={scopePicker}
+    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
+{/snippet}
 
 {#snippet notices()}
   {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
@@ -265,35 +279,25 @@
   </div>
 {/snippet}
 
-<section inert={disabled || busy || resolved} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
-  {#if !composerOnly}
+<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+  {#if !composerOnly && !step}
   <div class="proposal-line">
-    {#if step}
-      {@render step.heading()}
-    {:else}
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
     <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
          reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
     <span class="proposal-line-sep" aria-hidden="true">·</span>
-    {/if}
-    <div class="approver">
-      <span class="approver-label">Approver</span>
-      <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
-    </div>
+    {@render approver()}
   </div>
   {/if}
   {#if step}
-    <div class="page-fold" class:open={step.open} inert={!step.open} id={step.bodyId} use:fold={{ open: step.open }}>
-      <div><div class="step-content">{@render content()}{@render notices()}</div></div>
-    </div>
+    <div class="step-content">{@render content()}{@render notices()}</div>
   {:else}
     {@render content()}
   {/if}
-  <!-- The decisions are the page's foot. The panel opens above them, in the viewport. -->
-  <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
-    approvalCeiling={nextCeiling} bind:controller={scopePicker}
-    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
-  {#if !step}{@render notices()}{/if}
+  {#if !step}
+    {@render picker()}
+    {@render notices()}
+  {/if}
 </section>
 <style>
   /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
@@ -364,8 +368,7 @@
      Manager cards (owner, 18 Dec). Each lights only under the pointer. "Approver User" is one key
      at the row's full height: the reviewer button's target covers it. It turns cobalt under the
      pointer and while the reviewer list is open; the stage key takes the page rows' grey hover. */
-  .in-step .proposal-line { flex-wrap:nowrap; align-items:stretch; gap:var(--rail-bubble-gap); }
-  .in-step .approver { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
+  .approver.in-step { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
     border-radius:var(--cv-r-lg); transition:background-color var(--list-fade); }
   .in-step .reviewer-chevron { display:none; }
   .in-step .approver-label { color:var(--cv-system-ink); transition:color var(--list-fade); }
@@ -373,14 +376,14 @@
   .in-step .reviewer::after { content:""; position:absolute; inset:0; border-radius:inherit; }
   .in-step .reviewer:is(:hover, [aria-expanded="true"]) { background:none; }
   .in-step .reviewer:focus-visible { outline:none; }
-  .in-step .approver:has(.reviewer:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
-  .in-step .approver:has(.reviewer[aria-expanded="true"]) { background:var(--control-approver-fill-hover); }
-  .in-step .approver:has(.reviewer[aria-expanded="true"]) .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
-  .in-step .approver:has(.reviewer[aria-expanded="true"]) .reviewer { color:var(--control-lit-ink); }
+  .approver.in-step:has(.reviewer:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
+  .approver.in-step:has(.reviewer[aria-expanded="true"]) { background:var(--control-approver-fill-hover); }
+  .approver.in-step:has(.reviewer[aria-expanded="true"]) .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
+  .approver.in-step:has(.reviewer[aria-expanded="true"]) .reviewer { color:var(--control-lit-ink); }
   @media (hover:hover) {
-    .in-step .approver:hover { background:var(--control-approver-fill-hover); }
-    .in-step .approver:hover .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
-    .in-step .approver:hover .reviewer { color:var(--control-lit-ink); }
+    .approver.in-step:hover { background:var(--control-approver-fill-hover); }
+    .approver.in-step:hover .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
+    .approver.in-step:hover .reviewer { color:var(--control-lit-ink); }
   }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:var(--section-pad) var(--control-pad) var(--cv-s4); }
   .step-content .proposal-prose { margin:0 0 0 calc(var(--list-inset) - var(--control-pad)); }

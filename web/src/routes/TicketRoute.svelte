@@ -6,7 +6,7 @@
   import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
-  import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
@@ -391,18 +391,6 @@
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
-              {#snippet proposal(heading: Snippet, open: boolean, bodyId: string)}
-                {#if detail.pending_proposal}
-                  {#key pageProposalKey}
-                    <WorkerProposalCard step={{ heading, open, bodyId }} conversationId={detail.conversation_id} ticketId={stableId} proposal={detail.pending_proposal} lifecycle={lc} stage={detail.stage}
-                      ceiling={detail.ceiling} holder={detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(detail.conversation_id)}
-                      onAccept={async () => {}}
-                      onScope={updateScope}
-                      onReturn={async () => {}}
-                      briefDetail={detail} />
-                  {/key}
-                {/if}
-              {/snippet}
               {#snippet work()}
                 {#if detail.stage !== "needs_brief"}
                   <div class="worker-ceiling-line" data-leash>
@@ -417,7 +405,12 @@
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
                 approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,currentView,name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
-                proposal={current && detail.pending_proposal?.field === name ? proposal : undefined}
+                proposalCard={current && pageProposal ? {
+                  ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
+                  stage: detail.stage, ceiling: detail.ceiling, holder: detail.ceiling_holder, manager: ticketManager,
+                  canReturn: Boolean(detail.conversation_id), briefDetail: detail, onScope: updateScope,
+                  onAccept: async () => {}, onReturn: async () => {}
+                } : undefined}
                 runLabel={current ? ticketSectionRunLabel(section,currentView) : null}
                 onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
             {/each}
