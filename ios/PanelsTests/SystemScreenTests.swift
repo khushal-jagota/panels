@@ -92,6 +92,13 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(devices.devices.map(\.thisDevice), [true, false])
         XCTAssertEqual(devices.devices.last?.added, Date(timeIntervalSince1970: 1779706800))
     }
+    // Risk: the Devices list shows a raw hardware identifier for a phone newer than the table.
+    func testDeviceNameFallsBackToThePlainKindForAnUnknownIdentifier() {
+        XCTAssertEqual(DeviceModelName.name("iPhone16,1"), "iPhone 15 Pro")
+        XCTAssertEqual(DeviceModelName.name("iPhone99,9"), "iPhone")
+        XCTAssertEqual(DeviceModelName.name("iPad99,9"), "iPad")
+        XCTAssertEqual(DeviceModelName.name("arm64"), "iPhone")
+    }
     // Risk: an unknown backend draws nothing, a bundled full-colour mark is replaced or
     // tinted by the server's icon, or an SVG the phone cannot draw leaves a blank.
     func testDriverMarksPreferBundledThenPNGThenInitials() throws {
