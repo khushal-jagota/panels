@@ -29,15 +29,6 @@ describe("message-specific settlement", () => {
     expect(recordedMessageFateSentence([event], "queued", null)).toBe("Not delivered. The selected model is unavailable.");
   });
 
-  it("tells the person to remove an unsupported attachment, and offers no Resend", () => {
-    // The attachment refusal is not recorded, so the composer bounce shows this one sentence.
-    expect(fateSentence({ fate: "refused", refusal_reason: "attachment_not_supported" })).toBe(
-      "Not delivered. This agent cannot read file attachments. Remove the file, then send it again.",
-    );
-    // A resend of the same file would refuse again, so this reason never offers Resend.
-    expect(refusalOffersResend("attachment_not_supported")).toBe(false);
-  });
-
   it("reports intentional suppression with its reason", () => {
     expect(fateSentence({ fate: "suppressed", reason: "proposal_revision_changed" }))
       .toBe("not sent · proposal_revision_changed");
@@ -57,9 +48,16 @@ describe("message-specific settlement", () => {
     expect(conversationSendOutcomeOfFate({ fate: "uncertain" })).toBe("uncertain");
   });
 
-  it("provides a readable model refusal before its persisted detail arrives", () => {
+  it("gives each refusal a readable sentence, and offers Resend only when a retry could help", () => {
+    // The model refusal reads before its persisted detail arrives.
     expect(fateSentence({ fate: "refused", refusal_reason: "model_resolution_failed" }))
       .toBe("Not delivered. The selected model is unavailable.");
+    // The attachment refusal tells the person to remove the file. A resend of the same file would
+    // refuse again, so this reason never offers Resend.
+    expect(fateSentence({ fate: "refused", refusal_reason: "attachment_not_supported" })).toBe(
+      "Not delivered. This agent cannot read file attachments. Remove the file, then send it again.",
+    );
+    expect(refusalOffersResend("attachment_not_supported")).toBe(false);
   });
 
   it("uses the latest explicit sequence and preserves unresolved messages", () => {
