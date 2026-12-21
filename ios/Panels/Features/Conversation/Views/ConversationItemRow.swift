@@ -59,7 +59,7 @@ struct ConversationItemRow<Details: View>: View {
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, isOpen && !nested ? 4 : 0)
         .transaction(value: isOpen) { transaction in
-            transaction.animation = reduceMotion ? nil : PanelsSpring.move.animation
+            transaction.animation = reduceMotion ? nil : PanelsTiming.move.animation
             if !isOpen, drawn {
                 transaction.addAnimationCompletion(criteria: .removed) {
                     if !open { drawn = false }

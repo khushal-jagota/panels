@@ -98,10 +98,10 @@ struct UsageView: View {
         let fine = answered.filter { key in accounts?.accounts.first { $0.accountKey == key }?.failure == nil }
         checkingAccounts = now
         guard !fine.isEmpty else { return }
-        withAnimation(reduceMotion ? nil : PanelsSpring.state.animation) { updatedAccounts.formUnion(fine) }
+        withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.formUnion(fine) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1800))
-            withAnimation(reduceMotion ? nil : PanelsSpring.state.animation) { updatedAccounts.subtract(fine) }
+            withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.subtract(fine) }
         }
     }
 
@@ -263,7 +263,7 @@ struct UsageLedgerAccount: View {
             }
         }
         .padding(.vertical, PanelsTheme.Space.xs)
-        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: account.checking)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: account.checking)
         .accessibilityElement(children: .combine)
     }
 

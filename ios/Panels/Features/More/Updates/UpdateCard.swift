@@ -129,11 +129,11 @@ struct NativeUpdateCover: View {
                 .foregroundStyle(PanelsTheme.strong)
                 .contentTransition(.opacity)
                 // Fade the words without sliding the icon across the title as the stack grows.
-                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: update.title)
+                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.title)
                 .accessibilityAddTraits(.isHeader)
             if !update.lead.isEmpty {
                 Text(update.lead).foregroundStyle(PanelsTheme.faint).contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: update.lead)
+                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.lead)
             }
             if let detail = update.detail, !detail.isEmpty {
                 Text(detail).font(.footnote).foregroundStyle(PanelsTheme.faint).textSelection(.enabled)

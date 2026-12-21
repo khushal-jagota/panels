@@ -195,14 +195,14 @@ struct PagePlot: View {
                 if keys.contains("target") {
                     let target = samples("target")
                     PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
-                        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
-                        // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
+                        // Only the place moves on the shared curve. The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: active)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -218,7 +218,7 @@ struct PagePlot: View {
     }
     private func reveal() {
         guard !revealed else { return }
-        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { revealed = true }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { revealed = true }
     }
     private var grid: some View {
         GeometryReader { geometry in
@@ -284,7 +284,7 @@ struct PagePlot: View {
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
-                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
+                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
                 .overlay {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
@@ -348,7 +348,7 @@ struct PagePlot: View {
     @ViewBuilder private var legendItems: some View {
         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
             Button {
-                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {
                     if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) }
                 }
             } label: {
@@ -382,7 +382,7 @@ private struct PageBarGrowth: ViewModifier {
 }
 
 /// Places the popup at its natural width, at most 220 points and never wider than the plot,
-/// centred on the held column and kept inside the plot. The centre moves on the spring.
+/// centred on the held column and kept inside the plot. The centre moves on the shared curve.
 private struct PageTipPlacement: Layout, Animatable {
     var center: Double
     var animatableData: Double { get { center } set { center = newValue } }

@@ -2,7 +2,7 @@ import XCTest
 import QuartzCore
 @testable import Panels
 
-/// The Sidebar's release rule and its stretch past fully open. These numbers decide where
+/// The Sidebar's release rule and its travel limits. These numbers decide where
 /// every drag lands, and a small edit to them changes the feel without breaking a screen walk.
 final class SidebarMotionTests: XCTestCase {
     private let width: CGFloat = 342
@@ -32,15 +32,11 @@ final class SidebarMotionTests: XCTestCase {
                       "A slow drag back of a third stays open; the old rule closed it")
     }
 
-    func testPositionTracksOneToOneThenStretchesWithResistance() {
+    func testPositionTracksOneToOneAndStopsAtBothEdges() {
         XCTAssertEqual(SidebarMotion.position(-40, width: width), 0, "The panel never passes hidden")
         XCTAssertEqual(SidebarMotion.position(120, width: width), 120)
         XCTAssertEqual(SidebarMotion.position(width, width: width), width)
-        let small = SidebarMotion.position(width + 10, width: width) - width
-        let large = SidebarMotion.position(width + 400, width: width) - width
-        XCTAssertGreaterThan(small, 0); XCTAssertLessThan(small, 10, "Past fully open the panel moves less than the finger")
-        XCTAssertGreaterThan(large, small)
-        XCTAssertLessThan(large, SidebarMotion.stretchLimit, "The stretch never passes its limit")
+        XCTAssertEqual(SidebarMotion.position(width + 400, width: width), width)
     }
 
     /// A second finger's tap on a card (a choice) or the button ends the first finger's drag:
@@ -75,10 +71,11 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(sidebar.offset, width)
 
         sidebar.hide(reduceMotion: false)
-        // The first frame arrives after an entire frame spring could have played.
+        // The first frame arrives after an entire slide could have played.
         let late = opened + 2
         sidebar.step(late, frame: frame)
-        XCTAssertGreaterThan(sidebar.offset, width * 0.9, "A late first frame skipped the close to its end")
+        XCTAssertEqual(sidebar.offset, width * (1 - PanelsTiming.move.progress(at: frame)), accuracy: 0.01,
+                       "A late first frame must show exactly one frame of travel")
         sidebar.step(late + 0.075, frame: frame)
         XCTAssertGreaterThan(sidebar.offset, 0, "The close ended before its duration")
         XCTAssertLessThan(sidebar.offset, width, "The close did not move")
@@ -87,7 +84,7 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertFalse(sidebar.shown, "The Sidebar stayed on screen after its close")
     }
 
-    @MainActor func testClosingMidSlideCarriesTheOpeningSpeed() {
+    @MainActor func testReversalChangesDirectionAtOnceAndRepeatedCloseKeepsItsDeadline() {
         let sidebar = SidebarPresentation()
         defer { sidebar.reset() }
         let frame = 1.0 / 60
@@ -98,8 +95,11 @@ final class SidebarMotionTests: XCTestCase {
         sidebar.hide(reduceMotion: false)
         XCTAssertEqual(sidebar.offset, position)
         sidebar.step(0.05 + frame, frame: frame)
-        XCTAssertGreaterThan(sidebar.offset, position, "The panel dropped its speed on reversal")
-        sidebar.step(1, frame: frame)
+        XCTAssertLessThan(sidebar.offset, position)
+        sidebar.step(0.20, frame: frame)
+        sidebar.hide(reduceMotion: false)
+        sidebar.step(0.301, frame: frame)
+        XCTAssertEqual(sidebar.offset, 0)
         XCTAssertFalse(sidebar.shown)
     }
 

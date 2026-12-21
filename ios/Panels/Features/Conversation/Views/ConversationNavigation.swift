@@ -476,7 +476,7 @@ private struct ConversationSurface: View {
                             Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                         }
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: model.hasUnread)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
@@ -702,7 +702,7 @@ struct ConversationThread: View {
                     if animate && ids.count < focusIDs.count { transaction.animation = .easeOut(duration: 0.11) }
                 }
                 .onChange(of: ids, initial: true) { old, new in
-                    withAnimation(animate && !old.isEmpty ? PanelsSpring.state.animation : nil) { focusIDs = Set(new) }
+                    withAnimation(animate && !old.isEmpty ? PanelsTiming.state.animation : nil) { focusIDs = Set(new) }
                 }
                 .modifier(FocusThreadMotion(following: animate || (model.lens == .focus && !reduceMotion && scrollPolicy.heldForTap),
                                             first: ids.first))
@@ -821,7 +821,7 @@ struct ConversationThread: View {
                                 if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
                             }
                             scrollPolicy.returnToLatest()
-                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation, completionCriteria: .removed) {
+                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation, completionCriteria: .removed) {
                                 position.scrollTo(edge: .bottom)
                             } completion: {
                                 // Also handles Reduce Motion / a no-op scroll, which
@@ -853,7 +853,7 @@ struct ConversationThread: View {
                         .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: scrollPolicy.showLatest)
+                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scrollPolicy.showLatest)
             }
         }
         .reviewArtifactLinks(dock: .conversation(owner))
