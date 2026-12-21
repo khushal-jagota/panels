@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
@@ -25,10 +25,10 @@ let recovering: Promise<void> | null = null;
 let capture: (() => void) | null = null;
 let session: string | null = null;
 let nextOrder = Date.now();
-let replacing = false;
-export function isUpdateScreenReplacement(): boolean { return replacing; }
+export const replacingScreens = writable(false);
+export function isUpdateScreenReplacement(): boolean { return get(replacingScreens); }
 export function cancelUpdateScreenReplacement(): void {
-  replacing = false;
+  replacingScreens.set(false);
   if (typeof indexedDB !== 'undefined')
     void discardRestartCopy(sessionStorage, indexedRestartCopies, serverScope()).catch(() => undefined);
 }
@@ -95,7 +95,7 @@ export function dismissRecoveredDraft(id: string): void {
 }
 /** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
-  if (replacing) return Promise.resolve();
+  if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
@@ -193,7 +193,7 @@ export function startUpdateHandoff(): () => void {
 }
 /** `restart`: the Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
-  replacing = true;
+  replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();

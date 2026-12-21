@@ -69,6 +69,7 @@ export class ScreenController {
         if (!isDigest(meta.screens?.sha256)) {
           this.store.waiting = null;
           this.store.cleanup();
+          if (!this.dependencies.canActivate()) return;
           const changed = !this.serverUpdate;
           this.serverUpdate = true;
           this.phase = 'active';
