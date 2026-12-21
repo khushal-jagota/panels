@@ -87,14 +87,14 @@
   // What became of the message, said under it in the thread's status voice, never inside
   // the words the person wrote.
   const status = $derived.by((): TranscriptStatus | null => {
-    if (row?.kind === 'prompt_refused' || row?.kind === 'prompt_uncertain' || row?.kind === 'prompt_discarded') return promptOutcomeStatus(row, offersResend);
+    if (row?.kind === 'prompt_refused' || row?.kind === 'prompt_discarded') return promptOutcomeStatus(row, offersResend);
     if (upload) return upload.failed ? {tone: "error", title: upload.note, detail: null} : null;
     if (row || !local) return null;
     // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
     const note = sentMessageNote(local);
     if (note === null) return null;
-    return { tone: (local.fate.kind === 'no_answer' || local.fate.kind === 'uncertain') ? 'warning' : 'neutral', title: note, detail: null };
+    return { tone: local.fate.kind === 'no_answer' ? 'warning' : 'neutral', title: note, detail: null };
   });
   const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   // A message the offline machine turned away can go again once the machine is back, or be let go.
@@ -148,8 +148,8 @@
   // "Not delivered · <reason>", its one primary action, and the rest in "…".
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
   /** A message from another agent that did not reach this one says so on its own item. */
-  const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' ? null
-    : row.kind === 'prompt_refused' ? "Not delivered" : row.kind === 'prompt_uncertain' ? "Not confirmed" : "Discarded");
+  const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' || row.kind === 'prompt_uncertain' ? null
+    : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
   let root = $state<HTMLElement | null>(null);
   const uploadFailed = $derived(!!upload?.failed && !!actions);
   /** The one action the line offers at rest: sending the message again, however it was sent. */
