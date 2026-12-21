@@ -30,6 +30,16 @@ export const maki_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Maki on the machine that runs it.',
     },
+    // Maki refuses to sign in without a terminal. Its OpenAI menu offers a device code.
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'login', 'openai'],
+      terminal: true,
+      answers: [{ prompt: /(\d+)\. Device code login[\s\S]*?Select \[/, send: '$1' }],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

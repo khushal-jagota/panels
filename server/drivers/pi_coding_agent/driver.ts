@@ -33,6 +33,15 @@ export const pi_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Pi on the machine that runs it.',
     },
+    // pi refuses to sign in without a terminal.
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'login', 'openai-codex', '--no-browser'],
+      terminal: true,
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai-codex'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

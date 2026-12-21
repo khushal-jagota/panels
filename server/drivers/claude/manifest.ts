@@ -84,4 +84,12 @@ export const claude_manifest: DriverManifest = {
     manual_only_detail:
       "Regular Staff only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself.",
   },
+  // `auth login` prints a short claude.ai link and reads the code Anthropic's page shows.
+  sign_in: {
+    kind: 'command',
+    arguments: ['auth', 'login'],
+    link: /https:\/\/claude\.ai\/oauth\/authorize\?\S+/,
+    paste: { kind: 'code' },
+  },
+  sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
 };

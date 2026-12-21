@@ -29,6 +29,12 @@ export const qoder_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Qoder CLI on the machine that runs it.',
     },
+    // Qoder's link carries everything. It has no logout command and no ACP logout.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      link: /https:\/\/qoder\.com\/device\/\S+/,
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
