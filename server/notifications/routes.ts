@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -16,6 +16,13 @@ import * as live_activity_data from './live_activity_data.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
 import { LIVE_HEARTBEAT_MS } from '../live_updates/contracts.ts';
 import { STREAM_RETRY_FRAME } from '../core/http/live_streams/configuration.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import type { ClientKind } from '../client_versions/contracts.ts';
+/** The app that registers a token, so that Remove on the Devices list can delete it. */
+function client_device_id(request: FastifyRequest, kind: ClientKind): string | null {
+  const client = declared_client(request.headers['x-panels-client']);
+  return client?.kind === kind ? client.device_id : null;
+}
 function settings(sql: ReadSql) {
   const preferences = data.resolved_preferences(sql);
   const identity = data.read_web_push_identity(sql);
@@ -157,6 +164,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           endpoint: body.endpoint,
           p256dh: body.keys.p256dh,
           auth: body.keys.auth,
+          client_device_id: client_device_id(request, 'browser'),
           now: services.clock.nowUnix(),
         }).subscription_id,
       }));
@@ -178,7 +186,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!config.bundle_ids.includes(request.body.bundle_id))
       throw new PlannerError('validation', 'native push bundle ID is not allowed');
     const registration_version = services.database.write((sql) =>
-      apns_data.register_device(sql, { ...request.body, now: services.clock.nowUnix() }),
+      apns_data.register_device(sql, {
+        ...request.body,
+        client_device_id: client_device_id(request, 'ios'),
+        now: services.clock.nowUnix(),
+      }),
     );
     return { registered: true, registration_version };
   });

@@ -15,6 +15,8 @@ import { installMiddleware } from '../core/http/middleware.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { seed_home_machine_row } from '../environments/bootstrap.ts';
+import { register_device } from '../notifications/apns_data.ts';
+import { register_subscription } from '../notifications/data.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -74,8 +76,40 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   expect((await call(mac, 'DELETE', '/api/devices/desktop/oak-mac')).statusCode).toBe(400);
   expect((await call(mac, 'DELETE', '/api/devices/machine/agents-box')).statusCode).toBe(404);
 
+  // Each token names the app that registered it. Remove deletes only that app's tokens.
+  database.write((tx) => {
+    const token = (device_token: string, client_device_id: string | null) =>
+      register_device(tx, {
+        device_token,
+        bundle_id: 'app.example',
+        environment: 'production',
+        client_device_id,
+        now: 1,
+      });
+    token('fern-token', 'fern-phone');
+    token('willow-token', 'willow-phone');
+    token('fern-token', null); // A registration without the header keeps the link.
+    for (const name of ['birch', 'ash'])
+      register_subscription(tx, {
+        endpoint: `https://push.example/${name}`,
+        p256dh: 'p256dh-key',
+        auth: 'auth-key',
+        client_device_id: `${name}-tab`,
+        now: 1,
+      });
+  });
+  const tokens = () =>
+    database.read((sql) => ({
+      apns: sql.all('SELECT device_token FROM notification_apns_devices ORDER BY 1'),
+      web: sql.all('SELECT endpoint FROM notification_push_subscriptions ORDER BY 1'),
+    }));
+  expect((await call(mac, 'DELETE', '/api/devices/browser/birch-tab')).statusCode).toBe(200);
   expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).json()).toEqual({
     removed: true,
+  });
+  expect(tokens()).toEqual({
+    apns: [{ device_token: 'willow-token' }],
+    web: [{ endpoint: 'https://push.example/ash' }],
   });
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
@@ -85,7 +119,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
       .json()
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
-  ).toEqual(['birch-tab', 'oak-mac']);
+  ).toEqual(['oak-mac']);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>

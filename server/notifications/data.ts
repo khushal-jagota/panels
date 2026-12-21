@@ -103,16 +103,24 @@ export function read_web_push_identity(sql: ReadSql): WebPushIdentity {
 }
 export function register_subscription(
   sql: TransactionSql,
-  options: { endpoint: string; p256dh: string; auth: string; now: number },
+  options: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    /** The browser that subscribed, so Remove can delete its subscription. */
+    client_device_id?: string | null;
+    now: number;
+  },
 ): PushSubscription {
-  const { endpoint, p256dh, auth, now } = options;
+  const { endpoint, p256dh, auth, client_device_id, now } = options;
   const id = createHash('sha256').update(endpoint).digest('hex').slice(0, 24);
   sql.run(
     `INSERT INTO notification_push_subscriptions
-    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at)
-    VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(endpoint) DO UPDATE SET
-    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL`,
-    [id, endpoint, p256dh, auth, now, now],
+    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at,client_device_id)
+    VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(endpoint) DO UPDATE SET
+    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL,
+    client_device_id=COALESCE(excluded.client_device_id,client_device_id)`,
+    [id, endpoint, p256dh, auth, now, now, client_device_id ?? null],
   );
   return sql.get<PushSubscription>(
     'SELECT subscription_id,endpoint,p256dh,auth FROM notification_push_subscriptions WHERE endpoint=?',
