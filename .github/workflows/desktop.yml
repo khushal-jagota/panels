@@ -12,6 +12,9 @@ on:
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
+      replay_names:
+        type: boolean
+        default: false
       private_feed_url:
         description: Private generic feed for the signed proof builds (no release is published)
         required: true
@@ -86,7 +89,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.replay_names
     runs-on: macos-15
     # Apple's notary service can take long for a team's first submissions.
     timeout-minutes: 120
@@ -247,7 +250,6 @@ jobs:
 
   name-diagnosis:
     if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
-    needs: signed-mac-app
     strategy:
       fail-fast: false
       matrix:
@@ -283,9 +285,18 @@ jobs:
         with:
           pattern: panels-desktop-mac-proof-*
           path: ${{ runner.temp }}/names
+          github-token: ${{ github.token }}
+          run-id: 50728084227
       - run: |
           npm ci --prefix tests/e2e
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/names" "$RUNNER_TEMP/name-evidence" ${{ matrix.install }}
+      - if: always()
+        run: |
+          ls -la /Applications/*els.app /Applications/Personnel.app || true
+          ps -axo pid,command | grep -E '^ *[0-9]+ /Applications/(Panels|Personnel)' | cut -c1-150 || true
+          tail -100 "$HOME"/Library/Caches/com.khushaljagota.panels.desktop.ShipIt/*.log || true
+          ls "$HOME"/Library/Logs/DiagnosticReports || true
+          screencapture -x "$RUNNER_TEMP/name-evidence/end.png"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

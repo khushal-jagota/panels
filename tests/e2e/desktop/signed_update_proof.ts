@@ -254,7 +254,7 @@ try {
         if (label === 'baseline') await page.getByRole('button', { name: 'Update', exact: true }).click();
         else page = await openOffer(page);
         await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
-        await until(() => runningVersions.has(target.version), 'relaunch '+label, 150_000);
+        await until(() => runningVersions.has(target.version), 'relaunch '+label, 45_000);
         await delay(5500);
         if (existsSync('/Applications/Personnel.app')) bundle = '/Applications/Personnel.app';
         log('Installed '+bundle+' version '+installedVersion()+' PID '+processIds());

@@ -77,6 +77,8 @@ if label in ['updated','fresh','again']:
     apple('tell application "System Events" to key code 49 using command down')
     time.sleep(.8)
     apple('tell application "System Events" to keystroke "Personnel"')
+    time.sleep(3)
+    apple('tell application "System Events" to key code 125')
     shot('spotlight')
     apple('tell application "System Events" to key code 53')
     run('open','-a','Launchpad')
