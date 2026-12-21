@@ -20,7 +20,7 @@ function rows(content: HTMLElement): Row[] {
   return result;
 }
 
-export function watchFocusMotion(content: HTMLElement, following: () => boolean) {
+export function watchFocusMotion(content: HTMLElement, allowed: (before: Row[], after: Row[]) => boolean) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const style = getComputedStyle(content);
   const easing = style.getPropertyValue('--timing-ease').trim();
@@ -32,6 +32,9 @@ export function watchFocusMotion(content: HTMLElement, following: () => boolean)
   let width = content.clientWidth;
   const moves = new WeakMap<HTMLElement, Animation>();
 
+  const stop = () => {
+    for (const {node} of previous) moves.get(node)?.cancel();
+  };
   const observer = new ResizeObserver(() => {
     const before = previous;
     previous = rows(content);
@@ -39,7 +42,10 @@ export function watchFocusMotion(content: HTMLElement, following: () => boolean)
     edge = thread.getBoundingClientRect().bottom;
     const resized = width !== content.clientWidth;
     width = content.clientWidth;
-    if (resized || reduced.matches || !following()) return;
+    if (resized || reduced.matches || !allowed(before, previous)) {
+      stop();
+      return;
+    }
     const old = new Map(before.map(row => [row.node, row]));
     const working = before.find(row => row.working);
     // Prepending history and older background clocks are unrelated to the
@@ -58,15 +64,14 @@ export function watchFocusMotion(content: HTMLElement, following: () => boolean)
     if (reply && working?.node.isConnected) {
       working.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: duration, fill: 'backwards' });
     }
-    for (const [index, row] of previous.entries()) {
-      const { node, top, height } = row;
+    for (const row of previous) {
+      const { node, height } = row;
       const from = old.get(node);
-      const inserted = !from && index < lastKept;
-      let dy = from ? from.top - top : inserted ? 0 : travel;
+      // A shared translation keeps the spacing between all retained rows intact.
+      const dy = travel + oldEdge - edge;
       if (working && row === reply) {
         // Reveal the gray surface from the old bubble's bottom left. The text
         // fades independently at its final size and line breaks.
-        dy = working.top + working.height - top - height + offset(working.node);
         node.animate([
           { transform: `scale(${working.width / row.width}, ${working.height / height})` },
           { transform: 'none' }
@@ -75,16 +80,14 @@ export function watchFocusMotion(content: HTMLElement, following: () => boolean)
           child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: duration * .35, fill: 'backwards' });
         }
       } else if (!from) {
-        node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: inserted ? duration * .35 : 0, fill: 'backwards' });
+        node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, fill: 'backwards' });
       }
-      if (!inserted) dy += oldEdge - edge;
       if (Math.abs(dy) < .5) continue;
-      dy += offset(node);
       moves.get(node)?.cancel();
       moves.set(node, node.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration, easing }));
     }
   });
   observer.observe(content);
   observer.observe(thread);
-  return () => observer.disconnect();
+  return () => { observer.disconnect(); stop(); };
 }
