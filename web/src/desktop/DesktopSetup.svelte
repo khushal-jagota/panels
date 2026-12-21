@@ -2,9 +2,11 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { desktopBridge } from "./bridge";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
+  import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
+  import FindHomeStep, { canFindHome, type FindHomeAction } from "./FindHomeStep.svelte";
   import installation from "../../../ops/mac-home/installation.md?raw";
 
-  type Step = "where" | "have" | "install" | "connect";
+  type Step = "where" | "tailscale" | "join-tailscale" | "find" | "have" | "install" | "connect";
   let step = $state<Step>("where");
   let reverse = $state(false);
   let place = $state<"local" | "remote" | null>(null);
@@ -22,11 +24,15 @@
   let guideHost = $state<HTMLDivElement>();
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let guideObserver: MutationObserver | undefined;
+  let findAction = $state<FindHomeAction>(null);
+  // The address form opened from the find step, so Back returns there.
+  let addressFromFind = $state(false);
+  const findOffered = canFindHome();
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
     `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
-  const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
+  const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "tailscale" || step === "join-tailscale" || step === "find" ? false : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
 
   onMount(async () => {
     [stored, local] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress()]);
@@ -45,23 +51,49 @@
     await tick();
     body?.scrollTo({ top: 0 });
     if (value === "connect") { input?.focus(); input?.select(); }
-    else (body?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]') ?? body?.querySelector<HTMLButtonElement>('[role="radio"], .disclose'))?.focus({ preventScroll: true });
+    else (body?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? body?.querySelector<HTMLElement>('[role="radio"], a.button, .disclose'))?.focus({ preventScroll: true });
   }
   function forward(): void {
     if (!canContinue) return;
-    if (step === "where") void show("have");
+    if (step === "where") void leaveWhere();
     else if (step === "have") void show(have === "yes" ? "connect" : "install");
     else if (step === "install") void show("connect");
     else void connect();
   }
-  function back(): void {
+  // A server on another machine is reached over Tailscale, so that path asks for it first.
+  async function leaveWhere(): Promise<void> {
+    if (place === "local") return show("have");
+    busy = true;
+    const needed = await tailscaleStepNeeded();
+    busy = false;
+    if (step === "where") await show(needed ? "tailscale" : "have");
+  }
+  // A person who already uses Regular Staff joins it through Tailscale, with no address.
+  async function joinExisting(): Promise<void> {
     if (busy) return;
-    void show(step === "have" ? "where" : step === "install" ? "have" : have === "no" ? "install" : "have", true);
+    busy = true;
+    const needed = await tailscaleStepNeeded();
+    busy = false;
+    if (step === "where") await show(needed ? "join-tailscale" : "find");
+  }
+  function enterAddress(): void {
+    place = "remote";
+    have = "yes";
+    addressFromFind = true;
+    void show("connect");
+  }
+  function back(): void {
+    if (busy || findAction?.busy) return;
+    if (step === "connect" && addressFromFind) { addressFromFind = false; void show("find", true); return; }
+    void show(step === "tailscale" || step === "join-tailscale" || step === "find" || step === "have" ? "where" : step === "install" ? "have" : have === "no" ? "install" : "have", true);
   }
   function keyboard(event: KeyboardEvent): void {
-    if (busy) return;
+    if (busy || findAction?.busy) return;
+    if (step === "find" && event.key === "Enter" && findAction && !(event.target as HTMLElement).closest("a, .inline-link, .assist-bar")) {
+      event.preventDefault(); findAction.run(); return;
+    }
     if (event.key === "Escape" && stored !== null) { event.preventDefault(); void desktopBridge().returnToServer(); }
-    if (event.key === "Enter" && !(event.target as HTMLElement).closest('form, .copy, .disclose, .inline-link, .assist-bar')) {
+    if (event.key === "Enter" && !(event.target as HTMLElement).closest('form, a, .copy, .disclose, .inline-link, .assist-bar')) {
       event.preventDefault(); forward();
     }
   }
@@ -148,6 +180,19 @@
                 </button>
               {/each}
             </div>
+            {#if findOffered}
+              <button type="button" class="join" disabled={busy} onclick={joinExisting}>
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.7.7M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.7-.7" /></svg>
+                <span>I already use Regular Staff on another computer</span>
+                <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 4l4 4-4 4" /></svg>
+              </button>
+            {/if}
+          {:else if step === "tailscale"}
+            <TailscaleStep purpose="server" onready={() => void show("have")} />
+          {:else if step === "join-tailscale"}
+            <TailscaleStep purpose="join" onready={() => void show("find")} />
+          {:else if step === "find"}
+            <FindHomeStep bind:action={findAction} onseparate={() => void show("where", true)} onaddress={enterAddress} />
           {:else if step === "have"}
             <h1 id="setup-title">Is Regular Staff already on {place === "local" ? "this Mac" : "that machine"}?</h1>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
@@ -186,10 +231,12 @@
     </div>
   </div>
   <footer class="assist-bar">
-    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
+    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
     <span class="spacer"></span>
-    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy} onclick={back}>Back</button>{/if}
-    <button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>
+    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy || findAction?.busy} onclick={back}>Back</button>{/if}
+    {#if step === "find"}
+      {#if findAction}<button type="button" class="button button--primary button--main" disabled={findAction.busy} onclick={findAction.run}>{#if findAction.busy}<i class="spinner" aria-hidden="true"></i>{/if}{findAction.busy ? "Connecting…" : findAction.label}</button>{/if}
+    {:else if step !== "tailscale" && step !== "join-tailscale"}<button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>{/if}
   </footer>
 </main>
 
@@ -236,6 +283,10 @@
   .inline-link { font: inherit; color: var(--accent-text); background: none; border: 0; padding: 0; cursor: pointer; }
   .inline-link:hover { text-decoration: underline; }
   .lead code { font-family: var(--font-mono); font-size: .92em; color: var(--tone-primary); }
+  .join { display: flex; align-items: center; gap: var(--space-3); width: 100%; margin-top: var(--space-3); padding: var(--space-4) var(--space-5); border: 0; border-radius: var(--radius-lg); background: none; box-shadow: inset 0 0 0 var(--border-hairline) var(--surface-2); color: var(--tone-primary); font: inherit; font-size: var(--type-row); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
+  .join:hover { background: var(--surface-hover); }
+  .join span { flex: 1; }
+  .join svg { width: 16px; height: 16px; flex: none; color: var(--tone-tertiary); }
   .disclose { margin-left: calc(-1 * var(--button-pad-x)); margin-top: var(--space-3); }
   .disclose svg { transition: transform var(--motion-base) var(--motion-ease); }
   .disclose[aria-expanded="true"] svg { transform: rotate(90deg); }

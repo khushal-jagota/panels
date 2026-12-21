@@ -35,7 +35,7 @@ import {
 import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
-import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
+import { checkServer, checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -47,6 +47,8 @@ import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
 import type { DesktopUpdateView, ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
+import { readTailscaleStatus, tailscaleIsOn, TAILSCALE_APP } from './tailscale';
+import { findTailscaleHomes } from './tailscale_homes';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
@@ -514,6 +516,18 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('returnToServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
     if (serverAddress()) void event.sender.loadURL(lastScreenUrl());
+  });
+  ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can check Tailscale.');
+    return tailscaleIsOn();
+  });
+  ipcMain.handle(bridgeChannel('findTailscaleHomes'), async (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can look for a home on Tailscale.');
+    return findTailscaleHomes(await readTailscaleStatus(), async (address) => (await checkServer(address)).ok);
+  });
+  ipcMain.handle(bridgeChannel('openTailscaleApp'), async (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can open Tailscale.');
+    await shell.openPath(TAILSCALE_APP);
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');

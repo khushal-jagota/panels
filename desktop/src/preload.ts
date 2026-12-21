@@ -10,9 +10,9 @@ const RESUME_CHANNEL = 'panels:resume';
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
 function call<Method extends Exclude<keyof PanelsBridge, 'onResume'>>(
   method: Method,
-  ...args: Parameters<PanelsBridge[Method]>
-): ReturnType<PanelsBridge[Method]> {
-  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<PanelsBridge[Method]>;
+  ...args: Parameters<NonNullable<PanelsBridge[Method]>>
+): ReturnType<NonNullable<PanelsBridge[Method]>> {
+  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<PanelsBridge[Method]>>;
 }
 
 const bridge: PanelsBridge = {
@@ -31,6 +31,9 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(RESUME_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
+  tailscaleIsOn: () => call('tailscaleIsOn'),
+  findTailscaleHomes: () => call('findTailscaleHomes'),
+  openTailscaleApp: () => call('openTailscaleApp'),
   useServerAddress: (address) => call('useServerAddress', address),
 };
 
