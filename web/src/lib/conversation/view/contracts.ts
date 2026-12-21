@@ -356,7 +356,15 @@ export interface ViewOrder {
   slot: number;
 }
 
+/** File kind by conversation file path, before the first layout. Null keeps a text link. */
+export type LinkedMedia = Record<string, {
+  kind: "image" | "video";
+  width?: number;
+  height?: number;
+} | null>;
+
 export interface ConversationViewRow {
+  linked_media?: LinkedMedia;
   kind: "row";
   key: string;
   row_kind: ViewRowKind;

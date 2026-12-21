@@ -1,3 +1,5 @@
+import { mediaSizeOf, type MediaSize } from "./mediaFrame";
+import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
@@ -81,7 +83,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -91,7 +93,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -334,7 +336,7 @@ export function createManagedMarkdownSurface(
       const label = isImage
         ? renderedTarget.getAttribute("alt") || href
         : renderedTarget.textContent || href;
-      const resolvedHref = isImage ? href : resolveMarkdownHref(href, baseHref);
+      const resolvedHref = resolveMarkdownHref(href, baseHref);
       if (!isImage && resolvedHref !== href) renderedTarget.setAttribute("href", resolvedHref);
       const target = targetFromHref(resolvedHref, label);
       // Inside an artifact, an unknown format opens the viewer's download view. The
@@ -344,18 +346,24 @@ export function createManagedMarkdownSurface(
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Links are claimed when they name a managed ticket, Manager or Chief file. Other
-      // links stay the anchor Markdown rendered. Images are claimed wherever the preview
-      // renders one, except inside a link that was left standing.
+      // The row brings the type with it. Reserve the frame before any bytes arrive.
+      let mediaSize: MediaSize | null = null;
+      if (target.kind === "conversation-file" && presentsCodeBlocks(host)) {
+        const path = new URL(target.href, window.location.href).pathname;
+        const media = options.linkedMedia?.()?.[path];
+        target.mediaKind = media?.kind ?? null;
+        if (media) mediaSize = mediaSizeOf(media);
+      }
+      // Keep images inside a link with their original anchor.
       const claimed = isImage
-        ? !withinLink(renderedTarget, root) && resolvePreview(target).kind === "image"
-        : isManagedFile(target);
+        ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
+        : target.kind !== "external-link";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
           const stop = observeVisibleContent(image, visible => {
-            if (visible) image.src = href;
+            if (visible) image.src = resolvedHref;
             else image.removeAttribute("src");
           });
           imageObservers.set(image, () => { stop(); image.removeAttribute("src"); });
@@ -382,9 +390,9 @@ export function createManagedMarkdownSurface(
         component: mount(FilePreview, {
           target: slot,
           // A bare URL's text is the URL itself, so only written words are kept.
-          props: { target, depth, visited: [...visited],
+          props: { target, depth, visited: [...visited], mediaSize,
             chatMedia: mode === "read-only" && presentsCodeBlocks(host),
-            linkText: !isImage && label !== href ? label : undefined }
+            linkText: label !== href ? label : undefined }
         }),
         unmounted: false
       };
