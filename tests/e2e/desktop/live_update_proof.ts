@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
-import { connect as connectSocket } from 'node:net';
+import { connect as connectSocket, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -157,8 +157,66 @@ const peer = createServer((request, response) => {
       });
       break;
     }
-    default: response.writeHead(404).end('{}');
+    default:
+      log(`stand-in has no ${request.method} ${path} for ${clientVersion(request) ?? 'unknown'}`);
+      response.writeHead(404).end('{}');
   }
+});
+
+// The live socket. Each app that the test does not drive connects here, as it would to its home.
+const liveReady = new Map<string, number>();
+peer.on('upgrade', (request: IncomingMessage, socket: Socket) => {
+  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  const key = request.headers['sec-websocket-key'];
+  if (path !== '/api/live' || typeof key !== 'string') {
+    log(`stand-in refused socket ${path}`);
+    socket.destroy();
+    return;
+  }
+  const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  let seq = 0;
+  let version = 'unknown';
+  const frame = (opcode: number, data: Buffer) => {
+    const head = data.length < 126 ? Buffer.from([0x80 | opcode, data.length])
+      : Buffer.from([0x80 | opcode, 126, data.length >> 8, data.length & 0xff]);
+    if (data.length > 0xffff) throw new Error('The stand-in sends only small frames.');
+    if (!socket.destroyed) socket.write(Buffer.concat([head, data]));
+  };
+  const send = (kind: string, data: unknown) => frame(1, Buffer.from(JSON.stringify({ kind, sub: null, seq: ++seq, data })));
+  const beat = setInterval(() => send('heartbeat', new Date().toISOString()), 15_000);
+  socket.on('close', () => { clearInterval(beat); log(`live socket closed for ${version}`); });
+  socket.on('error', () => socket.destroy());
+  let buffer = Buffer.alloc(0);
+  socket.on('data', chunk => {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      if (buffer.length < 2) return;
+      const opcode = buffer[0]! & 0x0f;
+      let length = buffer[1]! & 0x7f;
+      let offset = 2;
+      if (length === 126) { if (buffer.length < 4) return; length = buffer.readUInt16BE(2); offset = 4; }
+      else if (length === 127) { if (buffer.length < 10) return; length = Number(buffer.readBigUInt64BE(2)); offset = 10; }
+      const masked = (buffer[1]! & 0x80) !== 0;
+      const mask = masked ? buffer.subarray(offset, offset + 4) : null;
+      offset += masked ? 4 : 0;
+      if (buffer.length < offset + length) return;
+      const payload = Buffer.from(buffer.subarray(offset, offset + length));
+      if (mask) for (let index = 0; index < payload.length; index++) payload[index]! ^= mask[index % 4]!;
+      buffer = buffer.subarray(offset + length);
+      if (opcode === 8) { frame(8, Buffer.alloc(0)); socket.end(); return; }
+      if (opcode === 9) { frame(10, payload); continue; }
+      if (opcode !== 1) continue;
+      let message: { op?: string; client?: { version?: string } };
+      try { message = JSON.parse(payload.toString('utf8')); } catch { continue; }
+      if (message.op === 'hello') {
+        version = message.client?.version ?? 'unknown';
+        liveReady.set(version, Date.now());
+        log(`live socket ready for ${version}`);
+        send('ready', { heartbeat_ms: 60_000 });
+      } else log(`live socket ${message.op ?? 'frame'} from ${version}`);
+    }
+  });
 });
 
 // ---- The GitHub stand-in that the live release reads. ----
@@ -387,7 +445,11 @@ try {
   screens('5-b-first-paint', 10);
   await until(() => existsSync(newBundle) && !existsSync(oldBundle) && processIds().some(item => item.command.startsWith(newBundle)),
     'B running from Personnel.app', 120_000);
-  await delay(8_000);
+  await until(() => liveReady.has(B.version), 'B opening its live connection', 60_000);
+  await delay(12_000);
+  screens('5c-b-connected', 2);
+  check('update 1: B reconnected to the server after its restart', liveReady.has(B.version),
+    output().match(/live socket ready for [^\n]+/g) ?? []);
   check('update 1: the live release downloaded B from the stand-in and staged it',
     output().includes(`fed GitHub stand-in ZIP ${B.version}`) && output().includes(`native install requested for ${B.version}`),
     output().match(/(native install requested|macOS staged) [^\n]+/g) ?? []);
@@ -460,6 +522,11 @@ try {
   log('machine completed build 2');
   await until(() => !readdirSync(resources).some(name => name.startsWith('confirmed-update-')), 'C finishing the confirmation', 90_000);
   screens('10-c-finished', 3);
+  await until(() => liveReady.has(C.version), 'C opening its live connection', 60_000);
+  await delay(15_000);
+  screens('10c-c-connected', 2);
+  check('update 2: C reconnected to the server after its restart', liveReady.has(C.version),
+    output().match(/live socket ready for [^\n]+/g) ?? []);
   check('update 2: C finished the update after the machine reached its build', true, 'confirmation cleared after the machine reported current');
   const afterC = macState('11-candidate-c', 'probe');
   const bundlesC = afterC.installed as Array<{ path: string; version: string }>;
