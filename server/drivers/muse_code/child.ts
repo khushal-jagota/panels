@@ -332,7 +332,7 @@ export class MuseChild implements BackendChild {
             ending: 'failed',
             child_disposition: 'broken',
             error_summary:
-              'Muse requires an interactive decision. Panels cannot answer approval or input requests.',
+              'Muse requires an interactive decision. Personnel cannot answer approval or input requests.',
           }),
         ),
       );

@@ -187,7 +187,7 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   try {
     await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
     await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
-    await expect(card).toContainText("Can't reach Panels");
+    await expect(card).toContainText("Can't reach Personnel");
     await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
     await captureSuccess(page, 'live-socket-unreachable.png');
   } finally {

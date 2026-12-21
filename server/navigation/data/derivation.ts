@@ -284,7 +284,7 @@ export function derive(
       value = {
         label:
           sql.get<{ label: string }>('SELECT label FROM chief_settings WHERE employee_id=?', [key])
-            ?.label ?? 'Chief of Staff',
+            ?.label ?? 'The Boss',
       };
     }
     dep('agents', key);

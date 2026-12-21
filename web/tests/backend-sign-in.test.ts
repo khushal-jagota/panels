@@ -147,7 +147,7 @@ describe("signInOutcome", () => {
 
   it("falls back to plain words, naming the backend, when an unconfirmed sign-in carries no detail", () => {
     expect(signInOutcome(signIn({ state: "unconfirmed" }), "Scripted Agent")).toBe(
-      "Scripted Agent reported a sign-in and Panels could not confirm a usable credential."
+      "Scripted Agent reported a sign-in and Personnel could not confirm a usable credential."
     );
   });
 

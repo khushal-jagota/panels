@@ -555,6 +555,6 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(page.locator('[data-conversation-input]')).toHaveCount(1);
 
   // The owner link leaves the Ticket for the Chief's page.
-  await facts.getByRole('link', { name: 'Chief of Staff', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Chief of Staff', level: 1, exact: true })).toBeVisible();
+  await facts.getByRole('link', { name: 'The Boss', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'The Boss', level: 1, exact: true })).toBeVisible();
 });

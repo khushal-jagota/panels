@@ -304,7 +304,7 @@ export class AntigravitySignIn implements DriverSignInController {
       try {
         await session.login.hand(return_url);
       } catch {
-        return this.settle(session, 'ended', 'Panels could not hand the address to agy.');
+        return this.settle(session, 'ended', 'Personnel could not hand the address to agy.');
       }
       const exit = await observe_promise(
         session.login.exit_code,
@@ -329,7 +329,7 @@ export class AntigravitySignIn implements DriverSignInController {
         return this.settle(
           session,
           'unconfirmed',
-          'agy reported a sign-in, but Panels could not open a session to confirm it.',
+          'agy reported a sign-in, but Personnel could not open a session to confirm it.',
         );
       }
       return signed_in
@@ -348,7 +348,7 @@ export class AntigravitySignIn implements DriverSignInController {
       try {
         await this.log_out();
       } catch (error) {
-        throw new SignInUnavailable(`Panels could not sign agy out: ${reason(error)}`);
+        throw new SignInUnavailable(`Personnel could not sign agy out: ${reason(error)}`);
       }
       // A confirmed sign-in no longer describes the CLI login.
       this.session = null;
@@ -361,7 +361,11 @@ export class AntigravitySignIn implements DriverSignInController {
       this.shutting_down.abort(new Error('Antigravity sign-in is shut down'));
     await this.with_lock(async () => {
       if (this.session?.state === 'awaiting_return_url')
-        await this.settle(this.session, 'ended', 'Panels stopped this sign-in when it shut down.');
+        await this.settle(
+          this.session,
+          'ended',
+          'Personnel stopped this sign-in when it shut down.',
+        );
     });
   }
 
@@ -393,7 +397,7 @@ export class AntigravitySignIn implements DriverSignInController {
       });
       login = await start_agy_login(launch, this.dependencies.child_processes);
     } catch (error) {
-      throw new SignInUnavailable(`Panels could not start agy to sign in: ${reason(error)}`);
+      throw new SignInUnavailable(`Personnel could not start agy to sign in: ${reason(error)}`);
     }
     const offered = await observe_promise(
       login.link,
@@ -422,7 +426,7 @@ export class AntigravitySignIn implements DriverSignInController {
     };
     this.session = session;
     session.reaper = setTimeout(
-      () => this.end_if_waiting(session, 'Panels stopped waiting after its own time limit.'),
+      () => this.end_if_waiting(session, 'Personnel stopped waiting after its own time limit.'),
       this.bounds.session_seconds * 1000,
     );
     // An agy that stops by itself ends the sign-in. One stopped by Panels finds it settled.
@@ -486,7 +490,7 @@ export class AntigravitySignIn implements DriverSignInController {
         { signal },
       );
       if (!initialized.agentCapabilities?.auth?.logout)
-        throw new Error('This agy cannot sign out through Panels.');
+        throw new Error('This agy cannot sign out through Personnel.');
       await client.request('logout', {}, { signal });
     } finally {
       client?.close();

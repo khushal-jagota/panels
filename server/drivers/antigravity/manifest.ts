@@ -26,6 +26,6 @@ export const antigravity_manifest: DriverManifest = {
     registry_package_name: null,
     native_path_marker: null,
     native_update_command: null,
-    manual_only_detail: 'Panels does not update `agy`; update this installation manually.',
+    manual_only_detail: 'Personnel does not update `agy`; update this installation manually.',
   },
 };

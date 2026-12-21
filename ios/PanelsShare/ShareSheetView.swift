@@ -21,7 +21,7 @@ struct ShareSheetView: View {
                 if model.client == nil { notSetUp } else { sheet }
             }
             .background(Palette.surface.ignoresSafeArea())
-            .navigationTitle("Panels")
+            .navigationTitle("Personnel")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { closeButton } }
         }
@@ -39,7 +39,7 @@ struct ShareSheetView: View {
     private var notSetUp: some View {
         VStack(spacing: 0) {
             Image(systemName: "iphone").font(.system(size: 40)).foregroundStyle(Palette.tertiary)
-            Text("Open Panels first").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.strong)
+            Text("Open Personnel first").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.strong)
                 .padding(.top, 12).padding(.bottom, 6)
             Text("Connect the app to your home once, then share again.").font(.system(size: 15))
                 .foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
@@ -188,7 +188,7 @@ struct ShareSheetView: View {
 
     private var destinations: some View {
         VStack(spacing: 0) {
-            destination("Chief", .chief)
+            destination("The Boss", .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
                 destination(manager.title, .manager(manager))

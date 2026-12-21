@@ -165,7 +165,7 @@
               {#if canMoveServerTo(machine, move)}<Button variant="ghost" onclick={() => void moveDialog?.openDialog(machine)} data-server-move={machine.machine_id}>Move the server here</Button>{/if}
               {#if workMoves.data?.move_everything_machine_id === machine.machine_id}
                 <WorkMoveDialog targetMachineId={machine.machine_id} everything triggerLabel="Move everything" />
-                <WorkMoveDialog owner={{kind:"chief"}} targetMachineId={machine.machine_id} triggerLabel="Move Chief here" />
+                <WorkMoveDialog owner={{kind:"chief"}} targetMachineId={machine.machine_id} triggerLabel="Move the Boss here" />
               {/if}
               <Button variant="ghost" onclick={() => edit(machine)} aria-label={`Edit ${machine.name}`}>Edit</Button>
             {/if}
@@ -226,7 +226,7 @@
     {:else}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label={`Join ${newName.trim()}`} tabindex="-1" bind:this={sheet}
         onkeydown={sheetKeydown} data-join-grant>
-        <h3>Join {newName.trim()} to Panels</h3>
+        <h3>Join {newName.trim()} to Personnel</h3>
         <p>Check that this is your home’s address before you share anything: <strong>{grant.home_url}</strong></p>
         <div class="machine-step">
           <p>1. Sign in to Tailscale on {newName.trim()}, then run this command to download the official machine code:</p>

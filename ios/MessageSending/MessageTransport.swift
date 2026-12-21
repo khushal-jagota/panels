@@ -162,7 +162,7 @@ private struct VideoUploadReservation: Encodable {
 /// A server-scoped latch survives relaunch. A new build automatically gets a fresh key.
 /// UserDefaults is thread-safe, so API adapters can use this outside the main actor.
 enum NativeBuildGate {
-    static let message = "Update Panels from TestFlight"
+    static let message = "Update Personnel from TestFlight"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     private static func key(_ url: URL) -> String {
         "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
@@ -173,7 +173,7 @@ enum NativeBuildGate {
 
 /// One compatibility decision per selected home. The app and its socket share it.
 @MainActor @Observable final class HomeCompatibility {
-    nonisolated static let message = "Update your Panels home"
+    nonisolated static let message = "Update your Personnel home"
     private nonisolated static let legacyLevel = 1
     // Every home supports the original level. Raise this only when the app needs a newer contract.
     private nonisolated static let minimumHomeLevel = 1

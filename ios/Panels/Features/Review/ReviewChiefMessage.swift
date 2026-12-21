@@ -8,7 +8,7 @@ struct ReviewChiefMessage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             ConversationComposer(model: message.composer, owner: .chief, reviewReply: true,
-                placeholder: "Message Chief…", sendReply: {
+                placeholder: "Message the Boss…", sendReply: {
                     let shown = message.error
                     Task { if await message.send() { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: message.error) } }
                 },

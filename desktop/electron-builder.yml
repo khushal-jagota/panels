@@ -14,8 +14,15 @@ mac:
   extraResources:
     - from: resources/Assets.car
       to: Assets.car
+    - from: resources/en.lproj
+      to: en.lproj
+  # The visible name is Personnel. productName stays Panels: installed updaters look for
+  # Panels.app in each update, and the settings folder keeps its name.
   extendInfo:
     CFBundleIconName: Panels
+    CFBundleName: Personnel
+    CFBundleDisplayName: Personnel
+    LSHasLocalizedDisplayName: true
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity

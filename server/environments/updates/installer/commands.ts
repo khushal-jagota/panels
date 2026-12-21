@@ -30,7 +30,7 @@ import type {
 
 /** The update card shows this when the update snapshot finds a damaged database. */
 export const SNAPSHOT_INTEGRITY_FAILURE_REASON =
-  'The database failed its integrity check during the update snapshot, so the update stopped before any change. Panels raised a Backup failed alert';
+  'The database failed its integrity check during the update snapshot, so the update stopped before any change. Personnel raised a Backup failed alert';
 export class InstallFailed extends Error {
   constructor(message: string) {
     super(message);

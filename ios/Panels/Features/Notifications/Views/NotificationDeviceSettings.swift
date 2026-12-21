@@ -14,7 +14,7 @@ struct NotificationDeviceSettings: View {
                     .disabled(notifications.requestingPermission)
                     .accessibilityIdentifier("allow-notifications")
             case .denied:
-                Text("Notifications are off for Panels.").textSelection(.enabled)
+                Text("Notifications are off for Personnel.").textSelection(.enabled)
                 Button("Open iOS Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             case .authorized, .provisional, .ephemeral:
                 Text(notifications.authorization == .provisional ? "Quiet notifications allowed" : "Notifications allowed").textSelection(.enabled)

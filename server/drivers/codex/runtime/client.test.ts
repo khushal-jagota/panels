@@ -234,7 +234,7 @@ test('an initialize reply below the floor refuses the running Codex child', asyn
       '{"id":1,"result":{"userAgent":"panels/0.100.0 (Debian 13.0.0; x86_64) unknown"}}\n',
     );
     await expect(old).rejects.toThrow(
-      'Codex 0.100.0 at /synthetic/codex is too old. Update Codex to at least 0.148.0. Panels requires thread-aware app/read.',
+      'Codex 0.100.0 at /synthetic/codex is too old. Update Codex to at least 0.148.0. Personnel requires thread-aware app/read.',
     );
     const current = client.request('initialize', {});
     await new Promise<void>((resolve) => setImmediate(resolve));

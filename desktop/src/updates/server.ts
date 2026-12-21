@@ -25,10 +25,10 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
       // A connection can close after the headers but before the receipt arrives.
       if (response.ok) return await response.json();
     } catch (cause) {
-      throw new UpdateConnectionError('Panels cannot reach its server.', { cause });
+      throw new UpdateConnectionError('Personnel cannot reach its server.', { cause });
     }
     if (response.status === 502 || response.status === 503 || response.status === 504)
-      throw new UpdateConnectionError('Panels cannot reach its server.');
+      throw new UpdateConnectionError('Personnel cannot reach its server.');
     const refusal = await response.json().catch(() => null);
     throw new Error(refusal?.detail ?? refusal?.error?.message ?? `The server refused the update (${response.status}).`);
   }

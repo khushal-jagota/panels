@@ -202,7 +202,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       options.signal?.throwIfAborted();
       const before = await this.snapshot(backend_key, { refresh: true, ...options });
       const advisory = before.update_advisory;
-      const unavailable = 'There is no update Panels can run for this backend.';
+      const unavailable = 'There is no update Personnel can run for this backend.';
       if (!before.installed)
         return { outcome: 'failed', detail: before.diagnoses[0] ?? unavailable, output_tail: '' };
       if (advisory === null) return { outcome: 'failed', detail: unavailable, output_tail: '' };

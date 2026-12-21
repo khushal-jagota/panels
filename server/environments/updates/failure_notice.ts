@@ -13,8 +13,8 @@ import type { UpdateAttempt } from './contracts.ts';
 
 export function update_failure_intent(attempt: UpdateAttempt): NotificationIntent {
   return {
-    title: 'Panels: update failed',
-    body: attempt.detail ?? 'The update failed. Panels recorded no reason.',
+    title: 'Personnel: update failed',
+    body: attempt.detail ?? 'The update failed. Personnel recorded no reason.',
     route: NOTIFICATION_DESTINATIONS.exact.home,
     tag: 'panels-update-failed',
     reply: null,

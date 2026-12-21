@@ -30,7 +30,7 @@ extension SyncMainTests {
         let anotherIdentity = try XCTUnwrap(JSONSerialization.jsonObject(with: anotherData) as? [String: Any])
         XCTAssertEqual(identity["device_id"] as? String, anotherIdentity["device_id"] as? String)
         let response = HTTPURLResponse(url: server.appendingPathComponent("api/review"), statusCode: 426, httpVersion: nil, headerFields: nil)!
-        XCTAssertThrowsError(try APIClient.validate(response, data: Data(#"{"error":{"code":"ios_update_required","message":"Update Panels from TestFlight"}}"#.utf8))) {
+        XCTAssertThrowsError(try APIClient.validate(response, data: Data(#"{"error":{"code":"ios_update_required","message":"Update Personnel from TestFlight"}}"#.utf8))) {
             XCTAssertTrue(($0 as? APIError)?.isUpdateRequired == true)
         }
         let recreated = APIClient(baseURL: server)

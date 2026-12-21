@@ -18,7 +18,7 @@ struct ChiefView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "Chief of Staff", owner: .chief)
+                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "The Boss", owner: .chief)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "")
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
@@ -37,7 +37,7 @@ struct ChiefView: View {
         .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
         .panelsRefreshable { await load() }
-        .screenLoadState("Chief of Staff", hasContent: settled, error: error) { await load() }
+        .screenLoadState("The Boss", hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("chief-screen")
     }
 

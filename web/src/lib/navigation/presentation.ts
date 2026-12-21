@@ -104,7 +104,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const projectId=raw.manager_id===null ? raw.project_id : parent!.value.project_id;
     if(projectId!==null && !rawProjectsById.has(projectId)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
-      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'Chief of Staff',
+      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'The Boss',
       managerOwner:parent ? {kind:'manager',id:parent.id} : {kind:'chief'},
       conversation_id:raw.conversation_id,conversation_signal:signal(raw.conversation_id===null ? undefined : view.conversations.get(raw.conversation_id)),
       worker_setup:ticket.worker_setup ?? null});

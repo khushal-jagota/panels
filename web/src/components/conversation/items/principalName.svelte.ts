@@ -34,7 +34,7 @@ export function principalName(
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId ?? ""), enabled: managerId !== null, retry: false }));
   const current = $derived.by(() => {
     const who = principal();
-    if (who?.kind === "chief") return "Chief";
+    if (who?.kind === "chief") return "the Boss";
     const title = who?.kind === "ticket" ? ticket.data?.title : who?.kind === "manager" ? manager.data?.title : undefined;
     if (title?.trim()) return title.trim();
     const fromLabel = nameFromSenderLabel(senderLabel());
