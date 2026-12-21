@@ -32,7 +32,7 @@ test('a sign-in state only the catalog read reports gets the shared card wording
       )
     ).diagnoses;
   const unreadable_version =
-    '`scripted --version` did not report a version, so Personnel cannot tell which one is installed.';
+    '`scripted --version` did not report a version, so Regular Staff cannot tell which one is installed.';
   expect(await diagnoses(identity('unauthenticated'))).toEqual([
     unreadable_version,
     '`scripted` is not signed in.',
@@ -40,7 +40,7 @@ test('a sign-in state only the catalog read reports gets the shared card wording
   ]);
   expect(await diagnoses(identity('unknown'))).toEqual([
     unreadable_version,
-    'Personnel could not read who `scripted` is signed in as.',
+    'Regular Staff could not read who `scripted` is signed in as.',
     'The scripted catalog lists no models.',
   ]);
   expect(await diagnoses(identity('authenticated'))).toEqual([

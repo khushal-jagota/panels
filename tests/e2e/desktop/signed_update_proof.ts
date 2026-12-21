@@ -304,7 +304,7 @@ try {
     // The sidebar card offers a server update. With no server offer, the shell's own page for an
     // older server offers the Mac update.
     if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
-    const update = page.getByRole('button', { name: combined ? 'Update Personnel' : 'Update', exact: true });
+    const update = page.getByRole('button', { name: combined ? 'Update Regular Staff' : 'Update', exact: true });
     await update.waitFor({ timeout: 30_000 }).catch(async error => {
       await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
       log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
@@ -327,7 +327,7 @@ try {
       log('Slow checks, Cancel, Escape and failed draft protection kept the workspace and draft.');
     }
     page = await openOffer(workspace);
-    const dialog = page.getByRole('dialog', { name: 'Update Personnel?' });
+    const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
     // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');

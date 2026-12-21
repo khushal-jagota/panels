@@ -303,7 +303,7 @@ export class LettaChild implements BackendChild {
           request_id: msg.request_id,
           response: {
             behavior: 'deny',
-            message: 'Personnel declines interactive Letta Code tools.',
+            message: 'Regular Staff declines interactive Letta Code tools.',
           },
         },
       });

@@ -49,7 +49,7 @@ struct UpdatesView: View {
                 }
             } else {
                 Section {
-                    summary(store.updateFailure == nil ? "Connecting to Personnel" : "Update status unavailable", lead: "")
+                    summary(store.updateFailure == nil ? "Connecting to Regular Staff" : "Update status unavailable", lead: "")
                     Button("Try now") { Task { await store.updateResource.refresh() } }
                 }.listRowBackground(PanelsTheme.raised)
             }

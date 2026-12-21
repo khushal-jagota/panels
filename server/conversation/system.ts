@@ -281,7 +281,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     if (this.options.store.database_unusable_error !== null)
       return new PlannerError(
         'conversation_save_failed',
-        'The database is unusable, so Personnel refuses new work until a restart.',
+        'The database is unusable, so Regular Staff refuses new work until a restart.',
       );
     if ((this.conversations.get(conversation_id)?.save_failure ?? null) !== null)
       return new PlannerError(

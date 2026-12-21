@@ -83,7 +83,7 @@ extension APIClient {
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
             if let error = error as? APIError { return .refused(error.message) }
             if reason == .changed {
-                return .refused("Personnel could not check the changed Ticket. No second delete request was sent.")
+                return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
             }
             return .refused("Check your connection and try again. No delete request was sent.")
         }

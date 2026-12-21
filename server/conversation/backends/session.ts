@@ -9,7 +9,8 @@ export async function check_session_continuity(check: () => Promise<void>): Prom
   } catch (cause) {
     const reason = cause instanceof Error ? normalized_failure_summary(cause.message) : null;
     throw new SessionContinuityFailed(
-      'Personnel could not verify the original conversation. ' + (reason ?? 'No message was sent.'),
+      'Regular Staff could not verify the original conversation. ' +
+        (reason ?? 'No message was sent.'),
       { cause },
     );
   }

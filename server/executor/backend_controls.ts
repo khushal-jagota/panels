@@ -72,7 +72,7 @@ export async function run_backend_request(
     }
     const service = source?.sign_in;
     if (service === undefined)
-      throw new SignInUnavailable('This backend cannot sign in from Personnel.');
+      throw new SignInUnavailable('This backend cannot sign in from Regular Staff.');
     switch (request.operation) {
       case 'sign_in_read': {
         const session = service.read();
@@ -95,7 +95,7 @@ export async function run_backend_request(
         );
       case 'sign_out':
         if (service.sign_out === undefined)
-          throw new SignInUnavailable('This backend cannot sign out from Personnel.');
+          throw new SignInUnavailable('This backend cannot sign out from Regular Staff.');
         await service.sign_out();
         return { sign_in: null };
     }

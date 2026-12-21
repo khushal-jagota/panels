@@ -123,7 +123,7 @@ export class WriteAdmission {
     return new PlannerError(
       'update_in_progress',
       this._reason === 'move'
-        ? 'Writes are paused while Personnel moves to another server.'
+        ? 'Writes are paused while Regular Staff moves to another server.'
         : 'Writes are paused for an owner update.',
     );
   }

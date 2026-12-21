@@ -25,7 +25,7 @@ export class BackendCliIncompatible extends Error {}
 
 function repair(backend: string): string {
   const { name, floor } = required(backend);
-  return `Update ${name} to at least ${floor.minimum_version}. Personnel requires ${floor.feature}.`;
+  return `Update ${name} to at least ${floor.minimum_version}. Regular Staff requires ${floor.feature}.`;
 }
 
 function too_old(backend: string, executable: string, version: string): BackendCliIncompatible {

@@ -21,7 +21,7 @@ export function desktopUpdateCover(native: DesktopUpdateView | undefined, error:
         step, startedAt: native.startedAt };
     }
     case "done":
-      return { phase: "done", ...(words.done ?? { title: "Updated.", lead: "Opening Personnel." }),
+      return { phase: "done", ...(words.done ?? { title: "Updated.", lead: "Opening Regular Staff." }),
         detail: version ? `Version ${version}` : null };
     case "check_issue":
       return {

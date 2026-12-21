@@ -93,9 +93,9 @@
     {#if dangerousMode.data}
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="All staff get full access on every machine. Personnel grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+          description="All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
           checked={dangerousMode.data.enabled} save={saveDangerousMode}
-          failureText="Could not save. Personnel did not change Dangerous mode." />
+          failureText="Could not save. Regular Staff did not change Dangerous mode." />
       </SettingsSection>
     {/if}
   {:else if id === "chief-of-staff"}

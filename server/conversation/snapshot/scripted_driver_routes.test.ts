@@ -279,7 +279,10 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
       'sign_out',
       'sign_out',
     ]);
-    const refused = { status: 404, body: { detail: 'claude cannot be signed in from Personnel' } };
+    const refused = {
+      status: 404,
+      body: { detail: 'claude cannot be signed in from Regular Staff' },
+    };
     expect(await call('GET', '/claude/sign-in')).toEqual(refused);
     expect(await call('DELETE', '/claude/sign-in')).toEqual(refused);
     expect(await call('POST', '/claude/sign-in/s/return-url', { return_url: 'x' })).toEqual(
@@ -292,7 +295,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
       {
         backend_key: 'scripted',
         outcome: 'unavailable',
-        detail: 'Scripted scripted does not expose usage to Personnel.',
+        detail: 'Scripted scripted does not expose usage to Regular Staff.',
       },
     ]);
     expect((refreshed.body.backends as { cached_usage: unknown }[])[0].cached_usage).toEqual({

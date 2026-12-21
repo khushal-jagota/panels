@@ -222,7 +222,7 @@ export async function cancel_and_end_running_turn(
       state,
       child?.reference
         ? 'Messages are queued until the machine confirms the previous turn and its final report.'
-        : 'The turn ended. Messages are queued until Personnel publishes the final report.',
+        : 'The turn ended. Messages are queued until Regular Staff publishes the final report.',
     );
 }
 export async function interrupt(
@@ -331,7 +331,7 @@ export async function kill(
   if (!restart) await host.drain_held_prompts(state);
 }
 export const SAVE_FAILURE_TURN_SUMMARY =
-  'Personnel could not save this conversation, so it ended this turn and stopped the agent. A server restart clears the failure.';
+  'Regular Staff could not save this conversation, so it ended this turn and stopped the agent. A server restart clears the failure.';
 /** A save gave up: stop the child, then end the running turn as failed. Each save gets one attempt. */
 export async function fail_after_save_failure(
   host: SqliteProcessConversationSystem,

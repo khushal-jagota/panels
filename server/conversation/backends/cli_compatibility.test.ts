@@ -91,7 +91,7 @@ it('kills only its owned timed-out probe and joins its close before rejection', 
     })
     .catch(() => {});
   const result = expect(check).rejects.toThrow(
-    'Cannot check the Claude version at /synthetic/blocked-cli. Update Claude to at least 2.1.326. Personnel requires MCP configuration delivery through the SDK initialization handshake.',
+    'Cannot check the Claude version at /synthetic/blocked-cli. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.',
   );
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
   await vi.advanceTimersByTimeAsync(10_000);
@@ -122,7 +122,7 @@ it('answers from the probe-kept verdict without a spawn until the file changes',
   started.stdout.end('2.1.100 (Claude Code)\n');
   started.exitCode = 0;
   started.emit('close', 0);
-  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Personnel requires MCP configuration delivery through the SDK initialization handshake.`;
+  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.`;
   await expect(check).rejects.toThrow(too_old);
   await expect(ensure_cli_compatible('claude', path)).rejects.toThrow(too_old);
   expect(spawn).toHaveBeenCalledOnce();
@@ -133,7 +133,7 @@ it('lets a too-old handshake version replace a kept compatible verdict', async (
   (await cli_version_recorder('claude', path))('2.1.326 (Claude Code)\n', 0);
   await confirm_reported_cli_version('claude', path, undefined);
   await confirm_reported_cli_version('claude', path, '2.1.326');
-  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Personnel requires MCP configuration delivery through the SDK initialization handshake.`;
+  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.`;
   await expect(confirm_reported_cli_version('claude', path, '2.1.100')).rejects.toThrow(too_old);
   await expect(ensure_cli_compatible('claude', path)).rejects.toThrow(too_old);
   expect(spawn).not.toHaveBeenCalled();

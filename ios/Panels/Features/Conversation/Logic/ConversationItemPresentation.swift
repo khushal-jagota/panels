@@ -161,7 +161,7 @@ enum ConversationItemPresentation {
     }
 
     static func panelsMessage() -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Personnel system")
+        ConversationItemLine(mark: .icon(.panels), label: "Regular Staff system")
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {

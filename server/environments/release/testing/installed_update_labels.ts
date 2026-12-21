@@ -7,11 +7,13 @@ export function installed_update_labels(failed: UpdateCardExperience['copy']['fa
   const redesigned = failed.not_restored !== undefined;
   assert.equal(failed.title, redesigned ? 'Not updated.' : "The update didn't install");
   return {
-    // Releases before the rename say Panels. Their failed copy names the product the same way.
+    // The installed release names the product in both its restore message and its update button.
     install: redesigned
-      ? failed.restored.startsWith('Personnel')
-        ? 'Update Personnel'
-        : 'Update Panels'
+      ? failed.restored.startsWith('Regular Staff')
+        ? 'Update Regular Staff'
+        : failed.restored.startsWith('Personnel')
+          ? 'Update Personnel'
+          : 'Update Panels'
       : 'Update',
     dialog: failed.title,
     heading: redesigned ? `${failed.title} ${failed.restored}` : failed.title,

@@ -23,13 +23,13 @@
   let subscriptionId = $state<string | null>(null);
 
   const deviceDescription: Record<Exclude<DeviceState, "checking">, string> = {
-    desktop: "This Mac gets the notifications chosen below while the Personnel app runs, also with its window closed. macOS Settings control banners and sounds.",
-    enabled: "Gets the notifications chosen below while Personnel is closed.",
+    desktop: "This Mac gets the notifications chosen below while the Regular Staff app runs, also with its window closed. macOS Settings control banners and sounds.",
+    enabled: "Gets the notifications chosen below while Regular Staff is closed.",
     working: "Asking this browser for permission…",
     blocked: "Notifications are blocked in this browser’s settings.",
-    unsupported: "This browser does not support Web Push. Personnel continues to work normally.",
-    install: "Add Personnel to the Home Screen, open that app, then turn notifications on here.",
-    ready: "Off. Turn on to get notifications while Personnel is closed."
+    unsupported: "This browser does not support Web Push. Regular Staff continues to work normally.",
+    install: "Add Regular Staff to the Home Screen, open that app, then turn notifications on here.",
+    ready: "Off. Turn on to get notifications while Regular Staff is closed."
   };
 
   function base64UrlBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -167,7 +167,7 @@
         {#each subject.types as item (item.id)}
           <SettingsSwitchRow label={item.label} description={item.description} rowId={`notifications:${subject.key}:${item.id}`}
             checked={item.enabled} save={(next) => savePreference(subject.key, item.id, next)}
-            switchLabel={`${subject.label}: ${item.label}`} failureText="Could not save. Personnel did not change this notification." />
+            switchLabel={`${subject.label}: ${item.label}`} failureText="Could not save. Regular Staff did not change this notification." />
         {/each}
       </SettingsSection>
     {/each}
