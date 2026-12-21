@@ -93,11 +93,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-a", "proof-b", "proof-c"]' || '["release"]') }}
+        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-old", "proof-a", "proof-b", "proof-c"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ matrix.build == 'proof-old' && '743b2e9483dedfb64e467d8242713e3d03c0dafb' || github.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -114,6 +115,12 @@ jobs:
         run: |
           set -euo pipefail
           echo "PRODUCT_NAME=$(node -p "require('./desktop/package.json').productName")" >> "$GITHUB_ENV"
+          git rev-parse HEAD
+          if [ "$BUILD_KIND" = proof-old ]; then
+            test "$(git rev-parse HEAD)" = 743b2e9483dedfb64e467d8242713e3d03c0dafb
+            echo "DESKTOP_VERSION=0.0.4365" >> "$GITHUB_ENV"
+            exit 0
+          fi
           offset=0
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
@@ -246,6 +253,47 @@ jobs:
           path: ${{ runner.temp }}/update-evidence
           if-no-files-found: error
           retention-days: 30
+
+  personnel-to-regular-staff:
+    needs: signed-mac-app
+    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [upgrade]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: panels-desktop-mac-proof-*
+          path: ${{ runner.temp }}/names
+      - run: |
+          npm ci --prefix tests/e2e
+          node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/names" "$RUNNER_TEMP/name-evidence" ${{ matrix.install }}
+      - if: always()
+        run: |
+          ls -la /Applications/*els.app /Applications/Regular\ Staff.app || true
+          ps -axo pid,command | grep -E '^ *[0-9]+ /Applications/(Panels|Regular Staff)' | cut -c1-150 || true
+          tail -100 "$HOME"/Library/Caches/com.khushaljagota.panels.desktop.ShipIt/*.log || true
+          ls "$HOME"/Library/Logs/DiagnosticReports || true
+          screencapture -x "$RUNNER_TEMP/name-evidence/end.png"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-names-${{ matrix.install }}
+          path: ${{ runner.temp }}/name-evidence
+          if-no-files-found: error
 
   publish:
     name: Publish the Mac app as a GitHub Release

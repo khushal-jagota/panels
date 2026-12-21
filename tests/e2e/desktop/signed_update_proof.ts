@@ -12,12 +12,14 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['fresh', 'upgrade', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
+const names = scenario === 'fresh' || scenario === 'upgrade';
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
-const bundle = join('/Applications', productName + '.app');
-const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
+const installedPath = join('/Applications', productName + '.app');
+let bundle = scenario === 'upgrade' ? '/Applications/Personnel.app' : installedPath;
+const binary = () => join(bundle, 'Contents', 'MacOS', 'Panels');
 const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
 mkdirSync(evidence, { recursive: true });
@@ -33,7 +35,7 @@ const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
 const archiveName = 'Panels-mac-arm64.zip';
 
-function release(build: 'a' | 'b' | 'c') {
+function release(build: 'a' | 'b' | 'c' | 'old' | 'recent') {
   const dir = join(builds!, `panels-desktop-mac-proof-${build}`);
   const manifest = readFileSync(join(dir, 'latest-mac.yml'), 'utf8');
   const version = manifest.match(/^version:\s*(\S+)/m)?.[1];
@@ -41,7 +43,7 @@ function release(build: 'a' | 'b' | 'c') {
   return { manifest, archive: join(dir, archiveName), version };
 }
 
-const releases = { a: release('a'), b: release('b'), c: release('c') };
+const releases = { a: release(scenario === 'upgrade' ? 'old' : 'a'), b: release('b'), c: release('c') };
 log(`A=${releases.a.version} B=${releases.b.version} C=${releases.c.version}`);
 let badRelease: typeof releases.c | undefined;
 if (scenario === 'failed-signature') {
@@ -58,7 +60,8 @@ if (scenario === 'failed-signature') {
   badRelease = { ...releases.c, archive, manifest };
 }
 
-let feed = combined || iphone ? releases.a : releases.b;
+let feed = names || combined || iphone ? releases.a : releases.b;
+let notify = false;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 let heldChecks: Array<() => void> | null = null;
@@ -78,6 +81,14 @@ const peer = createServer((request, response) => {
     response.end(JSON.stringify(value));
   };
   switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
+    case '/api/notifications/desktop':
+      if (notify) {
+        notify = false;
+        log('Fictional notification sent to '+request.headers['x-panels-client']);
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        response.end('data: '+JSON.stringify({ title: 'Studio', body: 'Review the draft', route: '/review', tag: 'review'+Date.now() })+'\n\n');
+      } else response.writeHead(404).end();
+      break;
     case '/latest-mac.yml':
       response.setHeader('Cache-Control', 'no-store');
       response.end(feed.manifest);
@@ -178,7 +189,7 @@ function installedVersion(): string {
 function processIds(): number[] {
   return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .map(line => line.trim().match(/^(\d+)\s+(.*)$/))
-    .filter(item => item && (item[2] === executable || item[2]?.startsWith(executable + ' ')))
+    .filter(item => item && (item[2] === binary() || item[2]?.startsWith(binary() + ' ')))
     .map(item => Number(item![1]));
 }
 
@@ -195,8 +206,11 @@ try {
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  if (scenario === 'upgrade') {
+    writeFileSync(join(resources, 'window.json'), JSON.stringify({bounds: {x: 41, y: 58, width: 932, height: 592}, maximized: false}));
+  }
   function launch() {
-    const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
+    const child = spawn(binary(), ['--remote-debugging-port=18770', '--use-mock-keychain',
       '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
     log(`launched A with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
@@ -210,6 +224,7 @@ try {
     const context = browser.contexts()[0]!;
     return context.pages()[0] ?? await context.waitForEvent('page');
   }
+  if (scenario === 'upgrade') feed = releases.b;
   let app = launch();
   const output = () => readFileSync(logPath, 'utf8');
   const assertStillA = () => {
@@ -218,6 +233,45 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  if (names) {
+    async function inspect(label: string) {
+      execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, label, String(processIds()[0])], { stdio: 'inherit' });
+    }
+    await delay(4000);
+    if (scenario === 'fresh') await inspect('fresh');
+    else {
+      assert.equal(installedVersion(), '0.0.4365');
+      await inspect('old');
+      for (const [label, target] of [['updated', releases.b], ['again', releases.c]] as const) {
+        if (label === 'again') {
+          const pid = processIds()[0]!;
+          process.kill(pid, 'SIGTERM');
+          await until(() => processIds().length === 0, 'full exit');
+          feed = target;
+          execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+          app = launch();
+          page = await connect();
+        }
+        await until(() => output().includes(`verified ${target.version}`), 'verified '+label);
+        await page.reload();
+        page = await openOffer(page);
+        await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
+        await until(() => runningVersions.has(target.version), 'relaunch '+label, 150_000);
+        await delay(5500);
+        assert(existsSync(installedPath));
+        assert(!existsSync('/Applications/Personnel.app'));
+        bundle = installedPath;
+        assert.equal(processIds().length, 1);
+        assert.notEqual(processIds()[0], app.pid);
+        assert.equal(existsSync('/Applications/Panels.app'), false);
+        log('Installed '+bundle+' version '+installedVersion()+' PID '+processIds());
+        assert.equal(installedVersion(), target.version);
+        execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+        await inspect(label);
+      }
+      execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, 'check', '0'], { stdio: 'inherit' });
+    }
+  } else {
   async function reopen() {
     const original = app.pid;
     assert(app.kill('SIGTERM'));
@@ -369,7 +423,7 @@ try {
         // A direct second launch bypasses Finder. It must exit before it can
         // recover the same confirmation and compete for the native installer.
         execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
-        const duplicate = spawn(executable, ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
+        const duplicate = spawn(binary(), ['--use-mock-keychain', '--password-store=basic', '--mute-audio']);
         await until(() => duplicate.exitCode !== null || duplicate.signalCode !== null, 'second process exit');
         assert.equal(duplicate.exitCode, 0);
         assertStillA();
@@ -421,6 +475,7 @@ try {
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
+  }
 } finally {
   console.log(readFileSync(logPath, 'utf8'));
   for (const pid of processIds()) process.kill(pid, 'SIGTERM');
