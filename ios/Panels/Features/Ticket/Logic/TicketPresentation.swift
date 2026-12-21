@@ -89,3 +89,49 @@ extension TicketRecapDelivery {
         }
     }
 }
+
+struct WorkerErrorPresentation {
+    let line: String
+    let explanation: String
+    let uncertain: Bool
+
+    init(reason: String, feedback: [TicketDetail.DecisionFeedback], machine: String) {
+        let subject = Self.subject(feedback)
+        uncertain = reason == "delivery uncertain" || feedback.contains { $0.status == "uncertain" }
+        if uncertain {
+            line = "\(subject ?? "The latest message") may not have reached the Worker."
+            explanation = "\(machine) lost contact while it was sent."
+            return
+        }
+
+        let cause: String
+        if reason.hasPrefix("could not start (") {
+            line = "The Worker could not start."
+            cause = reason == "could not start (model_resolution_failed)"
+                ? "\(machine) could not find the Worker's model." : "\(machine) did not start the Worker."
+        } else {
+            line = "The Worker stopped with an error."
+            if let match = reason.firstMatch(of: /^the step was cut off (\d+) times in a row/) {
+                cause = "Its work was cut off \(match.1) times in a row, so Personnel stopped trying."
+            } else if reason.hasPrefix("the resume opener was refused") {
+                cause = "It was interrupted, and it could not pick up its work again."
+            } else {
+                let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
+                cause = why == "An error" ? "The turn stopped because of an error." : why + "."
+            }
+        }
+        explanation = cause + (subject.map { " \($0) did not reach it." } ?? "")
+    }
+
+    private static func subject(_ feedback: [TicketDetail.DecisionFeedback]) -> String? {
+        guard let first = feedback.first else { return nil }
+        guard feedback.count == 1 else { return "\(feedback.count) decisions" }
+        guard let decision = first.decision, let field = first.fieldLabel else { return "The latest decision" }
+        let who = switch first.decidedBy?.kind {
+        case "chief": "The Boss"
+        case "owner": "User"
+        default: first.decidedByLabel ?? "A staff member"
+        }
+        return "\(who)'s \(decision == "approve" ? "approval" : "send-back") of \(field)"
+    }
+}
