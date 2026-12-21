@@ -79,7 +79,7 @@ export function sentMessageNote(message: SentMessage): string | null {
     case "waiting": return message.fate.paused ?? null;
     case "sending": return message.request ? "Sending…" : null;
     case "checking": return null;
-    case "no_answer": return "No response from Personnel";
+    case "no_answer": return "No response from Regular Staff";
     case "accepted": return "Accepted for delivery";
     case "held": return "Queued";
     case "delivered": return null;

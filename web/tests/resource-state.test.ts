@@ -53,7 +53,7 @@ describe("ResourceState", () => {
     // A read that got no answer, or none in time, says that the page waits for Panels.
     for (const error of [noAnswer, noAnswerInTime]) {
       const waiting = body({ error, hasData: false });
-      expect(waiting).toContain("Can't load this until Personnel is back.");
+      expect(waiting).toContain("Can't load this until Regular Staff is back.");
       expect(waiting).not.toContain(error.message);
     }
   });

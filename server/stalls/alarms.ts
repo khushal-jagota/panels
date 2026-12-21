@@ -27,7 +27,7 @@ export const KIND_SENTENCES: Readonly<Record<TrackedWaitKind, string>> = {
   machine_lease_failing: "the machine's leases are not accepted",
   machine_item_still_saving: 'an event from the machine is still saving',
   vps_save_retrying: 'a conversation save keeps failing',
-  vps_save_failed: 'a save failed for good, so Panels stopped this work until a restart',
+  vps_save_failed: 'a save failed for good, so Regular Staff stopped this work until a restart',
   machine_cancel_retirement: 'retiring an agent on the machine after a failed cancel is stuck',
   vps_replacement_retiring:
     "ending the restarted machine's interrupted turn and sending its recovery prompt is stuck",
@@ -73,7 +73,7 @@ export function stall_text(value: {
       ? `Ticket "${value.ticket_title}" (conversation ${value.conversation_id})`
       : value.conversation_id !== null
         ? `Conversation ${value.conversation_id}`
-        : 'Panels';
+        : 'Regular Staff';
   return `${subject}: ${KIND_SENTENCES[value.kind]}. ${value.detail}, since ${since_utc(value.stalled_since_ms)} UTC.`;
 }
 export function push_intent(alarms: readonly StallAlarm[]): NotificationIntent {
@@ -84,7 +84,13 @@ export function push_intent(alarms: readonly StallAlarm[]): NotificationIntent {
     alarms.length === 1 && first.ticket_id !== null
       ? ticket_destination(first.ticket_id)
       : NOTIFICATION_DESTINATIONS.exact.home;
-  return { title: 'Panels: work stalled', body, route, tag: STALL_ALARM_PUSH_TAG, reply: null };
+  return {
+    title: 'Regular Staff: work stalled',
+    body,
+    route,
+    tag: STALL_ALARM_PUSH_TAG,
+    reply: null,
+  };
 }
 export async function send_push(
   intent: NotificationIntent,

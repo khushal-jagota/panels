@@ -312,7 +312,7 @@ struct ConversationTranscriptRow: View {
     // MARK: Messages
 
     @ViewBuilder private var message: some View {
-        if let body = row.body, body.kind == "prompt", let opener = body.workerStep {
+        if let body = row.body, let opener = body.workerStep {
             workerStep(opener)
         } else if let body = row.body, body.kind == "message_to_agent" {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
@@ -334,10 +334,9 @@ struct ConversationTranscriptRow: View {
     }
 
     /// A Worker step opener: each decision as its own line with its note under it, then the
-    /// Worker brief folded behind one line. Focus shows the decisions the server marks for it,
-    /// and no brief.
+    /// Worker brief folded behind one line. A failed step keeps all decisions in Focus.
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
-        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens)
+        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.note != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
                 ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))
@@ -510,7 +509,7 @@ private struct ConversationFailedCard<Words: View>: View {
     var body: some View {
         VStack(alignment: focus ? .center : .leading, spacing: focus ? 8 : 0) {
             Button {
-                if focus { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { open.toggle() } }
+                if focus { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() } }
                 else { open.toggle() }
             } label: { words().frame(minHeight: focus ? 24 : 32).contentShape(Rectangle()) }
                 .buttonStyle(ConversationItemPressStyle())
@@ -535,7 +534,7 @@ private struct ConversationFailedCard<Words: View>: View {
             if open && !focus { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
-        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: open)
     }
 }
 

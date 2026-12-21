@@ -226,7 +226,7 @@
     {:else}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label={`Join ${newName.trim()}`} tabindex="-1" bind:this={sheet}
         onkeydown={sheetKeydown} data-join-grant>
-        <h3>Join {newName.trim()} to Personnel</h3>
+        <h3>Join {newName.trim()} to Regular Staff</h3>
         <p>Before sharing, check the home address. <strong>{grant.home_url}</strong></p>
         <div class="machine-step">
           <p>1. Sign in to Tailscale on {newName.trim()}, then run this command to download the official machine code:</p>

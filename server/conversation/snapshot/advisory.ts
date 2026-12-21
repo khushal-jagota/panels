@@ -57,6 +57,6 @@ export async function update_advisory(
         ? `Version ${latest_version} is available.`
         : latest_version !== null
           ? 'This is the newest published version.'
-          : "Personnel can run this backend's own update command; there is no newer version to report.";
+          : "Regular Staff can run this backend's own update command; there is no newer version to report.";
   return { install_method, update_command, latest_version, update_available, detail };
 }

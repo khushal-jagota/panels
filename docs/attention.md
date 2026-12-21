@@ -4,7 +4,7 @@ Historical attention shows where the owner spent recorded attention between two 
 
 ## What it counts
 
-For a date range, Panels groups three things by Project, Manager, or Ticket, and can scope the answer to one of them or to Chief:
+For a date range, Regular Staff groups three things by Project, Manager, or Ticket, and can scope the answer to one of them or to Chief:
 
 - **Owner messages.** Prompts the owner sent.
 - **Owner approvals.** Explicit acceptances by the owner. Automatic acceptance and agent approval do not count.
@@ -12,7 +12,7 @@ For a date range, Panels groups three things by Project, Manager, or Ticket, and
 
 Backlog closes an approval wait. Resume opens a new interval if the owner still holds the proposal. Earlier recorded activity stays in history.
 
-Panels counts each Ticket with activity in the selected period once. An owner message, proposal approval, answer to a Review question, or permission decision counts as owner involvement in that period. Answers and permission decisions leave the message and proposal approval totals unchanged.
+Regular Staff counts each Ticket with activity in the selected period once. An owner message, proposal approval, answer to a Review question, or permission decision counts as owner involvement in that period. Answers and permission decisions leave the message and proposal approval totals unchanged.
 
 Each group also shows the preceding period of equal length, the difference, its share of the total, and the share of active Tickets with no owner involvement. Dates are inclusive and follow the time zone selected at home installation. Homes without a saved choice use Europe/Berlin. Today is partial.
 
@@ -28,7 +28,7 @@ Approval events and gate intervals are written when they happen, in the same tra
 
 ## Decisions that shape it
 
-- **No estimate of owner time.** Panels sees messages and decisions, not reading time or work outside Panels. A gate wait is an elapsed delay, not hours of attention, so waits are never summed into a time figure. Chief asks the owner about the rest.
+- **No estimate of owner time.** Regular Staff sees messages and decisions, not reading time or work outside Regular Staff. A gate wait is an elapsed delay, not hours of attention, so waits are never summed into a time figure. Chief asks the owner about the rest.
 - **Unknown is not zero.** Older history can lack approvals, gates, or senders. A figure says what it covers and what it cannot know.
 - **Totals are stable.** Paging and sorting never change totals or shares.
 

@@ -1,6 +1,6 @@
-# Panels for iOS
+# Regular Staff for iOS
 
-Panels for iPhone requires iOS 18 or later. Connect your device to Tailscale.
+Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
 On first launch, enter your home's HTTPS address from Tailscale Serve.
 The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
@@ -411,8 +411,7 @@ reason, and background updates, reads and read retries never buzz. Disclosures, 
 sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
 feedback. The generators are prepared ahead of drags and writes, follow the system
 haptics setting, and recording sessions allow haptics so that record start and stop play.
-Native pushes retain system motion; shared disclosures use the same bounce-free
-spring, with instant changes under Reduce Motion.
+Native pushes keep system motion. Shared disclosures use the move timing and change at once under Reduce Motion.
 
 ## Usage, VPS and Settings
 
@@ -429,7 +428,7 @@ unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
-The Panels server row at the top of Settings displays deployment status without
+The Regular Staff server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names
 an offer or a failure. An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
@@ -468,14 +467,13 @@ motion, or physical haptic behavior is claimed as verified.
 
 ## Motion
 
-The iPhone app, Share extension and Live Activity share the four springs in
-[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). The web and desktop apps
-no longer use springs: they use plain timed curves in
-[timings.ts](../web/src/lib/motion/timings.ts). No test ties the iPhone values to the web.
-UIKit takes its physical parameters from the same SwiftUI springs.
+The iPhone app and Live Activity use the same three ease-out timings as web and desktop.
+The web test compares [PanelsTiming.swift](Panels/Core/Theme/PanelsTiming.swift) with
+[timings.ts](../web/src/lib/motion/timings.ts). SwiftUI, UIKit and custom frames use the same curve.
 
-Small changes use state. Content, charts, the composer and Review cards use move.
-The sidebar and its cards use frame. Only frame bounces. Broad fades use colour.
+Small changes use state. The sidebar, cards, charts and composer use move.
+Broad fades use colour. A new target starts a fresh move from the visible position.
+A repeated target keeps the original end time.
 Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
@@ -487,12 +485,12 @@ on a pushed page the same edge is the system Back swipe. It closes on a tap on t
 scrim, a choice, or a drag back that starts anywhere on the panel or the scrim.
 
 One offset places the panel, the scrim and the shadow (`SidebarPresentation`). A
-finger moves the panel 1:1, and past fully open it stretches with resistance. A
+finger moves the panel 1:1 up to the fully open position. A
 mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
-continues at the finger's speed on the frame spring. The button, a tap and a
-choice use the same spring. Each motion starts its clock on
+slides to that side without the finger’s speed. The button, a tap and a
+choice use the same move timing. Each motion starts its clock on
 its first drawn frame, so a late frame plays the whole motion and does not skip to its
 end. The panel stays on screen until it has slid away, and a finger can catch it on the
 way. With Reduce Motion, drags still follow the finger; other sidebar moves use a short fade.
@@ -528,7 +526,7 @@ more of it is below. The row has two cards. The Review card reads "341 to review
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
 other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
 open one card above the row, as the desktop does: a full-width box grows upward to the card's
-height on the frame spring, the card rises with it from behind the row, and the list above gives it
+height with the move timing, the card rises with it from behind the row, and the list above gives it
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
@@ -560,7 +558,7 @@ it is absent at zero. Chief has no artifact catalog. Folders expand in place too
 retain their actual file owner, including links to files on another ticket.
 
 The inline list reads on expansion and when the owner's file count changes, with paging and a search
-field for larger catalogs. HTML runs from its Panels URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
+field for larger catalogs. HTML runs from its Regular Staff URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
 desktop. Fit desktop scales a 1024-point canvas into the available width; pinch
 zoom lets the reader inspect a fixed-width design without changing its styles. Folder sections show five files before
 expanding, with image thumbnails.
@@ -568,7 +566,7 @@ The HTML viewer is a small browser. Its Back steps back through the page's own h
 and closes the viewer only on the first page. A swipe from the leading edge does the same.
 The ••• menu holds Forward, Refresh, Open in Safari, Copy link and Share, and the title
 names the page on screen. Refresh reloads the artifact that was opened, not a page it
-moved to. Pages on the Panels server, images included, load in the viewer, and so does a
+moved to. Pages on the Regular Staff server, images included, load in the viewer, and so does a
 new window. Outside web pages open in Safari. Email, phone and app links open directly.
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
@@ -710,6 +708,12 @@ Focus includes messages between agents in both directions, blocked safety checks
 background tasks and subagents. Each task keeps one row through completion.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
+A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.
+If it has no decisions, its brief gives the failure context. Copy error retains
+the technical detail. Try again and the Ticket card's Restart and retry both
+restart the Worker while the Ticket reports an error. The card names the decision
+and warns about a possible duplicate only when delivery is uncertain.
+
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Every item that is not a message is one 32-point row, drawn as the web draws it: a
 16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
@@ -977,7 +981,7 @@ and `project.yml`. Increase it for each TestFlight upload. Build 1 is the first
 build with this contract. Earlier headerless builds cannot show the update gate.
 
 The server returns HTTP 426 with `error.code=ios_update_required` when a build is
-unsupported. The app then shows “Update Panels from TestFlight” across all screens.
+unsupported. The app then shows “Update Regular Staff from TestFlight” across all screens.
 It stops new requests and outbox replay, and keeps drafts and pending identities.
 The rejection remains on this device for that server and build, including relaunch.
 A different server or a new installed build has a separate compatibility state.
@@ -1063,8 +1067,8 @@ lines and keys at lit; while a column is held, that column at fill and the
 others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
-uses the shared springs. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers change
+uses the shared timings. When the range changes, a line reshapes
+from what is on screen while its scale moves on the same curve. Numbers change
 with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 
@@ -1153,16 +1157,16 @@ and a short video from the owned Simulator library and verifies offline Send, re
 and one delivery with both attachments after reconnect. Physical camera capture
 belongs on the device checklist.
 
-## Share into Panels
+## Share into Regular Staff
 
-Panels is in the iPhone share sheet. From another app, share a link, up to ten
+Regular Staff is in the iPhone share sheet. From another app, share a link, up to ten
 photos, up to four videos or up to ten files. The `PanelsShare` extension opens a
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
 and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
-The Panels icon starts with the Chief and the last Manager list for this home.
+The Regular Staff icon starts with the Chief and the last Manager list for this home.
 A tap on a person in the suggestions row selects that recipient instead.
 For a suggested Manager, Send waits for the current list of active Managers.
 If the Manager settled or the suggestion belongs to another home, choose a recipient.
@@ -1174,7 +1178,7 @@ the app or extension donates an `INSendMessageIntent`. It includes the name, Fel
 a conversation identifier specific to this home. It excludes message text, attachments and the home address.
 Both targets declare the intent in `NSUserActivityTypes`. The extension also declares it in `IntentsSupported`.
 The app shares the saved names and portrait choices through the same keychain group as the home address.
-When the active list loses a Manager, Panels asks iOS to remove that recipient’s interactions.
+When the active list loses a Manager, Regular Staff asks iOS to remove that recipient’s interactions.
 
 The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
 "Preparing video" and sends when preparation ends. Send never waits for a link title.

@@ -36,7 +36,7 @@ struct WorkerDisclosure<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded.toggle() }
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
             } label: {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))) {
                     Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)

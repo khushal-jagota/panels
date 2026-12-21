@@ -14,7 +14,7 @@ export function watchReplyRecovery(composer: ReviewReplyComposer): void {
       const fate = ended.fate;
       if (!await composer.edit(ended)) return;
       returnedText = composer.text;
-      const reason = fate.kind === 'uncertain' ? AGENT_DID_NOT_CONFIRM : 'Personnel did not confirm the send.';
+      const reason = fate.kind === 'uncertain' ? AGENT_DID_NOT_CONFIRM : 'Regular Staff did not confirm the send.';
       composer.returnedNote = fate.kind === 'refused'
         ? `Not sent: ${fate.reason}`
         : `May not have arrived: ${reason} Sending it again can deliver it twice.`;

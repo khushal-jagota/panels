@@ -54,7 +54,7 @@ rate work, and terminates and joins the worker within the shutdown budget.
 ## Adaptations to the copied modules
 
 The copied modules retain their original responsibilities and Map-based
-contracts. These changes keep the existing Panels usage behavior:
+contracts. These changes keep the existing Regular Staff usage behavior:
 
 - Timestamp intake uses the shared ISO parser, with millisecond truncation. It
   rejects invalid calendar values that JavaScript's `Date.parse` normalizes.

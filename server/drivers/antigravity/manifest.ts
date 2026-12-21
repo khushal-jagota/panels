@@ -14,7 +14,7 @@ export const antigravity_manifest: DriverManifest = {
   cli_floor: {
     minimum_version: '1.5.1',
     // Older releases required the `zed` client name.
-    feature: "an ACP server that accepts Panels' own client name",
+    feature: "an ACP server that accepts Regular Staff's own client name",
     // `agy --version` prints the bare version, as `1.5.10`.
     version_pattern: /^(\d+(?:\.\d+)+)$/,
   },
@@ -26,6 +26,6 @@ export const antigravity_manifest: DriverManifest = {
     registry_package_name: null,
     native_path_marker: null,
     native_update_command: null,
-    manual_only_detail: 'Personnel does not update `agy`; update this installation manually.',
+    manual_only_detail: 'Regular Staff does not update `agy`; update this installation manually.',
   },
 };

@@ -38,6 +38,10 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
     }
 
+    func restartWorker(_ id: String) async throws {
+        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
+    }
+
     private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body) async throws -> Data {
         var request = try self.request(try url(path))
         request.httpMethod = method
@@ -83,7 +87,7 @@ extension APIClient {
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
             if let error = error as? APIError { return .refused(error.message) }
             if reason == .changed {
-                return .refused("Personnel could not check the changed Ticket. No second delete request was sent.")
+                return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
             }
             return .refused("Check your connection and try again. No delete request was sent.")
         }

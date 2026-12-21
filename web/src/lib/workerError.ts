@@ -46,7 +46,7 @@ export function workerErrorWords(reason: string, feedback: readonly UnresolvedDe
     return { line: "The Worker could not start.", body: [why, ...(reached ? [reached] : [])], warn: null };
   }
   const cutOff = /^the step was cut off (\d+) times in a row/.exec(reason)?.[1];
-  const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Personnel stopped trying.`
+  const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Regular Staff stopped trying.`
     : reason.startsWith("the resume opener was refused") ? "It was interrupted, and it could not pick up its work again."
     : turnFailureSentence(reason);
   return { line: "The Worker stopped with an error.", body: [why, ...(reached ? [reached] : [])], warn: null };

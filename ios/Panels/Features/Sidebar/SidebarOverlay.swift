@@ -11,7 +11,7 @@ import UIKit
 /// motion instead of skipping to its end. A choice that opens another page closes with
 /// `SidebarCardClose` instead, because that close must keep moving while the page builds.
 @MainActor @Observable final class SidebarPresentation {
-    /// The panel's distance out from hidden, in points. The leading edge permits a little stretch.
+    /// The panel's distance out from hidden, in points.
     private(set) var offset: CGFloat = 0
     /// The Sidebar layer's opacity. Below 1 only while Reduce Motion fades it.
     private(set) var opacity: Double = 1
@@ -31,15 +31,9 @@ import UIKit
         let kind: Kind
         let from: Double
         let to: Double
-        let initialVelocity: Double
-        let settlingTime: TimeInterval
         var start: CFTimeInterval?
-        let spring: Spring
+        var timing: PanelsTiming { kind == .slide ? .move : .state }
     }
-
-    /// A reversal starts at the last drawn frame, even if the next frame is late.
-    @ObservationIgnored private var velocity = 0.0
-    var slideVelocity: Double { motion?.kind == .slide ? velocity : 0 }
 
     /// How far out the panel is, from 0 to 1, for the dim and the shadow.
     func progress(width: CGFloat) -> CGFloat { width > 0 ? min(1, offset / width) : 0 }
@@ -71,9 +65,7 @@ import UIKit
             if opens { offset = target; finish() } else { start(.fade, to: 0) }
             return opens
         }
-        // A stretched panel returns without first travelling further out.
-        let speed = offset > width ? min(velocity, 0) : velocity
-        start(.slide, to: target, speed: speed)
+        start(.slide, to: target)
         return opens
     }
 
@@ -128,15 +120,11 @@ import UIKit
     /// A fade from hidden starts clear; a fade that reverses starts where it is.
     private var shownOpacity: Double { motion == nil && offset == 0 ? 0 : opacity }
 
-    private func start(_ kind: Motion.Kind, to target: Double, speed: Double? = nil) {
-        velocity = speed ?? (motion?.kind == kind ? velocity : 0)
+    private func start(_ kind: Motion.Kind, to target: Double) {
+        if motion?.kind == kind && motion?.to == target { return }
         let from = kind == .slide ? offset : opacity
-        let spring = kind == .slide ? PanelsSpring.frame.spring : PanelsSpring.state.spring
-        // Slide distances are in points. A fade spans just one opacity unit.
-        let settlingTime = spring.settlingDuration(target: target - from, initialVelocity: velocity,
-                                                  epsilon: kind == .slide ? 0.1 : 0.001)
-        motion = Motion(kind: kind, from: from, to: target, initialVelocity: velocity,
-                        settlingTime: settlingTime, spring: spring)
+        guard from != target else { finish(); return }
+        motion = Motion(kind: kind, from: from, to: target)
         ticker.start()
     }
 
@@ -155,21 +143,13 @@ import UIKit
             self.motion = motion
         }
         let time = now - start
-        let spring = motion.spring
-        let distance = motion.to - motion.from
-        let speed = motion.initialVelocity
-        let value = motion.from + spring.value(target: distance, initialVelocity: speed, time: time)
-        velocity = spring.velocity(target: distance, initialVelocity: speed, time: time)
-        let done = time >= motion.settlingTime
+        let progress = motion.timing.progress(at: time)
+        let value = progress == 1 ? motion.to : motion.from + (motion.to - motion.from) * progress
         switch motion.kind {
-        case .slide:
-            if !open && value <= 0 { finish(); return }
-            let limit = max(motion.from, motion.to) + SidebarMotion.stretchLimit
-            offset = done ? motion.to : max(0, min(value, limit))
-        case .fade:
-            opacity = done ? motion.to : min(1, max(0, value))
+        case .slide: offset = value
+        case .fade: opacity = value
         }
-        if done { finish() }
+        if progress == 1 { finish() }
     }
 
     private func finish() {
@@ -187,6 +167,7 @@ import UIKit
 /// Calls back once per screen frame while started.
 @MainActor private final class FrameTicker: NSObject {
     private var link: CADisplayLink?
+    private var requestedAt: CFTimeInterval = 0
     /// The time the frame will show, and one frame's length.
     private let tick: @MainActor (CFTimeInterval, CFTimeInterval) -> Void
 
@@ -194,6 +175,7 @@ import UIKit
 
     func start() {
         guard link == nil else { return }
+        requestedAt = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
         // ProMotion screens settle at their full rate, as the finger moves.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
@@ -206,7 +188,12 @@ import UIKit
         link = nil
     }
 
-    @objc private func frame(_ link: CADisplayLink) { tick(link.targetTimestamp, link.targetTimestamp - link.timestamp) }
+    @objc private func frame(_ link: CADisplayLink) {
+        // As in NextFrame, ignore callbacks from before the panel mounted.
+        // A late callback must not start the slide clock in the past.
+        guard link.timestamp > requestedAt else { return }
+        tick(max(CACurrentMediaTime(), link.targetTimestamp), link.targetTimestamp - link.timestamp)
+    }
 }
 
 /// The close after a choice that opens another page. Building that page holds the main
@@ -231,7 +218,7 @@ import UIKit
     /// changes are committed on which `ready` is true, at most `readyFrames` frames later, unless
     /// `dropSwitch()` comes first. `end` runs once, when the slide is over and a frame after the
     /// switch is drawn.
-    static func start(panelOffset: CGFloat, velocity: Double, dim: CGFloat, ready: @escaping () -> Bool = { true },
+    static func start(panelOffset: CGFloat, dim: CGFloat, ready: @escaping () -> Bool = { true },
                       switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
         guard panelOffset > 0,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
@@ -254,7 +241,7 @@ import UIKit
         panel.accessibilityElementsHidden = true
         window.addSubview(panel)
         close.views.append(panel)
-        let slide = PanelsSpring.frame.animator(initialVelocity: CGVector(dx: -velocity / visible, dy: 0))
+        let slide = PanelsTiming.move.animator()
         slide.addAnimations { panel.frame.origin.x = -visible }
         // An interrupted slide also reports here, with a position other than the end.
         slide.addCompletion { _ in
@@ -276,7 +263,7 @@ import UIKit
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
         close.views.append(shade)
-        let fade = PanelsSpring.frame.animator()
+        let fade = PanelsTiming.move.animator()
         fade.addAnimations { shade.backgroundColor = scrim.withAlphaComponent(0) }
         fade.startAnimation()
         close.animators.append(fade)
@@ -289,22 +276,7 @@ import UIKit
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + slide.duration + timeoutMargin) { close.cutShort() }
         close.arrive(ready: ready, frames: readyFrames)
-        close.watchSlide(panel)
         return close
-    }
-
-    /// The spring can keep settling offscreen. Release the page as soon as
-    /// the picture leaves the screen, just as the live panel closes at zero.
-    private func watchSlide(_ panel: UIView) {
-        NextFrame.run { [weak self] in
-            guard let self, panel.superview != nil else { return }
-            if let layer = panel.layer.presentation(), layer.frame.maxX <= 0 {
-                removeViews()
-                steps.slideEnded()
-            } else {
-                watchSlide(panel)
-            }
-        }
     }
 
     /// The page switch waits for `ready`, a few frames at most.
@@ -473,8 +445,7 @@ struct SidebarOverlay: View {
                 .accessibilityLabel("Close sidebar")
             SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
                 .frame(width: width)
-                // The colour reaches past the leading edge, so a stretched panel leaves no gap.
-                .background(PanelsTheme.Web.surface.padding(.leading, -SidebarMotion.stretchLimit).ignoresSafeArea())
+                .background(PanelsTheme.Web.surface.ignoresSafeArea())
                 .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
                 .offset(x: presentation.offset - width)
         }

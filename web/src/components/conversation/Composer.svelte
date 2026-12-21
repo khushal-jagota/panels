@@ -580,7 +580,7 @@
 {#if voice?.state.phase === "idle" && voice.state.startError}
   <div class="chat-receipt" role="alert">
     {#if voice.state.startError === "denied" && isDesktopWindow()}
-      Microphone access is off. Enable Personnel in System Settings → Privacy &amp; Security → Microphone.
+      Microphone access is off. Enable Regular Staff in System Settings → Privacy &amp; Security → Microphone.
     {:else}
       The microphone could not start. Check the audio input and try again.
     {/if}

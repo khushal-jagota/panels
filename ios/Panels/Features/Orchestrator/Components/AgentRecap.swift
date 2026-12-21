@@ -29,7 +29,7 @@ struct AgentRecap: View {
                         .clipped()
                     if fullHeight > clampedHeight + 1 || expanded {
                         Button(expanded ? "Show less" : "Show more") {
-                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded.toggle() }
+                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
                         }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                             .frame(minHeight: 44, alignment: .leading).accessibilityIdentifier("recap-disclosure")
                     }

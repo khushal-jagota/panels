@@ -134,8 +134,8 @@
         <section class="step" class:reverse aria-labelledby="setup-title" data-step={step}>
           {#if step === "where"}
             <img class="mark" src="/static/icon-192.png" alt="" />
-            <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Personnel run?"}</h1>
-            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Personnel server. It never runs one.{/if}</p>
+            <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Regular Staff run?"}</h1>
+            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Regular Staff server. It never runs one.{/if}</p>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
               {#each ["local", "remote"] as value, index}
                 <button type="button" class="tile" role="radio" aria-checked={place === value} tabindex={place === value || (place === null && index === 0) ? 0 : -1}
@@ -149,7 +149,7 @@
               {/each}
             </div>
           {:else if step === "have"}
-            <h1 id="setup-title">Is Personnel already on {place === "local" ? "this Mac" : "that machine"}?</h1>
+            <h1 id="setup-title">Is Regular Staff already on {place === "local" ? "this Mac" : "that machine"}?</h1>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
               {#each ["yes", "no"] as value, index}
                 <button type="button" class="tile" role="radio" aria-checked={have === value} tabindex={have === value || (have === null && index === 0) ? 0 : -1}
@@ -163,7 +163,7 @@
               {/each}
             </div>
           {:else if step === "install"}
-            <h1 id="setup-title">Install Personnel on {place === "local" ? "this Mac" : "the other machine"}</h1>
+            <h1 id="setup-title">Install Regular Staff on {place === "local" ? "this Mac" : "the other machine"}</h1>
             <p class="hint">{place === "local" ? "Run this command in Terminal:" : "Run this command on that machine:"}</p>
             <div class="command"><span>{command}</span><button type="button" class="button button--ghost copy" onclick={copy}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" /><path d="M3 10.5V4a1 1 0 011-1h6.5" /></svg>{copied ? "Copied" : "Copy"}</button></div>
             {#if copyProblem}<p class="problem" role="alert">{copyProblem}</p>{/if}

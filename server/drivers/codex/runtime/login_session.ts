@@ -260,7 +260,7 @@ export class CodexSignInService implements DriverSignInController {
       session.startup_aborted = true;
       await this.stop_child(session);
       session.state = 'ended';
-      session.detail = 'Personnel could not start a sign-in with codex.';
+      session.detail = 'Regular Staff could not start a sign-in with codex.';
       throw new SignInUnavailable(failure instanceof Error ? failure.message : String(failure));
     }
     try {
@@ -387,7 +387,7 @@ export class CodexSignInService implements DriverSignInController {
       session.detail = session.completion?.error
         ? `The sign-in ended: ${session.completion.error}`
         : session.reaped
-          ? 'Personnel stopped showing the code after its own time limit.'
+          ? 'Regular Staff stopped showing the code after its own time limit.'
           : session.child_ended
             ? 'The sign-in ended because codex stopped before it finished.'
             : 'The sign-in ended.';
@@ -405,7 +405,7 @@ export class CodexSignInService implements DriverSignInController {
     if (!reading.readable)
       return [
         'unconfirmed',
-        'Codex reported a sign-in, but Personnel could not read the saved login.',
+        'Codex reported a sign-in, but Regular Staff could not read the saved login.',
       ];
     if (reading.generation === null)
       return [
@@ -425,7 +425,7 @@ export class CodexSignInService implements DriverSignInController {
     if (reading.access_token_has_expired({ now: new Date(this.now()) }))
       return [
         'unconfirmed',
-        'Codex reported a sign-in, but the credential now saved has already expired, so Personnel cannot confirm it works.',
+        'Codex reported a sign-in, but the credential now saved has already expired, so Regular Staff cannot confirm it works.',
       ];
     return ['confirmed', 'Signed in.'];
   }

@@ -289,7 +289,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       null,
       new B.SystemNoticeReported({
         notice_text:
-          'A timer that the agent scheduled fired, but Personnel did not start a turn for it, so Personnel stopped that run.',
+          'A timer that the agent scheduled fired, but Regular Staff did not start a turn for it, so Regular Staff stopped that run.',
       }),
     );
     try {

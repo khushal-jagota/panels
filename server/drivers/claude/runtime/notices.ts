@@ -22,5 +22,5 @@ export function system_notice(message: ClaudeSdkMessage): string | null {
     details.push('Claude could not save its global configuration.');
   if (!details.length) details.push('Claude could not save session data.');
   const code = typeof message.error_code === 'string' ? ` (${message.error_code})` : '';
-  return `${details.join(' ')}${code} Responses already received remain available in Personnel.`;
+  return `${details.join(' ')}${code} Responses already received remain available in Regular Staff.`;
 }

@@ -105,7 +105,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
   // This same build serves the offer and, after the verified rollback, the recovery dialog.
-  const labels = installed_update_labels(installed.card.experience.copy.failed);
+  const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);

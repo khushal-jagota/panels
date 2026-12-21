@@ -156,7 +156,9 @@ class ClientConfigurationError extends Error {}
 class ReadTimeoutError extends Error {
   readonly code = 'ETIMEDOUT';
   constructor() {
-    super('The Panels server timed out waiting for a response; the request may still be running.');
+    super(
+      'The Regular Staff server timed out waiting for a response; the request may still be running.',
+    );
   }
 }
 function is_read_timeout(error: unknown): boolean {
@@ -418,10 +420,14 @@ async function request(
       server_origin = new URL(base).origin;
       url = new URL(base.replace(/\/+$/, '') + path);
     } catch (error) {
-      throw new ClientConfigurationError(`Invalid Panels server URL: ${base}`, { cause: error });
+      throw new ClientConfigurationError(`Invalid Regular Staff server URL: ${base}`, {
+        cause: error,
+      });
     }
     if (url.origin !== server_origin)
-      throw new ClientConfigurationError('API request must stay on the configured Panels server');
+      throw new ClientConfigurationError(
+        'API request must stay on the configured Regular Staff server',
+      );
     if (!['http:', 'https:'].includes(url.protocol))
       throw new Error(`Request URL has an unsupported protocol '${url.protocol.slice(0, -1)}://'.`);
     add_params(url, options.params);
@@ -460,12 +466,12 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
     });
   if (is_read_timeout(error))
     throw new CliFailure(
-      human_error(inv.command, 'The request to the Panels server timed out.', 2, {
+      human_error(inv.command, 'The request to the Regular Staff server timed out.', 2, {
         no_route: 'The request may still be running on the server.',
       }),
     );
   throw new CliFailure(
-    human_error(inv.command, 'The Panels server is unavailable.', 2, {
+    human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
       no_route: 'No panels call can work until the server is available.',
     }),
   );

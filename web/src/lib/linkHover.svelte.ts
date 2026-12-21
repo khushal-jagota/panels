@@ -82,7 +82,7 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
   if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
-  return screen("Personnel");
+  return screen("Regular Staff");
 }
 
 /** What a link is and where a press takes it, or null for a link the pop-up says nothing
@@ -105,7 +105,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
       }
     }
     if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenDescription(url.hash, names);
-    return { what: "Personnel", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
+    return { what: "Regular Staff", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
   }
   if (url.protocol === "http:" || url.protocol === "https:") {
     return {

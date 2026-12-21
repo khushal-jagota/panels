@@ -132,7 +132,7 @@ export function await_cancellation_result(
             await stop_notice(
               host,
               state,
-              'Personnel could not publish the previous turn. Messages remain queued until its events are reconciled.',
+              'Regular Staff could not publish the previous turn. Messages remain queued until its events are reconciled.',
             );
             return;
           }
@@ -141,7 +141,7 @@ export function await_cancellation_result(
             await stop_notice(
               host,
               state,
-              'The backend did not confirm Stop. Messages wait until Personnel verifies that the old turn ended.',
+              'The backend did not confirm Stop. Messages wait until Regular Staff verifies that the old turn ended.',
             );
             if (state.child === child) {
               state.child_is_quarantined = true;

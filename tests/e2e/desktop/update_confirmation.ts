@@ -76,7 +76,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
     await modal.waitForTimeout(600);
     await checkFrame(workspace, evidence, action + '-slow', reference, modal);
     hold(false);
-    const dialog = modal.getByRole('dialog', { name: 'Update Personnel?' });
+    const dialog = modal.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
     // An open dialog can still have a nearly transparent scrim. Compare the settled colors.
     await dialog.evaluate(async element => {

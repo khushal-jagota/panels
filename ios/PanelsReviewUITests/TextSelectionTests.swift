@@ -138,13 +138,13 @@ final class TextSelectionTests: XCTestCase {
 
         // Static text in a native Settings List must also offer the system menu.
         app.openDestination("sidebar-settings")
-        let server = readable("Personnel server", in: app)
+        let server = readable("Regular Staff server", in: app)
         XCTAssertTrue(server.waitForExistence(timeout: 8))
         copy(server, in: app, capture: "settings-list-text-system-menu")
         app.openDestination("sidebar-chief")
         let chiefInput = app.textFields["conversation-input"].firstMatch
         XCTAssertTrue(chiefInput.waitForExistence(timeout: 8))
-        paste(into: chiefInput, expected: "Personnel server", in: app)
+        paste(into: chiefInput, expected: "Regular Staff server", in: app)
         capture(app, "settings-list-text-copied-and-pasted")
     }
 

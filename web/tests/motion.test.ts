@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
 import { closeDialog, openDialog } from "../src/lib/motion/presence";
 import { fold } from "../src/lib/motion/fold";
-import { timingTokens } from "../src/lib/motion/timings";
+import { EASE, TIMINGS, timingTokens } from "../src/lib/motion/timings";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 
@@ -17,12 +17,20 @@ const sources: Record<string, string> = Object.fromEntries([
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the motion module", () => {
-  it("keeps the CSS timings in sync with timings.ts", () => {
+  it("keeps CSS and iPhone timings in sync with timings.ts", () => {
     const lines = tokens.split("\n");
     const begin = lines.findIndex((line) => line.includes("timings: begin"));
     const block = lines.slice(begin + 1, lines.findIndex((line) => line.includes("timings: end"))).join("\n");
     expect(begin).toBeGreaterThan(0);
     expect(block, "Run node web/scripts/write-timing-tokens.ts").toBe(timingTokens());
+
+    const swift = read("../../ios/Panels/Core/Theme/PanelsTiming.swift");
+    const durations = [...swift.matchAll(/static let (\w+) = PanelsTiming\(duration: ([\d.]+)\)/g)];
+    expect(Object.fromEntries(durations.map(([, name, seconds]) => [name, { duration: Number(seconds) }]))).toEqual(TIMINGS);
+    expect(EASE).toBe("cubic-bezier(0, 0, 0.58, 1)");
+    expect(swift).toContain(".easeOut(duration: duration)");
+    expect(swift).toContain("curve: .easeOut");
+    expect(swift).toContain("UnitCurve.easeOut.value");
   });
 
   // A move that turns around halfway starts from where the thing is, so it does not jump, and
