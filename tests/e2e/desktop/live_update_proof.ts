@@ -8,8 +8,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import { connect as connectSocket, type Socket } from 'node:net';
 import { homedir } from 'node:os';
@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type Page } from '@playwright/test';
 import { openOffer } from './update_confirmation.ts';
+import { startServer, stopServer, type ServerHandle } from '../support/server.ts';
 
 const [builds, liveRelease, liveVersion, evidence, startPin = 'menu'] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !builds || !liveRelease || !liveVersion || !evidence)
@@ -115,15 +116,6 @@ const peer = createServer((request, response) => {
     case `/${archiveName}`:
       sendFile(response, feed.archive, `private feed ZIP ${feed.version}`);
       break;
-    case '/api/resource-body': {
-      const key = new URL(request.url!, 'http://127.0.0.1').searchParams.get('key');
-      const body = key === '/api/avatars' ? { chief: { avatar: { character: 'wizard', eyes: 'round' }, colour: 'colour-gold' }, managers: [] }
-        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', entries: [],
-          counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 } } : null;
-      if (body) send({ key, epoch: 'proof', revision: '1', body });
-      else response.writeHead(404).end('{}');
-      break;
-    }
     case '/api/meta': {
       const version = clientVersion(request);
       if (version && !runningVersions.has(version)) {
@@ -157,66 +149,118 @@ const peer = createServer((request, response) => {
       });
       break;
     }
-    default:
-      log(`stand-in has no ${request.method} ${path} for ${clientVersion(request) ?? 'unknown'}`);
-      response.writeHead(404).end('{}');
+    default: forward(request, response);
   }
 });
 
-// The live socket. Each app that the test does not drive connects here, as it would to its home.
+// Every other request goes to a real Panels server in test mode, with a fresh fictional home.
+let home: ServerHandle | null = null;
+function forward(request: IncomingMessage, response: ServerResponse) {
+  const upstream = httpRequest({ host: '127.0.0.1', port: home!.port, method: request.method, path: request.url,
+    headers: { ...request.headers, host: `127.0.0.1:${home!.port}` } }, answer => {
+    if ((answer.statusCode ?? 500) >= 400)
+      log(`home answered ${answer.statusCode} to ${request.method} ${request.url} for ${clientVersion(request) ?? 'unknown'}`);
+    response.writeHead(answer.statusCode ?? 502, answer.headers);
+    answer.pipe(response);
+  });
+  upstream.on('error', error => {
+    log(`home request failed: ${request.method} ${request.url}: ${error.message}`);
+    if (!response.headersSent) response.writeHead(502);
+    response.end();
+  });
+  request.pipe(upstream);
+}
+
+// The live socket goes to the real home too. The proof reads the frames on the way: the
+// app's hello names its version, and the home's ready frame shows the connection opened.
 const liveReady = new Map<string, number>();
-peer.on('upgrade', (request: IncomingMessage, socket: Socket) => {
-  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-  const key = request.headers['sec-websocket-key'];
-  if (path !== '/api/live' || typeof key !== 'string') {
-    log(`stand-in refused socket ${path}`);
-    socket.destroy();
-    return;
+function encodeFrame(opcode: number, data: Buffer): Buffer {
+  const head = data.length < 126 ? Buffer.from([0x80 | opcode, data.length])
+    : data.length <= 0xffff ? Buffer.from([0x80 | opcode, 126, data.length >> 8, data.length & 0xff])
+    : Buffer.concat([Buffer.from([0x80 | opcode, 127]), (() => { const size = Buffer.alloc(8); size.writeBigUInt64BE(BigInt(data.length)); return size; })()]);
+  return Buffer.concat([head, data]);
+}
+function frames(state: { buffer: Buffer }, chunk: Buffer): Array<{ opcode: number; text: string; raw: Buffer }> {
+  state.buffer = Buffer.concat([state.buffer, chunk]);
+  const found: Array<{ opcode: number; text: string; raw: Buffer }> = [];
+  for (;;) {
+    const buffer = state.buffer;
+    if (buffer.length < 2) return found;
+    let length = buffer[1]! & 0x7f;
+    let offset = 2;
+    if (length === 126) { if (buffer.length < 4) return found; length = buffer.readUInt16BE(2); offset = 4; }
+    else if (length === 127) { if (buffer.length < 10) return found; length = Number(buffer.readBigUInt64BE(2)); offset = 10; }
+    const masked = (buffer[1]! & 0x80) !== 0;
+    const mask = masked ? buffer.subarray(offset, offset + 4) : null;
+    offset += masked ? 4 : 0;
+    if (buffer.length < offset + length) return found;
+    const payload = Buffer.from(buffer.subarray(offset, offset + length));
+    if (mask) for (let index = 0; index < payload.length; index++) payload[index]! ^= mask[index % 4]!;
+    state.buffer = buffer.subarray(offset + length);
+    if ((buffer[0]! & 0x80) === 0 && !masked) throw new Error('The proof does not split fragmented home frames.');
+    found.push({ opcode: buffer[0]! & 0x0f, text: payload.toString('utf8'), raw: payload });
   }
-  const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-  let seq = 0;
+}
+peer.on('upgrade', (request: IncomingMessage, socket: Socket, head: Buffer) => {
+  const upstream = connectSocket(home!.port, '127.0.0.1');
   let version = 'unknown';
-  const frame = (opcode: number, data: Buffer) => {
-    const head = data.length < 126 ? Buffer.from([0x80 | opcode, data.length])
-      : Buffer.from([0x80 | opcode, 126, data.length >> 8, data.length & 0xff]);
-    if (data.length > 0xffff) throw new Error('The stand-in sends only small frames.');
-    if (!socket.destroyed) socket.write(Buffer.concat([head, data]));
-  };
-  const send = (kind: string, data: unknown) => frame(1, Buffer.from(JSON.stringify({ kind, sub: null, seq: ++seq, data })));
-  const beat = setInterval(() => send('heartbeat', new Date().toISOString()), 15_000);
-  socket.on('close', () => { clearInterval(beat); log(`live socket closed for ${version}`); });
-  socket.on('error', () => socket.destroy());
-  let buffer = Buffer.alloc(0);
+  let handshake = '';
+  const fromApp = { buffer: Buffer.alloc(0) };
+  const fromHome = { buffer: Buffer.alloc(0) };
+  upstream.once('connect', () => {
+    const lines = [`${request.method} ${request.url} HTTP/1.1`];
+    for (let index = 0; index < request.rawHeaders.length; index += 2) {
+      const name = request.rawHeaders[index]!;
+      // No compression, so the proof can read and rewrite the home's frames.
+      if (name.toLowerCase() === 'sec-websocket-extensions') continue;
+      lines.push(`${name}: ${name.toLowerCase() === 'host' ? `127.0.0.1:${home!.port}` : request.rawHeaders[index + 1]}`);
+    }
+    upstream.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head.length) upstream.write(head);
+    socket.pipe(upstream);
+  });
   socket.on('data', chunk => {
-    buffer = Buffer.concat([buffer, chunk]);
-    for (;;) {
-      if (buffer.length < 2) return;
-      const opcode = buffer[0]! & 0x0f;
-      let length = buffer[1]! & 0x7f;
-      let offset = 2;
-      if (length === 126) { if (buffer.length < 4) return; length = buffer.readUInt16BE(2); offset = 4; }
-      else if (length === 127) { if (buffer.length < 10) return; length = Number(buffer.readBigUInt64BE(2)); offset = 10; }
-      const masked = (buffer[1]! & 0x80) !== 0;
-      const mask = masked ? buffer.subarray(offset, offset + 4) : null;
-      offset += masked ? 4 : 0;
-      if (buffer.length < offset + length) return;
-      const payload = Buffer.from(buffer.subarray(offset, offset + length));
-      if (mask) for (let index = 0; index < payload.length; index++) payload[index]! ^= mask[index % 4]!;
-      buffer = buffer.subarray(offset + length);
-      if (opcode === 8) { frame(8, Buffer.alloc(0)); socket.end(); return; }
-      if (opcode === 9) { frame(10, payload); continue; }
+    for (const { opcode, text } of frames(fromApp, chunk)) {
       if (opcode !== 1) continue;
-      let message: { op?: string; client?: { version?: string } };
-      try { message = JSON.parse(payload.toString('utf8')); } catch { continue; }
-      if (message.op === 'hello') {
-        version = message.client?.version ?? 'unknown';
-        liveReady.set(version, Date.now());
-        log(`live socket ready for ${version}`);
-        send('ready', { heartbeat_ms: 60_000 });
-      } else log(`live socket ${message.op ?? 'frame'} from ${version}`);
+      try {
+        const message = JSON.parse(text);
+        if (message.op === 'hello') version = message.client?.version ?? 'unknown';
+      } catch { /* not JSON */ }
     }
   });
+  // The home's frames pass through unchanged except one field. Its ready frame offers live
+  // requests, and the app would then read /api/updates over the socket from the real home
+  // instead of from the scripted update status here. Without the offer, it reads over HTTP.
+  upstream.on('data', (chunk: Buffer) => {
+    if (!handshake) {
+      const end = chunk.indexOf('\r\n\r\n');
+      if (end < 0) { socket.write(chunk); return; }
+      handshake = chunk.subarray(0, end).toString('latin1').split('\r\n')[0]!;
+      log(`home socket handshake: ${handshake}`);
+      socket.write(chunk.subarray(0, end + 4));
+      chunk = chunk.subarray(end + 4);
+    }
+    for (const { opcode, text, raw } of frames(fromHome, chunk)) {
+      let data = raw;
+      if (opcode === 1) {
+        try {
+          const envelope = JSON.parse(text);
+          if (envelope.kind === 'ready') {
+            if (envelope.data?.requests) envelope.data.requests = false;
+            data = Buffer.from(JSON.stringify(envelope));
+            liveReady.set(version, Date.now());
+            log(`live socket ready for ${version}`);
+          }
+        } catch { /* not JSON */ }
+      }
+      socket.write(encodeFrame(opcode, data));
+    }
+  });
+  const close = () => { socket.destroy(); upstream.destroy(); };
+  socket.on('error', close);
+  upstream.on('error', error => { log(`home socket failed: ${error.message}`); close(); });
+  socket.on('close', () => { log(`live socket closed for ${version}`); upstream.destroy(); });
+  upstream.on('close', () => socket.destroy());
 });
 
 // ---- The GitHub stand-in that the live release reads. ----
@@ -348,14 +392,21 @@ async function connect(): Promise<Page> {
   await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
   const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
   const context = browser.contexts()[0]!;
-  const page = context.pages()[0] ?? await context.waitForEvent('page');
-  await page.routeWebSocket('**/api/live', socket => {
-    socket.onMessage(message => {
-      if (JSON.parse(String(message)).op === 'hello')
-        socket.send(JSON.stringify({ kind: 'ready', sub: null, seq: 1, data: { heartbeat_ms: 60_000 } }));
-    });
+  return context.pages()[0] ?? await context.waitForEvent('page');
+}
+
+/** The sidebar's status slot. Empty means connected, current and showing live data. */
+async function liveState(page: Page, label: string) {
+  const read = () => page.evaluate(() => {
+    const slot = document.querySelector<HTMLElement>('[data-shell-status]');
+    return { text: slot?.innerText.trim() ?? '(no status slot)', hidden: slot?.getAttribute('aria-hidden') === 'true',
+      connection: document.querySelector('[data-connection-state]')?.getAttribute('data-connection-state') ?? null };
   });
-  return page;
+  await until(async () => (await read()).text === '', `${label} showing the live home`, 60_000).catch(() => {});
+  await page.screenshot({ path: join(evidence!, `${label}.png`) });
+  const state = await read();
+  log(`${label} sidebar status: ${JSON.stringify(state)}`);
+  return state;
 }
 
 async function stopAll() {
@@ -364,6 +415,8 @@ async function stopAll() {
 }
 
 try {
+  home = await startServer();
+  log(`real home in test mode at port ${home.port}`);
   await new Promise<void>((resolve, reject) => { peer.once('error', reject); peer.listen(18769, '127.0.0.1', resolve); });
   await new Promise<void>((resolve, reject) => { github.once('error', reject); github.listen(18443, '127.0.0.1', resolve); });
   // Port 443 needs root. Forward it to the stand-in, which runs as the user.
@@ -483,6 +536,8 @@ try {
   await page.locator('html[data-panels-ready]').waitFor();
   const setting = await page.evaluate(key => localStorage.getItem(key), SETTING.key);
   check('update 1: a saved web setting survived the move', setting === SETTING.value, { key: SETTING.key, value: setting });
+  const liveB = await liveState(page, '6b-b-live');
+  check('update 1: B shows the live home with no status line', liveB.text === '', liveB);
 
   // ---- Update 2: B confirms a combined update, restarts early as C, and C resumes the machine check. ----
   feed = C;
@@ -540,6 +595,13 @@ try {
   check('update 2: helpers run for C', ['gpu-process', 'renderer', 'utility'].every(type => typesC.has(type)), afterC.helpers);
   check('update 2: saved server address kept', settingsSnapshot().server === settingsBefore.server, settingsSnapshot().serverText);
   check('update 2: one server install request per update', phase.posts === 1, { posts: phase.posts });
+  await stopAll();
+  log(`assessed before automation launch: ${assess(newBundle).replace(/\s+/g, ' ').trim()}`);
+  app = launch(newBundle);
+  page = await connect();
+  await page.locator('html[data-panels-ready]').waitFor();
+  const liveC = await liveState(page, '12-c-live');
+  check('update 2: C shows the live home with no status line', liveC.text === '', liveC);
   log(`PASS live ${liveVersion} -> B ${B.version} -> C ${C.version}`);
 } finally {
   console.log(readFileSync(logPath, 'utf8'));
@@ -549,4 +611,8 @@ try {
   peer.close();
   github.closeAllConnections();
   github.close();
+  if (home) {
+    cpSync(home.logPath, join(evidence, 'home-server.log'));
+    await stopServer(home);
+  }
 }
