@@ -188,7 +188,7 @@ export function read_machine_usage_account(
   return account_of_pair(sql, read_usage_accounts(sql, run).accounts, machine_id, backend_key);
 }
 
-const FAILURE_WORDS: Record<Exclude<BackendUsageOutcome, 'succeeded'>, string> = {
+const FAILURE_WORDS: Record<Exclude<BackendUsageOutcome, 'succeeded' | 'unsupported'>, string> = {
   unauthenticated: 'not signed in',
   failed: 'the provider did not answer',
   unavailable: 'the machine is unavailable',

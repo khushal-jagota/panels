@@ -167,13 +167,44 @@ export class BackendStateStore {
       );
     });
   }
+  /**
+   * A backend that confirms it does not report allowance is not a failure. Drop any stored failure
+   * for this exact machine and backend, so a stale offline warning from an earlier read clears.
+   * Keep real figures if the row still holds them.
+   */
+  clear_usage(backend_key: BackendInstanceId, machine_id = HOME_MACHINE_ID): void {
+    this.database.write((tx) => {
+      const row = tx.get<{ usage_json: string | null }>(
+        'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
+        [machine_id, backend_key],
+      );
+      if (!row?.usage_json) return;
+      const value = JSON.parse(row.usage_json);
+      if (value.failure === undefined) return;
+      // A row that only ever held a failure drops whole. A row with figures keeps them.
+      if (value.observed_at === undefined || value.observed_at === null) {
+        tx.run(
+          'UPDATE machine_backend_state SET usage_json=NULL WHERE machine_id=? AND backend_key=?',
+          [machine_id, backend_key],
+        );
+        return;
+      }
+      delete value.failure;
+      tx.run('UPDATE machine_backend_state SET usage_json=? WHERE machine_id=? AND backend_key=?', [
+        JSON.stringify(value),
+        machine_id,
+        backend_key,
+      ]);
+    });
+  }
   /** Both refresh routes save a result through here, so a failure is never dropped. */
   keep_usage_result(
     result: BackendUsageResult,
     machine_id = HOME_MACHINE_ID,
     account?: BackendUsageAccount,
   ): void {
-    if (result.outcome !== 'succeeded')
+    if (result.outcome === 'unsupported') this.clear_usage(result.backend_key, machine_id);
+    else if (result.outcome !== 'succeeded')
       this.keep_failed_usage(result, machine_id, undefined, account);
     else if (result.observed_at !== null) this.keep_successful_usage(result, machine_id, account);
   }

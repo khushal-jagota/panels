@@ -33,11 +33,12 @@ export class BackendUsageService {
     return this.locks.get(backend_key)!.run(async () => {
       options.signal?.throwIfAborted();
       const adapter = entry.adapter;
+      // A known active backend with no adapter confirms that it does not report allowance.
       if (!adapter)
         return {
           backend_key,
-          outcome: 'unavailable',
-          detail: `${title} does not expose usage to Regular Staff.`,
+          outcome: 'unsupported',
+          detail: `${title} does not report allowance.`,
           observed_at: null,
           windows: [],
         };
