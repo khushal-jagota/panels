@@ -130,16 +130,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
   await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
   await deferredRow.hover();
-  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
-  await expect(preview.getByText(ticket.title, { exact: true })).toBeVisible();
-  await children.locator(`[data-ticket-id="${sibling.id}"]`).hover();
-  await expect(preview.getByText(sibling.title, { exact: true })).toBeVisible();
-  await page.mouse.move(10, 10);
-  await expect(preview).toHaveCount(0);
-  await backlogGroup.locator('.group-head').press('Tab');
-  const firstRow = backlogGroup.locator('[data-ticket-id]').first();
-  await expect(firstRow).toBeFocused();
-  await expect(preview.getByText(await firstRow.locator('.page-name').innerText(), { exact: true })).toBeVisible();
+  await deferredRow.focus();
+  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');

@@ -560,8 +560,7 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
   await expectSameTicketMark(worker, pageRow);
   await pageRow.hover({ timeout: WAIT_MS });
-  await expect(preview.getByText(ticket.title, { exact: true })).toBeVisible({ timeout: WAIT_MS });
-  await expect(preview.locator('[data-preview-activity]')).toHaveText('Needs User permission');
+  await expect(preview).toBeHidden();
   await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);

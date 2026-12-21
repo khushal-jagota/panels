@@ -4,9 +4,6 @@
   import { releasePageAhead } from "../lib/pageReads";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { fold } from "../lib/motion/fold";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
-  import { createRailHoverController, listenForUserScroll, railPreview } from "../lib/workspaceRailInteraction";
-  import WorkspaceRailHover from "./WorkspaceRailHover.svelte";
   import TicketMark from "./TicketMark.svelte";
   import PairedIcon from "./PairedIcon.svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -78,39 +75,6 @@
   $effect(() => { releasePageAhead(navigation); });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
 
-  // Backlogged and Done Tickets can be absent from the sidebar. Read the page's own rows.
-  let target = $state<HTMLElement | null>(null);
-  let panel = $state<HTMLDivElement | null>(null);
-  let visible = $state(false);
-  let instant = $state(false);
-  const hover = createRailHoverController<HTMLElement>((row, immediate) => {
-    if (!row.isConnected) return;
-    target = row;
-    instant = immediate;
-    visible = true;
-  }, () => visible = false);
-  onDestroy(() => hover.dispose());
-  const preview = { show: hover.enter, leave: hover.leave };
-  const ticket = $derived(target?.dataset.ticketId ? shared?.ticketsById.get(target.dataset.ticketId) : undefined);
-  const recap = selectedRecap(() => ticket?.recap_reference, () => visible);
-  const worker = $derived(ticket && recap.body !== undefined ? { ...ticket, recap: recap.body } : ticket);
-
-  // A touch hold keeps the card open until an outside press or a scroll.
-  $effect(() => {
-    if (!visible) return;
-    const outside = (event: PointerEvent) => {
-      const node = event.target as Node;
-      if (!panel?.contains(node) && !target?.contains(node)) hover.leave();
-    };
-    window.addEventListener("pointerdown", outside);
-    const stopScroll = listenForUserScroll(window, event => {
-      const node = event.target as Node | null;
-      if (panel?.contains(node) || (event.type === "keydown" && target?.contains(node))) return;
-      hover.leave();
-    });
-    return () => { window.removeEventListener("pointerdown", outside); stopScroll(); };
-  });
-
   const ticketHref = (ticket: WorkItemTicketFacts) => workspaceAddress(principal.kind === "manager"
     ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
   const isFolder = (group: Group) => group.key === "backlog" || group.key === "done";
@@ -161,7 +125,7 @@
                   </div>
                 {:else}
                   {#each group.tickets as ticket (ticket.id)}
-                    <a class="page-line ticket" use:railPreview={preview} href={ticketHref(ticket)} data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true}>
+                    <a class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true}>
                       <span class="page-name">{linkLabels(ticket.title)}</span>
                       <span class="page-slot"><TicketMark {ticket} /></span>
                     </a>
@@ -177,12 +141,6 @@
       {/each}
     {/if}
 </div>
-
-{#if target && worker}
-  <WorkspaceRailHover bind:element={panel} {visible} {instant} {target} rail={target} pageTicketRow
-    title={worker.title} kicker="Worker" {worker} recapTarget={{ kind: "ticket", id: worker.id }}
-    onKeepOpen={hover.keepOpen} onLeave={hover.leave} />
-{/if}
 
 <style>
   /* Until the card has drawn it cannot take its height, so what stands under it on the page waits
