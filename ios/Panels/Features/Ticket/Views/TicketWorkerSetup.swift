@@ -27,10 +27,15 @@ struct TicketWorkerSetup: View {
         _model = State(initialValue: ticket.employeeLaunchModel ?? "")
         _effort = State(initialValue: ticket.employeeLaunchReasoningEffort ?? "")
     }
-    // Keep an inherited default inherited when the User edits only the effort.
+    // An effort-only edit must preserve the original ID or inherited default.
+    private var originalChoice: TicketBackend.Model? {
+        selected?.choice(ticket.employeeLaunchModel ?? selected?.defaultModelId)
+    }
+
     private var savedModel: String? {
-        if ticket.employeeLaunchModel == nil, backend == ticket.employeeBackend,
-           model == selected?.choice(selected?.defaultModelId)?.id { return nil }
+        if backend == ticket.employeeBackend, model == originalChoice?.id {
+            return ticket.employeeLaunchModel
+        }
         return model
     }
 
@@ -72,7 +77,7 @@ struct TicketWorkerSetup: View {
                 do {
                     catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id))
                     loaded = true
-                    model = selected?.choice(ticket.employeeLaunchModel ?? selected?.defaultModelId)?.id ?? ""
+                    model = originalChoice?.id ?? ""
                 }
                 catch { loadError = error.localizedDescription }
             }
