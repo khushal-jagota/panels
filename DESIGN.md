@@ -184,7 +184,7 @@ starts at speed and slows to a stop on its target.
 | colour | 350 ms | colour over a large area: the gutter |
 
 - **One owner.** A caller says where a thing goes and names a timing. It never writes a duration
-  or a curve. CSS moves (hover, colour, the sidebar) use the `--timing-*` tokens made from the
+  or a curve. CSS moves (hover, colour) use the `--timing-*` tokens made from the
   same timings. A web test refuses a timing written anywhere else.
 - **Nothing bounces.** No move overshoots its target or creeps in at the end. The sidebar, its
   cards and their rows share one timing, so a row keeps its place in its card as both move.
