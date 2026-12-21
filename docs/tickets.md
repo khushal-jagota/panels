@@ -41,7 +41,7 @@ Every new workflow starts at Brief. When a Worker creates a Ticket, it must supp
 
 Other creators can leave the Brief blank for the new Worker to draft. They can set the initial ceiling at any Stage before Done. A later ceiling lets Panels accept the Brief automatically. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
 
-Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send it back**, a file alone can explain what to change. The Worker receives the file with the revision request.
+Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
 The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Panels saves both changes together or leaves the title and proposal unchanged.
 
@@ -57,27 +57,27 @@ After each writer, `apply()` hands a change list to its observers, in order, in 
 
 ## Ceiling, holder, and assignment
 
-These are three separate facts.
+The assignment identifies the Manager or The Boss responsible for the Ticket. The **Reviewer** decides a proposal at the **Review stage**. Earlier proposals pass automatically. **No further review** means that all remaining proposals pass automatically.
 
-- The **assignment** says where the work sits in the Workspace, and so which Manager stands above it.
-- The **holder** says who is on the hook to look when a proposal parks: the owner, Chief for a Chief-assigned Ticket, or the assigned Manager. A parked proposal for the owner appears in [Review](review.md). One for Chief or a Manager arrives in that agent's conversation as a real prompt. See [Managers and Chief](managers.md).
-- **Who may approve** is wider than the holder. Anyone who stands above the Ticket may approve or send back. See [Who may act](authority.md).
-
-Moving a Ticket to another Manager can make the old holder illegal. Then the holder returns to the owner unless the move names a new one.
+The User sees proposals in [Review](review.md). A Manager or The Boss receives a request in the conversation. If a move makes the Reviewer ineligible, the User takes that role unless the move names another Reviewer. Others above the Ticket can also act. See [Who may act](authority.md).
 
 ## How status is read
 
-A Ticket stores one control fact, its open Step Attempt: queued, active, waiting, errored, or none. [Worker steps](worker-steps.md) owns it. Everything a person calls status is derived on read, in this order: awaiting approval (never while an unfinished blocker is open), errored, agent owned (an attempt is active), blocked (at rest behind an unfinished blocker), and empty (ready for the next step). A Ticket with a parked proposal and an unfinished blocker reads blocked. The proposal stays on the Ticket and returns to Review, the sidebar and notifications when the last blocker is Done. Ticket reads show the name and recap first, then status, live Worker state, stage, and any gate or unanswered question. The API value `agent_owned` and the human label “Agent owned” mean that an attempt is active. Native and desktop clients must update before this server release. Updated clients also accept the former value `agent` during rollout and in historical decision receipts. The conversation supplies the live state, so an attempt can stay active while its Worker is idle. Consequences uses these same activity and status facts. It has no separate waiting group.
+The server derives status from the open Step Attempt, proposals and blockers. A proposal with no open blocker takes precedence over an error. When a blocker clears, the proposal returns to Review, the sidebar and notifications.
 
-The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Chief pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
+**Needs User review** identifies proposals for the User. **Needs Manager review** includes proposals for The Boss. The Ticket names its actual Reviewer. Tool requests say **Needs User permission**.
+
+**Staff owned** describes who handles a Stage. A Worker can be idle between turns. The API still uses `agent_owned`. Older receipts can contain `agent`.
+
+The server also decides where each Ticket stands: its group, its need word, who holds a parked proposal, and the Worker state. One rule in `server/tickets/logic/status_presentation.ts` decides this from the status, the Stage and the conversation's facts. The sidebar, the Manager and Boss pages, the Ticket page, Review, the iPhone and the command line show what it decides, and none decides again.
 
 A completed Ticket counts once under Done, even if it still has a pause. Only unfinished Tickets count as Backlogged. A broken record counts as active.
 
-For active Tickets, the server checks blockers first, then record errors, owner proposals, questions, Paired Stages, agent proposals, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Agent owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
+For active Tickets, the server checks blockers first, then record errors, User reviews, questions, Paired Stages, Manager reviews, failed turns and Worker activity. A parked proposal outranks a running or failed turn, so a row moves once when its Worker files. A Ticket that is ready for its next step stands in Staff owned, because the wakeup system starts that step. It never reads as Empty between Stages. If its machine is away, its row says that it waits for that machine.
 
 When a busy Worker needs permission, the Ticket heading and sidebar preview both show who must answer.
 
-The Manager and Chief pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. The sidebar hides them. Assignment and approval alerts pause. [Review](review.md) holds their proposals and unread messages until the last blocker clears. Explicit requests still need an answer. Blocking leaves the current turn, its spinner and the activity count alone.
+The Manager and Boss pages show active Tickets with unfinished blockers under **Blocked**, even at Brief. The CLI reports **Blocked** as their need. The sidebar hides them. Assignment and approval alerts pause. [Review](review.md) holds their proposals and unread messages until the last blocker clears. Explicit requests still need an answer. Blocking leaves the current turn, its spinner and the activity count alone.
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 

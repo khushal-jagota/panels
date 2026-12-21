@@ -41,13 +41,13 @@ export function note_pending_owner_sends(
           ? uncertain_row(
               message,
               mode,
-              'The agent did not confirm receipt before Personnel restarted.',
+              'The backend did not confirm receipt before Personnel restarted.',
             )
           : refused_row(
               message,
               mode,
               PromptDeliveryRefusalReason.write_to_backend_failed,
-              'Personnel restarted before this queued message reached the agent.',
+              'Personnel restarted before this queued message reached the backend.',
             );
         tx.run(
           'UPDATE owner_send_receipts SET pending_kind=?,pending_payload=? ' +

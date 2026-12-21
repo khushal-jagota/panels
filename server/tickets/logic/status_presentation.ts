@@ -1,12 +1,34 @@
 /** Shared human wording for the canonical Ticket status. */
-export const WORKER_STATUS_LABEL = 'Agent owned';
+export const WORKER_STATUS_LABEL = 'Staff owned';
+export const USER_REVIEW = 'Needs User review';
+export const MANAGER_REVIEW = 'Needs Manager review';
+export const USER_ANSWER = 'Needs User answer';
+
+/** Old receipts keep the role labels that were current when the decision was made. */
+export function approvalLabel(approval: {
+  principal?: { kind?: string } | null;
+  display_label: string;
+}): string {
+  switch (approval.principal?.kind) {
+    case 'owner':
+      return 'Approved by User';
+    case 'chief':
+      return 'Approved by The Boss';
+    case 'manager':
+      return 'Approved by Manager';
+    default:
+      return approval.display_label;
+  }
+}
 
 // Older servers and protected decision receipts can still supply the former name.
 export function isAgentOwnedStatus(status: string | null | undefined): boolean {
   return status === 'agent_owned' || status === 'agent';
 }
 
-export function ticketStatusLabel(status: string): string {
+export function ticketStatusLabel(status: string, reviewer?: string): string {
+  if (status === 'awaiting_approval' && reviewer)
+    return reviewer === 'owner' ? USER_REVIEW : MANAGER_REVIEW;
   if (isAgentOwnedStatus(status)) return WORKER_STATUS_LABEL;
   const text = String(status).replace(/_/g, ' ');
   return text ? text[0].toUpperCase() + text.slice(1) : '';

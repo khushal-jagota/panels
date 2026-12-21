@@ -311,7 +311,7 @@ async function done_checkout_problem(
   const checkout = ticket_worktree(path);
   if (!(await entry_stat(join(checkout, '.git')))) return 'Ticket artifacts remain for seven days';
   if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
-    return 'mixed Ticket ownership requires owner review';
+    return 'mixed Ticket ownership requires User review';
   const kept = await reason_to_keep(checkout, states, active, options, 'discard');
   if (kept) return kept;
   const unpublished = await unpublished_work(path, options);
@@ -440,10 +440,10 @@ async function cleanup_pass(
             : null;
         if (output) cache_outcome = output.isDirectory() ? 'retained' : 'not a directory';
         if (root !== tickets_root)
-          reason = 'legacy scratch outside Ticket files requires one-time owner review';
+          reason = 'legacy scratch outside Ticket files requires one-time User review';
         else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
           reason = 'only logs remain';
-        else if (!state) reason = 'Ticket owner or end date is unknown; owner review required';
+        else if (!state) reason = 'Ticket owner or end date is unknown; User review required';
         else if (active.has(ticket_id!) || (!state.deleted && state.done_at === null))
           reason = 'Ticket is active';
         // A folder without a workspace marker or a checkout holds only served files, such as the

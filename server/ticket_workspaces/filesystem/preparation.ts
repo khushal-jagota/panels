@@ -31,7 +31,7 @@ async function validate_clone(
   if (branch != null) {
     const current = await git(destination, ['symbolic-ref', '--short', 'HEAD'], options);
     if (current.returncode || current.stdout.trim() !== branch)
-      throw new Error('Interrupted Ticket checkout branch changed; owner review required');
+      throw new Error('Interrupted Ticket checkout branch changed; User review required');
   }
 }
 
@@ -254,7 +254,7 @@ export async function prepare_workspace(
     throw new Error('Cannot prepare Ticket workspace: default_branch requires repository_url');
   if (marker.worktree !== undefined && marker.checkout_kind === 'clone') {
     if (marker.worktree !== destination)
-      throw new Error('Ticket workspace path changed; owner review required');
+      throw new Error('Ticket workspace path changed; User review required');
     if (!(await entry_stat(destination)) && marker.preparing) {
       const temporary = join(root, marker.temporary ?? '');
       if (dirname(temporary) !== root || !marker.temporary?.startsWith('.clone-'))
@@ -278,7 +278,7 @@ export async function prepare_workspace(
   const selected = marker.repository ?? null;
   if (marker.worktree !== undefined) {
     if (marker.worktree !== destination || (selected === null && repository_url !== null))
-      throw new Error('Ticket workspace repository or path changed; owner review required');
+      throw new Error('Ticket workspace repository or path changed; User review required');
     if (!marker.preparing) {
       if (!(await entry_stat(destination))?.isDirectory())
         throw new Error('The managed Ticket workspace is missing');
@@ -392,7 +392,7 @@ export async function prepare_workspace(
     let args: string[];
     if (existing.returncode === 0) {
       if (existing.stdout.trim() !== marker.initial_commit)
-        throw new Error('Interrupted Ticket branch changed; owner review required');
+        throw new Error('Interrupted Ticket branch changed; User review required');
       args = ['worktree', 'add', destination, marker.branch!];
     } else if (existing.returncode === 1)
       args = ['worktree', 'add', '-b', marker.branch!, destination, marker.initial_commit!];

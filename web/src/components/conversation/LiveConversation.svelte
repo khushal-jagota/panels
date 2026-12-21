@@ -332,7 +332,7 @@
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
     const edited = pane?.takeBackUnsentMessage(content) ?? false;
-    if (!edited) errorNote = "Finish your current draft before editing this message.";
+    if (!edited) errorNote = "Finish the current draft before editing this message.";
     else errorNote = reattachFile ? "Attach any missing files again before sending." : null;
     return edited;
   }
@@ -924,7 +924,7 @@
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
-        : "The backend did not take those answers. You can try again or stop the turn.";
+        : "The backend did not take those answers. Try again or stop the turn.";
       if (fate !== "refused") answeredUserInput = requestId;
       void refreshView();
       return fate !== "refused";

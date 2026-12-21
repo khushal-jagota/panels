@@ -21,7 +21,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
 export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
   { label: "Personnel", sections: [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }] },
-  { label: "Agents", sections: [{ key: "agents", label: "Agents" }, { key: "workers", label: "Workers" }] },
+  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }] },
   { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
 ];
 

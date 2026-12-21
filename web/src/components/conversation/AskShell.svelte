@@ -31,7 +31,7 @@
     ...rest
   }: {
     kind: "question" | "permission" | "credential" | "proposal";
-    /** What it needs: "Needs your approval", "Needs your answer", "Needs a key". */
+    /** What it needs: "Needs User review", "Needs User answer", "Needs a key". */
     eyebrow: string;
     /** Quiet facts on the eyebrow's right ("1 of 2", "Implementation · approver You"). */
     context?: Snippet;

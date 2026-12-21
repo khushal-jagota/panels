@@ -121,7 +121,7 @@ export function startShellUpdates(
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Personnel' : 'Update Personnel',
         message: canRestart ? 'Personnel needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
-        detail: 'Your agents keep running.',
+        detail: 'Work continues.',
         buttons: [canRestart ? 'Restart Personnel' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,

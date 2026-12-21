@@ -135,7 +135,7 @@ async function workspace_safety_problem(
   if (match)
     try {
       if ((await workspace_ticket_owners(root, options)).some((owner) => owner !== match[1]))
-        return 'mixed Ticket ownership requires owner review';
+        return 'mixed Ticket ownership requires User review';
     } catch (error) {
       return `cannot inspect workspace ownership: ${String(error)}`;
     }
@@ -145,7 +145,7 @@ async function workspace_safety_problem(
         const tracked = await git(checkout, ['ls-files', '--stage'], options);
         if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
         if (tracked.stdout.split('\n').some((line) => line.startsWith('160000 ')))
-          return `submodules require owner review before cleanup: ${checkout}`;
+          return `submodules require User review before cleanup: ${checkout}`;
       }
       if (states) {
         const owners: string[] = [];
@@ -265,7 +265,7 @@ export async function unpublished_work(
     const tracked = await git(checkout, ['ls-files', '--stage'], options);
     if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
     if (tracked.stdout.split('\n').some((line) => line.startsWith('160000 ')))
-      return `submodules require owner review before cleanup: ${checkout}`;
+      return `submodules require User review before cleanup: ${checkout}`;
     const remotes = await git(checkout, ['remote'], options);
     if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
       return `no origin copy can be verified for ${checkout}`;

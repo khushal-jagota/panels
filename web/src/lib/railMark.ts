@@ -1,3 +1,4 @@
+import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER } from "../../../server/tickets/logic/status_presentation";
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
 /** What a Ticket row draws in its mark column. */
@@ -15,7 +16,7 @@ export type RailMarkPlace = (typeof RAIL_MARK_PLACES)[number];
 
 /**
  * One mark per row, most important first (owner): an unread message's dot; the Review icon
- * when it waits on your approval; the dot when it waits on your answer; Paired; Errored; the
+ * when it needs User review; the dot when it needs a User answer; Paired; Errored; the
  * grey Review icon when it waits on an agent and is not working; the working mark; else none.
  */
 export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
@@ -23,11 +24,11 @@ export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
   // A finished Ticket shows no working mark.
   const live = ticket.stage !== "done";
   if (signal?.message_for_owner) return { kind: "message", name: "Unread message", place: ticket.awaiting_approval ? "approval_message" : "dot" };
-  if (ticket.awaiting_approval) return { kind: "review", name: "Needs your approval", place: "review" };
-  if (ticket.group === "awaiting_answer") return { kind: "answer", name: "Needs your answer", place: "dot" };
+  if (ticket.awaiting_approval) return { kind: "review", name: USER_REVIEW, place: "review" };
+  if (ticket.group === "awaiting_answer") return { kind: "answer", name: USER_ANSWER, place: "dot" };
   if (ticket.group === "assigned") return { kind: "paired", name: "Paired", place: "paired" };
   if (ticket.group === "errored") return { kind: "errored", name: "Errored", place: "errored" };
-  if (ticket.awaiting_agent_approval && !(live && signal?.working)) return { kind: "agent_review", name: "Awaiting an agent's approval", place: "agent_review" };
+  if (ticket.awaiting_agent_approval && !(live && signal?.working)) return { kind: "agent_review", name: MANAGER_REVIEW, place: "agent_review" };
   if (live && signal?.working) return { kind: "working", name: "Working", place: "working" };
   if (live && signal?.setting_up) return { kind: "setting_up", name: "Setting up", place: "working" };
   return null;

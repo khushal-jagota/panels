@@ -94,7 +94,7 @@ describe("the permission ask in the thread", () => {
     const live = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, state: "live" as const, answeredOptionLabel: null } } }).body;
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
     expect(live).toContain("is-waiting");
-    expect(live).toContain(">Needs your permission<");
+    expect(live).toContain(">Needs User permission<");
     expect(live).not.toContain("<button");
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
     // The command stays closed, but the delivery note must precede its hidden region.
@@ -136,7 +136,7 @@ describe("the question panel", () => {
     // No category label beside the pager.
     expect(body).not.toContain(">Style<");
     expect(body).not.toContain('class="topic');
-    expect(body).toContain("Needs your answer");
+    expect(body).toContain("Needs User answer");
     expect(body).toContain("Which illustration direction?");
     // No confirm pill, standing alone or docked; no row is pre-highlighted. Back is
     // unavailable on the first question; forward moves on (unavailable on the last).

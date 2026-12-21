@@ -102,7 +102,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
         if (ticketDelete) return Response.json({ error: {
-          code: "update_in_progress", message: "Wait for the update to finish before you delete this Ticket."
+          code: "update_in_progress", message: "Wait for the update to finish before Ticket deletion."
         } }, { status: 503 });
         if (keepable) retained ??= await retainRefusedWrite(input, init);
         await waitForUpdateWrites(init.signal);

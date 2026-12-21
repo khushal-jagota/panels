@@ -483,7 +483,7 @@ export class ReviewReplyComposer {
     const files = [...this.files, ...restoredFiles.files];
     if (pendingConversationImageBytes(images) > MAX_CONVERSATION_MESSAGE_IMAGE_BYTES
       || pendingConversationFileBytes(files) > MAX_CONVERSATION_MESSAGE_FILE_BYTES) {
-      this.error = new Error('Send or remove attachments from your current draft before adding this reply.');
+      this.error = new Error('Send or remove attachments from the current draft before adding this reply.');
       return false;
     }
     this.#editing = true;

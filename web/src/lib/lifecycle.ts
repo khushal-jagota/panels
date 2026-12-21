@@ -145,7 +145,7 @@ export function ceilingOptionsFor(
   let start = lc.stageOrder.indexOf(floorStage);
   if (start < 0) start = 0;
   // Leash option labels are the Worker type's own Stage labels, so the control reads
-  // "Until What Changes" and follows a Stage rename without a code change. This
+  // "Review at What Changes" and follows a Stage rename without a code change. This
   // replaces the earlier lowercase stageLabel(id) wording ("needs approach").
   return lc.stageOrder.slice(start).filter((stage) => lc.ceilingRange.includes(stage)).map((stage) => ({
     value: stage,
@@ -161,7 +161,7 @@ export function ceilingPickerChoices(
   return ceilingOptionsFor(
     lc,
     currentStage || lc?.ceilingRange[0] || "needs_brief"
-  ).map((option) => ({ value: option.value, name: option.label }));
+  ).map((option) => ({ value: option.value, name: option.value === "done" ? "No further review" : option.label }));
 }
 
 /** The final report advances directly to the terminal stage. */

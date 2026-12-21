@@ -127,7 +127,7 @@ export class AgentGateway {
       // Older Worker CLIs still send this. The Chief now publishes previews through the home.
       if (request.operation === 'preview')
         throw new ExecutorValidationError(
-          'This machine no longer publishes previews for Workers; ask the Chief to publish it',
+          'This machine no longer publishes previews for Workers. Ask The Boss to publish it',
         );
       const child = this.options.runner.authenticate(request.child_id, request.capability);
       let deadline = monotonic() + CLI_RESULT_TIMEOUT_SECONDS;

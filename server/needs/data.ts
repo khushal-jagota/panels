@@ -362,8 +362,8 @@ export function write_delivery_failure_notice(
 
 /** How a notice names a principal. */
 function principal_name(sql: ReadSql, principal: Principal): string {
-  if (principal.kind === 'owner') return 'The owner';
-  if (principal.kind === 'chief') return 'The Chief';
+  if (principal.kind === 'owner') return 'The User';
+  if (principal.kind === 'chief') return 'The Boss';
   const table = principal.kind === 'manager' ? 'managers' : 'tickets';
   const title = sql.get<{ title: string }>(`SELECT title FROM ${table} WHERE id=?`, [
     principal.id,
@@ -372,7 +372,6 @@ function principal_name(sql: ReadSql, principal: Principal): string {
 }
 
 function review_holder_name(sql: ReadSql, principal: Principal): string {
-  if (principal.kind === 'owner') return 'The user';
   return principal_name(sql, principal).replace(/^Manager /, '');
 }
 

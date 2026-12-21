@@ -289,7 +289,7 @@
 {#if question}
   <AskShell
     kind="question"
-    eyebrow="Needs your answer"
+    eyebrow="Needs User answer"
     context={position}
     title={question.question}
     titleId={`${uid}-question`}
@@ -300,7 +300,7 @@
     stopDisabled={busy}
     data-user-input-panel
     data-user-input-request-id={request.requestId}
-    aria-label="Questions from the agent"
+    aria-label="Questions"
   >
     <div
       class="cv-ask-rows options"
@@ -353,13 +353,13 @@
 {:else}
   <AskShell
     kind="question"
-    eyebrow="Needs your answer"
+    eyebrow="Needs User answer"
     title="This question request contained no questions."
     {framed}
     {replyStrip}
     data-user-input-panel
     data-user-input-request-id={request.requestId}
-    aria-label="Questions from the agent"
+    aria-label="Questions"
   />
 {/if}
 

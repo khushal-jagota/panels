@@ -12,7 +12,7 @@ export const update_copy = {
   confirm: {
     title: 'Update Personnel?',
     lead: "Personnel restarts and can't be used until it's back.",
-    interruption: 'Running agents stop, then pick up again.',
+    interruption: 'Active work stops, then resumes.',
     cancel: 'Cancel',
     action: 'Update',
   },
@@ -152,8 +152,8 @@ function impact(facts: UpdateCardFacts): UpdateCardView['impact'] {
         : null;
   if (!interruption) return null;
   return interruption.stops_agents
-    ? { sentence: 'This update stops your agents', agents: interruption.agents }
-    : { sentence: 'Your agents keep running', agents: [] };
+    ? { sentence: 'This update stops active work', agents: interruption.agents }
+    : { sentence: 'Work continues', agents: [] };
 }
 
 /**

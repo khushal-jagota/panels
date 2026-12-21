@@ -26,11 +26,11 @@ export function supervision_receipt(
     autonomous = remaining.filter((s) => auto.includes(s) && s.ownership_mode === 'worker'),
     review = remaining.find((s) => !auto.includes(s)),
     parts: string[] = [];
-  if (!review) parts.push('Nothing in this grant ever parks for review.');
+  if (!review) parts.push('No further review.');
   parts.push(
     autonomous.length
-      ? 'Runs unsupervised: ' + autonomous.map((s) => s.label).join(', ') + '.'
-      : 'Nothing runs unsupervised.',
+      ? 'Staff owned: ' + autonomous.map((s) => s.label).join(', ') + '.'
+      : 'Staff owned: none before review.',
   );
   const users = remaining.filter((s) => auto.includes(s) && s.ownership_mode === 'user');
   if (users.length)
@@ -40,7 +40,7 @@ export function supervision_receipt(
         '.',
     );
   if (review) {
-    parts.push(`First parks for review at ${review.label}, with ${o.review_recipient}.`);
+    parts.push(`Review at ${review.label}. Reviewer ${o.review_recipient}.`);
     if (review.ownership_mode === 'user') parts.push(`${review.label} is a Paired stage.`);
   }
   return { supervision_receipt: parts.join(' ') };

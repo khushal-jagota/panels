@@ -229,7 +229,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
         await cancelScreenReplacement();
         return {
           phase: 'failed', status: null, mac: false, restored: false, retry: false,
-          detail: 'Personnel could not save your edits. Your work stays open. Try the update again.',
+          detail: 'Personnel could not save edits. Work stays open. Try the update again.',
         };
       }
     } finally { protecting = false; }
@@ -312,8 +312,8 @@ async function offerProtectionRetry(): Promise<boolean> {
   try {
     ({ response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Personnel could not save your edits for the update.',
-      detail: 'Your work stays open. The Mac app updates after Personnel saves it.',
+      message: 'Personnel could not save edits for the update.',
+      detail: 'Work stays open. The Mac app updates after Personnel saves it.',
       buttons: ['Try Again', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -542,7 +542,7 @@ function answerBridgeCalls(): void {
 
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
-    label: 'Change Server…',
+    label: 'Change server address…',
     enabled: !modal && !updateRun.current(),
     click: () => openWindow(ADDRESS_PAGE_URL),
   };

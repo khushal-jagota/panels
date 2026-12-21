@@ -43,7 +43,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
         attribution_basis: 'current_membership',
       }),
     );
-  add(destination('chief', 'chief', 'Chief', '/#/workspace/chief-of-staff'));
+  add(destination('chief', 'chief', 'The Boss', '/#/workspace/chief-of-staff'));
   return values;
 }
 interface ApprovalRow {

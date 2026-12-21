@@ -128,9 +128,9 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
           noteUpdateRefusal(refusal);
           break;
         }
-        addRecovery({ id: entry.id, label: 'Review your action', value: 'Personnel could not finish this action. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Review the action', value: 'Personnel could not finish this action. Check the result before another attempt.\n' + describe(entry) });
       } catch {
-        addRecovery({ id: entry.id, label: 'Check your action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Check the action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
       }
     }
   })().finally(() => { recovering = null; });
@@ -180,7 +180,7 @@ export function startUpdateHandoff(): () => void {
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
     edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector,
-      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Your recent edit' });
+      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit' });
   };
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
