@@ -895,10 +895,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group('ticket', 'Read, decide, create, and steer Tickets.', 'supervisor');
-  command('ticket approve', 'Approve a proposal and set the next review stage.', [
+  command('ticket approve', 'Approve a proposal and keep the plan unless a shortcut is given.', [
     TICKET_ID(),
     option('ceiling', '--ceiling <STAGE>', text, {
-      description: 'The next review stage. Not needed for the final approval.',
+      description:
+        'Skip reviews up to this stage. Later choices stay. Use done for No further review.',
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:

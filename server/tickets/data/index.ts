@@ -34,6 +34,7 @@ import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
 import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
+import { edit_reviews, initial_reviews, review_plan } from '../logic/rules/review_plan.ts';
 import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
@@ -45,6 +46,7 @@ import type { Decision } from '../logic/rules/decisions.ts';
 import type {
   Ticket,
   TicketEdit,
+  StageReviewers,
   TicketFieldApproval,
   PendingTicketProposal,
   EmployeeLaunchConfiguration,
@@ -54,8 +56,7 @@ import type {
 const equal = isDeepStrictEqual;
 const compact = (value: unknown) => JSON.stringify(value);
 export const principal_to_json = (p: Principal) => compact({ id: p.id, kind: p.kind });
-function principal_from_json(raw: string): Principal {
-  const value: unknown = JSON.parse(raw);
+function stored_principal(value: unknown): Principal {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('stored principal must be an object');
   const p = value as Record<string, unknown>,
@@ -118,6 +119,7 @@ export const TICKET_STORED_COLUMNS = [
   'recap',
   'recap_updated_at',
   'recap_stage_changed',
+  'stage_reviewers',
   'ceiling',
   'conversation_id',
   'field_values',
@@ -139,6 +141,7 @@ type Stored = Record<string, unknown> & {
   field_values: string;
   field_approvals: string;
   pending_proposal: string | null;
+  stage_reviewers: string;
   ceiling_holder: string;
   stage: string;
   ceiling: string;
@@ -166,6 +169,16 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     workflow.fields.map((f) => f.id),
   );
   const pending = codec.proposal_from_json(r.pending_proposal);
+  const saved = JSON.parse(r.stage_reviewers);
+  const plan = review_plan(workflow, r.stage, saved);
+  for (const p of Object.values(plan.stage_reviewers)) if (p !== null) stored_principal(p);
+  if (
+    r.ceiling !== plan.ceiling ||
+    !same_principal(stored_principal(JSON.parse(r.ceiling_holder)), plan.ceiling_holder)
+  )
+    throw new PlannerError('validation', 'The next review does not match the saved plan.');
+  if (pending && !plan.stage_reviewers[r.stage])
+    throw new PlannerError('validation', 'A pending proposal needs a Reviewer.');
   const step_attempt = step_attempts.read_open_attempt(sql, r.id);
   const status = derive_ticket_status({
     has_pending_proposal: pending !== null,
@@ -192,8 +205,7 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     recap: String(r.recap),
     recap_updated_at: r.recap_updated_at == null ? null : Number(r.recap_updated_at),
     recap_stage_changed: Boolean(r.recap_stage_changed),
-    ceiling: r.ceiling,
-    ceiling_holder: principal_from_json(r.ceiling_holder),
+    ...plan,
     ticket_status: status,
     step_attempt,
     conversation_id: r.conversation_id as string | null,
@@ -216,7 +228,8 @@ export function load_ticket_for_write(sql: ReadSql, id: string, startup_audit = 
     throw new StoredTicketIntegrityError(id, reason.integrity_error_reason);
   const t = read_ticket(sql, id);
   position(t.workflow, t.stage, t.ceiling, startup_audit);
-  holder(sql, t.ceiling_holder);
+  // An old, ineligible Reviewer must remain visible for repair. Check eligibility on assignment.
+  for (const p of Object.values(t.stage_reviewers)) if (p) holder(sql, p);
   codec.validate_state(t.field_values, t.pending_proposal, t.stage, {
     worker_type_definition: t.workflow,
   });
@@ -284,6 +297,7 @@ export interface CreationOptions {
   employee_launch_reasoning_effort?: string | null;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
+  stage_reviewers?: StageReviewers;
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
 }
@@ -390,24 +404,38 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
     context = resolve_ticket_creation_context(tx, o),
     initial = workflow.stages[0]!.id;
   let stage = initial;
-  const p = o.stated_holder ?? (review.eligible_holder(o.principal, kind, m) ? o.principal : null);
-  if (!p)
-    throw new PlannerError(
-      'validation',
-      "Set ceiling_holder to the User or the Ticket's direct supervisor.",
-      { missing: ['ceiling_holder'] },
-    );
-  review_holder(tx, p, id, kind, m);
-  const ceiling =
-    o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
+  let plan: StageReviewers;
+  if (o.stage_reviewers) {
+    if (o.principal.kind === 'ticket')
+      throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
+    if (o.stated_ceiling != null || o.stated_holder != null)
+      throw new PlannerError('validation', 'Use either stage_reviewers or the ceiling shortcut.');
+    plan = { ...o.stage_reviewers };
+  } else {
+    const p =
+      o.stated_holder ?? (review.eligible_holder(o.principal, kind, m) ? o.principal : null);
+    if (!p)
+      throw new PlannerError(
+        'validation',
+        "Set ceiling_holder to the User or the Ticket's direct supervisor.",
+        { missing: ['ceiling_holder'] },
+      );
+    const cap =
+      o.stated_ceiling == null ? initial : review.resolve_ceiling(workflow, o.stated_ceiling);
+    admission.validate_creation_ceiling(cap);
+    if (o.principal.kind === 'ticket')
+      admission.validate_worker_creation(o.brief, cap, m, supervisor(tx, o.principal.id));
+    plan = initial_reviews(workflow, cap, p);
+  }
+  const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
   admission.validate_creation_ceiling(ceiling);
-  if (o.principal.kind === 'ticket')
-    admission.validate_worker_creation(o.brief, ceiling, m, supervisor(tx, o.principal.id));
+  for (const p of Object.values(plan)) if (p) review_holder(tx, p, id, kind, m);
   const values: Record<string, string> = {},
     approvals: Record<string, TicketFieldApproval> = {};
   let proposal: PendingTicketProposal | null = null;
   if (o.brief?.trim()) {
-    if (review.proposal_reviewer({ workflow, stage: initial, ceiling, holder: p }) === null) {
+    if (plan[initial] === null) {
+      delete plan[initial];
       stage = workflow.stages[1]!.id;
       values.brief = o.brief;
       approvals.brief = { method: 'auto_accept', principal: null, display_label: 'Auto-accepted' };
@@ -421,7 +449,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   }
   const launch = context.launch_configuration;
   tx.run(
-    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,stage,deadline,project_id,manager_id,manager_kind,recap,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, '',?,?,NULL,?,?,?,?,?,?,?,?)",
+    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,stage,deadline,project_id,manager_id,manager_kind,recap,stage_reviewers,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, '',?,?,?,NULL,?,?,?,?,?,?,?,?)",
     [
       id,
       o.title,
@@ -435,8 +463,9 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       m === null ? context.project_id : null,
       m,
       kind,
+      JSON.stringify(plan),
       ceiling,
-      principal_to_json(p),
+      principal_to_json(ceiling_holder),
       codec.values_to_json(values),
       codec.approvals_to_json(approvals),
       codec.proposal_to_json(proposal),
@@ -487,7 +516,7 @@ export function _apply_decision(
         );
   const stored = _ticket_row(tx, t.id);
   tx.run(
-    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
       o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
@@ -497,6 +526,7 @@ export function _apply_decision(
       d.stage,
       d.stage === 'done' ? now : null,
       d.stage,
+      JSON.stringify(d.stage_reviewers),
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
@@ -546,17 +576,10 @@ export function file_current_proposal(
       'Delivery of the send-back reason is unconfirmed. Read it with panels ticket show --send-back.',
       { proposal_id: revision.proposal_id, delivery: revision.delivery },
     );
-  const parked = review.proposal_reviewer({
-    stage: t.stage,
-    ceiling: t.ceiling,
-    holder: t.ceiling_holder,
-    workflow: t.workflow,
-  });
   const d = decisions.decide_file_proposal(t, {
     body: o.body,
     principal: o.principal,
     now: o.now,
-    parked_destination: parked,
     worker_type_definition: t.workflow,
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
@@ -631,6 +654,7 @@ export function accept_proposal(
     request_ceiling = alias.id;
   }
   require_parked(t, o.proposal_id);
+  if (o.next_holder) review_holder(tx, o.next_holder, id, t.manager_kind, t.manager_id);
   const d = decisions.decide_accept(t, {
     field,
     next_ceiling: request_ceiling,
@@ -742,24 +766,25 @@ function write_ticket_edit(
   now: number,
   changes: Record<string, SqlValue>,
   { manager_kind, manager_id }: Pick<Ticket, 'manager_kind' | 'manager_id'>,
-  requested_holder?: Principal,
+  edit: TicketEdit = {},
 ): Ticket {
   if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
   if (manager_id !== t.manager_id) changes.manager_id = manager_id;
 
-  let next_holder = t.ceiling_holder;
-  if (requested_holder) {
-    review_holder(tx, requested_holder, t.id, manager_kind, manager_id);
-    next_holder = requested_holder;
-  } else if (
-    manager_id !== t.manager_id &&
-    !review.eligible_holder(next_holder, manager_kind, manager_id)
-  ) {
-    next_holder = OWNER;
-  }
-  if (!same_principal(next_holder, t.ceiling_holder)) {
-    changes.ceiling_holder = principal_to_json(next_holder);
-    if (t.pending_proposal) changes.proposal_id = t.proposal_id + 1;
+  const plan = edit_reviews(t, edit, manager_kind, manager_id);
+  if (edit.ceiling_holder) review_holder(tx, edit.ceiling_holder, t.id, manager_kind, manager_id);
+  for (const [stage, p] of Object.entries(plan.stage_reviewers))
+    if (
+      p &&
+      (Object.hasOwn(edit.stage_reviewers ?? {}, stage) || !equal(p, t.stage_reviewers[stage]))
+    )
+      review_holder(tx, p, t.id, manager_kind, manager_id);
+  if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
+    changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
+    changes.ceiling = plan.ceiling;
+    changes.ceiling_holder = principal_to_json(plan.ceiling_holder);
+    if (t.pending_proposal && !same_principal(plan.ceiling_holder, t.ceiling_holder))
+      changes.proposal_id = t.proposal_id + 1;
   }
   if (!Object.keys(changes).length) return t;
   tx.run(
@@ -856,17 +881,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  if ('ceiling' in e) {
-    const d = decisions.decide_set_ceiling(t, {
-      ceiling: e.ceiling!,
-      worker_type_definition: t.workflow,
-    });
-    if (d.ceiling !== t.ceiling) {
-      position(t.workflow, t.stage, d.ceiling);
-      changes.ceiling = d.ceiling;
-    }
-  }
-  return write_ticket_edit(tx, t, o.now, changes, { manager_kind, manager_id }, e.ceiling_holder);
+  return write_ticket_edit(tx, t, o.now, changes, { manager_kind, manager_id }, e);
 }
 export function classify_ticket(
   tx: TransactionSql,

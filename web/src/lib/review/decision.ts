@@ -31,11 +31,13 @@ function validCommand(value: unknown): value is DecisionCommand {
     || typeof value.field !== "string" || !value.field.trim()
     || !Number.isInteger(value.proposal_id) || Number(value.proposal_id) <= 0) return false;
   const allowed = ["decision", "field", "proposal_id", "message",
-    ...(value.decision === "approve" ? ["next_ceiling", "next_holder"] : [])];
+    ...(value.decision === "approve" ? ["next_ceiling", "next_holder", "expected_stage_reviewers"] : [])];
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
   for (const key of ["message", "next_ceiling"]) {
     if (key in value && value[key] !== null && typeof value[key] !== "string") return false;
   }
+  if ("expected_stage_reviewers" in value && (!isObject(value.expected_stage_reviewers)
+    || Object.values(value.expected_stage_reviewers).some(p=>p!==null && !validHolder(p)))) return false;
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);
 }
 function validHolder(value: unknown): boolean {

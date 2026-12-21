@@ -131,6 +131,7 @@ export function manager_tickets(sql: ReadSql, id: string): Record<string, unknow
         activity_at: row.done_at ?? ticket.updated_at,
         conversation_id: ticket.conversation_id,
         has_pending_proposal: ticket.pending_proposal !== null,
+        stage_reviewers: ticket.stage_reviewers,
         ceiling_holder:
           ticket.ceiling_holder === null
             ? null

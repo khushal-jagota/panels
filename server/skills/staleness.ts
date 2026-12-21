@@ -105,6 +105,16 @@ export function stale_references(sql: ReadSql): StaleReference[] {
     for (const payload of ticket_create_examples(source)) {
       for (const key of Object.keys(payload))
         if (!CREATE_KEYS.has(key)) add(name, `${prefix}ticket_create_field`, key);
+      if (
+        'stage_reviewers' in payload &&
+        (!is_record(payload.stage_reviewers) ||
+          Object.values(payload.stage_reviewers).some(
+            (p) =>
+              p !== null &&
+              (!validPrincipal(p, false) || (p as { kind: string }).kind === 'ticket'),
+          ))
+      )
+        add(name, `${prefix}ticket_create_assignment`, 'stage_reviewers');
       for (const field of ['manager', 'ceiling_holder'])
         if (field in payload && !validPrincipal(payload[field], field === 'manager'))
           add(name, `${prefix}ticket_create_assignment`, field);

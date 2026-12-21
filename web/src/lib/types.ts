@@ -212,6 +212,7 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   workflow?: import("./lifecycle").WorkflowManifest;
   employee_configuration_editable: boolean;
   stage: string;
+  stage_reviewers?: Record<string,Principal|null>;
   ceiling: string;
   ceiling_holder: Principal;
   deadline?: string | null;

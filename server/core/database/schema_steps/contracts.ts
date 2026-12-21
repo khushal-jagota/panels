@@ -58,6 +58,7 @@ import { conversation_events_step } from './ts_20261225_conversation_events.ts';
 import { conversation_facts_step } from './ts_20261226_conversation_facts.ts';
 import { project_colour_step } from './ts_20261227_project_colour.ts';
 import { ticket_finish_step } from './ts_20261231_ticket_finish.ts';
+import { stage_reviewers_step } from './ts_20270102_stage_reviewers.ts';
 import { chief_label_step } from './ts_20270101_chief_label.ts';
 import { ticket_done_at_step } from './ts_20261230_ticket_done_at.ts';
 import { manager_colour_step } from './ts_20261229_manager_colour.ts';
@@ -179,6 +180,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   ticket_done_at_step,
   ticket_finish_step,
   chief_label_step,
+  stage_reviewers_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -89,12 +89,10 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
   expect(() => create(db, { workflow, brief: '', settle_kickoff: false })).toThrow(/Brief.*first/);
   const initial = workflow.stages[0].id;
   db.write((tx) =>
-    tx.run('UPDATE tickets SET workflow_json=?, stage=?, ceiling=? WHERE id=?', [
-      JSON.stringify(workflow),
-      initial,
-      initial,
-      ticket.id,
-    ]),
+    tx.run(
+      "UPDATE tickets SET workflow_json=?, stage=?, ceiling=?,stage_reviewers=json_remove(stage_reviewers,'$.needs_brief') WHERE id=?",
+      [JSON.stringify(workflow), initial, initial, ticket.id],
+    ),
   );
   const saved = read(db, ticket.id);
   expect(saved.workflow).toEqual(workflow);
@@ -189,7 +187,7 @@ test('a07_closeout_routing', () => {
   expect(t3.ceiling).toBe('done');
   expect(
     compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('The Consequences report settles below the ceiling.');
+  ).toContain('Panels accepts the Consequences report automatically.');
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -232,11 +230,83 @@ test('a36_onward_scope', () => {
   t = propose(db, t, 'x');
   expect(t.stage).toBe('needs_implementation');
   expect(t.ticket_status).toBe('awaiting_approval');
-  let t2 = propose(db, create(db), 'body');
-  t2 = accept(db, t2, 'what_changes');
+  // Exercise the same onward choices with a User review after a different Reviewer.
+  const boss = { kind: 'chief', id: 'chief' } as const;
+  const plan = {
+    needs_brief: null,
+    needs_what_changes: OWNER,
+    needs_implementation: boss,
+    needs_consequences: OWNER,
+  };
+  const make = (stage_reviewers: data.CreationOptions['stage_reviewers']) =>
+    create(db, { stage_reviewers, settle_kickoff: false });
+  expect(() => make({ ...plan, done: null })).toThrow(/unfinished/);
+  expect(() =>
+    make({
+      ...plan,
+      needs_what_changes: null,
+      needs_implementation: null,
+      needs_consequences: null,
+    }),
+  ).toThrow(/Done|done/);
+  expect(() =>
+    make({ ...plan, needs_implementation: { kind: 'manager', id: 'foreign' } }),
+  ).toThrow();
+  let t2 = propose(db, make(plan), 'body');
+  t2 = accept(db, t2, 'what_changes', 'needs_implementation', boss);
+  expect(t2.ceiling_holder).toEqual(boss);
+  expect(t2.stage_reviewers).toEqual({ needs_implementation: boss, needs_consequences: OWNER });
   t2 = propose(db, t2, 'draft');
   expect(t2.pending_proposal).not.toBeNull();
   expect(t2.stage).toBe('needs_implementation');
+  // Editing only a future row leaves this proposal valid, but invalidates a stale shortcut.
+  let planned = propose(db, make(plan), 'Change');
+  expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
+    /pending/,
+  );
+  const old = planned;
+  planned = edit(db, planned, { stage_reviewers: { needs_implementation: null } });
+  expect(planned.proposal_id).toBe(old.proposal_id);
+  expect(() =>
+    edit(db, planned, {
+      stage_reviewers: { needs_implementation: boss },
+      expected_stage_reviewers: old.stage_reviewers,
+    }),
+  ).toThrow(/plan changed/);
+  const approve = (op: string, extra = {}) =>
+    db.write(
+      (tx) =>
+        apply(
+          tx,
+          'decide',
+          planned.id,
+          op,
+          {
+            decision: 'approve',
+            proposal_id: planned.proposal_id,
+            field: 'what_changes',
+            ...extra,
+          },
+          OWNER,
+          now,
+        ).receipt,
+    );
+  expect(
+    approve('stale', {
+      expected_stage_reviewers: old.stage_reviewers,
+      next_ceiling: 'done',
+      next_holder: OWNER,
+    })?.outcome,
+  ).toBe('refused');
+  expect(approve('keep')?.outcome).toBe('applied');
+  planned = read(db, planned.id);
+  expect(planned.stage_reviewers).toEqual({
+    needs_implementation: null,
+    needs_consequences: OWNER,
+  });
+  planned = propose(db, planned, 'Built');
+  expect(planned.stage).toBe('needs_consequences');
+  expect(propose(db, planned, 'Report').pending_proposal?.body).toBe('Report');
   let t3 = propose(db, create(db), 'body');
   t3 = accept(db, t3, 'what_changes', 'needs_consequences');
   expect(t3.ceiling).toBe('needs_consequences');

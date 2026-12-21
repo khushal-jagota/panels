@@ -76,6 +76,7 @@ export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConf
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;
+  stage_reviewers?: Record<string,Principal|null>;
   ceiling: string;
   ceiling_holder: Principal;
   manager: Principal;

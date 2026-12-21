@@ -483,6 +483,15 @@ test('approve respects the review assignment, refuses me, and send-back sends it
     expect(missing.exit_code).toBe(1);
     expect(missing.stderr).toContain('--holder owner or --holder si_me');
     expect(request.mock.lastCall?.[1]).toBe('GET');
+    // No further review has no new assignee, even on a Manager's Ticket.
+    request
+      .mockResolvedValueOnce(detail('brief'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
+    expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'done'], chief)).exit_code).toBe(
+      0,
+    );
+    expect(post()[3]?.json_body).toMatchObject({ next_ceiling: 'done' });
     for (const [caller, supervisor] of [
       [manager, assigned],
       [chief, { kind: 'chief', id: 'chief' }],
