@@ -10,9 +10,9 @@ import { errorCode } from "./ui";
 export const CONNECTION_SIGN_DELAY_MS = 5_000;
 
 /** The words under a send that never left because Panels could not be reached. */
-export const NOT_SENT_UNREACHABLE = "Not sent: can't reach Personnel.";
+export const NOT_SENT_UNREACHABLE = "Not sent: can't reach Regular Staff.";
 /** The words on a card whose button did nothing because Panels could not be reached. */
-export const NOT_DONE_UNREACHABLE = "Not done: can't reach Personnel.";
+export const NOT_DONE_UNREACHABLE = "Not done: can't reach Regular Staff.";
 
 /** The connection as the page shows it: `unreachable` or `offline` only once the delay is over. */
 export type ShownConnection = "connected" | "unreachable" | "offline";

@@ -1,6 +1,6 @@
 # The desktop app
 
-Personnel is the Mac app for Panels. It uses Electron to show the screens from one Panels server. It does not run a server.
+The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It does not run a server.
 
 ## What it is made of
 
@@ -11,7 +11,7 @@ The app has two sides and a bridge between them.
 - **The bridge** is one typed object that the preload script gives each page as `window.panels`. One type file defines it, and each call is answered by the native side.
 
 ```text
- Panels app
+ Regular Staff app
  ┌───────────────────────────────────────────────────────┐
  │ screens (sandbox, no Node)    setup screens            │
  │   relative /api, /files ──┐          │ bridge         │
@@ -41,7 +41,7 @@ Screen trust stays with the selected server and its connection, as for the owner
 
 ## The server address
 
-First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Panels is installed, then offer a connection or the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`. Copy the official install command from the assistant and run it on the chosen machine. Remote access requires Tailscale. The app does not install or run a server.
+First launch uses a step-by-step assistant that asks where the server lives: on this Mac or on another machine. The app never connects to a local server without that choice. The local path offers the default loopback address. The remote path asks for a Tailscale HTTPS address. Both paths ask whether Regular Staff is installed, then offer a connection or the complete installation and first-setup guide, which ships offline from `ops/mac-home/installation.md`. Copy the official install command from the assistant and run it on the chosen machine. Remote access requires Tailscale. The app does not install or run a server.
 
 The app checks the address before it stores it. HTTP works only on loopback. Remote addresses require HTTPS. An address cannot contain credentials, a path, a query, or a fragment. "Change Server…" opens the same flow, with Cancel to return to the current server.
 
@@ -61,9 +61,9 @@ A saved copy from another build of the screens is not used, because response sha
 
 ## Mac behavior
 
-The app uses the same Panels app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Personnel name to macOS.
+The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
-The signed, notarized DMG offers Personnel.app for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
+The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 
@@ -79,11 +79,11 @@ The conversation, reply or proposal controls stay below the viewer. Hide the sid
 
 The desktop app opens links to the connected server's main page in the app and uses the part after `#` to select the screen. Other server paths that leave the viewer open in the default browser. Outside web pages also open in the browser, and Open outside sends the current page there. App links, such as `slack:`, `zoommtg:` and `vscode:`, open their app directly when the person clicks one. The native side counts a click or key press in the window within the last second, so a page script that asks on its own gets nothing. It refuses links to files, network shares, remote access, program launchers and the browser's internals, such as `file:`, `smb:`, `rdp:` and `jnlp:`, because they can run something on the Mac. `desktop/src/link_routing.ts` holds the rule. A frame that navigates to such a scheme meets the same rule through Electron's permission to open outside. An outside page never loads in the app's window, which holds the bridge.
 
-A link pop-up names what the link opens. It says where the link opens when it leaves Panels. It is for links that someone wrote: links in Markdown, such as messages, Ticket and Manager fields and Markdown files, and every link inside an artifact. Panels' own controls that are built as links, such as Open Chief or the Settings menu, get no pop-up. A new control gets one only when it opts in with `data-link-hover-on`. The sidebar's place icons show their name and key in the [shortcut tooltip](design.md#keys) instead. A Panels file shows its own title, its kind and its Ticket or Manager. A Panels screen shows its name. An outside page shows its site and full address, but not its title, because a title needs a fetch of an address nobody chose to visit. An app link shows its scheme. The next link along shows at once, and a click, a key, a scroll or a move away hides it. The web app has the same pop-up. Touch alone does not open it. A chat's "Ticket created" line shows the Ticket's workspace card. `web/src/lib/linkHover.svelte.ts` holds the words.
+A link pop-up names what the link opens. It says where the link opens when it leaves Regular Staff. It is for links that someone wrote: links in Markdown, such as messages, Ticket and Manager fields and Markdown files, and every link inside an artifact. Regular Staff's own controls that are built as links, such as Open Chief or the Settings menu, get no pop-up. A new control gets one only when it opts in with `data-link-hover-on`. The sidebar's place icons show their name and key in the [shortcut tooltip](design.md#keys) instead. A Regular Staff file shows its own title, its kind and its Ticket or Manager. A Regular Staff screen shows its name. An outside page shows its site and full address, but not its title, because a title needs a fetch of an address nobody chose to visit. An app link shows its scheme. The next link along shows at once, and a click, a key, a scroll or a move away hides it. The web app has the same pop-up. Touch alone does not open it. A chat's "Ticket created" line shows the Ticket's workspace card. `web/src/lib/linkHover.svelte.ts` holds the words.
 
 ## App updates
 
-Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Personnel.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the Panels data folder, so the server address and saved screens stay in place.
+Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the `Panels` data folder, so the server address and saved screens stay in place.
 
 If the old app has a Login Item, the move transfers that entry. If the Dock has a pin for that copy, the app updates the pin in place and the Dock briefly restarts. The app leaves custom filenames and an existing destination alone.
 
@@ -107,7 +107,7 @@ When the server and machines finish, the app checks the Mac feed again. It insta
 
 The app checks for Mac releases at startup and every six hours when it has no offer. An idle app can install a ready update at quit or after ten continuous minutes without a window. These paths wait while a confirmed run is active. If newer screens require a newer bridge, the native side offers a restart only when the verified build meets that requirement.
 
-A Mac app on 0.0.3816 or earlier does not read update status, so it never takes a confirmation from another device. Its first update to a release with this change needs one press on the Mac itself. A press on the iPhone or in a browser does not update it. Save your work first, then choose Check for Updates… in the Panels menu and confirm. The app installs the latest verified release and restarts. That restart can lose unsaved edits, because the older app does not keep them. After that first update, a press on any device covers the Mac app.
+A Mac app on 0.0.3816 or earlier does not read update status, so it never takes a confirmation from another device. Its first update to a release with this change needs one press on the Mac itself. A press on the iPhone or in a browser does not update it. Save your work first, then choose Check for Updates… in the Regular Staff menu and confirm. The app installs the latest verified release and restarts. That restart can lose unsaved edits, because the older app does not keep them. After that first update, a press on any device covers the Mac app.
 
 The desktop workflow signs and notarizes the app independently of server publication. A release to main publishes its DMG, ZIP, and updater metadata on GitHub Releases. Manual runs produce private proof builds. See the [private update proof](../ops/desktop/private-update-proof.md).
 

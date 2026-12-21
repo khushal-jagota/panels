@@ -1,6 +1,6 @@
 # The product
 
-Panels is a workspace for owners who direct agents. The owner gives work, answers questions, and approves results from a browser or an app. Priorities, conversations, plans, and approvals are available in one place. The installation and its command still carry the old name, Panels.
+Regular Staff is a workspace for owners who direct agents. The owner gives work, answers questions, and approves results from a browser or an app. Priorities, conversations, plans, and approvals are available in one place. The installation and its command still carry the old name, Regular Staff.
 
 ## Who is in it
 
@@ -27,7 +27,7 @@ Review shows what waits on the owner.
 Waits addressed to Chief or a Manager arrive in that agent's conversation.
 ```
 
-A possibility that is not yet work is a note the Chief keeps in its home folder. Panels does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
+A possibility that is not yet work is a note the Chief keeps in its home folder. Regular Staff does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
 
 When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The Ticket's ceiling decides whether that proposal settles on its own or waits for a person. [Review](review.md) is the queue of proposals and messages that need the owner. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the ceiling holder reviews the report. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The owner installs releases. Done ends the ladder.
 
@@ -43,7 +43,7 @@ The browser is the main surface: the Workspace with Chief, Managers, and Tickets
 
 - **The person's involvement is an explicit setting on each Ticket.** The ceiling says how far the work may go before someone looks, so different kinds of work stop at different points. See [Ticket lifecycle](tickets.md).
 - **Gates are workflow, not a sandbox.** They govern the work record. They do not confine an agent's process, files, network, or credentials.
-- **Panels uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
+- **Regular Staff uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
 
 The cross-cutting rules are listed in [Decisions that must stay put](invariants.md).
 

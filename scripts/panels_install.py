@@ -11,7 +11,7 @@ import sys
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
 if sys.version_info < (3, 11):
     raise SystemExit(
-        "Panels setup refused: Python 3.11 or newer is required. "
+        "Regular Staff setup refused: Python 3.11 or newer is required. "
         "On a Mac, install it with Homebrew (brew install python), then run the command again."
     )
 
@@ -61,7 +61,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("The installation root must not contain control characters.")
     if root.exists() or root.is_symlink():
         if args.command == "join" and target == "darwin":
-            raise ValueError(f"This machine already has Panels machine code: {root}")
+            raise ValueError(f"This machine already has Regular Staff machine code: {root}")
         raise ValueError(f"The installation root already exists: {root}. Select a new --root.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.service):
         raise ValueError("Use a service name with letters, numbers, dots, and hyphens.")
@@ -98,7 +98,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
             # A join has one fixed job, so the person cannot choose another name.
             remedy = (
-                " Remove the earlier Panels machine code first."
+                " Remove the earlier Regular Staff machine code first."
                 if args.command == "join"
                 else " Select another --service."
             )
@@ -703,7 +703,7 @@ def main() -> None:
             )
         else:
             detail = str(error)
-        raise SystemExit("Panels setup refused: " + detail) from None
+        raise SystemExit("Regular Staff setup refused: " + detail) from None
 
 
 if __name__ == "__main__":

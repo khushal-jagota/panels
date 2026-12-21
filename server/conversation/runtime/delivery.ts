@@ -186,7 +186,7 @@ async function ensure_child(
         child.process_session_identity !== state.interrupted_session.process_identity)
     )
       throw new SessionLoadFailed(
-        'Personnel cannot confirm that the old turn stopped in this workspace and session.',
+        'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
   } catch (error) {
     if (!child.stop_outside_lock || require_session_load) {
@@ -959,7 +959,7 @@ async function deliver_and_record(
               })
             : new SystemNoticeEventPayload({
                 notice_text:
-                  'Messages remain queued. Personnel could not verify the original session.' +
+                  'Messages remain queued. Regular Staff could not verify the original session.' +
                   (detail ? ' ' + detail : ''),
               });
         const rows = await host.persist(state, () =>

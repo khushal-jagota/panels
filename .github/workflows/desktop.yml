@@ -268,5 +268,5 @@ jobs:
           DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 3))"
           gh release create "desktop-v$DESKTOP_VERSION" "$RUNNER_TEMP"/desktop-release/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Panels for Mac $DESKTOP_VERSION" \
-            --notes "The Panels desktop app for Apple silicon Macs, signed and notarized. Built from $GITHUB_SHA."
+            --title "Regular Staff for Mac $DESKTOP_VERSION" \
+            --notes "The Regular Staff desktop app for Apple silicon Macs, signed and notarized. Built from $GITHUB_SHA."

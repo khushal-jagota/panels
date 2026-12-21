@@ -125,7 +125,7 @@ describe("a message's system lines", () => {
   it("a message from Panels is one item, \"Panels system\" and the message", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
     expect(html).toContain('data-conversation-message-from="panels"');
-    expect(html).toMatch(/cv-item-label[^>]*>Personnel system<\/span>/);
+    expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
     // The browser fills the Markdown host after mount.
     expect(html).toMatch(/data-conversation-note[^]*class="markdown-host/);
     expect(html).not.toContain("aria-expanded");

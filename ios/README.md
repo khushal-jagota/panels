@@ -1,6 +1,6 @@
-# Panels for iOS
+# Regular Staff for iOS
 
-Panels for iPhone requires iOS 18 or later. Connect your device to Tailscale.
+Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
 On first launch, enter your home's HTTPS address from Tailscale Serve.
 The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
@@ -428,7 +428,7 @@ unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
-The Panels server row at the top of Settings displays deployment status without
+The Regular Staff server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names
 an offer or a failure. An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
@@ -558,7 +558,7 @@ it is absent at zero. Chief has no artifact catalog. Folders expand in place too
 retain their actual file owner, including links to files on another ticket.
 
 The inline list reads on expansion and when the owner's file count changes, with paging and a search
-field for larger catalogs. HTML runs from its Panels URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
+field for larger catalogs. HTML runs from its Regular Staff URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
 desktop. Fit desktop scales a 1024-point canvas into the available width; pinch
 zoom lets the reader inspect a fixed-width design without changing its styles. Folder sections show five files before
 expanding, with image thumbnails.
@@ -566,7 +566,7 @@ The HTML viewer is a small browser. Its Back steps back through the page's own h
 and closes the viewer only on the first page. A swipe from the leading edge does the same.
 The ••• menu holds Forward, Refresh, Open in Safari, Copy link and Share, and the title
 names the page on screen. Refresh reloads the artifact that was opened, not a page it
-moved to. Pages on the Panels server, images included, load in the viewer, and so does a
+moved to. Pages on the Regular Staff server, images included, load in the viewer, and so does a
 new window. Outside web pages open in Safari. Email, phone and app links open directly.
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
@@ -981,7 +981,7 @@ and `project.yml`. Increase it for each TestFlight upload. Build 1 is the first
 build with this contract. Earlier headerless builds cannot show the update gate.
 
 The server returns HTTP 426 with `error.code=ios_update_required` when a build is
-unsupported. The app then shows “Update Panels from TestFlight” across all screens.
+unsupported. The app then shows “Update Regular Staff from TestFlight” across all screens.
 It stops new requests and outbox replay, and keeps drafts and pending identities.
 The rejection remains on this device for that server and build, including relaunch.
 A different server or a new installed build has a separate compatibility state.
@@ -1157,16 +1157,16 @@ and a short video from the owned Simulator library and verifies offline Send, re
 and one delivery with both attachments after reconnect. Physical camera capture
 belongs on the device checklist.
 
-## Share into Panels
+## Share into Regular Staff
 
-Panels is in the iPhone share sheet. From another app, share a link, up to ten
+Regular Staff is in the iPhone share sheet. From another app, share a link, up to ten
 photos, up to four videos or up to ten files. The `PanelsShare` extension opens a
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
 and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
-The Panels icon starts with the Chief and the last Manager list for this home.
+The Regular Staff icon starts with the Chief and the last Manager list for this home.
 A tap on a person in the suggestions row selects that recipient instead.
 For a suggested Manager, Send waits for the current list of active Managers.
 If the Manager settled or the suggestion belongs to another home, choose a recipient.
@@ -1178,7 +1178,7 @@ the app or extension donates an `INSendMessageIntent`. It includes the name, Fel
 a conversation identifier specific to this home. It excludes message text, attachments and the home address.
 Both targets declare the intent in `NSUserActivityTypes`. The extension also declares it in `IntentsSupported`.
 The app shares the saved names and portrait choices through the same keychain group as the home address.
-When the active list loses a Manager, Panels asks iOS to remove that recipient’s interactions.
+When the active list loses a Manager, Regular Staff asks iOS to remove that recipient’s interactions.
 
 The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
 "Preparing video" and sends when preparation ends. Send never waits for a link title.

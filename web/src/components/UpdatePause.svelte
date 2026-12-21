@@ -28,7 +28,7 @@
     <section class="update-pause-panel" bind:this={panel} tabindex="-1">
       <div class="update-pause-spinner" aria-hidden="true"></div>
       <div role="status" aria-live="polite">
-        <h2 id="update-pause-title">{$updatePause.reason === "screens" ? "Opening the updated Personnel" : $updatePause.reason === "move" ? "Personnel is moving to a new server" : "Personnel is updating"}</h2>
+        <h2 id="update-pause-title">{$updatePause.reason === "screens" ? "Opening the updated Regular Staff" : $updatePause.reason === "move" ? "Regular Staff is moving to a new server" : "Regular Staff is updating"}</h2>
         <p id="update-pause-detail">Please wait. Work stays here.</p>
       </div>
     </section>

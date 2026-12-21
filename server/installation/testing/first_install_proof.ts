@@ -280,7 +280,7 @@ try {
     qualifying ? { ...no_node_environment, GH_TOKEN: 'local-qualification' } : no_node_environment,
   );
   assert.ok(
-    installed.includes('Installed Panels at ' + root + '.'),
+    installed.includes('Installed Regular Staff at ' + root + '.'),
     'The native home installer returned without reporting the installation',
   );
   if (!qualifying) {

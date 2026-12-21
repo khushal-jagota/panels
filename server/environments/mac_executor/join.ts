@@ -128,7 +128,7 @@ export async function install_mac_executor(
   });
   for (const path of [paths.install, paths.app, paths.plist, paths.state])
     if (await exists(path))
-      throw new Error(`A Panels machine installation already exists: ${path}`);
+      throw new Error(`A Regular Staff machine installation already exists: ${path}`);
   const environment = join_environment(request.home, ambient);
   const domain = `gui/${process.getuid!()}`;
   const launchctl = (args: readonly string[], scope = execution, allow_nonzero = false) =>

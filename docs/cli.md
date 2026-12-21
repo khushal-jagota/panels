@@ -1,12 +1,12 @@
 # The command line
 
-`panels` is Panels's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
+`panels` is Regular Staff's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Regular Staff, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
 
 Agents contact each other directly and create Tickets. Workers file proposals and write recaps. The Chief and Managers supervise work and decide proposals. The rest of the tree serves pages and data, owner configuration, and the host.
 
 ## Who is calling
 
-The command name grants nothing. Panels gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
+The command name grants nothing. Regular Staff gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
 
 Role and workspace variables, such as `PLAN_ACTOR`, `PLAN_TICKET_ID`, and `PLAN_MANAGER_ID`, are context, not credentials. The CLI uses them to choose the caller's own record and the caller's help.
 
@@ -31,9 +31,9 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 `ticket list` and `ticket show` report `ticket_status`, `machine_id`, and `blocked` in text and JSON. A blocker pauses approval. `ticket show` names active blockers and still flags an open request for an answer. Use `ticket list --machine-id ID --unblocked` to select Tickets on one machine with an explicit `blocked=false`. Both filters apply before pagination.
 
-**Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. Done Tickets appear in order of completion, newest first. For older Tickets, Panels uses the final approval time if available. Otherwise, it keeps the last update at upgrade as an estimate. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
+**Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. Done Tickets appear in order of completion, newest first. For older Tickets, Regular Staff uses the final approval time if available. Otherwise, it keeps the last update at upgrade as an estimate. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
 
-`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Panels cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
+`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Regular Staff cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
 
 **Review is one read.** `review` lists one row per [web Review card](review.md), oldest first. The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
@@ -85,7 +85,7 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 
 - One set of writers. The CLI adds no rule of its own, so the browser and the command cannot disagree.
 - The command line shows what the browser shows: the same need word and the same Review.
-- Identity comes from the environment Panels set, not from a flag the caller chooses.
+- Identity comes from the environment Regular Staff set, not from a flag the caller chooses.
 - Old names fail loudly with their replacement instead of living on as aliases.
 
 ## Code

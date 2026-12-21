@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=Tr
             time.sleep(3)
             if process.poll() is not None:
                 log.flush()
-                raise AssertionError('Personnel exited before the process name check:\n' + (output / 'launch.log').read_text()[-4000:])
+                raise AssertionError('Regular Staff exited before the process name check:\n' + (output / 'launch.log').read_text()[-4000:])
             executable = subprocess.check_output(
                 ['ps', '-p', str(process.pid), '-o', 'comm='], text=True,
             ).strip()
@@ -144,7 +144,7 @@ report = {
 (output / 'identity.json').write_text(json.dumps(report, indent=2) + '\n')
 
 sources = {
-    'Personnel': bundle_icon,
+    'Regular Staff': bundle_icon,
     'Finder': icon(Path('/System/Library/CoreServices/Finder.app')),
     'TextEdit': icon(Path('/System/Applications/TextEdit.app')),
 }
@@ -159,10 +159,10 @@ rows = []
 for size in sizes:
     images = ''.join(f'<td><img src="{name}-{size}.png" width="{size}" height="{size}" alt="{name} at {size}px"></td>' for name in sources)
     rows.append(f'<tr><th>{size}px</th>{images}</tr>')
-(output / 'index.html').write_text('''<!doctype html><meta charset="utf-8"><title>Personnel signed icon comparison</title>
+(output / 'index.html').write_text('''<!doctype html><meta charset="utf-8"><title>Regular Staff signed icon comparison</title>
 <style>body{font:16px system-ui;background:#25272a;color:#eee;padding:24px}table{border-collapse:collapse}td,th{padding:16px;text-align:center;border-bottom:1px solid #555}img{display:block}pre{white-space:pre-wrap}</style>
-<h1>Personnel signed icon comparison</h1><p>Personnel comes from the signed DMG. Finder and TextEdit come from this hosted Mac.</p>
+<h1>Regular Staff signed icon comparison</h1><p>Regular Staff comes from the signed DMG. Finder and TextEdit come from this hosted Mac.</p>
 <p>Each image uses its stated pixel dimensions. The smaller images show Dock scale; the full image shows margins and shadow.</p>
-<table><thead><tr><th>Size</th><th>Personnel</th><th>Finder</th><th>TextEdit</th></tr></thead><tbody>'''
+<table><thead><tr><th>Size</th><th>Regular Staff</th><th>Finder</th><th>TextEdit</th></tr></thead><tbody>'''
     + ''.join(rows) + '</tbody></table><h2>Verified identity</h2><pre>' + html.escape(json.dumps(report, indent=2)) + '</pre>')
 print(json.dumps(report, indent=2))

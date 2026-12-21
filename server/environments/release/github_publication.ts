@@ -69,7 +69,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     JSON.stringify({
       tag_name: tag,
       target_commitish: source.source_sha,
-      name: `Panels server ${source.source_sha.slice(0, 12)}`,
+      name: `Regular Staff server ${source.source_sha.slice(0, 12)}`,
       draft: true,
       prerelease: false,
       make_latest: 'false',

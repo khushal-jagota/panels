@@ -41,7 +41,7 @@ export function seedDemo(databasePath: string): void {
         write_skill_source(
           tx,
           skill_name,
-          `---\nname: ${skill_name}\ndescription: Sample skill for the Panels demo.\n---\n\nThis home shows recorded work.\n`,
+          `---\nname: ${skill_name}\ndescription: Sample skill for the Regular Staff demo.\n---\n\nThis home shows recorded work.\n`,
           { now, generated_from_workflow: true },
         );
       }

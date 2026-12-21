@@ -232,7 +232,7 @@ private struct ServerUnreachableView: View {
     var body: some View {
         ContentUnavailableView {
             Label {
-                MoreUnavailableText(text: "Personnel can’t reach the server.")
+                MoreUnavailableText(text: "Regular Staff can’t reach the server.")
             } icon: { Image(systemName: "network.slash") }
         } description: {
             MoreUnavailableText(text: "Check that Tailscale is connected.", secondary: true)

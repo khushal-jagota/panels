@@ -137,7 +137,7 @@ export function signInOutcome(signIn: BackendSignIn | null, label: string): stri
   if (signIn.state === "unconfirmed") {
     return (
       signIn.detail ??
-      `${label} reported a sign-in and Personnel could not confirm a usable credential.`
+      `${label} reported a sign-in and Regular Staff could not confirm a usable credential.`
     );
   }
   return signIn.detail ?? "The sign-in ended.";

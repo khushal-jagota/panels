@@ -594,7 +594,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
         exit_code: 1,
         stdout: '',
         stderr:
-          'error: The Panels server is older than this command. It is being updated. Run the command again in a few minutes.\n',
+          'error: The Regular Staff server is older than this command. It is being updated. Run the command again in a few minutes.\n',
       });
       const machine = await run([...argv, '--json'], SERVER);
       expect(machine.stdout).toBe('');

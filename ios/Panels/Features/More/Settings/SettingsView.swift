@@ -121,7 +121,7 @@ struct SettingsView: View {
             }
         }
     }
-    private static let dangerousModeWarning = "All staff get full access on every machine. Personnel allows every tool request without User permission. Nothing stops a harmful command. For staff who set access at startup, the change takes effect at the next message."
+    private static let dangerousModeWarning = "All staff get full access on every machine. Regular Staff allows every tool request without User permission. Nothing stops a harmful command. For staff who set access at startup, the change takes effect at the next message."
     private var scheduled: some View {
         Group {
             if let schedules {
@@ -295,10 +295,10 @@ struct ServerAddressSheet: View {
                     MoreSelectableText("HTTPS Address", style: .footnote, color: Color(uiColor: .secondaryLabel))
                 } footer: {
                     if isFirstLaunch {
-                        MoreSelectableText("Enter your Personnel server's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
+                        MoreSelectableText("Enter your Regular Staff server's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
                     }
                 }.listRowBackground(PanelsTheme.raised)
-            }.panelsNavigationTitle(isFirstLaunch ? "Connect to Personnel" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
+            }.panelsNavigationTitle(isFirstLaunch ? "Connect to Regular Staff" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
                 .toolbar {
                     if !isFirstLaunch {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

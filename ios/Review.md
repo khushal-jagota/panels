@@ -245,7 +245,7 @@ do not refresh it. A different server replaces it. Review pauses store reads whi
 root is hidden or the app is not active. On return it restores selected reply status
 and saved voice drafts.
 
-Deployment status lives in the Panels server row at the top of Settings, which shows
+Deployment status lives in the Regular Staff server row at the top of Settings, which shows
 it without opening a page. Deployed expires at the server's valid-until time; expired
 progress becomes Reconnecting. A failed or rolled-back deployment stays Problem.
 

@@ -47,7 +47,7 @@ The scripts no longer hold a fixed commit. Set `CANDIDATE_SHA` (`readiness.py`, 
 
 - `copy_and_sanitize.py` now copies the metrics sidecar read-only and removes the rows that ts_0019 added: Live Activity tokens, the web-push identity and its deliveries, credentials and their requests, and agent launch tokens. Check the list against the schema again when a release adds tables that hold secrets.
 - `snapshot_flow.py` sets the attempt record aside after the late check. Without that, the copy reports an update in progress, and the full-page update pause covers every button in the browser pass.
-- `prepare_attempt.py` writes a record without `deadline_at`. Live's update records carry one, and the page shows "Updating…" through a dropped connection only while the deadline is in the future. Use `restart_with_deadline.py` with `restart_watch.mjs` to see what an open page shows during the restart. A restart without a deadline shows "Can't reach Panels" at once.
+- `prepare_attempt.py` writes a record without `deadline_at`. Live's update records carry one, and the page shows "Updating…" through a dropped connection only while the deadline is in the future. Use `restart_with_deadline.py` with `restart_watch.mjs` to see what an open page shows during the restart. A restart without a deadline shows "Can't reach Regular Staff" at once.
 - `browser_check.mjs` prints the cause of each failed target, watches the shell status card, and times the snapshot of each conversation on the page's live socket. `browser_diag.mjs` diagnoses one pane. Playwright is not installed in the checkout: install the locked version from `tests/e2e/package-lock.json` under `TMPDIR` and set `PLAYWRIGHT_FROM`.
 - `new_routes_probe.mjs` checks the desktop notification stream's framing and the routes `POST /api/client-events` and `GET /api/connection-records` through `run_probe_server.mjs`. `sidecar_open.mjs` opens a copy of the sidecar with a checkout's `Store`.
 - The hosted candidate package comes from a manual dispatch of `typescript-first-install.yml` on staging (`first-install-packages-ubuntu-24.04-<run>`). Owner sends to a copy with no machine are accepted and held, not refused.
@@ -61,7 +61,7 @@ The scripts no longer hold a fixed commit. Set `CANDIDATE_SHA` (`readiness.py`, 
 - `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
 - `browser_check.mjs` skips WebSocket routes in its retry-frame probe.
 
-## Added for the 30 Nov release (candidate af56fa72c, "Make Panels fast")
+## Added for the 30 Nov release (candidate af56fa72c, "Make Regular Staff fast")
 
 - Run each copy home in its own `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0`, outside the live and executor services, so a memory spike in the copy cannot reach them. Live's staged snapshot step took 22 to 28 s on the copy with or without the cap.
 - `attention_timing.ts` times, on a stopped copy, the attention reconcile that a start runs only when dispatch is on, twice, and the kept-attention check over every conversation. A copy runs with dispatch off, so its own starts skip this work. Add the first reconcile to the measured downtime.

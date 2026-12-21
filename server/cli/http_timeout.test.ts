@@ -30,7 +30,7 @@ function invocation(args: string[], url: string) {
 }
 
 // Risk: a slow server response past the read timeout previously reported an outage
-// ("The Panels server is unavailable."), hiding that the request may still be running.
+// ("The Regular Staff server is unavailable."), hiding that the request may still be running.
 test('CLI reports a response read timeout distinctly from an unavailable server', async () => {
   const limits = { connect_ms: 1000, write_ms: 1000, read_ms: 30 };
   const sockets = new Set<import('node:net').Socket>();
@@ -115,7 +115,7 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
   expect(refused_failure).toBeInstanceOf(CliFailure);
   const refused = (refused_failure as CliFailure).result;
   expect(refused.exit_code).toBe(2);
-  expect(refused.stderr).toContain('The Panels server is unavailable.');
+  expect(refused.stderr).toContain('The Regular Staff server is unavailable.');
   expect(refused.stderr).toContain('No panels call can work until the server is available.');
 });
 

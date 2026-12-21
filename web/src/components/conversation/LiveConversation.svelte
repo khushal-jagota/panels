@@ -1047,7 +1047,7 @@
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"
-    ? `Personnel workspace on ${destinationName}` : view?.workspace_folder ?? null}
+    ? `Regular Staff workspace on ${destinationName}` : view?.workspace_folder ?? null}
   {reader}
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}
   bind:viewAnchor

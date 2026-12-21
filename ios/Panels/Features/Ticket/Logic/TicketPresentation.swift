@@ -112,7 +112,7 @@ struct WorkerErrorPresentation {
         } else {
             line = "The Worker stopped with an error."
             if let match = reason.firstMatch(of: /^the step was cut off (\d+) times in a row/) {
-                cause = "Its work was cut off \(match.1) times in a row, so Personnel stopped trying."
+                cause = "Its work was cut off \(match.1) times in a row, so Regular Staff stopped trying."
             } else if reason.hasPrefix("the resume opener was refused") {
                 cause = "It was interrupted, and it could not pick up its work again."
             } else {
