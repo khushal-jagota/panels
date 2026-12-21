@@ -96,3 +96,12 @@ if label in ['updated','fresh','again']:
     shot('launchpad')
     apple('tell application "System Events" to key code 53')
     apple('tell application "System Events" to key code 53')
+if label in ['updated','again']:
+    import plistlib
+    dockfile=subprocess.check_output(['defaults', 'export', 'com.apple.dock', '-'])
+    pins=plistlib.loads(dockfile)['persistent-apps']
+    mine=[p['tile-data'] for p in pins if p.get('tile-data',{}).get('bundle-identifier')=='com.khushaljagota.panels.desktop']
+    print('Saved pin:',[(p['file-label'],p['file-data']) for p in mine],flush=True)
+    assert len(mine)==1 and mine[0]['file-label']=='Personnel'
+    assert mine[0]['file-data']['_CFURLString'].rstrip('/')=='file:///Applications/Personnel.app'
+    assert apple('tell application "System Events" to get path of every login item') == '/Applications/Personnel.app'

@@ -37,7 +37,7 @@ static void updatePin(NSURL *source, NSURL *destination) {
         // The live Dock writes its cached pin back unless it reloads the new list.
         if (CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) {
             for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
-                if ([app.bundleURL.path isEqualToString:@"/System/Library/CoreServices/Dock.app"]) {
+                if ([app.bundleIdentifier isEqualToString:@"com.apple.dock"]) {
                     [app terminate];
                     break;
                 }
@@ -45,6 +45,14 @@ static void updatePin(NSURL *source, NSURL *destination) {
         }
         return;
     }
+}
+
+// Do not attempt the same move again on the recovery launch.
+static int reopenOriginal(NSURL *source, NSError *error) {
+    NSLog(@"Could not rename the app or transfer the login item: %@", error);
+    NSDictionary *options = @{NSWorkspaceLaunchConfigurationArguments: @[@"--keep-install-name"]};
+    return [NSWorkspace.sharedWorkspace launchApplicationAtURL:source options:NSWorkspaceLaunchAsync
+        configuration:options error:NULL] ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
@@ -62,8 +70,7 @@ int main(int argc, char **argv) {
         NSError *error = nil;
         NSFileManager *files = NSFileManager.defaultManager;
         if (![files moveItemAtURL:source toURL:destination error:&error]) {
-            NSLog(@"Could not rename the app: %@", error);
-            return 1;
+            return reopenOriginal(source, error);
         }
 
         // macOS coalesces two entries for the same app. Remove the old entry
@@ -76,18 +83,19 @@ int main(int argc, char **argv) {
             replacement = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
                 NULL, NULL, (__bridge CFURLRef)destination, (__bridge CFDictionaryRef)properties, NULL);
         }
-        if ((!old || replacement) && [NSWorkspace.sharedWorkspace launchApplicationAtURL:destination
-                options:NSWorkspaceLaunchNewInstance | NSWorkspaceLaunchAsync configuration:@{} error:&error]) {
+        if (!old || replacement) {
             updatePin(source, destination);
-            return 0;
+            if ([NSWorkspace.sharedWorkspace launchApplicationAtURL:destination options:NSWorkspaceLaunchAsync
+                    configuration:@{} error:&error]) return 0;
         }
 
         if (replacement) LSSharedFileListItemRemove(list, replacement);
-        if ([files moveItemAtURL:destination toURL:source error:&error] && properties) {
+        if (![files moveItemAtURL:destination toURL:source error:&error]) return 1;
+        if (properties) {
             LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
                 NULL, NULL, (__bridge CFURLRef)source, (__bridge CFDictionaryRef)properties, NULL);
         }
-        NSLog(@"Could not reopen the app or transfer the login item: %@", error);
-        return 1;
+        if (!old || replacement) updatePin(destination, source);
+        return reopenOriginal(source, error);
     }
 }

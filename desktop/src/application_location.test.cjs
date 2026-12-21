@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
-const { existsSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const Module = require('node:module');
 
@@ -57,36 +57,29 @@ test('ordinary installed apps, development launches, and other platforms never p
   });
 });
 
-test('a failed move keeps single-instance protection and an existing destination prevents the move', async t => {
+test('a new product name moves the previous install once and respects an existing destination', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
   const original = join(folder, 'Personnel.app');
-  const destination = join(folder, 'Fictional Studio.app');
   const executable = process.execPath;
   t.after(() => {
     process.execPath = executable;
     rmSync(folder, { recursive: true, force: true });
   });
-  process.execPath = join(original, 'Contents', 'MacOS', 'Panels');
-  mkdirSync(original);
   const native = host({ installed: true });
-  let locked = true;
-  native.app.releaseSingleInstanceLock = () => { locked = false; };
-  native.app.requestSingleInstanceLock = () => { locked = true; return true; };
-  let launches = 0;
-  t.mock.method(require('node:child_process'), 'execFileSync', () => {
-    launches++;
-    throw new Error('Move failed');
-  });
-  t.mock.method(console, 'warn', () => {});
+  const relaunch = t.mock.fn();
+  native.app.relaunch = relaunch;
+  native.app.exit = t.mock.fn();
   await withMac(async () => {
     const prepare = loadInstallation(native);
+    process.execPath = join(original, 'Contents', 'MacOS', 'Panels');
+    assert.equal(await prepare(), false);
+    assert.equal(relaunch.mock.calls[0].arguments[0].execPath, join(original, 'Contents', 'Helpers', 'rename-app'));
+    mkdirSync(join(folder, 'Fictional Studio.app'));
     assert.equal(await prepare(), true);
-    assert(locked && existsSync(original) && !existsSync(destination));
-    assert.equal(launches, 1);
-    mkdirSync(destination);
+    process.execPath = join(folder, 'Custom.app', 'Contents', 'MacOS', 'Panels');
     assert.equal(await prepare(), true);
-    assert(locked && existsSync(original) && existsSync(destination));
-    assert.equal(launches, 1);
+    assert.equal(relaunch.mock.callCount(), 1);
+    assert.equal(native.app.exit.mock.callCount(), 1);
   });
 });
 

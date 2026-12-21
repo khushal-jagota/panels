@@ -1,10 +1,9 @@
 import { app, dialog } from 'electron';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-// ShipIt must finish its relaunch at the old path. Move only the outer directory
-// after that relaunch, before the app opens its first window or starts an update.
+// ShipIt relaunches at the old path. Electron then waits for this process to
+// exit before the move, so the Dock cannot drop the pin of a running app.
 function renameInstalledApp(): boolean {
   const bundle = resolve(process.execPath, '../../..');
   // Only migrate known install names. Leave a user's custom filename alone.
@@ -12,13 +11,8 @@ function renameInstalledApp(): boolean {
   const destination = join(dirname(bundle), app.name + '.app');
   if (destination === bundle || existsSync(destination)) return true;
 
-  app.releaseSingleInstanceLock();
-  try {
-    execFileSync(join(bundle, 'Contents/Helpers/rename-app'));
-  } catch (error) {
-    console.warn('Could not move and reopen the app', error);
-    if (app.requestSingleInstanceLock()) return true;
-  }
+  if (process.argv.includes('--keep-install-name')) return true;
+  app.relaunch({ execPath: join(bundle, 'Contents/Helpers/rename-app'), args: [] });
   app.exit(0);
   return false;
 }
