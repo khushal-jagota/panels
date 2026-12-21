@@ -15,6 +15,7 @@ import SwiftUI
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
     var restartingWorkers: Set<String> = []
+    var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
     private(set) var homeCompatibility: HomeCompatibility
@@ -156,6 +157,7 @@ import SwiftUI
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
+        sidebarCards = SidebarCards()
         updateActions.reset()
         resources.configure(api: client)
         SettingsServerAddress.save(baseURL)

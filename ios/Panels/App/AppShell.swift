@@ -26,6 +26,17 @@ struct AppShell: View {
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
+    private var cardRequests: [SidebarCard] {
+        var cards: [SidebarCard] = []
+        if let status = store.updateStatus {
+            if let update = status.sidebarCard(busy: store.updateActions.busy(status)) { cards.append(update) }
+            if !store.contentCovered, let receipt = status.sidebarReceipt(observed: store.updateActions.observedAttempt) {
+                cards.append(receipt)
+            }
+        }
+        return cards
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
@@ -64,6 +75,14 @@ struct AppShell: View {
         }
         .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
             store.updateActions.observe(store.updateStatus)
+        }
+        .onChange(of: cardRequests, initial: true) { _, cards in store.sidebarCards.show(cards) }
+        .task(id: store.sidebarCards.confirmation) {
+            guard let id = store.sidebarCards.confirmation else { return }
+            let remaining = store.sidebarCards.visible?.expiresAt?.timeIntervalSinceNow
+            let hold = min(remaining ?? SidebarCard.confirmationSeconds, SidebarCard.confirmationSeconds)
+            do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
+            store.sidebarCards.expire(id)
         }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
