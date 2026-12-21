@@ -2,6 +2,15 @@
 
 Regular Staff shows one card above Review. At phone width, the browser shows it above the bottom bar. The iPhone app uses its sidebar. Connection and update covers take precedence over every card.
 
+## Where Can’t reach appears
+
+Show only one connection sign at a time.
+
+- In the iPhone app, use the top banner from “iPhone offline screens say why” for Can’t reach. Never show a Can’t reach card in the sidebar. The drawer stays closed most of the time.
+- On the Mac rail and in every web layout, including phone width, use the card for Can’t reach.
+
+Update uses a card on all three platforms.
+
 ## Which card appears
 
 Use the first applicable entry. Break ties in request order.
