@@ -1,8 +1,8 @@
 import type { AvatarsResponse } from "../../../../server/managers/contracts";
 
-export function squarePortrait({ managers, chief }: AvatarsResponse, visit: number) {
+export function squarePortrait({ managers, chief }: AvatarsResponse, draw: number) {
   const active = managers.filter((manager) => !manager.settled);
-  return active.length ? active[visit % active.length].avatar : chief.avatar;
+  return active.length ? active[Math.floor(draw * active.length)].avatar : chief.avatar;
 }
 
 /** Measure the painted silhouette once at rest. The transparent margins vary by character. */

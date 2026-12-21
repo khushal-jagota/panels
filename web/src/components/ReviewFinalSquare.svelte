@@ -6,8 +6,6 @@
     { size: 250, dye: "colour-10" },
     { size: 210, dye: "colour-5" },
   ];
-  // Each arrival on the final page is a visit, counted for this run of the app.
-  let visits = 0;
 
   /** A tile of monochrome noise, the square's print grain. */
   const grains = new Map<string, string>();
@@ -46,7 +44,7 @@
 
 <script lang="ts">
   /** Review's final page: an upright cut-out square of coloured card, in one of five designed
-   *  spots, each visit the next. It drops a short way as the page lands. */
+   *  spots. It drops a short way as the page lands. */
   import { onMount } from "svelte";
   import { move } from "../lib/motion/engine";
   import { leave } from "../lib/motion/presence";
@@ -63,13 +61,14 @@
     finalPage: HTMLElement | null;
   } = $props();
 
-  const visit = visits++;
-  const spot = visit % SPOTS.length;
+  // Draw once per visit, even if the portrait roster arrives later or refreshes.
+  const spot = Math.floor(Math.random() * SPOTS.length);
+  const portraitDraw = Math.random();
   const place = SPOTS[spot];
   const pixels = canvasPixels(place.size);
   let square = $state<HTMLElement | null>(null);
   let canvas: HTMLCanvasElement;
-  const portrait = $derived(avatars && feltLook(squarePortrait(avatars, visit), place.dye));
+  const portrait = $derived(avatars && feltLook(squarePortrait(avatars, portraitDraw), place.dye));
 
   $effect(() => {
     if (square && finalPage) return placeSquare(square, finalPage, spot, place.size);
