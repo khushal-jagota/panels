@@ -568,7 +568,9 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
     other,
   );
   peer.ask('other-edit', ['other-edit'], other);
-  await vi.waitFor(() => expect(cancelled_reply(peer, 'ask-other-edit')).toBe(true));
+  // Exactly one response, and it is the cancellation; the ask reaches no approval.
+  await vi.waitFor(() => expect(responses_to(peer, 'ask-other-edit')).toHaveLength(1));
+  expect(cancelled_reply(peer, 'ask-other-edit')).toBe(true);
   await tick();
   expect(start_agent_turn).not.toHaveBeenCalled();
   // The bound session's own empty command update is published; the other session's never is.
