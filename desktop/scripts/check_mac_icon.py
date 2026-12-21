@@ -35,8 +35,9 @@ def sha256(path):
 metadata = info(app)
 # Check the actual install name and the helper path that Electron derives from it.
 assert app.name == 'Personnel.app'
-for key in ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable']:
+for key in ['CFBundleName', 'CFBundleDisplayName']:
     assert metadata[key] == 'Personnel', (key, metadata[key])
+assert metadata['CFBundleExecutable'] == 'Panels'
 assert (app / 'Contents/Frameworks/Personnel Helper.app/Contents/MacOS/Personnel Helper').is_file()
 assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
 bundle_icon = icon(app)
@@ -104,7 +105,7 @@ def visible_names(pid):
 with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=True) as state:
     with (output / 'launch.log').open('w') as log:
         process = subprocess.Popen(
-            [str(app / 'Contents/MacOS/Personnel')], stdout=log, stderr=subprocess.STDOUT,
+            [str(app / 'Contents/MacOS/Panels')], stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, 'PANELS_DESKTOP_USER_DATA': state},
         )
         try:
@@ -115,7 +116,7 @@ with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=Tr
             executable = subprocess.check_output(
                 ['ps', '-p', str(process.pid), '-o', 'comm='], text=True,
             ).strip()
-            assert Path(executable).name == 'Personnel', executable
+            assert Path(executable).name == 'Panels', executable
             visible = visible_names(process.pid)
         finally:
             if process.poll() is None:

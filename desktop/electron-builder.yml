@@ -16,10 +16,9 @@ mac:
   extraResources:
     - from: resources/Assets.car
       to: Assets.car
-  # Squirrel uses the new executable name to rename an existing Panels.app.
+  # Keep the executable name too. Otherwise ShipIt renames its own path before relaunch.
   # productName also names Electron's helpers, which must match CFBundleName.
   extendInfo:
-    CFBundleExecutable: Personnel
     CFBundleIconName: Panels
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}

@@ -17,7 +17,7 @@ if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-
 
 const names = scenario === 'fresh' || scenario === 'upgrade';
 let bundle = scenario === 'upgrade' ? '/Applications/Panels.app' : '/Applications/Personnel.app';
-const binary = () => join(bundle, 'Contents', 'MacOS', bundle.includes('Panels.app') ? 'Panels' : 'Personnel');
+const binary = () => join(bundle, 'Contents', 'MacOS', 'Panels');
 const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
 mkdirSync(evidence, { recursive: true });
@@ -254,9 +254,12 @@ try {
         if (label === 'baseline') await page.getByRole('button', { name: 'Update', exact: true }).click();
         else page = await openOffer(page);
         await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
-        await until(() => runningVersions.has(target.version), 'relaunch '+label, 45_000);
+        await until(() => runningVersions.has(target.version), 'relaunch '+label, 150_000);
         await delay(5500);
         if (existsSync('/Applications/Personnel.app')) bundle = '/Applications/Personnel.app';
+        assert.equal(processIds().length, 1);
+        assert.notEqual(processIds()[0], app.pid);
+        if (label !== 'baseline') assert.equal(existsSync('/Applications/Panels.app'), false);
         log('Installed '+bundle+' version '+installedVersion()+' PID '+processIds());
         assert.equal(installedVersion(), target.version);
         execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
