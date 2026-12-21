@@ -24,6 +24,7 @@ import type {
 } from '../backends/contracts.ts';
 import {
   DeliveryCancelled,
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
@@ -449,6 +450,9 @@ function resume_pending_admission(
       let accepted: Awaited<ReturnType<BackendChild['write_prompt']>> | null = null;
       let refused = false;
       let failure_reason: string | null = null;
+      // Defaults to the plain write-refusal reason; a driver-declared attachment refusal overrides it.
+      let refusal_reason: PromptDeliveryRefusalReason =
+        PromptDeliveryRefusalReason.write_to_backend_failed;
       try {
         const resume = child?.resume_prompt_admission?.bind(child);
         if (resume === undefined)
@@ -462,12 +466,19 @@ function resume_pending_admission(
           error instanceof BackendSpawnFailed ||
           error instanceof SessionLoadFailed ||
           error instanceof NeedsRebind;
-        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
-        failure_reason = refused
-          ? recovery_refusal(PromptDeliveryRefusalReason.write_to_backend_failed, detail)
-          : detail === null
-            ? 'Recovery delivery is uncertain.'
-            : `Recovery delivery is uncertain. ${detail}`;
+        if (error instanceof PromptAttachmentUnsupported) {
+          // The agent cannot read the attachment. Surface the dedicated reason with no backend
+          // detail, so the recovered refusal reads the same as a direct one and leaks no text.
+          refusal_reason = PromptDeliveryRefusalReason.attachment_not_supported;
+          failure_reason = recovery_refusal(refusal_reason, null);
+        } else {
+          const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+          failure_reason = refused
+            ? recovery_refusal(refusal_reason, detail)
+            : detail === null
+              ? 'Recovery delivery is uncertain.'
+              : `Recovery delivery is uncertain. ${detail}`;
+        }
       }
       await state.lock.run(async () => {
         if (
@@ -550,11 +561,7 @@ function resume_pending_admission(
               accepted !== null
                 ? prompt_row(message, reservation.mode)
                 : refused
-                  ? refused_row(
-                      message,
-                      reservation.mode,
-                      PromptDeliveryRefusalReason.write_to_backend_failed,
-                    )
+                  ? refused_row(message, reservation.mode, refusal_reason)
                   : uncertain_row(message, reservation.mode, 'delivery uncertain'),
             ]),
           );

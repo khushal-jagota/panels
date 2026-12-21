@@ -14,6 +14,7 @@ import {
   BackendSpawnFailed,
   NativeTimersReported,
   NeedsRebind,
+  PromptAttachmentUnsupported,
   PromptWriteFailed,
   PromptWriteRefused,
   ToolCallFinished,
@@ -29,7 +30,12 @@ import {
   PromptDeliveryMode,
   ResolvedConversationStart,
 } from '../../conversation/contracts.ts';
-import { text_message_content } from '../../conversation/message_content.ts';
+import {
+  MessageFile,
+  MessageImage,
+  MessageText,
+  text_message_content,
+} from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 import { AcpBackendChild } from './child.ts';
@@ -77,6 +83,7 @@ function scripted(
     hold_prompt_write?: Promise<void>;
     publication?: () => Promise<void>;
     start_agent_turn?: BackendEventSink['start_agent_turn'];
+    message_files?: ConversationMessageFiles;
   } = {},
 ) {
   let callbacks!: AcpHandlers;
@@ -145,7 +152,7 @@ function scripted(
           }
         },
       },
-      message_files: {} as ConversationMessageFiles,
+      message_files: options.message_files ?? ({} as ConversationMessageFiles),
     },
   );
   const requests = (method: string) =>
@@ -931,5 +938,91 @@ test('a delayed report releases one write and a failed report blocks further wri
     publication.resolve();
     failed.resolve();
     await peer.child.stop();
+  }
+});
+
+// The Ticket risk: an agent that ignores file links answers without the file, and the base reports
+// the prompt delivered. A flavor that sets `ignores_file_links` refuses the whole prompt first; an
+// agent without the flag keeps sending text, file links and images.
+const message_files_stub = (bytes: Uint8Array, path: string): ConversationMessageFiles => ({
+  keep: async () => {
+    throw new Error('keep is not used in these tests');
+  },
+  read: async () => bytes,
+  media_type_of: async () => null,
+  path_of: () => path,
+});
+const a_file = () =>
+  new MessageFile({
+    stored_file_id: 'f1',
+    media_type: 'text/plain',
+    file_name: 'notes.md',
+    byte_count: 1,
+  });
+
+test('a flagged agent refuses any attachment before the wire, and an unflagged agent sends it', async () => {
+  // File-only and mixed prompts both refuse, with no wire write and no model change. The fixed
+  // message names no file, so no file name can leak. A text-only retry then succeeds.
+  const blocked = scripted({ ignores_file_links: true }, ordinary);
+  try {
+    await blocked.child.start(blocked.resolved, { vendor_session_cursor: null });
+    for (const content of [[a_file()], [new MessageText({ text: 'please read this' }), a_file()]]) {
+      const refused = await blocked.child
+        .write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
+          sender_label: 'Owner',
+          sender_content: content,
+          mode: PromptDeliveryMode.queue,
+          selection_change: { model: 'family', reasoning_effort: null },
+        })
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(PromptAttachmentUnsupported);
+      expect((refused as Error).message).not.toContain('notes.md');
+    }
+    expect(blocked.requests('session/prompt')).toEqual([]);
+    expect(blocked.requests('session/set_config_option')).toEqual([]);
+    const retried = blocked.child.write_prompt(
+      { conversation_id: 'scripted', turn_number: 1 },
+      text_message_content('please read this'),
+      {
+        sender_label: 'Owner',
+        sender_content: text_message_content('please read this'),
+        mode: PromptDeliveryMode.queue,
+        selection_change: null,
+      },
+    );
+    await tick();
+    expect(blocked.requests('session/prompt')).toHaveLength(1);
+    blocked.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await retried;
+  } finally {
+    await blocked.child.stop();
+  }
+
+  // Without the flag, text, a file link and an image all reach the wire unchanged.
+  const open = scripted({}, ordinary, {
+    message_files: message_files_stub(new Uint8Array([97]), '/scripted/notes.md'),
+  });
+  try {
+    await open.child.start(open.resolved, { vendor_session_cursor: null });
+    const content = [
+      new MessageText({ text: 'read these' }),
+      a_file(),
+      new MessageImage({ stored_file_id: 'i1', media_type: 'image/png' }),
+    ];
+    const sent = open.child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
+      sender_label: 'Owner',
+      sender_content: content,
+      mode: PromptDeliveryMode.queue,
+      selection_change: null,
+    });
+    await tick();
+    const prompts = open.requests('session/prompt');
+    expect(prompts).toHaveLength(1);
+    const blocks = (prompts[0] as { params: { prompt: { type: string }[] } }).params.prompt;
+    expect(blocks.map((block) => block.type)).toEqual(['text', 'resource_link', 'image']);
+    open.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+    await sent;
+  } finally {
+    await open.child.stop();
   }
 });

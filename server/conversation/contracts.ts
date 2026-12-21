@@ -58,6 +58,7 @@ export const PromptDeliveryRefusalReason = {
   model_resolution_failed: 'model_resolution_failed',
   session_did_not_load: 'session_did_not_load',
   write_to_backend_failed: 'write_to_backend_failed',
+  attachment_not_supported: 'attachment_not_supported',
   no_running_turn_to_steer_into: 'no_running_turn_to_steer_into',
   backend_cannot_steer: 'backend_cannot_steer',
   command_cannot_join_running_turn: 'command_cannot_join_running_turn',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conversation/messageOutcome";
 import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
+import { refusalOffersResend } from "../src/lib/conversation/transcript";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
 
 function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain", id: string): MessageOutcomeEvent {
@@ -47,9 +48,16 @@ describe("message-specific settlement", () => {
     expect(conversationSendOutcomeOfFate({ fate: "uncertain" })).toBe("uncertain");
   });
 
-  it("provides a readable model refusal before its persisted detail arrives", () => {
+  it("gives each refusal a readable sentence, and offers Resend only when a retry could help", () => {
+    // The model refusal reads before its persisted detail arrives.
     expect(fateSentence({ fate: "refused", refusal_reason: "model_resolution_failed" }))
       .toBe("Not delivered. The selected model is unavailable.");
+    // The attachment refusal tells the person to remove the file. A resend of the same file would
+    // refuse again, so this reason never offers Resend.
+    expect(fateSentence({ fate: "refused", refusal_reason: "attachment_not_supported" })).toBe(
+      "Not delivered. This agent cannot read file attachments. Remove the file, then send it again.",
+    );
+    expect(refusalOffersResend("attachment_not_supported")).toBe(false);
   });
 
   it("uses the latest explicit sequence and preserves unresolved messages", () => {
