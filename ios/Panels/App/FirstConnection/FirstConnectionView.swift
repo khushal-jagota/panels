@@ -184,12 +184,14 @@ private struct CodeScanner: UIViewControllerRepresentable {
             isHighlightingEnabled: true
         )
         scanner.delegate = context.coordinator
-        try? scanner.startScanning()
         return scanner
     }
 
+    /// The scanner starts once it is in the view tree. The screen checked `isAvailable` first,
+    /// and "Type an address instead" stays below it.
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.read = read
+        if !scanner.isScanning { try? scanner.startScanning() }
     }
 
     static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {

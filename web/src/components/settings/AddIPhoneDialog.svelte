@@ -47,13 +47,17 @@
   /** The Mac app opens its share menu. A browser uses its own share, or copies the link. */
   async function sendLink(link: string): Promise<void> {
     const bridge = desktopBridge();
-    if (typeof bridge?.shareLink === "function") { await bridge.shareLink(link); return; }
-    if (typeof navigator.share === "function") {
-      try { await navigator.share({ url: link }); } catch { /* The person closed the share sheet. */ }
-      return;
+    try {
+      if (typeof bridge?.shareLink === "function") { await bridge.shareLink(link); return; }
+      if (typeof navigator.share === "function") {
+        try { await navigator.share({ url: link }); } catch { /* The person closed the share sheet. */ }
+        return;
+      }
+      await navigator.clipboard.writeText(link);
+      sent = "Link copied. Send it to your iPhone, and open it there.";
+    } catch {
+      sent = "Regular Staff could not send the link. Scan the code instead.";
     }
-    await navigator.clipboard.writeText(link);
-    sent = "Link copied. Send it to your iPhone, and open it there.";
   }
 </script>
 

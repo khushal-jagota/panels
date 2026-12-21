@@ -8,8 +8,6 @@ import SwiftUI
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
     @State private var firstConnection = FirstConnection()
-    /// A connect link that names a home other than the saved one waits for the person's yes.
-    @State private var switchTo: URL?
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
@@ -43,19 +41,27 @@ import SwiftUI
                           let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
                     notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
                 }
-                .alert("Switch to another Regular Staff?", isPresented: Binding(get: { switchTo != nil }, set: { if !$0 { switchTo = nil } }), presenting: switchTo) { home in
-                    Button("Switch") { store?.configure(baseURL: home) }
-                    Button("Cancel", role: .cancel) {}
-                } message: { home in
-                    Text("This iPhone will use the Regular Staff at \(home.host() ?? home.absoluteString) instead of \(store?.baseURL.host() ?? "the current one").")
-                }
         }
     }
 
     /// A connect link from the Camera. Before any home, it starts the first connection.
+    /// A link for another home asks first.
     private func opened(_ home: URL) {
         guard let store else { return firstConnection.connect(to: home) }
-        if store.baseURL != home { switchTo = home }
+        guard NotificationRouting.origin(store.baseURL.absoluteString) != NotificationRouting.origin(home.absoluteString) else { return }
+        let alert = UIAlertController(
+            title: "Switch to another Regular Staff?",
+            message: "This iPhone will use the Regular Staff at \(home.host() ?? home.absoluteString) instead of \(store.baseURL.host() ?? "the current one").",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in store.configure(baseURL: home) })
+        // The "can't reach" cover is its own window above the app, and a sheet can be open,
+        // so ask from the top of the key window.
+        let key = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+        var top = key?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        top?.present(alert, animated: true)
     }
 
     @ViewBuilder private var home: some View {
