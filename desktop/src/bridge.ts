@@ -58,6 +58,11 @@ export interface PanelsBridge {
   liveConnection(): Promise<LiveConnection | null>;
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
+  /**
+   * Setup only: whether Tailscale is on for this Mac. Missing in apps before bridge version 4,
+   * where setup skips its Tailscale step.
+   */
+  tailscaleIsOn?(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
 }

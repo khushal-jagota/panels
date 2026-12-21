@@ -47,6 +47,7 @@ import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
 import type { DesktopUpdateView, ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
+import { tailscaleIsOn } from './tailscale';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
 import { ScreenStore } from './screens/store';
@@ -514,6 +515,10 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('returnToServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
     if (serverAddress()) void event.sender.loadURL(lastScreenUrl());
+  });
+  ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can check Tailscale.');
+    return tailscaleIsOn();
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
