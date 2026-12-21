@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
@@ -59,6 +60,7 @@ if (scenario === 'failed-signature') {
 let feed = combined || iphone ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
+let heldChecks: Array<() => void> | null = null;
 let offline = false;
 let missedPolls = 0;
 const runningVersions = new Set<string>();
@@ -85,6 +87,15 @@ const peer = createServer((request, response) => {
       response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(feed.archive).size });
       createReadStream(feed.archive).pipe(response);
       break;
+    case '/api/resource-body': {
+      const key = new URL(request.url!, 'http://127.0.0.1').searchParams.get('key');
+      const body = key === '/api/avatars' ? { chief: { avatar: { character: 'wizard', eyes: 'round' }, colour: 'colour-gold' }, managers: [] }
+        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', entries: [],
+          counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 } } : null;
+      if (body) send({ key, epoch: 'proof', revision: '1', body });
+      else response.writeHead(404).end('{}');
+      break;
+    }
     case '/api/meta': {
       const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
       if (identity.version && !runningVersions.has(identity.version)) {
@@ -105,7 +116,7 @@ const peer = createServer((request, response) => {
       }
       const offered = combined && stage === 'offered';
       const finished = stage === 'machine' || stage === 'done';
-      send({
+      const reply = () => send({
         app_sha: finished ? to : from,
         state: offered ? 'available' : stage === 'server' ? 'updating' : 'up_to_date',
         allowed_actions: offered ? ['update'] : [], available: offered ? { app_sha: to } : null,
@@ -117,6 +128,8 @@ const peer = createServer((request, response) => {
         card: offered ? { title: 'Update available', tone: 'settled', warnings: [], machines: [],
           action: { label: 'Update', does: 'install' } } : undefined,
       });
+      if (heldChecks) heldChecks.push(reply);
+      else reply();
       break;
     }
     case '/api/updates/install': {
@@ -286,15 +299,31 @@ try {
     }
     // The sidebar card offers a server update. With no server offer, the shell's own page for an
     // older server offers the Mac update.
-    const update = page.getByRole('button', { name: combined ? 'Update Panels' : 'Update', exact: true });
+    if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
+    const update = page.getByRole('button', { name: combined ? 'Update Personnel' : 'Update', exact: true });
     await update.waitFor({ timeout: 30_000 }).catch(async error => {
       await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
       log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
         nodes.map(node => `${node.getAttribute('aria-hidden') ?? ''}|${(node as HTMLElement).innerText}`).join(' / '))}`);
       throw error;
     });
-    await update.click();
-    const dialog = page.getByRole('dialog', { name: 'Update Panels?' });
+    const workspace = page;
+    if (scenario === 'combined') {
+      await checkDismissals(workspace, evidence, slow => {
+        if (slow) heldChecks = [];
+        else {
+          assert(heldChecks?.length, 'The update check must still be in flight.');
+          heldChecks.forEach(reply => reply());
+          heldChecks = null;
+        }
+      }, () => {
+        assertStillA();
+        assert.equal(posts, 0);
+      });
+      log('Slow checks, Cancel, Escape and failed draft protection kept the workspace and draft.');
+    }
+    page = await openOffer(workspace);
+    const dialog = page.getByRole('dialog', { name: 'Update Personnel?' });
     await dialog.waitFor();
     // The confirm stands over a picture of the workspace that was pressed, so nothing else changed.
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
@@ -305,6 +334,17 @@ try {
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
     if (combined) {
       await until(() => stage === 'server', 'server attempt');
+      if (scenario === 'combined') {
+        const saved = await workspace.evaluate(() => new Promise<unknown[]>((resolve, reject) => {
+          const db = indexedDB.open('panels-update-restart');
+          db.onsuccess = () => {
+            const copies = db.result.transaction('copies').objectStore('copies').getAll();
+            copies.onsuccess = () => resolve(copies.result);
+            copies.onerror = () => reject(copies.error);
+          };
+        }));
+        assert(JSON.stringify(saved).includes(draft), 'The confirmed update must keep the draft across restart.');
+      }
       assertStillA();
       // The line under the headline counts from the press and names the step.
       const line = page.locator('[data-update-cover] .now');

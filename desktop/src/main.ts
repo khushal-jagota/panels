@@ -36,15 +36,16 @@ import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindow
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
-import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_HOST, DESKTOP_UPDATE_URL } from './updates/configuration';
+import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
+import { updateModal } from './updates/modal';
 import { desktopUpdateRun } from './updates/run';
 import { desktopUpdateServer } from './updates/server';
 import { prepareApplicationLocation } from './application_location';
-import type { ShellUpdates } from './updates/contracts';
+import type { DesktopUpdateView, ShellUpdates } from './updates/contracts';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
@@ -82,6 +83,8 @@ let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
+let modal: ReturnType<typeof updateModal> | null = null;
+let protecting = false;
 let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
@@ -98,7 +101,7 @@ const updateRun = desktopUpdateRun({
     Menu.setApplicationMenu(applicationMenu());
     // A restored failure does not poll the bridge. A superseded build must
     // release that window as soon as the server answers, too.
-    if (updateRun.view().phase === 'done' && mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL)
+    if (updateRun.view().phase === 'done' && (modal || mainWindow?.webContents.getURL() === DESKTOP_UPDATE_URL))
       returnFromUpdate(updateRun.result()?.completedAt != null);
   },
 });
@@ -135,8 +138,7 @@ function createWindow(resume?: () => void): BrowserWindow {
     if (mainWindow === window) {
       mainWindow = null;
       showRestoredWindow = undefined;
-      // The picture belongs to this window's screen.
-      updateBackdrop = null;
+      closeModal();
     }
     shellUpdates?.windowChanged();
   });
@@ -166,6 +168,7 @@ function openWindow(url: string, resume?: () => void): BrowserWindow {
 
 /** Prepare the current server copy before a notification or Dock navigation. */
 async function openScreensWindow(url: string, reconnect = false): Promise<BrowserWindow | null> {
+  if (modal) return mainWindow;
   if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
   mainWindow ??= createWindow();
   const window = mainWindow;
@@ -173,35 +176,66 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
   try {
     if (reconnect) await screens.connect();
     else await screens.prepare();
-    if (window.isDestroyed()) return null;
+    if (window.isDestroyed() || modal) return null;
     void window.loadURL(recoveryUrl ?? url);
     return window;
   } finally { preparingScreens--; }
 }
 
-/** The screen the person left, as a still picture. The update page shows its confirm over it, so
- *  pressing Update changes nothing on screen until the person confirms. The picture comes first:
- *  saving the screens for replacement puts a pause over them. */
-let updateBackdrop: string | null = null;
+function closeModal(): void {
+  if (!modal) return;
+  const previous = modal;
+  modal = null;
+  previous.close();
+  Menu.setApplicationMenu(applicationMenu());
+}
+
+function dismissOffer(): void {
+  updateRun.dismiss();
+  closeModal();
+}
 
 async function openUpdatePage(): Promise<void> {
-  updateBackdrop = null;
+  if (modal || protecting || updateRun.current()) return;
   const window = mainWindow;
-  if (window && !window.isDestroyed() && isScreensDocument(window.webContents.getURL())) {
-    try {
-      const picture = await window.webContents.capturePage();
-      updateBackdrop = picture.isEmpty() ? null : `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
-    } catch (error) { console.warn('Desktop update backdrop:', error); }
-  }
-  if (!await prepareScreenReplacement(true)) {
-    updateBackdrop = null;
-    void dialog.showMessageBox({
-      type: 'warning',
-      message: 'Personnel could not save the current screen for the update. Try again.',
-    });
+  if (!window || !isScreensDocument(window.webContents.getURL())) {
+    openWindow(DESKTOP_UPDATE_URL);
     return;
   }
-  openWindow(DESKTOP_UPDATE_URL);
+  const page = updateModal(window, () => {
+    if (!protecting && !updateRun.current()) dismissOffer();
+  });
+  modal = page;
+  Menu.setApplicationMenu(applicationMenu());
+  try {
+    await page.open();
+  } catch (error) {
+    if (modal !== page) return;
+    console.warn('Desktop update page:', error);
+    closeModal();
+    void dialog.showMessageBox(window, { type: 'warning', message: 'Personnel could not open the update. Try again.' });
+  }
+}
+
+async function confirmUpdate(): Promise<DesktopUpdateView> {
+  if (protecting || updateRun.view().phase !== 'offer') return updateRun.view();
+  const page = modal;
+  if (page) {
+    protecting = true;
+    try {
+      const saved = await prepareScreenReplacement(true);
+      if (modal !== page) return updateRun.view();
+      if (!saved) {
+        await cancelScreenReplacement();
+        return {
+          phase: 'failed', status: null, mac: false, restored: false, retry: false,
+          detail: 'Personnel could not save your edits. Your work stays open. Try the update again.',
+        };
+      }
+    } finally { protecting = false; }
+  }
+  updateRun.confirm();
+  return updateRun.view();
 }
 
 /** A finished update hands back to the screens, with Updated on their first paint. Only the
@@ -216,10 +250,11 @@ function withUpdatedMark(url: string): string {
  *  copy that outlives their session. */
 async function prepareScreenReplacement(restart = false): Promise<boolean> {
   const window = mainWindow;
-  if (!window || !isScreensDocument(window.webContents.getURL())) return true;
+  if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
     const options = restart ? '{ restart: true }' : '';
-    return await window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`) !== false;
+    const saved = await window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
+    return restart ? saved === true : saved !== false;
   } catch (error) {
     console.warn('Desktop screen handoff:', error);
     return false;
@@ -242,7 +277,7 @@ let protectionDialogOpen = false;
 let protectAgainAt = 0;
 function checkConfirmedUpdate(): void {
   const address = serverAddress();
-  if (!shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
+  if (protecting || !shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
   confirmationCheck = (async () => {
     let status;
     try { status = await desktopUpdateServer(address).status(new AbortController().signal); }
@@ -250,15 +285,18 @@ function checkConfirmedUpdate(): void {
     if (address !== serverAddress()) return;
     let paused = false;
     const result = await updateRun.adopt(status, async () => {
+      if (protecting || (updateRun.current() && updateRun.view().phase !== 'failed')) return false;
+      protecting = true;
       paused = true;
       return prepareScreenReplacement(true);
-    });
+    }).finally(() => { if (paused) protecting = false; });
     if (result === 'adopted') {
+      closeModal();
       if (mainWindow && !mainWindow.isDestroyed()) openWindow(DESKTOP_UPDATE_URL);
       return;
     }
     if (paused) await cancelScreenReplacement();
-    if (result === 'unprotected') return offerProtectionRetry();
+    if (paused && result === 'unprotected') return offerProtectionRetry();
   })().catch(error => console.warn('Desktop update confirmation:', error))
     .then(tryAgain => {
       confirmationCheck = null;
@@ -287,7 +325,7 @@ async function offerProtectionRetry(): Promise<boolean> {
 }
 
 function returnFromUpdate(updated = false): void {
-  updateBackdrop = null;
+  closeModal();
   if (serverAddress()) void openScreensWindow(updated ? withUpdatedMark(lastScreenUrl()) : lastScreenUrl());
   else openWindow(ADDRESS_PAGE_URL);
 }
@@ -332,10 +370,11 @@ async function switchServer(typed: string): Promise<ServerAddressResult> {
 function sendLinksToTheBrowser(window: BrowserWindow): void {
   watchUserActions(window.webContents);
   window.webContents.setWindowOpenHandler(({ url }) => {
-    openLink(window, url);
+    if (!modal) openLink(window, url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
+    if (modal) return event.preventDefault();
     const target = new URL(url);
     // Update from the screens: keep a picture of them for the confirm to stand over.
     if (target.href === DESKTOP_UPDATE_URL && isScreensDocument(window.webContents.getURL())) {
@@ -429,10 +468,8 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
 
 function assertUpdatePage(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame;
-  if (!frame || frame !== event.sender.mainFrame || event.sender !== mainWindow?.webContents)
-    throw new Error('Only the bundled update page can control Mac updates.');
-  const url = new URL(frame.url);
-  if (url.protocol !== 'panels:' || url.host !== DESKTOP_UPDATE_HOST)
+  const owner = modal?.contents ?? mainWindow?.webContents;
+  if (!frame || frame !== event.sender.mainFrame || event.sender !== owner || frame.url !== DESKTOP_UPDATE_URL)
     throw new Error('Only the bundled update page can control Mac updates.');
 }
 
@@ -447,18 +484,20 @@ function answerBridgeCalls(): void {
     fromAppOrAddressPage(event) ? updateRun.result() : null);
   ipcMain.handle(bridgeChannel('desktopUpdatePage'), (event) => {
     assertUpdatePage(event);
-    return { backdrop: updateBackdrop, version: app.getVersion() };
+    return { backdrop: modal?.backdrop ?? null, version: app.getVersion() };
   });
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     assertUpdatePage(event);
     switch (action) {
       case 'open': await updateRun.loadOffer(); break;
-      case 'ready': showRestoredWindow?.(); break;
+      case 'ready': if (modal) modal.show(); else showRestoredWindow?.(); break;
       case 'status': break;
-      case 'confirm': updateRun.confirm(); break;
+      case 'confirm': return confirmUpdate();
       case 'retry': await updateRun.retry(); break;
       case 'dismiss':
-        if (updateRun.dismiss()) returnFromUpdate();
+        if (protecting) break;
+        if (modal && !updateRun.current()) dismissOffer();
+        else if (updateRun.dismiss()) returnFromUpdate();
         break;
       default: throw new Error('Unknown Mac update action.');
     }
@@ -504,17 +543,18 @@ function answerBridgeCalls(): void {
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change Server…',
-    enabled: !updateRun.current(),
+    enabled: !modal && !updateRun.current(),
     click: () => openWindow(ADDRESS_PAGE_URL),
   };
   const checkForUpdates: MenuItemConstructorOptions = {
     label: 'Check for Updates…',
     visible: shellUpdates !== undefined,
-    enabled: !updateRun.current(),
+    enabled: !modal && !updateRun.current(),
     click: () => { void openUpdatePage(); },
   };
   const retryScreens: MenuItemConstructorOptions = {
     label: 'Try Screens Again',
+    enabled: !modal,
     click: () => { void screens.retry(); },
   };
   const netLogSwitch: MenuItemConstructorOptions = {
@@ -559,7 +599,14 @@ function applicationMenu(): Menu {
           { role: 'viewMenu' },
           { role: 'windowMenu' },
         ];
-  return Menu.buildFromTemplate(template);
+  const menu = Menu.buildFromTemplate(template);
+  if (modal) {
+    // The default View menu reloads the BrowserWindow, even when its child owns focus.
+    for (const item of menu.items.flatMap(group => group.submenu?.items ?? [])) {
+      if (item.role?.toLowerCase().endsWith('reload')) item.enabled = false;
+    }
+  }
+  return menu;
 }
 
 void app.whenReady().then(async () => {
@@ -580,11 +627,11 @@ void app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The Mac app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
-    canActivate: () => startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST)),
+    canActivate: () => !modal && (startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST))),
     prepareActivation: () => prepareScreenReplacement(),
     cancelActivation: cancelScreenReplacement,
     request: (path, signal) => {
@@ -621,7 +668,7 @@ void app.whenReady().then(async () => {
   });
   startingFirstWindow = false;
   screenInterval = setInterval(() => {
-    void screens.check();
+    if (!modal) void screens.check();
     checkConfirmedUpdate();
   }, SCREEN_CHECK_INTERVAL_MS);
   checkConfirmedUpdate();

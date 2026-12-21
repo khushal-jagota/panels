@@ -81,6 +81,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   const prompts = [];
   let restartCount = 0;
   let active = false;
+  let confirming = false;
   let floor = 1;
   let release = initialRelease;
   let failFeed = false;
@@ -120,7 +121,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active));
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming);
   } finally {
     Module._load = originalLoad;
   }
@@ -131,6 +132,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
       failVerification = fails;
     },
     feedFails: (fails) => { failFeed = fails; },
+    openConfirmation: () => { confirming = true; },
     activate: () => { active = true; },
     floor: (version) => { floor = version; return updater.requireBridgeVersion(version); },
     restarts: () => restartCount,
@@ -142,6 +144,8 @@ test('a confirmed Mac install checks again and hands macOS only the verified rep
   try {
     await settle();
     assert.equal(harness.candidates[0].version, '0.0.2');
+    harness.openConfirmation();
+    assert.equal(harness.updater.interceptQuit(), false);
     harness.activate();
     harness.releases('0.0.3', 1, true);
     assert.equal(harness.updater.interceptQuit(), false);
@@ -365,6 +369,7 @@ test('Update selects the Mac part from a fresh feed check and keeps the server u
       });
       try {
         await settle();
+        harness.openConfirmation();
         assert.equal(harness.updater.available(), false);
         if (mac === 'available') harness.releases('0.0.3', 1);
         if (mac === 'check_failed') harness.feedFails(true);
