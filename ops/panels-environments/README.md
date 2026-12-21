@@ -3,7 +3,7 @@
 These files belong to the existing publisher deployment and recovery runner.
 For a fresh home, use the [installer and its generated services](../mac-home/installation.md).
 
-The VPS has one Panels identity: the existing UID-1000 `vps` user. Source lives at
+The VPS has one Regular Staff identity: the existing UID-1000 `vps` user. Source lives at
 `~/projects/Panels/Panels`; the deployed app and live state live at
 `~/Deployments/Panels/current`. Do not create `panels-live`, `panels-worker`, or
 `panels-deploy` accounts and do not install these units as system services.
@@ -42,7 +42,7 @@ Worker checks use temporary databases and scratch servers, never the live databa
 live service, so a stuck server can still raise an alarm. Each run opens the live
 database read-only, alarms once on each stall the server's checker has recorded and on
 a checker heartbeat older than 90 seconds, pushes to the owner's subscribed browsers and
-devices unless the Panels "Stalled work" notification is switched off, and messages the
+devices unless the Regular Staff "Stalled work" notification is switched off, and messages the
 Chief through the live server (best effort, 10 seconds). Its record of what it has
 already alarmed on is `data/stall-watchdog/stall-watchdog-state.json`. Native push needs
 the same `PLAN_APNS_*` inputs as the live service, added to this unit's environment.
@@ -69,7 +69,7 @@ labels `production` and `panels-deploy`; GitHub adds `self-hosted` and `linux`. 
 unit requires that configured runner and runs its `run.sh`; the deploy workflow
 requests exactly those four labels.
 
-Panels now installs its own updates. The runner remains for one release only: the
+Regular Staff now installs its own updates. The runner remains for one release only: the
 installed 5622d2a81 server installs the first self-installing release through the
 workflow's bridge `adopt` job (see `docs/deployment.md`). The next release deletes that
 job; then stop and disable `panels-deployment-runner.service` and unregister the runner.

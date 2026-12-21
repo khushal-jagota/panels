@@ -134,7 +134,7 @@ Regular Staff uses the models from the active provider and keeps the saved provi
 
 The agents run on the host machine. You use the browser on your phone or computer to give instructions, answer questions, read results, and approve work.
 
-[Join the Regular Staff for iPhone beta on TestFlight](https://testflight.apple.com/join/xggptFBx). The app connects to the same home. See the [iPhone setup instructions](ops/mac-home/installation.md#personnel-for-iphone).
+[Join the Regular Staff for iPhone beta on TestFlight](https://testflight.apple.com/join/xggptFBx). The app connects to the same home. See the [iPhone setup instructions](ops/mac-home/installation.md#regular-staff-for-iphone).
 
 Add the browser app to your home screen. Dictate a message or a change to a plan. Get a notification when something needs approval or an agent needs your help. Choose which notifications you want.
 

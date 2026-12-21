@@ -45,10 +45,10 @@ that behavior rather than focusing the composer or dismissing the keyboard.
 
 [Apple Messages](https://support.apple.com/en-ie/guide/iphone/iphe9b48b89e/ios)
 describes catch-up as a move to the first unread message. That differs from a
-Latest destination. Panels opens at the latest line, because opening marks the
+Latest destination. Regular Staff opens at the latest line, because opening marks the
 conversation read, and keeps the Latest label explicit. [Slack's documented catch-up view](https://slack.com/help/articles/226410907-View-all-your-unread-messages)
 uses unread counts and a deliberate refresh for new messages. The useful lesson
-is to preserve reading position and distinguish incoming activity. Panels uses
+is to preserve reading position and distinguish incoming activity. Regular Staff uses
 a dot, because streamed chunks and projected rows are not a reliable count of
 unread messages. A [public WhatsApp user report](https://www.reddit.com/r/whatsapp/comments/1jyghxc)
 describes its downward arrows above the recording control. That is a limited,

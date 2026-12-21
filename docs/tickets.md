@@ -1,6 +1,6 @@
 # Ticket lifecycle
 
-A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Panels can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
+A Ticket is one piece of work small enough to hand to a single AI Worker. It is the unit Regular Staff can stage, pause, approve, and come back to. Its lifecycle answers one product question for every piece of work: how far may this Worker go before a person has to look?
 
 A new or changed Ticket title can have at most six words, split on spaces. Existing longer titles stay in place and do not prevent other edits.
 
@@ -31,7 +31,7 @@ Worker files a proposal for the current stage
                   next stage
 ```
 
-A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Panels never repeats a proposal commit after an uncertain result.
+A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Regular Staff never repeats a proposal commit after an uncertain result.
 
 The creator can submit the initial Brief. After creation, only the Ticket’s own Worker files proposals. The owner, Chief and current Manager can decide them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
 
@@ -39,11 +39,11 @@ Approvals set the next ceiling and holder. A custom workflow or Worker type can 
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and keep the ceiling there. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to the Chief. The Worker names the owner or the new Ticket’s supervisor as reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the reviewer decides the Brief, even a direct message cannot start the new Worker.
 
-Other creators can leave the Brief blank for the new Worker to draft. They can set the initial ceiling at any Stage before Done. A later ceiling lets Panels accept the Brief automatically. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
+Other creators can leave the Brief blank for the new Worker to draft. They can set the initial ceiling at any Stage before Done. A later ceiling lets Regular Staff accept the Brief automatically. The creator holds the review by default only if [eligible](#ceiling-holder-and-assignment). Otherwise the creator must name the owner or the direct supervisor.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
-The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Panels saves both changes together or leaves the title and proposal unchanged.
+The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
 
 The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
 
@@ -97,17 +97,17 @@ Tickets come from the owner, Chief, or Managers. If a Manager omits the assignme
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
-The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Panels asks again. **Stop and delete** stops the Worker first. If Panels cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** stops the Worker first. If Regular Staff cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
 
 Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 
 ## Where the Worker runs
 
-The destination defaults to the home. At creation, move, and launch, the machine’s latest report must list the selected provider. A new machine must connect first. Panels checks the model separately. If a machine that reported support is away, the Ticket waits for that machine.
+The destination defaults to the home. At creation, move, and launch, the machine’s latest report must list the selected provider. A new machine must connect first. Regular Staff checks the model separately. If a machine that reported support is away, the Ticket waits for that machine.
 
 The owner, Chief or current Manager can move a Ticket to another registered machine. The source must prove that the old agent stopped and that repository work is clean, with every commit already on origin. An untouched Ticket can move even when its branch does not exist on origin. A fresh conversation starts from the same Ticket record, branch, and exact source revision. The stage, proposal, ceiling, assignment and backlog state stay. Private agent memory does not transfer. Settings → Machines edits its name, icon, and color. These display edits never move work. The browser and iPhone show the stored machine name on work and conversation surfaces. A rename follows the shared machines read. Older or unmatched records retain their locale label. The Chief and Managers record their own machine. See [Managers](managers.md).
 
-The browser accepts a move before it completes. Panels stores its progress, so the owner can leave and return. The move dialog shows five phases for one piece of work, or one row per item for Move everything, with a clock in tenths of a second. It draws each time from the phases the server recorded, and it ends in a finish mark. A refusal or startup failure shows its reason and a next step. A finished move shows once, then the dialog opens idle again. The page button shows the move while the dialog is closed. A server interruption ends the progress with an explicit failure rather than replaying a partial move. The command line keeps its final-result response.
+The browser accepts a move before it completes. Regular Staff stores its progress, so the owner can leave and return. The move dialog shows five phases for one piece of work, or one row per item for Move everything, with a clock in tenths of a second. It draws each time from the phases the server recorded, and it ends in a finish mark. A refusal or startup failure shows its reason and a next step. A finished move shows once, then the dialog opens idle again. The page button shows the move while the dialog is closed. A server interruption ends the progress with an explicit failure rather than replaying a partial move. The command line keeps its final-result response.
 
 Creation takes only `machine_id`. Each Ticket also stores a `locale`, derived from its machine: `vps` for the home and `external` for any other machine. Ticket detail and navigation report the stored locale. The owner registers extra destinations in Settings → Machines. See [Extra machines](executor.md).
 

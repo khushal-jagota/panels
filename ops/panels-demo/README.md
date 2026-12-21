@@ -134,7 +134,7 @@ printf '%s\n' "$demo_tunnel_token" | sudo tee /etc/cloudflared-panels-demo/token
 unset demo_tunnel_token
 sudo tee /etc/systemd/system/cloudflared-panels-demo.service >/dev/null <<'UNIT'
 [Unit]
-Description=Cloudflare connector for the Panels demo
+Description=Cloudflare connector for the Regular Staff demo
 After=network-online.target panels-demo.service
 Wants=network-online.target
 

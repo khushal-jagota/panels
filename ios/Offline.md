@@ -250,6 +250,6 @@ runs the UI-test target against one localhost stub that can drop connections and
 responses, then relaunches the app. It proves what host tests cannot: real controls,
 process termination and the restored screen after relaunch. It runs on an already
 booted lane under its lock, uses a separate test bundle, and never calls the live
-Panels server.
+Regular Staff server.
 
-The outage cover keeps its explanation short: “Panels can’t reach the server. Check that Tailscale is connected.” Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed. Panels cannot inspect Tailscale’s connection state.
+The outage cover keeps its explanation short: “Regular Staff can’t reach the server. Check that Tailscale is connected.” Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed. Regular Staff cannot inspect Tailscale’s connection state.

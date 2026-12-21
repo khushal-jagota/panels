@@ -1,4 +1,4 @@
-# Panels backup and restore runbook
+# Regular Staff backup and restore runbook
 
 For a full backup on demand, set `ROOT` to the installation directory that contains `app` and `data`. Run this command outside an update.
 
@@ -76,7 +76,7 @@ uploads are expected, but application startup and record reads must still succee
 ## Operator production restore
 
 Use this separate procedure only for an intended production recovery.
-Stop live and confirm no Panels process is using the database. Select a verified
+Stop live and confirm no Regular Staff process is using the database. Select a verified
 snapshot, then run:
 
 ```sh

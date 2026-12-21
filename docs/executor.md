@@ -1,8 +1,8 @@
 # Extra machines
 
-Extra machines let Workers use files, apps, provider sign-ins, and permissions away from the home. The home keeps the authoritative Tickets, conversations, and work record. An extra machine does not become another Panels server.
+Extra machines let Workers use files, apps, provider sign-ins, and permissions away from the home. The home keeps the authoritative Tickets, conversations, and work record. An extra machine does not become another Regular Staff server.
 
-Linux x86_64 and Apple Silicon can each host the full Panels home or join another home as a machine. The same message and attachment delivery contract applies with either kind of home.
+Linux x86_64 and Apple Silicon can each host the full Regular Staff home or join another home as a machine. The same message and attachment delivery contract applies with either kind of home.
 
 Several machines can pull work from one home. Each Ticket names its destination. Each other conversation, such as the Chief or a Manager, records its machine when it starts, and a new conversation keeps the machine of the one it replaces. At install that machine is the server's machine. Every conversation runs through the machine code of its machine, and the server's own machine is no exception: its machine code holds the home identity, so the work that points at the home is its work. A machine receives only work for its destination. If that machine is away, its work waits. There is no fallback destination and no direct path.
 
@@ -27,7 +27,7 @@ Each extra machine has its own credential, presence, command mailbox, and curren
                                             Tickets and conversation record
 ```
 
-The server has no native launch fallback. It passes execution paths as values, and only the named machine checks those paths. Machine code owns provider logins, skill links, process supervision, workspace preparation, and removal. Every Worker receives instructions to load Panels skills through its skill tool, on every backend and machine.
+The server has no native launch fallback. It passes execution paths as values, and only the named machine checks those paths. Machine code owns provider logins, skill links, process supervision, workspace preparation, and removal. Every Worker receives instructions to load Regular Staff skills through its skill tool, on every backend and machine.
 
 Each machine saves the server address, its durable identity, and the highest move number that it accepts. The first contact checks the server. Normal requests use the saved address and identity without a separate check. After a failed request, the next request checks the server again. The server refuses a different identity or move number before work. The machine refuses work from a different identity or an older move number. A normal answer can supply another HTTPS address, which the machine checks before use. The saved address survives service and runtime restarts on Linux and Apple Silicon.
 
@@ -129,7 +129,7 @@ Each executor uses the shared Worker supervisor. It records exact process owners
 
 ## Moving the server
 
-The owner and Chief can move the server to another attached machine. The owner uses Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Panels checks the address before the switch.
+The owner and Chief can move the server to another attached machine. The owner uses Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Regular Staff checks the address before the switch.
 
 ```
  Old server                               New machine (its machine code)
