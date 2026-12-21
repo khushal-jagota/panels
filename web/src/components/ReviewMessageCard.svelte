@@ -10,7 +10,6 @@
 <script lang="ts">
   import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
-  import { wideLayout } from "../lib/stage/frame.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
@@ -141,13 +140,7 @@
     {@render decisionActions?.()}
   {/snippet}
   {#if !embedded}
-  <!-- Skip and Open conversation stand in the page's top band at the right, as staging. -->
-  <ReviewTopLine card>
-    {#snippet controls()}
-      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}} aria-label="Open conversation">{wideLayout.current ? "Open conversation" : "Open"}</Button>
-      <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
-    {/snippet}
-  </ReviewTopLine>
+  <ReviewTopLine card={{ item, href: reviewMessageHref(item), onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
   <div class="review-page-head">
     <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
     {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}

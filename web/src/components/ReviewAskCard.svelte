@@ -12,8 +12,6 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
-  import { wideLayout } from "../lib/stage/frame.svelte";
-  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ClampedText from "./ClampedText.svelte";
@@ -223,12 +221,7 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <ReviewTopLine card>
-      {#snippet controls()}
-        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)} aria-label="Open conversation">{wideLayout.current ? "Open conversation" : "Open"}</Button>
-        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
-      {/snippet}
-    </ReviewTopLine>
+    <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
     <div class="review-page-head">
       <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
       {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
