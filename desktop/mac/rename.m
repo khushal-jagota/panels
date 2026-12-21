@@ -28,10 +28,16 @@ static void updatePin(NSURL *source, NSURL *destination) {
         [data removeObjectForKey:@"book"];
         tile[@"tile-data"] = data;
         pins[i] = tile;
-        [dock setObject:pins forKey:@"persistent-apps"];
-        [dock synchronize];
-        NSLog(@"Set Dock label");
-        [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.dock.prefchanged" object:nil userInfo:nil deliverImmediately:YES];
+        CFPreferencesSetValue(CFSTR("persistent-apps"), (__bridge CFArrayRef)pins, CFSTR("com.apple.dock"),
+                              kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        if (CFPreferencesSynchronize(CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) {
+            for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+                if ([app.bundleIdentifier isEqualToString:@"com.apple.dock"]) {
+                    NSLog(@"Refreshed pinned item %d", [app terminate]);
+                    break;
+                }
+            }
+        }
         break;
     }
 }
