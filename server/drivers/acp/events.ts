@@ -454,6 +454,7 @@ export class AcpEvents {
     let error_summary: string | null = null;
     let response: PromptResponse | null = null;
     let silent = false;
+    let refused = false;
     const heard = await Promise.race([
       turn.prompt.then(
         (value) => ({ response: value }),
@@ -479,6 +480,17 @@ export class AcpEvents {
     if (this.turn !== turn) return;
     if (response) {
       if (response.stopReason === 'cancelled') ending = ConversationTurnEnding.interrupted;
+      // A refusal is a real prompt reply over a healthy wire: not successful work, and not a lost
+      // session that must be sent again. The turn fails with a neutral summary, and the child stays
+      // reusable. ACP carries no structured cause, so the base never reads the reply text, the raw
+      // provider text or the child's stderr to guess one.
+      if (response.stopReason === 'refusal') {
+        ending = ConversationTurnEnding.failed;
+        error_summary = normalized_failure_summary(
+          `${this.flavor.label} refused to complete this turn.`,
+        );
+        refused = true;
+      }
       const usage = response.usage;
       if (usage)
         await this.sink.report(
@@ -526,7 +538,9 @@ export class AcpEvents {
         ending,
         error_summary,
         standard_error_tail:
-          ending === ConversationTurnEnding.failed && !silent ? facts.standard_error_tail() : null,
+          ending === ConversationTurnEnding.failed && !silent && !refused
+            ? facts.standard_error_tail()
+            : null,
         child_disposition: silent || facts.wire_ended() ? 'broken' : 'reusable',
       }),
     );
