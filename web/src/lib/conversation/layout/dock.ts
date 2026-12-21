@@ -208,7 +208,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
 export const DOCK_EDGE_FADE_SHARE = 0.4;
 
 /** The dock edge's opacity at a point of the dock's travel (`progress` 0..1, on the move
- *  spring). Fading out (opening), it runs over the first DOCK_EDGE_FADE_SHARE of the travel;
+ *  timing). Fading out (opening), it runs over the first DOCK_EDGE_FADE_SHARE of the travel;
  *  fading in (returning to the dock), over the last, so it is fully there exactly when the
  *  dock lands. */
 export function dockEdgeOpacity(fromLine: number, toLine: number, progress: number): number {

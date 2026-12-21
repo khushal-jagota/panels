@@ -23,9 +23,9 @@ function rows(content: HTMLElement): Row[] {
 export function watchFocusMotion(content: HTMLElement, following: () => boolean) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const style = getComputedStyle(content);
-  const easing = style.getPropertyValue('--spring-ease').trim();
-  const duration = parseFloat(style.getPropertyValue('--spring-move-duration'));
-  const fade = parseFloat(style.getPropertyValue('--spring-state-duration'));
+  const easing = style.getPropertyValue('--timing-ease').trim();
+  const duration = parseFloat(style.getPropertyValue('--timing-move-duration'));
+  const fade = parseFloat(style.getPropertyValue('--timing-state-duration'));
   let previous = rows(content);
   const thread = content.parentElement!;
   let edge = thread.getBoundingClientRect().bottom;

@@ -2,7 +2,7 @@
   import { approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
   import type { ComponentProps, Snippet } from "svelte";
   import "./pageKit/pageList.css";
-  import { springProgress } from "../lib/motion/springs";
+  import { timingProgress } from "../lib/motion/timings";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
@@ -45,7 +45,7 @@
   // The fold already clips and fades its contents. Keep only the prose in place
   // for the state change, so the new work never shows through the old text.
   function keepProse(_node: HTMLElement) {
-    return { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : springProgress("state").duration };
+    return { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : timingProgress("state").duration };
   }
 
   // Mount field editors on first use and keep them through the closing animation.

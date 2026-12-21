@@ -11,7 +11,7 @@
   import { machineFailureCard, updateCard, type UpdateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
-  import { SPRINGS, springProgress } from "../lib/motion/springs";
+  import { TIMINGS, timingProgress } from "../lib/motion/timings";
 
   let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
     blocked, actionError, version = null, oninstall, onretry }: {
@@ -99,12 +99,11 @@
   // rendered size first. Opposite directions share the rule, so neither can expose a
   // size the user was not already looking at.
   //
-  // The card is part of the sidebar's frame, so its height moves on the frame spring. A new
-  // handover starts from the size on screen and keeps the speed the height had.
+  // A new handover starts from the size on screen.
   function animateHeight(from: number, to: number, delay = 0): void {
     if (!slot) return;
     if (Math.abs(to - from) <= 0.5) { dropResize(); return; }
-    move(slot, { height: to }, "frame", { from: { height: from }, delay });
+    move(slot, { height: to }, "move", { from: { height: from }, delay });
   }
 
   // The endpoint is always the card's own height. The slot is not a reliable endpoint:
@@ -132,7 +131,7 @@
   // same schedule, so both land on zero together.
   function collapseHeight(): void {
     if (!slot || !isMoving(slot)) { dropResize(); return; }
-    animateHeight(slot.getBoundingClientRect().height, 0, SPRINGS.state.duration * 1000);
+    animateHeight(slot.getBoundingClientRect().height, 0, TIMINGS.state.duration * 1000);
   }
 
   function dropResize(): void {
@@ -195,7 +194,7 @@
         displayedWord = null;
         displayedHealth = null;
         closing = false;
-      }, springProgress("state").duration + springProgress("frame").duration);
+      }, timingProgress("state").duration + timingProgress("move").duration);
     }
     return () => {
       obsolete = true;
@@ -276,12 +275,12 @@
   .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
-  /* The slot is the sidebar's frame and opens on the frame spring. The card is content: it
-     arrives on the move spring once the slot has begun to open, and leaves on the state spring. */
-  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--spring-frame-duration) var(--spring-frame-easing); }
+  /* The slot opens on the move timing. The card arrives on the move timing once the slot has
+     begun to open, and leaves on the state timing. */
+  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--timing-move-duration) var(--timing-ease); }
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
-  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--spring-state-duration); }
+  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--timing-state-duration); }
   /* The size and rounding of the stage cards, with the Review card's padding. */
   .status-card {
     display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: var(--stage-card-height);
@@ -289,7 +288,7 @@
     background-color: var(--surface-rail); color: var(--tone-primary); font: inherit; font-size: var(--type-row); font-weight: 500; line-height: 20px;
     text-align: left; white-space: nowrap;
     opacity: 0; transform: translateY(var(--space-1));
-    transition: opacity var(--spring-move-duration) var(--spring-ease) var(--spring-make-room), transform var(--spring-move-duration) var(--spring-ease) var(--spring-make-room), background-color var(--spring-move-duration) var(--spring-ease);
+    transition: opacity var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), transform var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), background-color var(--timing-move-duration) var(--timing-ease);
   }
   .status-card[data-tone="update"] { background-color: var(--accent-surface); color: var(--accent-text); }
   .status-card[data-tone="quiet"] { color: var(--tone-tertiary); font-weight: var(--weight-small); }
@@ -299,7 +298,7 @@
   .status-slot[data-open] .status-card { opacity: 1; transform: none; }
   .status-slot[data-closing] .status-card {
     opacity: 0; transform: translateY(calc(var(--space-1) * -1));
-    transition: opacity var(--spring-state-duration) var(--spring-ease), transform var(--spring-state-duration) var(--spring-ease);
+    transition: opacity var(--timing-state-duration) var(--timing-ease), transform var(--timing-state-duration) var(--timing-ease);
   }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }

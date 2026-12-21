@@ -215,8 +215,8 @@
 >
   {#snippet triggerContent(open)}
     <!-- A face that comes after the composer drew (its page's read came later) fades in on the
-         state spring. One that is known when the composer draws shows at once. -->
-    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, spring: "state" }}>
+         state timing. One that is known when the composer draws shows at once. -->
+    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
     {#if view.backendMark}<BackendMark mark={view.backendMark} toned={tonedMark} />{/if}
     {#if triggerFace}<span class="model-picker-face">{view.modelFace}{#if view.effortFace}{" "}<span class="model-picker-effort">{view.effortFace}</span>{/if}</span>{/if}
     </span>{/if}

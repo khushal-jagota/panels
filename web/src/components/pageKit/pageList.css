@@ -37,7 +37,7 @@
 .page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold); }
 .page-list .list-card.open { background:var(--cv-well); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
-/* The motion engine owns the fold: its height and its fade move on the move spring
+/* The motion engine owns the fold: its height and its fade move on the move timing
    (lib/motion/fold.ts). A closed fold is held at no height. */
 .page-list .page-fold { overflow:hidden; }
 .page-list .page-fold > div { min-width:0; }

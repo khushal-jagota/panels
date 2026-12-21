@@ -118,7 +118,7 @@
         aria-label={label}
         popover="manual"
         {@attach floatingPanel(trigger, "bottom-end")}
-        in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}
+        in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
         data-conversation-message-menu
         onkeydown={moveMenuFocus}
         onfocusout={(event) => {

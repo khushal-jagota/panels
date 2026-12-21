@@ -5,7 +5,7 @@
      and never follows Focus. It draws no wrapper, so each group stays a direct child of its host. */
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
-  import { springProgress } from "../lib/motion/springs";
+  import { timingProgress } from "../lib/motion/timings";
   import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -26,7 +26,7 @@
   function rowSlide(node: HTMLElement) {
     const duration = focusSlideMs();
     if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
-    return slide(node, { duration, easing: springProgress("move").easing });
+    return slide(node, { duration, easing: timingProgress("move").easing });
   }
   const inputs = new Map<string, ReturnType<typeof createRailPreviewInput>>();
   function input(ticket: WorkItemTicketFacts) {

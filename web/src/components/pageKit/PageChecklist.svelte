@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack, getContext } from "svelte";
   import { arrive, leave } from "../../lib/motion/presence";
-  import { springProgress } from "../../lib/motion/springs";
+  import { timingProgress } from "../../lib/motion/timings";
   import type { ChecklistBlock } from "../../lib/pageKit";
   import ChecklistSummary from "./ChecklistSummary.svelte";
   import ChecklistDeadline from "./ChecklistDeadline.svelte";
@@ -181,12 +181,12 @@
   }
 
   /** A step, its panel or the completed list opens to its height and closes to nothing on the
-   *  move spring. With reduced motion it only fades. */
+   *  move timing. With reduced motion it only fades. */
   function grow(node: HTMLElement) {
     const height = node.scrollHeight;
     const quiet = reduced;
     return {
-      ...springProgress(quiet ? "state" : "move"),
+      ...timingProgress(quiet ? "state" : "move"),
       css: (t: number) => (quiet ? `opacity:${t}` : `height:${t * height}px;opacity:${t};overflow:hidden`)
     };
   }
@@ -312,7 +312,7 @@
           <div class="group" transition:grow>
             <button type="button" class="group-toggle disclosure-row" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
               <span class="sr">{completedSteps.length} completed</span>
-              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, spring: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
+              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, timing: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
               <svg class="chevron" class:turned={!groupOpen} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
             </button>
             {#if groupOpen}

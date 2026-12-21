@@ -2,7 +2,7 @@ import { tick } from "svelte";
 import { refreshWorkspaceRailSignals, stabilizeWorkspaceRail, type WorkspaceRail } from "./workspaceRail";
 import type { ViewWindow } from "./navigation/contracts";
 import { blend, hold, isMoving, move, release } from "./motion/engine";
-import { MAKE_ROOM_MS, SPRINGS, type SpringName } from "./motion/springs";
+import { MAKE_ROOM_MS, TIMINGS, type TimingName } from "./motion/timings";
 
 /** Rendered structure travels together, including independently discovered messages. */
 export type WorkspaceRailPresentation = {
@@ -68,11 +68,11 @@ export function createRailMotionController(root: () => HTMLElement | null,
     surfaces = new Map([...parts.values()].map((part) => [part.node, part.surface]));
     return parts;
   }
-  /** One rail part on a spring, from where it is now. While it moves it paints the surface it
+  /** Move one rail part, from where it is now. While it moves it paints the surface it
    *  had, so a row that travels between cards does not take on the colour of the card it
    *  crosses. */
-  const springing = new Map<HTMLElement, number>();
-  function spring(node: HTMLElement, to: Parameters<typeof move>[1], name: SpringName, options: Parameters<typeof move>[3] = {}, travelling = false): Promise<void> {
+  const railMoves = new Map<HTMLElement, number>();
+  function moveRailPart(node: HTMLElement, to: Parameters<typeof move>[1], name: TimingName, options: Parameters<typeof move>[3] = {}, travelling = false): Promise<void> {
     const surface = surfaces.get(node);
     if (surface) {
       node.style.setProperty("--rail-motion-background", surface.background);
@@ -81,11 +81,11 @@ export function createRailMotionController(root: () => HTMLElement | null,
     node.classList.add("rail-moving");
     const travellingCard = travelling ? node.closest<HTMLElement>(".manager-card") : null;
     if (travelling) { node.classList.add("rail-travelling"); travellingCard?.classList.add("rail-travelling-card"); }
-    const turn = (springing.get(node) ?? 0) + 1;
-    springing.set(node, turn);
+    const turn = (railMoves.get(node) ?? 0) + 1;
+    railMoves.set(node, turn);
     return move(node, to, name, options).finished.then(() => {
-      if (springing.get(node) !== turn) return;
-      springing.delete(node);
+      if (railMoves.get(node) !== turn) return;
+      railMoves.delete(node);
       node.classList.remove("rail-moving", "rail-travelling");
       node.style.removeProperty("--rail-motion-background");
       node.style.removeProperty("--rail-motion-surrounding");
@@ -94,7 +94,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
   }
   /** A new change never waits for the last one to end. Rows that leave fade first, while the
    *  old space still exists. Then everything still moving is measured where it is, the new
-   *  structure is laid out, and each part springs from where it stood, keeping its speed. */
+   *  structure is laid out, and each part moves on from where it stood. */
   async function drain(): Promise<void> {
     if (busy || holding() || disposed || !pending) return;
     busy = true;
@@ -106,14 +106,14 @@ export function createRailMotionController(root: () => HTMLElement | null,
       for (const group of groups) for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
-    for (const [, part] of exits) void spring(part.node, { opacity: 0 }, "state", { hold: true });
+    for (const [, part] of exits) void moveRailPart(part.node, { opacity: 0 }, "state", { hold: true });
     // Leaving rows have their beat. Either way a pointer that arrives now is honoured below.
-    if (exits.length) await new Promise((done) => setTimeout(done, SPRINGS.state.duration * 1000));
+    if (exits.length) await new Promise((done) => setTimeout(done, TIMINGS.state.duration * 1000));
     else await Promise.resolve();
     if (disposed) return;
     // A pointer can arrive during an exit: the leaving rows come back, and the structure waits.
     if (holding()) {
-      for (const [, part] of exits) void spring(part.node, { opacity: 1 }, "state");
+      for (const [, part] of exits) void moveRailPart(part.node, { opacity: 1 }, "state");
       pending ??= next;
       present(signalsOnly(pending));
       busy = false;
@@ -136,14 +136,14 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (disposed) return;
     const deferredPageRestoration = flushPageRestoration();
     const last = measure();
-    // A part that left is gone from the page: end its spring, so nothing keeps it or its card's mark.
+    // A part that left is gone from the page: end its move, so nothing keeps it or its card's mark.
     for (const part of first.values()) if (!part.node.isConnected) release(part.node);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
     for (const [key, part] of last) {
       if (key === "settled-section") continue;
       const old = first.get(key);
       if (!old) {
-        void spring(part.node, { opacity: 1, y: 0 }, "move", { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 });
+        void moveRailPart(part.node, { opacity: 1, y: 0 }, "move", { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 });
         continue;
       }
       const oldParent = part.parent ? first.get(part.parent) : null;
@@ -162,10 +162,10 @@ export function createRailMotionController(root: () => HTMLElement | null,
       }
       if (Object.keys(to).length) {
         const options = { from: { x, y, height: old.rect.height } };
-        // Cards are the sidebar's frame, the one place a little spring shows. Rows are content.
-        void spring(part.node, to, key.startsWith("card:") ? "frame" : "move", options, travelling).then(() => {
+        // Cards and their rows move on the same timing, so a row keeps its place in its card.
+        void moveRailPart(part.node, to, "move", options, travelling).then(() => {
           const slot = part.node.parentElement;
-          if (!springing.has(part.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
+          if (!railMoves.has(part.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
         });
       }
       if (key.startsWith("row:") && old.color !== part.color) blend(part.node, [{ color: old.color }, { color: part.color }], "move");
