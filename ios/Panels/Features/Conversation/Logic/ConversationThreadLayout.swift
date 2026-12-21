@@ -3,6 +3,7 @@ import CoreGraphics
 /// Where each row stands in the thread (ProjectedTranscript.svelte's rhythm): the gap above
 /// it, and which rows are a run's steps, drawn inside that run's card rather than on their own.
 struct ConversationThreadLayout {
+    private(set) var replySources: Set<String> = []
     private(set) var shown: [ConversationRow] = []
     private(set) var steps: [String: [ConversationRow]] = [:]
     private(set) var gapAbove: [String: CGFloat] = [:]
@@ -33,6 +34,12 @@ struct ConversationThreadLayout {
     init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:], backgroundKey: String? = nil) {
         if lens == .focus {
             focus(rows, backgroundKey: backgroundKey)
+            for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {
+                let sources = row.pieces.isEmpty ? [row.text] : row.pieces.compactMap(\.text)
+                for text in sources where row.pieces.count > 1 || text.contains("\n") || text.contains("](") {
+                    replySources.insert(text)
+                }
+            }
             return
         }
         var groups: [String: String] = [:]

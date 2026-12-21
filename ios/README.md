@@ -611,8 +611,10 @@ at 15 points in the recap's tone, with its headings one point larger, so it sits
 the page's head as it does on the web. Review cards, Ticket fields and conversation rows
 keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
-bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
-so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
+bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
+off the main thread. It groups adjacent paragraphs and reserves space for native text
+and pictures before they enter view. It reuses the layout at the same width and text
+size while the reply stays in the thread. A closed `panels-chart` fence that passes the
 web's checks draws a Swift Charts bar or line chart with the page chart number formats. Any
 other fence stays code. A fence inside a quote is not read, so a quoted chart, which the
 web draws, shows as quote text.

@@ -414,6 +414,10 @@ struct ConversationTranscriptRow: View {
                 ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
                     if piece.piece == "text" {
                         markdown(piece.text ?? "")
+                    } else if model.lens == .focus && (piece.isImage || piece.isVideo) && !row.own {
+                        FocusMediaSlice(piece: piece) {
+                            media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
+                        }
                     } else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
                 }
                 if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }

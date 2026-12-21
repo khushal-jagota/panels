@@ -64,7 +64,7 @@ struct FocusBubble<Content: View>: View {
         FocusWidth {
             content()
                 .opacity(progress)
-                .padding(.horizontal, 13).padding(.vertical, 9)
+                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
                     if failed { shape.strokeBorder(PanelsTheme.Item.failure, lineWidth: 1.5) }

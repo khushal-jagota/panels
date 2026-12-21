@@ -14,6 +14,10 @@ extension PanelsTheme {
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
         static let pictureWidth: CGFloat = 220
+        static let threadInset: CGFloat = 16
+        static let bubbleInset: CGFloat = 13
+        // Aim for about one screen of prose per selectable view at the default size.
+        static let proseLength = 360
         static let width: CGFloat = 0.76
         static let itemWidth: CGFloat = 0.88
     }

@@ -1,0 +1,159 @@
+import SwiftUI
+import UIKit
+
+extension EnvironmentValues {
+    @Entry var focusDocuments: [String: PanelsMarkdownMemo.Styled] = [:]
+}
+
+/// Keep the current transcript's measurements across lazy row removal. Do not
+/// replace the displayed rows with a half-measured version of the next frame.
+struct FocusReplyLayouts {
+    struct Request: Equatable {
+        let sources: Set<String>
+        let baseURL: URL
+        let conversationID: String?
+        let width: CGFloat
+        let scale: CGFloat
+
+        var textWidth: CGFloat {
+            floor((width - 2 * PanelsTheme.Focus.threadInset) * PanelsTheme.Focus.width - 2 * PanelsTheme.Focus.bubbleInset)
+        }
+    }
+
+    private var request: Request?
+    private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
+    var previous = ConversationThreadLayout(rows: [], lens: .focus)
+
+    func display(_ current: ConversationThreadLayout, for next: Request) -> ConversationThreadLayout {
+        if ready(for: next) { return current }
+        guard request?.conversationID == next.conversationID, request?.baseURL == next.baseURL else {
+            return ConversationThreadLayout(rows: [], lens: .focus)
+        }
+        return previous
+    }
+
+    func ready(for next: Request) -> Bool {
+        next.sources.isEmpty || request == next
+    }
+
+    @MainActor func prepare(_ next: Request, layout: ConversationThreadLayout) async -> Self? {
+        guard next.textWidth > 0 else { return nil }
+        var kept = documents
+        if let request, request.baseURL == next.baseURL, request.textWidth == next.textWidth,
+           request.scale == next.scale {
+            kept = kept.filter { next.sources.contains($0.key) }
+        } else {
+            kept = [:]
+        }
+        let missing = next.sources.subtracting(kept.keys)
+        if !missing.isEmpty {
+            let prepared = await Self.measure(missing, for: next)
+            guard !Task.isCancelled else { return nil }
+            kept.merge(prepared) { _, new in new }
+        }
+        return Self(request: next, documents: kept, previous: layout)
+    }
+
+    private nonisolated static func measure(_ sources: Set<String>, for request: Request) async -> [String: PanelsMarkdownMemo.Styled] {
+        var result: [String: PanelsMarkdownMemo.Styled] = [:]
+        for source in sources {
+            if Task.isCancelled { break }
+            var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
+                                                        codeSize: 12.5 * request.scale, focus: .agent)
+            document.measure(width: request.textWidth, scale: request.scale)
+            result[source] = document
+        }
+        return result
+    }
+}
+
+private extension PanelsMarkdownMemo.Styled {
+    mutating func measure(width: CGFloat, scale: CGFloat) {
+        var display: [ArtifactMarkdownBlock] = []
+        var index = 0
+        let font = UIFont.systemFont(ofSize: PanelsMarkdownTextSize.conversation.paragraph * scale)
+        let color = UIColor(FocusMarkdown.agent.ink)
+        while index < blocks.count {
+            let block = blocks[index]
+            display.append(block)
+            index += 1
+            if block.kind == .code && block.chart == nil {
+                let mono = UIFont.monospacedSystemFont(ofSize: 12.5 * scale, weight: .regular)
+                measured[block.id] = PreparedSelectableText(line: AttributedString(block.text), font: mono, color: color)
+                continue
+            }
+            if let rows = tables[block.id] {
+                measuredTables[block.id] = rows.enumerated().map { row, cells in
+                    let face = UIFont.systemFont(ofSize: 13 * scale, weight: row == 0 ? .semibold : .regular)
+                    return cells.map { PreparedSelectableText(line: $0, font: face, color: color) }
+                }
+                continue
+            }
+            guard let first = inline[block.id] else { continue }
+            var face = font
+            if case .heading(let level) = block.kind {
+                face = .systemFont(ofSize: font.pointSize + scale, weight: level == 2 || level == 3 ? .semibold : .bold)
+            }
+            let text = NSMutableAttributedString(attributedString: PanelsSelectableText.nativeText(
+                first, font: face, color: color, lineSpacing: 2 * scale))
+            // Bound the amount of text a new native view must draw. Keep
+            // headings separate for the VoiceOver rotor and preserve list marks.
+            while block.kind == .paragraph || block.kind == .list,
+                  text.length < PanelsTheme.Focus.proseLength, index < blocks.count {
+                let next = blocks[index]
+                guard next.kind == .paragraph || next.kind == .list, let part = inline[next.id] else { break }
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineSpacing = 2 * scale
+                paragraph.paragraphSpacing = 8
+                text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
+                text.addAttribute(.paragraphStyle, value: paragraph, range: (text.string as NSString).paragraphRange(
+                    for: NSRange(location: text.length - 1, length: 1)))
+                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: 2 * scale))
+                index += 1
+            }
+            let inset = block.kind == .quote ? 2 + PanelsTheme.Space.md : 0
+            measured[block.id] = PreparedSelectableText(text, width: max(1, width - inset))
+        }
+        blocks = display
+    }
+}
+
+/// Keep the measured space even when the native view is out of range.
+/// Read the actual scroll bounds on the first layout, including a jump to Latest.
+private struct FocusSlice<Content: View>: View {
+    var selected = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let nearby = proxy.bounds(of: .scrollView(axis: .vertical)).map { viewport in
+                viewport.maxY + viewport.height >= 0 && viewport.minY - viewport.height <= proxy.size.height
+            }
+            if selected || nearby != false { content }
+        }
+    }
+}
+
+struct FocusTextSlice: View {
+    let layout: PreparedSelectableText
+    @State private var selected = false
+
+    var body: some View {
+        FocusSlice(selected: selected) {
+            PanelsSelectableText(prepared: layout) { selected = $0 }
+                .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
+    }
+}
+
+struct FocusMediaSlice<Content: View>: View {
+    var piece: ConversationBody.Piece?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ConversationMediaBox(piece: piece) {
+            FocusSlice(content: content)
+        }
+    }
+}
