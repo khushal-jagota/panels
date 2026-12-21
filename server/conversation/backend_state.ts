@@ -1,6 +1,8 @@
 /** Durable decorations of backend cards share the existing database write door. */
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { model_name } from './logic/model_name.ts';
+import type { BackendModel, BackendSnapshotSource } from './snapshot/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
@@ -201,14 +203,29 @@ export class BackendStateStore {
         backend_key,
         model_id,
         conversation_machine_id(sql, conversation_id) ?? HOME_MACHINE_ID,
+        Boolean(
+          built_in_driver_of(backend_key)?.resolves_saved_models &&
+          sql.get('SELECT 1 FROM conversations WHERE conversation_id=? AND model=?', [
+            conversation_id,
+            model_id,
+          ]),
+        ),
       ),
     );
   }
   keep_vps_model_list(snapshot: BackendSnapshot): void {
     this.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, snapshot));
   }
-  write_model_enablement(backend_key: BackendInstanceId, model_id: string, enabled: boolean): void {
-    this.database.write((tx) => write_model_enablement(tx, backend_key, model_id, enabled));
+  write_model_enablement(
+    backend_key: BackendInstanceId,
+    model: BackendModel,
+    enabled: boolean,
+  ): void {
+    this.database.write((tx) => {
+      // Enabling the menu choice must also undo an older switch-off by exact ID.
+      for (const id of enabled ? model_ids(model) : [model.model_id])
+        write_model_enablement(tx, backend_key, id, enabled);
+    });
   }
 }
 export function model_is_enabled(
@@ -251,7 +268,9 @@ export function save_machine_model_list(
       read_at.toISOString(),
     ],
   );
-  if (!snapshot.models_complete) return;
+  // The menu can omit a valid saved choice. Keep its explicit switch-off.
+  if (!snapshot.models_complete || built_in_driver_of(snapshot.backend_key)?.resolves_saved_models)
+    return;
   const offered = new Set<string>();
   for (const { machine_id } of tx.all<{ machine_id: string }>('SELECT machine_id FROM machines')) {
     const listed = offered_model_ids(tx, machine_id, snapshot.backend_key);
@@ -323,41 +342,102 @@ export function read_card_account(
     account_detail: identity?.status === 'authenticated' ? identity.detail : null,
   };
 }
-export function offered_model_ids(
+function stored_catalog(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
-): readonly string[] | null {
+): BackendSnapshot | null {
   const row = sql.get<{ snapshot_json: string }>(
     'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
     [machine, backend_key],
   );
   if (!row) return null;
   const snapshot = JSON.parse(row.snapshot_json) as BackendSnapshot;
-  if (!snapshot.models_complete || !snapshot.available_models?.length) return null;
-  return snapshot.available_models.map((model) => String(model.model_id));
+  return snapshot;
 }
-export function launch_model(backend_key: BackendInstanceId, model: string): string {
-  return built_in_driver_of(backend_key)?.models?.launch_model?.(model) ?? model;
+export function model_ids(model: BackendModel): string[] {
+  return model.resolved_model_id && model.resolved_model_id !== model.model_id
+    ? [model.model_id, model.resolved_model_id]
+    : [model.model_id];
+}
+export function offered_model_ids(
+  sql: ReadSql,
+  machine: string,
+  backend: BackendInstanceId,
+): readonly string[] | null {
+  const snapshot = stored_catalog(sql, machine, backend);
+  return snapshot?.models_complete && snapshot.available_models?.length
+    ? snapshot.available_models.flatMap(model_ids)
+    : null;
 }
 export function model_refusal(
   sql: ReadSql,
   backend_key: BackendInstanceId,
   model_id: string,
   machine: string,
+  saved = false,
 ): string | null {
-  const target = launch_model(backend_key, model_id);
+  const snapshot = stored_catalog(sql, machine, backend_key);
+  const target = model_id || snapshot?.default_model_id;
+  if (!target) return null;
   const disabled = disabled_models(sql, backend_key);
-  const blocked = [model_id, target].find((id) => disabled.has(id));
-  if (blocked) return `Model "${blocked}" is disabled. Choose an enabled model.`;
-  const offered = offered_model_ids(sql, machine, backend_key);
-  if (offered === null) return null;
-  const resolve = built_in_driver_of(backend_key)?.models?.offered_model;
-  const match = resolve ? resolve(target, offered) : offered.find((id) => id === target);
-  if (match !== undefined)
-    return disabled.has(match) ? `Model "${match}" is disabled. Choose an enabled model.` : null;
-  const choices = offered.filter((model) => !disabled.has(model)).join(', ');
-  return `Model "${model_id}" is not offered by ${backend_key} on ${machine_name(sql, machine)}. Choose one of: ${choices}.`;
+  const models = snapshot?.available_models ?? [];
+  const matches = models.filter((m) => model_ids(m).includes(target));
+  if (disabled.has(target) || matches.some((m) => model_ids(m).some((id) => disabled.has(id))))
+    return (
+      'Model "' +
+      model_name(target, matches[0]?.display_name) +
+      '" is disabled. Choose an enabled model.'
+    );
+  if (!snapshot?.models_complete || !models.length || matches.length) return null;
+  if (saved && built_in_driver_of(backend_key)?.resolves_saved_models) return null;
+  const choices = models
+    .filter((m) => !model_ids(m).some((id) => disabled.has(id)))
+    .map((m) => model_name(m.model_id, m.display_name));
+  return (
+    'Model "' +
+    model_name(target) +
+    '" is not offered by ' +
+    backend_key +
+    ' on ' +
+    machine_name(sql, machine) +
+    '. Choose one of: ' +
+    choices.join(', ') +
+    '.'
+  );
+}
+/** Machine reads are asynchronous. Finish discovery before the transaction checks the choice. */
+type CatalogSource = (machine: string) => BackendSnapshotSource | null;
+const sources = new WeakMap<Database, CatalogSource>();
+export function bind_model_source(database: Database, source: CatalogSource): void {
+  sources.set(database, source);
+}
+export async function discover_model(
+  database: Database,
+  machine: string,
+  backend: BackendInstanceId,
+  model: string,
+): Promise<string> {
+  const previous = database.read((sql) => stored_catalog(sql, machine, backend));
+  const source = sources.get(database)?.(machine);
+  const match = previous?.available_models?.find((m) => model_ids(m).includes(model));
+  // The target of a menu choice (and the default itself) can change on upgrade.
+  const refresh = !model || !match || model_ids(match).length > 1;
+  const card =
+    source && refresh
+      ? await source.snapshot(backend, {
+          refresh: true,
+          discover_update_advisory: false,
+        })
+      : previous;
+  if (model) return model;
+  const selected = card?.default_model_id;
+  return (
+    card?.available_models.find((entry) => selected && model_ids(entry).includes(selected))
+      ?.model_id ??
+    selected ??
+    ''
+  );
 }
 function machine_name(sql: ReadSql, machine_id: string): string {
   const row = sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
@@ -371,8 +451,9 @@ export function require_usable_model(
   backend_key: BackendInstanceId,
   model_id: string,
   machine: string,
+  saved = false,
 ): void {
-  const refusal = model_refusal(sql, backend_key, model_id, machine);
+  const refusal = model_refusal(sql, backend_key, model_id, machine, saved);
   if (refusal !== null)
     throw new PlannerError('validation', refusal, {
       employee_backend: backend_key,

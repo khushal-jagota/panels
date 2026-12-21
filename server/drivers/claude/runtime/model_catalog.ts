@@ -1,5 +1,5 @@
 /** Model choices come from the selected CLI's startup handshake, without a prompt. */
-import { claude_models } from '../models.ts';
+import { model_name } from '../../../conversation/logic/model_name.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -27,52 +27,43 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
     );
   }
   const models: ClaudeModel[] = [];
-  const alias_targets = new Set<string>();
-  const efforts_in_listed_order: string[] = [];
-  let default_resolves_to: string | null = null;
+  const efforts = new Set<string>();
+  let default_model_id: string | null = null;
   for (const entry of info.models) {
-    if (!object(entry)) continue;
-    const value = entry.value;
-    const resolved = entry.resolvedModel;
-    if (typeof value !== 'string' || typeof resolved !== 'string') continue;
+    if (!object(entry) || typeof entry.value !== 'string') continue;
+    const value = entry.value.trim();
+    if (!value) continue;
+    const target = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : '';
     if (value === 'default') {
-      default_resolves_to = resolved;
+      default_model_id = target || null;
       continue;
     }
-    if (claude_models.variant(resolved) === value) alias_targets.add(resolved);
-    const raw_efforts = entry.supportedEffortLevels;
-    const efforts = Array.isArray(raw_efforts)
-      ? raw_efforts.filter((effort): effort is string => typeof effort === 'string')
+    const resolved = target || value;
+    const levels = Array.isArray(entry.supportedEffortLevels)
+      ? entry.supportedEffortLevels.filter((level): level is string => typeof level === 'string')
       : [];
-    for (const effort of efforts) {
-      if (!efforts_in_listed_order.includes(effort)) efforts_in_listed_order.push(effort);
-    }
-    if (models.some((model) => model.model_id === resolved)) continue;
+    for (const level of levels) efforts.add(level);
+    // Several releases can have the same short label. Claude includes the
+    // versioned title before the separator in its own description.
+    const short = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+    const title =
+      typeof entry.description === 'string' ? entry.description.split(' · ')[0]!.trim() : '';
+    const name =
+      short && title.startsWith(short + ' ') && /^[0-9]/.test(title.slice(short.length + 1))
+        ? title
+        : model_name(resolved, short);
+    const context = value.match(/\[([^\]]+)\]$/)?.[1]?.toUpperCase();
     models.push({
-      model_id: resolved,
+      model_id: value,
       display_name:
-        typeof entry.displayName === 'string' && entry.displayName
-          ? entry.displayName
-          : (claude_models.readable_name(resolved) ?? resolved),
+        context && !name.toUpperCase().includes(context) ? name + ' (' + context + ')' : name,
       resolved_model_id: resolved,
-      reasoning_effort_options: efforts,
+      reasoning_effort_options: levels,
     });
   }
-  if (models.length === 0)
+  if (!models.length)
     throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
-  // The CLI can list an old release first and even report it as the account default.
-  // Choose the same family target for the picker, model checks and a fresh launch.
-  models.sort(
-    (a, b) => Number(alias_targets.has(b.model_id)) - Number(alias_targets.has(a.model_id)),
-  );
-  const default_model_id =
-    default_resolves_to === null
-      ? null
-      : (claude_models.offered_model(
-          claude_models.launch_model(default_resolves_to),
-          models.map((model) => model.model_id),
-        ) ?? null);
-  return { models, reasoning_effort_options: efforts_in_listed_order, default_model_id };
+  return { models, reasoning_effort_options: [...efforts], default_model_id };
 }
 
 export async function probe_claude_model_catalog(

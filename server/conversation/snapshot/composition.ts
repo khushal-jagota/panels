@@ -80,7 +80,6 @@ function manifest_only_status(driver: BuiltInDriverFacts): DriverStatus {
         {
           driver_kind: driver.driver_kind,
           manifest: driver.manifest,
-          models: driver.models,
           read_identity: () => identity('unknown'),
           read_catalog: async () => answer(),
         },

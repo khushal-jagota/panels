@@ -110,19 +110,15 @@ export function sendBodyFor(input: {
   };
 }
 
-/** The name a model value is shown under, from the backend card's own catalog.
- *
- * The wire carries whatever the CLI accepts (claude's bare aliases, codex's slugs);
- * the person reads the catalog's display name for it — "Opus 5", not "opus". A value
- * the catalog does not name is shown as itself rather than dressed up.
- */
+import { model_name } from "../../../../server/conversation/logic/model_name";
+
 export function modelDisplayName(
-  models: readonly { model_id: string; display_name: string | null }[],
+  models: readonly { model_id: string; display_name: string | null; resolved_display_name?: string | null; resolved_model_id?: string | null }[],
   value: string | null
 ): string | null {
   if (value === null) return null;
-  const match = models.find((model) => model.model_id === value);
-  return match?.display_name ?? value;
+  const match = models.find(row => row.model_id === value) ?? models.find(row => row.resolved_model_id === value);
+  return model_name(value, match?.resolved_display_name ?? match?.display_name);
 }
 
 /** What this model really is, when the catalog says. Absent stays absent. */

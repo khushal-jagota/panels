@@ -156,6 +156,10 @@
     feedback = null;
     showing = "models";
     pendingModel = null;
+    if (view.backendLocked && key !== activeBackendKey) {
+      feedback = "Start a new conversation to use " + view.backends.find(row => row.key === key)?.name + ".";
+      return;
+    }
     if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
     void tick().then(() => picker.setActiveValue(displayed.model));
   }

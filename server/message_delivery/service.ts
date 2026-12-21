@@ -1,3 +1,5 @@
+import { discover_model } from '../conversation/backend_state.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { admitMessage } from '../core/authority/intake.ts';
 import { isAbove } from '../core/authority/service.ts';
 import { workTarget, sameAuthor } from '../core/authority/logic.ts';
@@ -174,8 +176,12 @@ async function send_message_owned(
   const content = typeof message === 'string' ? text_message_content(message) : message;
   const named = options.named_choice ?? {};
   /** The one edge where a named choice becomes whole: against the target conversation, if any. */
-  const pick_against = (target: string | null, saved: () => RunChoice): RunChoice | null =>
-    names_a_choice(named)
+  const pick_against = async (
+    target: string | null,
+    saved: () => RunChoice,
+    machine: () => string,
+  ): Promise<RunChoice | null> => {
+    const pick = names_a_choice(named)
       ? whole_pick(
           named,
           (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
@@ -183,6 +189,9 @@ async function send_message_owned(
           { backend_fixed: target !== null },
         )
       : null;
+    if (pick) await discover_model(database, machine(), pick.backend_key, pick.model);
+    return pick;
+  };
   const sender = system_message ? null : caller;
   const admission = options.admission ?? null;
   if (recipient.kind === 'owner') {
@@ -252,7 +261,11 @@ async function send_message_owned(
             content,
             {
               ...metadata,
-              pick: pick_against(target, () => ticket_run_choice(ticket)),
+              pick: await pick_against(
+                target,
+                () => ticket_run_choice(ticket),
+                () => ticket.machine_id,
+              ),
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),
@@ -273,8 +286,10 @@ async function send_message_owned(
           }
           const current = conversation_start.read_agent_conversation(database, CHIEF_SETTINGS_KEY);
           const target = options.conversation_id ?? current;
-          const pick = pick_against(target, () =>
-            database.read(conversation_start.chief_run_choice),
+          const pick = await pick_against(
+            target,
+            () => database.read(conversation_start.chief_run_choice),
+            () => database.read((sql) => agent_machine_id(sql, { kind: 'chief' })),
           );
           const values =
             target !== null && pick === null
@@ -311,7 +326,11 @@ async function send_message_owned(
               if (prior !== null) return prior;
             }
             const target = options.conversation_id ?? current;
-            const pick = pick_against(target, () => conversation_start.manager_run_choice(item));
+            const pick = await pick_against(
+              target,
+              () => conversation_start.manager_run_choice(item),
+              () => database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
+            );
             const resolved = conversation_start.manager_resolve(database, item, pick);
             const explicit_choice = pick !== null;
             const configuration = {

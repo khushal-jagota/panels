@@ -4,7 +4,6 @@ import type { CodexLoginStanding, CodexModelCatalogSource } from './contracts.ts
 import type { DriverStatus } from '../../core/status.ts';
 import { codex_driver } from '../driver.ts';
 import { codex_manifest } from '../manifest.ts';
-import { codex_models } from '../models.ts';
 import { codex_catalog_reader, read_codex_identity } from './status_readers.ts';
 
 export function create_codex_status(sources: {
@@ -28,7 +27,6 @@ export function create_codex_status(sources: {
         {
           driver_kind: codex_driver.driver_kind,
           manifest: codex_manifest,
-          models: codex_models,
           read_identity: (outcome) => read_codex_identity(outcome, login, context.now),
           read_catalog,
         },

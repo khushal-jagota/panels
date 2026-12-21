@@ -95,7 +95,7 @@ export function seedDemo(databasePath: string): void {
     const managerConversation = 'demo-opening-planning';
     const store = new ConversationStore(database, { integer_now: () => now });
     const backend = DEFAULT_LAUNCH.employee_backend;
-    const model = DEFAULT_LAUNCH.employee_launch_model;
+    const model = 'scripted-model';
     function createConversation(conversationID: string) {
       store.create_conversation(
         new ResolvedConversationStart({

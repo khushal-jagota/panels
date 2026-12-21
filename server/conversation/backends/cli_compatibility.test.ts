@@ -25,7 +25,7 @@ afterEach(() => {
 function executable(): string {
   const directory = mkdtempSync(join(tmpdir(), 'cli-compatibility-'));
   directories.push(directory);
-  const path = join(directory, 'claude');
+  const path = join(directory, 'kimi_code');
   writeFileSync(path, 'synthetic');
   return path;
 }
@@ -45,9 +45,9 @@ function child() {
 it('checks the selected executable with only its selected profile and waits for close', async () => {
   const started = child();
   vi.mocked(spawn).mockReturnValue(started as never);
-  const check = ensure_cli_compatible('claude', '/synthetic/selected-cli', {
+  const check = ensure_cli_compatible('kimi_code', '/synthetic/selected-cli', {
     environment: {
-      CLAUDE_CONFIG_DIR: '/synthetic/home',
+      KIMI_CODE_HOME: '/synthetic/home',
       ANTHROPIC_API_KEY: 'synthetic',
       CODEX_HOME: '/other',
     },
@@ -58,14 +58,14 @@ it('checks the selected executable with only its selected profile and waits for 
     settled = true;
   });
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
-  started.stdout.end('2.1.326 (Claude Code)\n');
+  started.stdout.end('2.9.0\n');
   await Promise.resolve();
   expect(settled).toBe(false);
   started.exitCode = 0;
   started.emit('close', 0);
   await check;
   expect(spawn).toHaveBeenCalledWith('/synthetic/selected-cli', ['--version'], {
-    env: { CLAUDE_CONFIG_DIR: '/synthetic/home' },
+    env: { KIMI_CODE_HOME: '/synthetic/home' },
     cwd: '/synthetic/workspace',
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
@@ -80,7 +80,7 @@ it('kills only its owned timed-out probe and joins its close before rejection', 
   const started = child();
   const signal_group = vi.spyOn(process, 'kill').mockReturnValue(true);
   vi.mocked(spawn).mockReturnValue(started as never);
-  const check = ensure_cli_compatible('claude', '/synthetic/blocked-cli', {
+  const check = ensure_cli_compatible('kimi_code', '/synthetic/blocked-cli', {
     children,
     signal: controller.signal,
   });
@@ -91,7 +91,7 @@ it('kills only its owned timed-out probe and joins its close before rejection', 
     })
     .catch(() => {});
   const result = expect(check).rejects.toThrow(
-    'Cannot check the Claude version at /synthetic/blocked-cli. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.',
+    'Cannot check the Kimi Code CLI version at /synthetic/blocked-cli. Update Kimi Code CLI to at least 2.9.0. Regular Staff requires ACP turn errors from Kimi Code CLI. Replace legacy Kimi CLI with @moonshot-ai/kimi-code.',
   );
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
   await vi.advanceTimersByTimeAsync(10_000);
@@ -110,31 +110,31 @@ it('kills only its owned timed-out probe and joins its close before rejection', 
 
 it('answers from the probe-kept verdict without a spawn until the file changes', async () => {
   const path = executable();
-  (await cli_version_recorder('claude', path))('2.1.326 (Claude Code)\n', 0);
-  await ensure_cli_compatible('claude', path);
+  (await cli_version_recorder('kimi_code', path))('2.9.0\n', 0);
+  await ensure_cli_compatible('kimi_code', path);
   expect(spawn).not.toHaveBeenCalled();
   // An update replaces the file, so its identity no longer matches the kept verdict.
   utimesSync(path, new Date(0), new Date(0));
   const started = child();
   vi.mocked(spawn).mockReturnValue(started as never);
-  const check = ensure_cli_compatible('claude', path);
+  const check = ensure_cli_compatible('kimi_code', path);
   await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
-  started.stdout.end('2.1.100 (Claude Code)\n');
+  started.stdout.end('2.1.100\n');
   started.exitCode = 0;
   started.emit('close', 0);
-  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.`;
+  const too_old = `Kimi Code CLI 2.1.100 at ${path} is too old. Update Kimi Code CLI to at least 2.9.0. Regular Staff requires ACP turn errors from Kimi Code CLI. Replace legacy Kimi CLI with @moonshot-ai/kimi-code.`;
   await expect(check).rejects.toThrow(too_old);
-  await expect(ensure_cli_compatible('claude', path)).rejects.toThrow(too_old);
+  await expect(ensure_cli_compatible('kimi_code', path)).rejects.toThrow(too_old);
   expect(spawn).toHaveBeenCalledOnce();
 });
 
 it('lets a too-old handshake version replace a kept compatible verdict', async () => {
   const path = executable();
-  (await cli_version_recorder('claude', path))('2.1.326 (Claude Code)\n', 0);
-  await confirm_reported_cli_version('claude', path, undefined);
-  await confirm_reported_cli_version('claude', path, '2.1.326');
-  const too_old = `Claude 2.1.100 at ${path} is too old. Update Claude to at least 2.1.326. Regular Staff requires MCP configuration delivery through the SDK initialization handshake.`;
-  await expect(confirm_reported_cli_version('claude', path, '2.1.100')).rejects.toThrow(too_old);
-  await expect(ensure_cli_compatible('claude', path)).rejects.toThrow(too_old);
+  (await cli_version_recorder('kimi_code', path))('2.9.0\n', 0);
+  await confirm_reported_cli_version('kimi_code', path, undefined);
+  await confirm_reported_cli_version('kimi_code', path, '2.9.0');
+  const too_old = `Kimi Code CLI 2.1.100 at ${path} is too old. Update Kimi Code CLI to at least 2.9.0. Regular Staff requires ACP turn errors from Kimi Code CLI. Replace legacy Kimi CLI with @moonshot-ai/kimi-code.`;
+  await expect(confirm_reported_cli_version('kimi_code', path, '2.1.100')).rejects.toThrow(too_old);
+  await expect(ensure_cli_compatible('kimi_code', path)).rejects.toThrow(too_old);
   expect(spawn).not.toHaveBeenCalled();
 });

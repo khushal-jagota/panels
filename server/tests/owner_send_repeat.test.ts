@@ -1,3 +1,4 @@
+import { model_name } from '../conversation/logic/model_name.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -46,7 +47,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-5.3-codex-spark','high')");
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',
@@ -253,7 +254,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       await child.finish();
       await child.flush_events();
     }
-    const supported_model = 'gpt-6.2-sol';
+    const supported_model = 'available-model';
     database.write((tx) =>
       tx.run(
         'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
@@ -262,7 +263,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
           'codex',
           JSON.stringify({
             models_complete: true,
-            available_models: [{ model_id: supported_model }],
+            available_models: [{ model_id: supported_model, display_name: 'Available Model' }],
           }),
         ],
       ),
@@ -280,7 +281,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       const response = await call('POST', owner.base + '/send', JSON.stringify(submission));
       const result = await settled(owner.kind, owner.id, submission.sender_message_id);
       const saved_model = JSON.parse(first_bodies.get(owner.kind)!).model;
-      const reason = `Model "${saved_model}" is not offered by codex on Home. Choose one of: ${supported_model}.`;
+      const reason = `Model "${model_name(saved_model)}" is not offered by codex on Home. Choose one of: Available Model.`;
       expect.soft({ response, result }, owner.kind).toMatchObject({
         response: { status: 400, body: { error: { message: reason } } },
         result: { outcome: 'refused', refusal_reason: 'refused_before_acceptance', reason },

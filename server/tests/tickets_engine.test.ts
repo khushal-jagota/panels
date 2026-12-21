@@ -1,3 +1,11 @@
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import {
+  bind_model_source,
+  discover_model,
+  require_usable_model,
+  save_machine_model_list,
+} from '../conversation/backend_state.ts';
+import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
 // protects stage/attempt ordering and atomic row updates that pure decision tests omit.
 import { seed_machine_lease } from '../machines/fixture.ts';
@@ -396,7 +404,7 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
-test('worker model overrides use the named destination rather than the legacy Mac catalogue', () => {
+test('worker model overrides use the named destination rather than the legacy Mac catalogue', async () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
   db.write((tx) => seed_machine_lease(tx, grant.machine_id));
@@ -437,6 +445,34 @@ test('worker model overrides use the named destination rather than the legacy Ma
   ).toMatchObject({
     model: 'remote-model',
   });
+  // A stale list must not reject a new choice before its destination answers.
+  const backend = parse_backend_instance_id('claude');
+  const source = new TicketModelSnapshots();
+  source.model = 'new-choice';
+  const refresh = vi.fn(async () => {
+    const card = { ...(await source.snapshot(backend)), models_complete: true };
+    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card));
+    return card;
+  });
+  bind_model_source(db, (machine) =>
+    machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
+  );
+  const target = grant.machine_id;
+  expect(await discover_model(db, target, backend, '')).toBe('new-choice');
+  expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
+  source.model = 'future-choice';
+  await discover_model(db, target, backend, source.model);
+  expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
+  const check = (name: string, saved = false) =>
+    db.read((sql) => require_usable_model(sql, backend, name, target, saved));
+  check(source.model);
+  // Only the tool can resolve a previous explicit choice absent from its menu.
+  expect(() => check('previous')).toThrow('not offered');
+  check('previous', true);
+  db.write((tx) =>
+    tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
+  );
+  expect(() => check('previous', true)).toThrow('disabled');
 });
 
 // Gap: simple stage tests omit final holder preservation, raw receipt replay after

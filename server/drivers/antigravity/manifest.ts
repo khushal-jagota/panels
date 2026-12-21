@@ -11,13 +11,6 @@ export const antigravity_manifest: DriverManifest = {
     skills_directory: 'config/skills',
   },
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
-  cli_floor: {
-    minimum_version: '1.5.1',
-    // Older releases required the `zed` client name.
-    feature: "an ACP server that accepts Regular Staff's own client name",
-    // `agy --version` prints the bare version, as `1.5.10`.
-    version_pattern: /^(\d+(?:\.\d+)+)$/,
-  },
   status_recipe: {
     executable_name: 'agy',
     missing_binary_diagnosis: '`agy` is not installed or not on PATH.',

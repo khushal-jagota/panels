@@ -5,7 +5,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   const search = options.search ?? location.search;
   const baseUrl = options.baseUrl ?? location.origin;
   const previewClock = new URLSearchParams(search).has("preview-clock");
-  let previewModel = "gpt-6.1-sol";
+  let previewModel = "sample-primary";
   const textRestoration=new URLSearchParams(search).get('text-restoration');
   const restorationText=textRestoration==='tall'
     ? '```text\n'+Array.from({length:1400},(_,index)=>`Interior code line ${index}: preserve this exact character through late layout.`).join('\n')+'\n```'
@@ -176,7 +176,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   window.fetch=async(input,init)=>{
     const value=String(input);if(!value.startsWith('/api/conversation/'))return originalFetch(input,init);
     calls.push(value);const url=new URL(value,baseUrl);
-    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,available_models:[{model_id:'gpt-6.1-sol',display_name:'GPT 6.1 Sol',reasoning_effort_options:['medium']},{model_id:'gpt-6.1-terra',display_name:'GPT 6.1 Terra',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
+    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,available_models:[{model_id:'sample-primary',display_name:'Sample Primary',reasoning_effort_options:['medium']},{model_id:'sample-alternate',display_name:'Sample Alternate',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
     if(url.pathname.endsWith('/view/body/content')){
       const reference=JSON.parse(url.searchParams.get('reference')!);
       if(String(reference.body_id).startsWith('return:')){
@@ -226,7 +226,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     }
     if(url.pathname.endsWith('/view/receipts'))return Response.json({conversation_id:id,coverage:{through_sequence:sequence},receipts:[]});
     if(url.pathname.endsWith('/owner-read'))return Response.json({owner_read_through_sequence:JSON.parse(String(init?.body)).through_sequence});
-    return Response.json({conversation_id:previewClock?url.pathname.split('/')[4]:id,backend_key:'codex',supports_steer:true,model:previewClock?(url.pathname.includes('/preview-chief')?'gpt-6.1-terra':previewModel):null,reasoning_effort:previewClock?'medium':null,workspace_folder:'/fixture',access:'full',role_text:null,identity_environment_variable_names:[],latest_sequence:sequence,owner_read_through_sequence:unread??sequence,is_running:previewClock?status.turn_running===true:false,held_prompts:[],pending_messages:[],pending_permission_ask:null,pending_user_input:null,composer_catalog:[]});
+    return Response.json({conversation_id:previewClock?url.pathname.split('/')[4]:id,backend_key:'codex',supports_steer:true,model:previewClock?(url.pathname.includes('/preview-chief')?'sample-alternate':previewModel):null,reasoning_effort:previewClock?'medium':null,workspace_folder:'/fixture',access:'full',role_text:null,identity_environment_variable_names:[],latest_sequence:sequence,owner_read_through_sequence:unread??sequence,is_running:previewClock?status.turn_running===true:false,held_prompts:[],pending_messages:[],pending_permission_ask:null,pending_user_input:null,composer_catalog:[]});
   };
   // The page's live socket is a fake that serves the view tail of the open conversation.
   class Source{
@@ -278,7 +278,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
     status.pending_permission=activity==='permission'?{kind:'permission',request_id:'preview-permission',row_key:'permission:1',source_sequence:1}:null;
     status.rest.permission_title_excerpt=activity==='permission'?'Allow command':null;
     status.background_tasks=activity==='background'?[{task_id:'preview-task',task_description:'Run checks'}]:[];
-    if(activity==='model'){previewModel='gpt-6.1-terra';status.turn_key='next-preview-turn';}
+    if(activity==='model'){previewModel='sample-alternate';status.turn_key='next-preview-turn';}
     else {status.turn_running=activity==='working'||activity==='permission';status.authority=activity==='unknown'?'unknown':'current';
       status.activity=activity==='unknown'?null:activity==='permission'?'waiting_for_you':activity==='working'||activity==='background'?activity:'idle';}
     const before=sequence;sequence++;status.revision=sequence;
