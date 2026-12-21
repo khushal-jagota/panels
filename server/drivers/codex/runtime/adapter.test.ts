@@ -208,7 +208,7 @@ test('an effort change needs a fresh Codex child, and a model change does not', 
     }).type;
   expect(plan({ model: 'terra', reasoning_effort: 'high' })).toBe('restart_session');
   expect(plan({ model: 'terra', reasoning_effort: null })).toBe('restart_session');
-  expect(plan({ model: 'sol', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
+  expect(plan({ model: 'sample-live', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
 });
 
 // Existing post-request failure coverage does not distinguish local input failure from a send.

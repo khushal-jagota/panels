@@ -187,7 +187,7 @@ cd panels
 
 npm ci --prefix server
 npm ci --prefix web
-npm ci --prefix agent_backends
+npm install --prefix agent_backends --no-package-lock
 npm --prefix web run build
 
 mkdir -p data/logs

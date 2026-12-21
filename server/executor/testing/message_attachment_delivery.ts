@@ -276,7 +276,7 @@ export async function prove_message_attachment_delivery(
         [sender_id, root, HOME_MACHINE_ID],
       );
       tx.run(
-        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Attachment Manager','project_vylo','codex','gpt-6.1-sol',0,0)",
+        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Attachment Manager','project_vylo','codex','sample-primary',0,0)",
         [manager.id],
       );
       tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [

@@ -15,15 +15,16 @@ disposes the registry, which stops each instance's catalog owner, sign-in child 
 probes together. Without a registry, the cards come from the built-in manifests and a
 recording environment with no executables.
 
-`service.ts` keeps cards, per-backend locks and the complete-list rule. A status may
+`service.ts` keeps cards and per-backend locks. A transient failure can reuse a
+complete list from the same executable and version. A fresh list, removal or
+authentication refusal supersedes that cache on the executor and the server. A status may
 name a freshness key, which Codex and Claude use for local login metadata, so a kept
 card goes stale when what it read changes on either home or machine reads. On home
 reads, a status that detects upgrades by version tracks the resolved executable's
 `real_path` and modification time without running `--version`; in machine mode, it
 re-runs `--version` before reusing a kept card. `probe.ts` holds the one card probe
 that each driver's `runtime/status.ts` calls with its manifest recipe, identity reader
-and catalog reader. The probe also records the CLI version verdict that later launches
-reuse.
+and catalog reader. A driver with a minimum protocol version can reuse the probe verdict.
 
 Each HTTP operation supplies its cancellation signal to probes and update commands.
 `commands.ts` owns each detached command group. Abort, timeout, and shutdown kill

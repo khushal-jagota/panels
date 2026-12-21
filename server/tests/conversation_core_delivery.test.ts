@@ -55,7 +55,11 @@ import type { CodexClient } from '../drivers/codex/runtime/adapter.ts';
 import { CodexRequestRejected } from '../drivers/codex/runtime/client.ts';
 import { RememberedCodexLoginRejection } from '../drivers/codex/runtime/login.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
-import { save_machine_model_list, write_model_enablement } from '../conversation/backend_state.ts';
+import {
+  BackendStateStore,
+  save_machine_model_list,
+  write_model_enablement,
+} from '../conversation/backend_state.ts';
 import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
@@ -67,17 +71,24 @@ test('a Manager starts on the enabled Claude alias and receives role text only o
   });
   const backend = parse_backend_instance_id('claude');
   const snapshots = new TicketModelSnapshots();
-  snapshots.models = ['claude-opus-5-6', 'claude-opus-5-5'];
-  const snapshot = await snapshots.snapshot(backend);
+  snapshots.models = ['north'];
+  const original = await snapshots.snapshot(backend);
+  const snapshot = {
+    ...original,
+    available_models: original.available_models.map((m) => ({
+      ...m,
+      resolved_model_id: 'north-9',
+    })),
+  };
   f.database.write((tx) => {
     save_machine_model_list(tx, HOME_MACHINE_ID, snapshot);
-    write_model_enablement(tx, backend, snapshots.models[0], false);
+    write_model_enablement(tx, backend, 'north-9', false);
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id: 'core',
       backend_key: backend,
-      model: 'claude-opus-5-5',
+      model: 'north',
       reasoning_effort: 'high',
       workspace_folder: '/workspace',
       role_materials: new ConversationRoleMaterials({
@@ -88,7 +99,11 @@ test('a Manager starts on the enabled Claude alias and receives role text only o
   );
   expect(await f.send('blocked', 'blocked')).toBeInstanceOf(PromptDeliveryRefused);
   expect(f.children).toHaveLength(0);
-  f.database.write((tx) => write_model_enablement(tx, backend, snapshots.models[0], true));
+  new BackendStateStore(f.database).write_model_enablement(
+    backend,
+    snapshot.available_models[0]!,
+    true,
+  );
   expect(await f.send('first', 'first')).toBeInstanceOf(PromptDeliveryStarted);
   await f.core.wait_until_quiescent();
   expect([PromptDeliveryStarted, PromptDeliveryQueued]).toContain(
@@ -98,7 +113,7 @@ test('a Manager starts on the enabled Claude alias and receives role text only o
   const child = await f.child;
   const { calls } = await child.inspect();
   const start = calls.find((call) => call.command === 'start');
-  const expected = { model: 'opus', reasoning_effort: 'high' };
+  const expected = { model: 'north', reasoning_effort: 'high' };
   expect(start?.arguments.resolved_start).toMatchObject(expected);
   expect(f.store.read_conversation('core')).toMatchObject(expected);
   const prompts = calls.filter((call) => call.command === 'write_prompt');

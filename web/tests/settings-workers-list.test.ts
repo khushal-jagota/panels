@@ -15,7 +15,7 @@ vi.mock("@tanstack/svelte-query", async (importOriginal) => ({
     reads.get(JSON.stringify(options().queryKey)) ?? { error: null, isFetching: false }
 }));
 
-const defaults = { employee_backend: "codex", employee_launch_model: "gpt-6", employee_launch_reasoning_effort: "high" };
+const defaults = { employee_backend: "codex", employee_launch_model: "north-star", employee_launch_reasoning_effort: "high" };
 const workers = {
   chief_of_staff: {} as WorkersResponse["chief_of_staff"],
   workers: [
@@ -56,8 +56,8 @@ describe("Settings Workers list", () => {
     expect(markup).toContain('href="#/settings/workers/coding"');
     expect(markup).toContain('data-settings-row="workers:research"');
     const text = markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(text).toContain("Coding 3 stages gpt-6 high");
-    expect(text).toContain("Research 1 stage gpt-6 high");
+    expect(text).toContain("Coding 3 stages North Star high");
+    expect(text).toContain("Research 1 stage North Star high");
   });
 
   it("keeps the rows when the stage read fails, and does not invent a zero count", () => {

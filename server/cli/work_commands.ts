@@ -1,4 +1,5 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
@@ -215,7 +216,19 @@ function emit_record(
   return emit(
     projection,
     inv.values.as_json,
-    render_text({ ...projection, header: human_header }, requested ?? [...parts.keys()]),
+    render_text(
+      {
+        ...projection,
+        header:
+          typeof human_header.employee_launch_model === 'string'
+            ? {
+                ...human_header,
+                employee_launch_model: model_name(human_header.employee_launch_model),
+              }
+            : human_header,
+      },
+      requested ?? [...parts.keys()],
+    ),
   );
 }
 const TICKET_HEADER_KEYS = [
@@ -941,6 +954,29 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       });
       return emit(data, as_json, `${scalar(data.id)} ${scalar(v.field)} set`);
     }
+    case 'machine models': {
+      data = await send(inv, 'GET', '/api/conversation/backends', {
+        params: { machine_id: v.machine_id, refresh: 'true' },
+      });
+      const models = data.backends.flatMap((card: Body) =>
+        card.installed && card.identity?.status !== 'unauthenticated'
+          ? card.available_models
+              .filter((m: Body) => m.enabled !== false)
+              .map((m: Body) => ({
+                backend: card.backend_key,
+                model: m.model_id,
+                name: m.display_name,
+                resolved_model: m.resolved_model_id,
+                efforts: m.reasoning_effort_options,
+              }))
+          : [],
+      );
+      return emit(
+        { models },
+        as_json,
+        lines(models, (row) => row.backend + '  ' + row.name),
+      );
+    }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
       return emit(
@@ -1161,7 +1197,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         json_body: body,
       });
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${scalar(configuration.employee_launch_model)}`;
+      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`

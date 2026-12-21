@@ -29,6 +29,8 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Every Ticket carries one need word.** It says what the Ticket waits on, and from whom: the owner to approve, answer, complete a stage, or reply; an agent holder to approve; or working, ready, blocked, errored, backlog, or done. It follows the server's group, except that an unread message can be the next need while work lists mark the row. Backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. Human output shows the waits as `Owner: approve`, `Chief: approve`, or `Manager: approve`. `ticket list --needs` filters on the word. A Manager's counts use the same words and keep backlog and done in their own buckets.
 
+Use `panels machine models MACHINE_ID` to see the enabled models on that machine. Add `--json` for the values that Ticket creation and `restart-worker` accept. See [Conversations](conversations.md).
+
 `ticket list` and `ticket show` report `ticket_status`, `machine_id`, and `blocked` in text and JSON. A blocker pauses approval. `ticket show` names active blockers and still flags an open request for an answer. Use `ticket list --machine-id ID --unblocked` to select Tickets on one machine with an explicit `blocked=false`. Both filters apply before pagination.
 
 **Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. Done Tickets appear in order of completion, newest first. For older Tickets, Regular Staff uses the final approval time if available. Otherwise, it keeps the last update at upgrade as an estimate. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
@@ -98,4 +100,4 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 - Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/measures/cli/`. The routes they call are in each domain's `routes.ts`.
 - `server/skills/staleness.ts`: the skill check, which reads `create_commands`.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-21._

@@ -13,7 +13,9 @@ test('a Worker and a Manager label themselves by title and Manager, and may mess
   const db = fixture();
   db.write((tx) => {
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
-    tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','gpt-6.1-sol',NULL)");
+    tx.run(
+      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)",
+    );
   });
   const manager = db.write((tx) =>
     create_manager(tx, {

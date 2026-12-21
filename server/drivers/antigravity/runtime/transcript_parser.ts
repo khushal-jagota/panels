@@ -77,86 +77,13 @@ const timestamp_ms = (fields: Fields): number | null => {
   return seconds > 0 ? seconds * 1000 + Math.floor(number_at(fields, 2) / 1_000_000) : null;
 };
 
-/** Offline fallback for rows that carry only a numeric model id. */
-const MODEL_IDS: Readonly<Record<number, string>> = {
-  246: 'gemini-2.5-pro',
-  312: 'gemini-2.5-flash',
-  313: 'gemini-2.5-flash-thinking',
-  329: 'gemini-2.5-flash-thinking',
-  330: 'gemini-2.5-flash-lite',
-  281: 'claude-sonnet-4',
-  282: 'claude-sonnet-4',
-  290: 'claude-opus-4',
-  291: 'claude-opus-4',
-  333: 'claude-sonnet-4-5',
-  334: 'claude-sonnet-4-5',
-  340: 'claude-haiku-4-5',
-  341: 'claude-haiku-4-5',
-  342: 'gpt-oss-120b-medium',
-  1026: 'claude-opus-4-6',
-  1035: 'claude-sonnet-4-6',
-  1016: 'gemini-3.1-pro',
-  1036: 'gemini-3.1-pro',
-  1037: 'gemini-3.1-pro',
-  1018: 'gemini-3-flash-preview',
-  1084: 'gemini-3-flash-preview',
-  1047: 'gemini-3-flash-preview',
-  1020: 'gemini-3.5-flash-medium',
-  1021: 'gemini-3.1-flash-image',
-  1050: 'gemini-3.1-flash-lite',
-  1071: 'gemini-3.6-flash-high',
-  1072: 'gemini-3.6-flash-medium',
-  1073: 'gemini-3.6-flash-low',
-  1132: 'gemini-3.5-flash-high',
-  1133: 'gemini-3.5-flash-high',
-  1187: 'gemini-3.5-flash-extra-low',
-  1196: 'gemini-3.6-flash',
-  1266: 'gemini-3.6-flash',
-  1298: 'gemini-3.7-flash-high',
-  1299: 'gemini-3.7-flash-medium',
-  1300: 'gemini-3.7-flash-low',
-  1301: 'gemini-3.7-flash-tiered',
-  1318: 'gemini-3.8-flash-high',
-  1319: 'gemini-3.8-flash-medium',
-  1320: 'gemini-3.8-flash-low',
-  1322: 'gemini-3.8-flash-tiered',
-  1402: 'claude-opus-5-5',
-  1417: 'gemini-4-argon',
-  1418: 'gemini-4-argon',
-  1419: 'gemini-4-argon',
-  1427: 'gemini-4-carbon',
-  1437: 'gemini-4-carbon',
-  1525: 'gemini-4-hydrogen',
-  1526: 'gemini-4-hydrogen',
-  1527: 'gemini-4-hydrogen',
-  // agy names it MODEL_PLACEHOLDER_M528, shown as "Gemini 4 Hydrogen (XHigh)".
-  1528: 'gemini-4-hydrogen-xhigh',
-  1532: 'gemini-4-neon',
-  1533: 'gemini-4-neon',
-  1537: 'gemini-pro-orchestrator-neon',
-  1667: 'gemini-pro-orchestrator',
-  1669: 'gemini-4-hydrogen-orchestrator',
-};
-
-const GEMINI_3_FLASH_ROUTE = /^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/;
-/** Effort, routing and trial variants, as in `gemini-4-hydrogen-tiered-xhigh`. */
+// Strip only routing and effort suffixes, never substitute another model's price.
 const VARIANT_SUFFIX =
-  /-(?:extra-low|low|medium|high|xhigh|tiered|control|thinking|agent|trial|n|r)$/;
-/** Names that do not carry the model they are priced as. agy records Argon turns as
- * `gemini-4-argon-g`. Its orchestrators are internal routing models with no public price. */
-const PRICED_AS: Readonly<Record<string, string>> = {
-  'gemini-3.7-flash-safety-le': 'gemini-3.7-flash',
-  'gemini-4-argon-g': 'gemini-4-argon',
-};
-
-/** Variants share the base model's price. */
+  /-(?:extra-low|low|medium|high|xhigh|tiered|control|thinking|agent|trial|n|r|g)$/;
 function base_model(model: string): string {
-  if (GEMINI_3_FLASH_ROUTE.test(model)) return 'gemini-3.5-flash';
-  const priced_as = PRICED_AS[model];
-  if (priced_as !== undefined) return priced_as;
   let base = model;
   while (VARIANT_SUFFIX.test(base)) base = base.replace(VARIANT_SUFFIX, '');
-  return base === 'gemini-3-flash' ? 'gemini-3-flash-preview' : base;
+  return base;
 }
 /**
  * The rate-table name. A Gemini model is priced as Google's own `gemini/` entry: resellers list
@@ -167,7 +94,7 @@ export function antigravity_rate_model(model: string): string {
   return /^gemini-\d/.test(base) ? `gemini/${base}` : base;
 }
 
-/** "Claude 4.5 Sonnet" becomes "claude-sonnet-4-5"; other names are lowercased and hyphenated. */
+/** Normalize provider and version order for the price feed. */
 function model_name(name: string): string {
   if (name === '') return '';
   const normalized = name
@@ -176,15 +103,12 @@ function model_name(name: string): string {
     .replace(/\s+/g, '-');
   if (!normalized.startsWith('claude-')) return normalized;
   return normalized
-    .replace(/^claude-(\d+(?:\.\d+)?)-(sonnet|opus|haiku)/, 'claude-$2-$1')
+    .replace(/^claude-(\d+(?:\.\d+)?)-([a-z][a-z0-9]*)/, 'claude-$2-$1')
     .replaceAll('.', '-');
 }
 
 function is_concrete_model(model: string): boolean {
-  return (
-    /^(?:gemini-\d|claude-(?:sonnet|opus|haiku)-\d|gpt-)/.test(model) &&
-    !GEMINI_3_FLASH_ROUTE.test(model)
-  );
+  return Boolean(model) && !/^model[_-]/.test(model);
 }
 
 /** A model id seen with one concrete name is that name for every row of it. Names that price
@@ -393,7 +317,7 @@ function merge_duplicates(candidates: readonly Candidate[]): Candidate[] {
 }
 
 /** Records keep the name their own database gives them. One without a concrete name takes the name
- * its model id has across every scanned database, then the offline table. */
+ * its model id has across every scanned database. */
 function final_model(
   record: UsageRecord,
   model_id: number,
@@ -401,10 +325,8 @@ function final_model(
 ): UsageRecord {
   if (is_concrete_model(record.model)) return record;
   const learned_model = learned.get(model_id);
-  const fallback = learned_model === null ? undefined : MODEL_IDS[model_id];
   const model =
     learned_model ||
-    fallback ||
     record.model ||
     (model_id > 0 ? `antigravity-model-${model_id}` : 'antigravity-unknown');
   return { ...record, model };

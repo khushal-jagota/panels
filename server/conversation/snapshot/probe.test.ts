@@ -27,7 +27,6 @@ test('a sign-in state only the catalog read reports gets the shared card wording
           refresh: true,
           discover_update_advisory: false,
           now: new Date(0),
-          model_version: () => [],
         },
       )
     ).diagnoses;

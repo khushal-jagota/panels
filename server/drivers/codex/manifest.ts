@@ -13,11 +13,6 @@ export const codex_manifest: DriverManifest = {
     isolated_directory_name: 'codex',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
-  cli_floor: {
-    minimum_version: '0.148.0',
-    feature: 'thread-aware app/read',
-    version_pattern: /^codex-cli (\S+)$/,
-  },
   install: {
     npm_packages: ['@openai/codex'],
     release_files: [`${MODULES}/@openai/codex/package.json`],

@@ -15,14 +15,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -47,16 +44,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           },
           {
-            "model_id": "gpt-6-luna",
-            "display_name": "Luna",
-            "selected_variant": "luna",
-            "version": [
-              6
-            ],
-            "resolved_model_id": "gpt-6-luna",
+            "model_id": "sample-secondary",
+            "display_name": "Secondary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-secondary",
             "detail": null,
             "reasoning_effort_options": [
               "medium"
@@ -76,14 +71,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6 Luna"
+            "resolved_display_name": "Secondary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": {
           "install_method": "native",
@@ -93,9 +88,9 @@
           "detail": "Regular Staff can run this backend's own update command; there is no newer version to report."
         },
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -146,9 +141,9 @@
           "`codex` is not signed in. Run `codex login` in a terminal.",
           "Codex is installed but did not answer when asked what it can run, so no models are listed. Check that `codex app-server` starts from a terminal."
         ],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -186,14 +181,12 @@
         },
         "available_models": [
           {
-            "model_id": "claude-opus-5[1m]",
-            "display_name": "Opus 5 (1M)",
-            "selected_variant": "opus[1m]",
-            "version": [
-              5
-            ],
-            "resolved_model_id": "claude-opus-5[1m]",
-            "detail": "opus → claude-opus-5[1m]",
+            "model_id": "full",
+            "display_name": "Full (1M)",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "provider-full[1m]",
+            "detail": null,
             "reasoning_effort_options": [
               "high",
               "max"
@@ -217,32 +210,23 @@
                 ]
               }
             ],
-            "resolved_display_name": "Opus 5 (1M)"
+            "resolved_display_name": "Full (1M)"
           },
           {
-            "model_id": "claude-haiku-4-5-20251001",
-            "display_name": "Haiku 4.5",
-            "selected_variant": "haiku",
-            "version": [
-              4,
-              5
-            ],
-            "resolved_model_id": "claude-haiku-4-5-20251001",
-            "detail": "haiku → claude-haiku-4-5-20251001",
+            "model_id": "compact",
+            "display_name": "Compact",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "provider-small-20251001",
+            "detail": null,
             "reasoning_effort_options": [],
             "enabled": true,
             "option_descriptors": [],
-            "resolved_display_name": "Haiku 4.5"
+            "resolved_display_name": "Compact"
           }
         ],
-        "reasoning_effort_options": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ],
-        "default_model_id": "claude-opus-5[1m]",
+        "reasoning_effort_options": [],
+        "default_model_id": "full",
         "default_reasoning_effort": null,
         "update_advisory": {
           "install_method": "npm_global",
@@ -252,9 +236,9 @@
           "detail": "Version 2.2.0 is available."
         },
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -294,13 +278,7 @@
           "login_command": "claude auth login"
         },
         "available_models": [],
-        "reasoning_effort_options": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ],
+        "reasoning_effort_options": [],
         "default_model_id": null,
         "default_reasoning_effort": null,
         "update_advisory": {
@@ -315,9 +293,9 @@
           "Regular Staff could not read who `claude` is signed in as.",
           "Claude is installed but did not answer when asked what it can run, so no models are listed. Check that `claude` starts from a terminal."
         ],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -358,14 +336,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -390,16 +365,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           },
           {
-            "model_id": "gpt-6-luna",
-            "display_name": "Luna",
-            "selected_variant": "luna",
-            "version": [
-              6
-            ],
-            "resolved_model_id": "gpt-6-luna",
+            "model_id": "sample-secondary",
+            "display_name": "Secondary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-secondary",
             "detail": null,
             "reasoning_effort_options": [
               "medium"
@@ -419,20 +392,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6 Luna"
+            "resolved_display_name": "Secondary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -449,14 +422,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -481,16 +451,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           },
           {
-            "model_id": "gpt-6-luna",
-            "display_name": "Luna",
-            "selected_variant": "luna",
-            "version": [
-              6
-            ],
-            "resolved_model_id": "gpt-6-luna",
+            "model_id": "sample-secondary",
+            "display_name": "Secondary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-secondary",
             "detail": null,
             "reasoning_effort_options": [
               "medium"
@@ -510,20 +478,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6 Luna"
+            "resolved_display_name": "Secondary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -544,14 +512,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -576,16 +541,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           },
           {
-            "model_id": "gpt-6-luna",
-            "display_name": "Luna",
-            "selected_variant": "luna",
-            "version": [
-              6
-            ],
-            "resolved_model_id": "gpt-6-luna",
+            "model_id": "sample-secondary",
+            "display_name": "Secondary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-secondary",
             "detail": null,
             "reasoning_effort_options": [
               "medium"
@@ -605,20 +568,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6 Luna"
+            "resolved_display_name": "Secondary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -635,14 +598,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -667,16 +627,14 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           },
           {
-            "model_id": "gpt-6-luna",
-            "display_name": "Luna",
-            "selected_variant": "luna",
-            "version": [
-              6
-            ],
-            "resolved_model_id": "gpt-6-luna",
+            "model_id": "sample-secondary",
+            "display_name": "Secondary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-secondary",
             "detail": null,
             "reasoning_effort_options": [
               "medium"
@@ -696,20 +654,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6 Luna"
+            "resolved_display_name": "Secondary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -730,14 +688,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -762,20 +717,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -792,14 +747,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -824,20 +776,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -863,9 +815,9 @@
           "detail": "Regular Staff only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself."
         },
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -882,14 +834,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -914,20 +863,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -948,14 +897,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -980,20 +926,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1010,14 +956,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -1042,20 +985,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1076,14 +1019,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -1108,20 +1048,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1138,14 +1078,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -1170,20 +1107,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1204,14 +1141,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -1236,20 +1170,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1266,14 +1200,11 @@
         },
         "available_models": [
           {
-            "model_id": "gpt-6.1-sol",
-            "display_name": "Sol",
-            "selected_variant": "sol",
-            "version": [
-              6,
-              1
-            ],
-            "resolved_model_id": "gpt-6.1-sol",
+            "model_id": "sample-primary",
+            "display_name": "Primary",
+            "selected_variant": null,
+            "version": [],
+            "resolved_model_id": "sample-primary",
             "detail": null,
             "reasoning_effort_options": [
               "medium",
@@ -1298,20 +1229,20 @@
                 ]
               }
             ],
-            "resolved_display_name": "GPT 6.1 Sol"
+            "resolved_display_name": "Primary"
           }
         ],
         "reasoning_effort_options": [
           "medium",
           "high"
         ],
-        "default_model_id": "gpt-6.1-sol",
+        "default_model_id": "sample-primary",
         "default_reasoning_effort": "medium",
         "update_advisory": null,
         "diagnoses": [],
-        "cached_usage": null,
         "read_at": null,
         "refresh_failure": null,
+        "cached_usage": null,
         "can_sign_in": false,
         "reports_allowance_usage": false
       },
@@ -1335,14 +1266,11 @@
           },
           "available_models": [
             {
-              "model_id": "gpt-6.1-sol",
-              "display_name": "Sol",
-              "selected_variant": "sol",
-              "version": [
-                6,
-                1
-              ],
-              "resolved_model_id": "gpt-6.1-sol",
+              "model_id": "sample-primary",
+              "display_name": "Primary",
+              "selected_variant": null,
+              "version": [],
+              "resolved_model_id": "sample-primary",
               "detail": null,
               "reasoning_effort_options": [
                 "medium",
@@ -1367,16 +1295,14 @@
                   ]
                 }
               ],
-              "resolved_display_name": "GPT 6.1 Sol"
+              "resolved_display_name": "Primary"
             },
             {
-              "model_id": "gpt-6-luna",
-              "display_name": "Luna",
-              "selected_variant": "luna",
-              "version": [
-                6
-              ],
-              "resolved_model_id": "gpt-6-luna",
+              "model_id": "sample-secondary",
+              "display_name": "Secondary",
+              "selected_variant": null,
+              "version": [],
+              "resolved_model_id": "sample-secondary",
               "detail": null,
               "reasoning_effort_options": [
                 "medium"
@@ -1396,20 +1322,20 @@
                   ]
                 }
               ],
-              "resolved_display_name": "GPT 6 Luna"
+              "resolved_display_name": "Secondary"
             }
           ],
           "reasoning_effort_options": [
             "medium",
             "high"
           ],
-          "default_model_id": "gpt-6.1-sol",
+          "default_model_id": "sample-primary",
           "default_reasoning_effort": "medium",
           "update_advisory": null,
           "diagnoses": [],
-          "cached_usage": null,
           "read_at": null,
           "refresh_failure": null,
+          "cached_usage": null,
           "can_sign_in": false,
           "reports_allowance_usage": false
         }
@@ -1442,14 +1368,11 @@
           },
           "available_models": [
             {
-              "model_id": "gpt-6.1-sol",
-              "display_name": "Sol",
-              "selected_variant": "sol",
-              "version": [
-                6,
-                1
-              ],
-              "resolved_model_id": "gpt-6.1-sol",
+              "model_id": "sample-primary",
+              "display_name": "Primary",
+              "selected_variant": null,
+              "version": [],
+              "resolved_model_id": "sample-primary",
               "detail": null,
               "reasoning_effort_options": [
                 "medium",
@@ -1474,16 +1397,14 @@
                   ]
                 }
               ],
-              "resolved_display_name": "GPT 6.1 Sol"
+              "resolved_display_name": "Primary"
             },
             {
-              "model_id": "gpt-6-luna",
-              "display_name": "Luna",
-              "selected_variant": "luna",
-              "version": [
-                6
-              ],
-              "resolved_model_id": "gpt-6-luna",
+              "model_id": "sample-secondary",
+              "display_name": "Secondary",
+              "selected_variant": null,
+              "version": [],
+              "resolved_model_id": "sample-secondary",
               "detail": null,
               "reasoning_effort_options": [
                 "medium"
@@ -1503,20 +1424,20 @@
                   ]
                 }
               ],
-              "resolved_display_name": "GPT 6 Luna"
+              "resolved_display_name": "Secondary"
             }
           ],
           "reasoning_effort_options": [
             "medium",
             "high"
           ],
-          "default_model_id": "gpt-6.1-sol",
+          "default_model_id": "sample-primary",
           "default_reasoning_effort": "medium",
           "update_advisory": null,
           "diagnoses": [],
-          "cached_usage": null,
           "read_at": null,
           "refresh_failure": null,
+          "cached_usage": null,
           "can_sign_in": false,
           "reports_allowance_usage": false
         }

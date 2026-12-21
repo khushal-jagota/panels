@@ -225,7 +225,7 @@ test('shutdown joins a pending version probe and prevents a later app-server lau
   expect(client.is_alive).toBe(false);
 });
 
-test('an initialize reply below the floor refuses the running Codex child', async () => {
+test('an initialize reply can report a different CLI version', async () => {
   const { client, wire } = await start();
   try {
     const old = client.request('initialize', {});
@@ -233,9 +233,7 @@ test('an initialize reply below the floor refuses the running Codex child', asyn
     wire.child.stdout.write(
       '{"id":1,"result":{"userAgent":"panels/0.100.0 (Debian 13.0.0; x86_64) unknown"}}\n',
     );
-    await expect(old).rejects.toThrow(
-      'Codex 0.100.0 at /synthetic/codex is too old. Update Codex to at least 0.148.0. Regular Staff requires thread-aware app/read.',
-    );
+    expect(await old).toMatchObject({ userAgent: expect.stringContaining('panels/') });
     const current = client.request('initialize', {});
     await new Promise<void>((resolve) => setImmediate(resolve));
     wire.child.stdout.write('{"id":2,"result":{"userAgent":"panels/0.167.2 (Linux)"}}\n');

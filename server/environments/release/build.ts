@@ -128,7 +128,13 @@ async function install_app_dependencies(
   if (await exists(join(root, 'web/package-lock.json')))
     await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
   if (await exists(join(root, 'agent_backends/package.json')))
-    await run('agent_backends', ['npm', 'ci', '--prefix', join(root, 'agent_backends')]);
+    await run('agent_backends', [
+      'npm',
+      'install',
+      '--no-package-lock',
+      '--prefix',
+      join(root, 'agent_backends'),
+    ]);
   if (await exists(join(root, 'web/package.json')))
     await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
   for (const name of PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES) {

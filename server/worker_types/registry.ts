@@ -30,8 +30,11 @@ export function validate_definition(
     });
   // A saved default may name a backend this build lacks. A Ticket created from it is refused.
   parse_backend_instance_id(profile.default_backend);
-  if (typeof profile.default_model !== 'string' || !profile.default_model.trim())
-    throw new PlannerError('validation', 'default_model must be a non-empty string', {
+  if (
+    typeof profile.default_model !== 'string' ||
+    profile.default_model !== profile.default_model.trim()
+  )
+    throw new PlannerError('validation', 'default_model must be trimmed text', {
       worker_type,
       default_model: profile.default_model,
     });
