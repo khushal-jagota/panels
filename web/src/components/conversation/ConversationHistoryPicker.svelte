@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import { createQuery } from '@tanstack/svelte-query';
   import { jsonQuery } from '../../lib/queryCatalogue';
   import type { HistoryOwnerKind, ConversationHistoryPage } from '../../lib/catalogs/history';
@@ -25,7 +26,7 @@
   let currentLabel=$derived(!conversationExists && selected===null ? 'Current · new conversation':'Current conversation');
   let items=$derived<ListboxPickerItem[]>([
     ...(page.data?.offset===0 ? [{value:CURRENT,name:currentLabel}]:[]),
-    ...(page.data?.entries ?? []).map(entry=>({value:entry.conversation_id,name:entry.label}))
+    ...(page.data?.entries ?? []).map(entry=>({value:entry.conversation_id,name:linkLabels(entry.label)}))
   ]);
   let itemOffset=$derived(page.data ? page.data.offset===0 ? 0 : page.data.offset+1 : 0);
   $effect(()=>{

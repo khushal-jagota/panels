@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import { getContext } from "svelte";
   import { isMoving, move, valueNow } from "../../lib/motion/engine";
   import { arrive, leave } from "../../lib/motion/presence";
@@ -301,7 +303,7 @@
   }
 
   function sortLabel(index: number): string {
-    const name = block.columns[index];
+    const name = linkLabels(block.columns[index]);
     const state = ariaSort(index);
     if (state === "none") return `Sort by ${name}`;
     return `Sort by ${name}, currently ${state}`;
@@ -402,7 +404,7 @@
 {/snippet}
 
 <div class="table-block" class:reduced data-block="table" data-selectable={selectable ? "" : undefined} use:keys>
-  {#if block.caption}<div class="caption"><PageText blockId={block.id} field="caption" value={block.caption} label="Table caption" update={(old, raw) => {
+  {#if block.caption}<div class="caption"><PageText links blockId={block.id} field="caption" value={block.caption} label="Table caption" update={(old, raw) => {
     if (old.type !== "table") throw new Error("This table no longer exists.");
     return { ...old, caption: raw };
   }} /></div>{/if}
@@ -410,7 +412,7 @@
     <div class="scroller" data-scrolled={scrolled ? "" : undefined} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft > 0)}>
       {#if band}<span class="band" style:left="{band.left}px" style:width="{band.width}px" aria-hidden="true"></span>{/if}
       <table bind:this={tableEl} data-fixed={widths ? "" : undefined} data-resized={pixelWidths ? "" : undefined} style:width={pixelWidths ? `calc(${pixelWidths.reduce((sum, width) => sum + width, 0)}px + ${selectable ? "var(--space-7)" : "0px"})` : undefined} style:min-width={pixelWidths ? "0" : undefined} style:--table-min-width={!pixelWidths && !block.column_widths && measuredWidths ? `${measured?.minWidth}px` : undefined} data-selectable={selectable ? "" : undefined}>
-        {#if block.caption}<caption class="sr">{block.caption}</caption>{/if}
+        {#if block.caption}<caption class="sr">{linkLabels(block.caption)}</caption>{/if}
         {#if widths || selectable}
           <colgroup>
             {#if selectable}<col class="select-col" />{/if}
@@ -445,7 +447,7 @@
                 {:else}
                   <button type="button" class="sort" data-nav="head" aria-label={sortLabel(index)} onclick={() => sortBy(index)}>
                     <span class="sort-inner">
-                      <span class="header-copy">{column}</span>
+                      <span class="header-copy">{linkLabels(column)}</span>
                       <span class="sort-icon" aria-hidden="true">
                         <svg class="sort-hint" viewBox="0 0 16 16"><path d="M8 12.25V3.75M4.75 7 8 3.75 11.25 7" /></svg>
                         <svg class="sort-arrow" viewBox="0 0 16 16"><path d="M8 12.25V3.75M4.75 7 8 3.75 11.25 7" /></svg>
@@ -481,7 +483,7 @@
           {#if ordered.length === 0}
             <tr>
               <td class="empty" colspan={block.columns.length + (selectable ? 1 : 0)}>
-                {#if block.empty_message !== undefined}<PageText blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
+                {#if block.empty_message !== undefined}<PageText links blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
                   if (old.type !== "table") throw new Error("This table no longer exists.");
                   return { ...old, empty_message: raw };
                 }} />{:else if block.binding && !reading}Loading table…{:else}No rows to show{/if}
@@ -497,7 +499,7 @@
               >
                 {#if selectable}
                   <td class="select-cell">
-                    {@render box(selectedSet.has(line.key), false, `Select ${line.cells[0] || "row"}`, "row", "", (extend) => toggleRow(line.key, extend))}
+                    {@render box(selectedSet.has(line.key), false, `Select ${linkLabels(line.cells[0] || "row")}`, "row", "", (extend) => toggleRow(line.key, extend))}
                   </td>
                 {/if}
                 {#each line.cells as cell, index (index)}
@@ -513,9 +515,9 @@
                     <div class="cell-copy">
                       {#if toned[index]}<span class="cell-status-dot" aria-hidden="true"></span>{/if}
                       {#if block.binding}
-                        {cell}
+                        <LinkedText text={cell} />
                       {:else}
-                        <PageText blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} />
+                        <PageText links blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} />
                       {/if}
                     </div>
                   </td>

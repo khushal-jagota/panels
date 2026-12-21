@@ -22,6 +22,7 @@
 </script>
 
 <script lang="ts">
+  import LinkedText from "../../LinkedText.svelte";
   /** A permission ask or a question, as the thread keeps it. While it waits, one still row in
    *  the accent (the composer above asks it); once settled, answers and status notes stay visible. */
   import ConversationItem from "./ConversationItem.svelte";
@@ -108,7 +109,7 @@
       {#each row.questions as question (question.question_id)}
         {@const answer = answers[question.question_id]}
         <div class="cv-ask-answer">
-          <span>{question.header || question.question}</span>{#if answer?.answers.length}<span>{" · "}{answer.answers.join(", ")}</span>{/if}
+          <span><LinkedText text={question.header || question.question} /></span>{#if answer?.answers.length}<span>{" · "}<LinkedText text={answer.answers.join(", ")} /></span>{/if}
           {#if answer?.attachments?.length}<MessagePieces content={answer.attachments} {conversationId} />{/if}
         </div>
       {/each}

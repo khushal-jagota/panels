@@ -30,7 +30,7 @@
     {:else if block.type === "callout"}
       <aside class="callout" data-block="callout" data-tone={block.tone}>
         {#if block.title}<div class="callout-title"><PageText blockId={block.id} field="title" value={block.title} label="Callout title" update={(current, raw) => current.type === "callout" ? {...current, title: raw} : current} /></div>{/if}
-        <div class="callout-text"><PageText blockId={block.id} field="text" value={block.text} label="Callout text" multiline update={(current, raw) => current.type === "callout" ? {...current, text: raw} : current} /></div>
+        <div class="callout-text"><PageText links blockId={block.id} field="text" value={block.text} label="Callout text" multiline update={(current, raw) => current.type === "callout" ? {...current, text: raw} : current} /></div>
       </aside>
     {:else if block.type === "metrics"}
       <div class="metrics" data-block="metrics" data-count={block.items.length}>
@@ -43,7 +43,7 @@
               {/if}
             </div>
             <div class="metric-value"><PageText blockId={block.id} field={`items.${itemIndex}.value`} value={item.value} label="Metric value" update={(current, raw) => current.type === "metrics" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, value: raw} : entry)} : current} /></div>
-            {#if item.hint}<div class="metric-hint"><PageText blockId={block.id} field={`items.${itemIndex}.hint`} value={item.hint} label="Metric hint" update={(current, raw) => current.type === "metrics" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, hint: raw} : entry)} : current} /></div>{/if}
+            {#if item.hint}<div class="metric-hint"><PageText links blockId={block.id} field={`items.${itemIndex}.hint`} value={item.hint} label="Metric hint" update={(current, raw) => current.type === "metrics" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, hint: raw} : entry)} : current} /></div>{/if}
           </article>
         {/each}
       </div>
@@ -54,7 +54,7 @@
         {#each block.items as item, itemIndex (itemIndex)}
           <div class="fact">
             <dt><PageText blockId={block.id} field={`items.${itemIndex}.label`} value={item.label} label="Property label" update={(current, raw) => current.type === "properties" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, label: raw} : entry)} : current} /></dt>
-            <dd><PageText blockId={block.id} field={`items.${itemIndex}.value`} value={item.value} label="Property value" update={(current, raw) => current.type === "properties" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, value: raw} : entry)} : current} /></dd>
+            <dd><PageText links blockId={block.id} field={`items.${itemIndex}.value`} value={item.value} label="Property value" update={(current, raw) => current.type === "properties" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, value: raw} : entry)} : current} /></dd>
           </div>
         {/each}
       </dl>
@@ -88,12 +88,12 @@
           <li class="row">
             <div class="row-copy">
               <div class="row-title"><PageText blockId={block.id} field={`items.${itemIndex}.title`} value={item.title} label="Row title" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, title: raw} : entry)} : current} /></div>
-              {#if item.detail}<div class="row-detail"><PageText blockId={block.id} field={`items.${itemIndex}.detail`} value={item.detail} label="Row detail" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, detail: raw} : entry)} : current} /></div>{/if}
+              {#if item.detail}<div class="row-detail"><PageText links blockId={block.id} field={`items.${itemIndex}.detail`} value={item.detail} label="Row detail" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, detail: raw} : entry)} : current} /></div>{/if}
             </div>
             {#if item.status || item.meta}
               <div class="row-aside" data-tone={item.tone ?? "neutral"}>
                 {#if item.status}<div class="row-status"><PageText blockId={block.id} field={`items.${itemIndex}.status`} value={item.status} label="Row status" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, status: raw} : entry)} : current} /></div>{/if}
-                {#if item.meta}<div class="row-meta"><PageText blockId={block.id} field={`items.${itemIndex}.meta`} value={item.meta} label="Row meta" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, meta: raw} : entry)} : current} /></div>{/if}
+                {#if item.meta}<div class="row-meta"><PageText links blockId={block.id} field={`items.${itemIndex}.meta`} value={item.meta} label="Row meta" update={(current, raw) => current.type === "rows" ? {...current, items: current.items.map((entry, position) => position === itemIndex ? {...entry, meta: raw} : entry)} : current} /></div>{/if}
               </div>
             {/if}
           </li>

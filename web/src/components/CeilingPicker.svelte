@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { tick } from "svelte";
   import ListboxPicker, {
     type ListboxPickerController,
@@ -171,7 +172,7 @@
 <ListboxPicker
   items={rows}
   {selectedValue}
-  label={resolvedTriggerLabel}
+  label={linkLabels(resolvedTriggerLabel)}
   listLabel={showing === "ceiling" ? "Review stage" : "Reviewer"}
   kind="rail"
   hideTrigger={externalTrigger}
@@ -191,8 +192,8 @@
 >
   {#snippet triggerContent()}
     {#if document}
-      <span>{#if ceiling === "done"}<b>{ceilingName}</b>{:else}{ceiling === null ? "" : "Review at "}<b>{ceilingName}</b> · Reviewer <b>{holderName}</b>{/if}</span>
-    {:else}<span>{resolvedTriggerLabel}</span>{/if}
+      <span>{#if ceiling === "done"}<b>{linkLabels(ceilingName)}</b>{:else}{ceiling === null ? "" : "Review at "}<b>{linkLabels(ceilingName)}</b> · Reviewer <b>{linkLabels(holderName)}</b>{/if}</span>
+    {:else}<span>{linkLabels(resolvedTriggerLabel)}</span>{/if}
   {/snippet}
   {#snippet beforeList()}
     <PickerRail label="Review settings" attributes={{ "data-ceiling-rail": "" }}>
@@ -203,7 +204,7 @@
         dim={stageLocked}
         disabled={stageLocked}
         label="Review stage"
-        detail={draftCeilingName}
+        detail={linkLabels(draftCeilingName)}
         attributes={{
           "data-ceiling-part": "ceiling",
           "aria-pressed": showing === "ceiling" ? "true" : "false",
@@ -214,7 +215,7 @@
       <PickerRailRow
         on={showing === "holder"}
         label="Reviewer"
-        detail={draftHolderName}
+        detail={linkLabels(draftHolderName)}
         attributes={{
           "data-ceiling-part": "holder",
           "aria-pressed": showing === "holder" ? "true" : "false"
@@ -227,9 +228,9 @@
   {#snippet optionContent(choice)}
     {#if showing === "holder"}
       {@const option = holders.find((item) => item.value === choice.value)}
-      <span>{pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name}</span>
-      {#if option?.detail}<small class="holder-detail">{option.detail}</small>{/if}
-    {:else}<span>{choice.name}</span>{/if}
+      <span>{linkLabels(pendingStage ? choice.name : holderOptionsFor(manager,holder).find((item) => item.value === choice.value)?.label ?? choice.name)}</span>
+      {#if option?.detail}<small class="holder-detail">{linkLabels(option.detail)}</small>{/if}
+    {:else}<span>{linkLabels(choice.name)}</span>{/if}
   {/snippet}
 </ListboxPicker>
 </div>

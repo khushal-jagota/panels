@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
   import type { WorkMoveOwner, WorkMoveOperation } from "../../../../server/work_moves/contracts";
@@ -75,8 +76,8 @@
     : workMoveFinishedTitle(items, everything, progressTarget));
   const activeItem = $derived(activeIndex >= 0 ? items[activeIndex]! : null);
   const announcement = $derived(!shown ? "" : active
-    ? `${everything && activeItem ? `${activeItem.title}: ` : ""}${currentRowLabel(activeItem ?? single)}`
-    : title);
+    ? `${everything && activeItem ? `${linkLabels(activeItem.title)}: ` : ""}${currentRowLabel(activeItem ?? single)}`
+    : linkLabels(title));
   const retryable = $derived(Boolean(single?.result?.error && !single.result.moved));
 
   function rowLabel(index: number | null): string {
@@ -157,7 +158,7 @@
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
   <form onsubmit={event => { event.preventDefault(); void move(); }}>
     <div class="head">
-      <h2 id={id}>{title}</h2>
+      <h2 id={id}>{linkLabels(title)}</h2>
       <span class="head-end">
         {#if everything && active}<span class="count num">{Math.min(completed + 1, items.length)} of {items.length}</span>{/if}
         {#if shown}<span class="timer num">{workMoveDuration(totalMs)}</span>{/if}
@@ -208,7 +209,7 @@
               {:else if state === "failed"}<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               {:else}<span class="ring"></span>{/if}
             </span>
-            <span class="what">{item.title}{#if isActive}<span class="sub">{currentRowLabel(item)}</span>{/if}</span>
+            <span class="what">{linkLabels(item.title)}{#if isActive}<span class="sub">{currentRowLabel(item)}</span>{/if}</span>
             <span class="time">
               {#if row?.slow}<span class="slow">longer than usual</span>{/if}
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import type { AvatarOwner } from "../lib/avatars/avatars.svelte";
   import StageMark from "./StageMark.svelte";
@@ -102,7 +103,8 @@
       };
       // Budget the recap after the other card content and its own padding.
       const fixed = [...panel.children].filter(child => child !== recapFrame);
-      const fixedHeight = fixed.reduce((height, child) => height + outerHeight(child), 0);
+      const request = recapBox?.querySelector(".request");
+      const fixedHeight = (request ? outerHeight(request) : 0) + fixed.reduce((height, child) => height + outerHeight(child), 0);
       const recapContent = recapBox?.querySelector<HTMLElement>(".action, .static-content");
       const recapEdges = recapCss ? edges(recapCss) + px(recapCss.marginTop) + px(recapCss.marginBottom) + (recapContent ? edges(getComputedStyle(recapContent)) : 0) : 0;
       const headlineBox=panel.querySelector<HTMLElement>('[data-holder-headline]');
@@ -197,7 +199,7 @@
   }}>
   <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
   <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
-  <div class="title" data-avatar-gaze>{#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}<span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
+  <div class="title" data-avatar-gaze>{#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}<span class="title-text">{linkLabels(currentWorker?.title ?? title)}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
   {#if recapText || recapTarget}
     <div bind:this={recapElement} class="recap-frame">
       {#key recapIdentity}
@@ -206,7 +208,7 @@
     </div>
   {/if}
   {#if !worker && headline}<div class="holder-headline" style:max-height={headlineMaxHeight===null?undefined:`${headlineMaxHeight}px`} data-holder-headline>{#key `${headline.holder_kind}:${headline.holder_id}`}<HeadlinePreview {headline}/>{/key}</div>{/if}
-  {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{stage.current}</div>{#if stage.approval}<div class="approval">{stage.approval}</div>{/if}</div>{/if}
+  {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{linkLabels(stage.current)}</div>{#if stage.approval}<div class="approval">{linkLabels(stage.approval)}</div>{/if}</div>{/if}
 </div>
 <style>
   /* Staging's preview, on the rail's float surface (a fill and a soft shadow, no ring): where it

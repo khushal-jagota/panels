@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   const navigation=navigationApplication();
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
@@ -65,7 +66,7 @@
       {/if}
       <span class="item-title">
         {#if colour}<FeltAvatar {owner} onPaint={(next) => character = next} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
-        <span class="item-name">{title}</span>
+        <span class="item-name">{linkLabels(title)}</span>
       </span>
       <span class="signal"><ConversationSignalMark {signal} {conversationId} /></span>
     </a>

@@ -113,7 +113,7 @@ function setup(with_navigation = false) {
 }
 
 test('updates follow card identity even when the count stays unchanged', () => {
-  const [a, b, c] = [card('a'), card('b'), card('c', 'Third card')];
+  const [a, b, c] = [card('a'), card('b'), card('c', '[Third card](/files/third.html)')];
   expect(plan_live_activity(running(['a', 'b']), [a, b], 2000)).toBeNull();
   expect(plan_live_activity(running(['a', 'b']), [b, c], 2000)).toMatchObject({
     kind: 'update',

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -307,7 +308,7 @@
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
           <p class="worker-eyebrow">Broken Ticket</p>
-          <h1 class="ticket-title">{brokenTicket.title}</h1>
+          <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
@@ -367,12 +368,12 @@
               <span class="ticket-blocker-heading">Blocked by</span>
               {#each detail.blocker_summary.blocked_by as blocker}
                 <span class="ticket-blocker-chip" data-blocker-chip={blocker.ticket_id}>
-                  <a class="ticket-blocker-link" href={blocker.href}>{blocker.title}</a>
+                  <a class="ticket-blocker-link" href={blocker.href}>{linkLabels(blocker.title)}</a>
                   <button
                     type="button"
                     class="ticket-blocker-remove"
                     data-remove-blocker={blocker.ticket_id}
-                    aria-label={`Remove blocker ${blocker.title}`}
+                    aria-label={`Remove blocker ${linkLabels(blocker.title)}`}
                     onclick={() => void removeBlocker(blocker.ticket_id)}
                   >×</button>
                 </span>
