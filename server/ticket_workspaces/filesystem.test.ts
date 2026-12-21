@@ -107,7 +107,8 @@ const options: WorkspaceOptions = {
   prune_ticket_scratch: () => true,
 };
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-workspaces-proof-')));
+  // Leave room for files/tickets/<ticket>/s within the Mac socket path limit.
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'ws-')));
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -633,6 +634,23 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     const cache = join(path, 'build-cache');
+    mkdirSync(cache);
+    // A pause may drop only the cache. Running Git clean here would lose
+    // untracked work before the Worker can resume and commit it.
+    const paused = new Map([
+      [ticket, { ticket_id: ticket, done_at: null, deleted: false, is_backlogged: true }],
+    ]);
+    const head = await command(checkout, ['rev-parse', 'HEAD']);
+    const nested = join(cache, 'nested');
+    await command(root, ['clone', project, nested]);
+    await cleanup_local_workspaces(dirname(path), paused, 1, options);
+    expect(existsSync(join(nested, '.git'))).toBe(true);
+    rmSync(nested, { recursive: true });
+    const pause = await cleanup_local_workspaces(dirname(path), paused, 1, options);
+    expect(pause.removed).toEqual([cache]);
+    expect(await command(checkout, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(readFileSync(join(checkout, 'scratch-review', 'notes.md'), 'utf8')).toBe('scratch');
+    expect(existsSync(join(checkout, 'node_modules'))).toBe(true);
     mkdirSync(cache);
     const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(kept.removed).toEqual([cache]);

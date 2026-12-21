@@ -107,6 +107,7 @@ export class MachineRemoteChild implements BackendChild {
   readonly initial_history_complete: boolean;
   readonly stop_outside_lock = true;
   process_session_identity?: string;
+  default_model_ids?: string[];
   initial_delivery_cancelled = false;
   private readonly commands: RemoteChildCommands;
   private readonly skill_snapshot_supplier: SkillSnapshotSupplier;
@@ -254,6 +255,11 @@ export class MachineRemoteChild implements BackendChild {
       signal: this.delivery_cancellation.signal,
     });
     raise_for(outcome);
+    const ids = outcome.result.default_model_ids;
+    if (Array.isArray(ids))
+      this.default_model_ids = ids.filter(
+        (id): id is string => typeof id === 'string' && !!id.trim(),
+      );
     if (typeof outcome.result.process_session_identity === 'string')
       this.process_session_identity = outcome.result.process_session_identity;
   }

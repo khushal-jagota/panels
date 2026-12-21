@@ -23,7 +23,8 @@
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
-  import { belongsInQueueTray, queuePosition, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import { ThreadController } from "./viewport/threadController.svelte";
+  import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
   import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
@@ -330,10 +331,11 @@
   /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
    *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
-  const outgoing = $derived([...outgoingMessages].sort((left, right) => left.sentAtUnixMilliseconds - right.sentAtUnixMilliseconds));
-  const transcriptMessages = $derived(outgoing.filter(message => !belongsInQueueTray(message)));
-  const queuedMessages = $derived(outgoing.filter(belongsInQueueTray).sort((left, right) => queuePosition(left) - queuePosition(right)));
-  const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
+  const controller = new ThreadController(() => lens === "focus");
+  let viewport = $state<ReturnType<typeof ConversationViewport>>();
+  const messages = $derived(controller.messages(outgoingMessages, withdrawnDisplayIds));
+  const queuedMessages = $derived(messages.queue);
+  const hasNewOutgoing = $derived(messages.transcript.some(message => !message.restored));
   /** Whether the conversation is known to hold anything before the new sends. */
   const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
   const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
@@ -686,6 +688,8 @@
     style:visibility={transcriptHidden ? 'hidden' : undefined}
     aria-busy={reader?.entryPhase !== 'error' && (!placementReady || entryPresentationPending || transcriptLoading || reader?.entryPhase === 'loading' || reader?.entryPhase === 'placing')}>
   <ConversationViewport
+    bind:this={viewport}
+    {controller}
     bind:placementReady
     bind:entryPresentationPending
     {ownerReadThroughSequence}
@@ -697,8 +701,8 @@
     {rows}
     visibleRows={rowsForLens}
     {lens}
-    outgoingMessages={transcriptMessages}
-    {withdrawnDisplayIds}
+    outgoingMessages={messages.transcript}
+    withdrawnDisplayIds={messages.hidden}
     {models}
     {ownSenderLabel}
     {activityUncertain}
@@ -731,6 +735,11 @@
         data-conversation-jump
         aria-label={jump.label === "Jump to latest" ? "Jump to latest message" : `Jump to latest message (${jump.label})`}
         title={jump.label}
+        onpointerdown={(event) => {
+          // Keep the composer focused until activation. Otherwise the narrow bar
+          // returns under the pointer and the release hits another control.
+          if (event.isPrimary && event.button === 0) event.preventDefault();
+        }}
         onclick={(event) => jump?.go(event.currentTarget)}
       ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" /></svg></button>
   </div>
@@ -779,7 +788,14 @@
       {showRunPicker}
       {queue}
       {onSend}
-      onMessageComposed={() => { if (conversationState === "rest") conversationState = "opened"; }}
+      preparePlacement={(id) => {
+        const current = controller.captureIntent();
+        return () => {
+          if (!current()) return;
+          if (messages.transcript.some(message => message.messageId === id)) viewport?.composed(id);
+          if (conversationState === "rest") conversationState = "opened";
+        };
+      }}
       {onStop}
       {onAnswer}
       {userInput}

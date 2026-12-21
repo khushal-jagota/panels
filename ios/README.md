@@ -687,8 +687,9 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the scroll view's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
-A row that opens, such as a step, a run or a failed turn, always opens below and
-keeps its place, also at the bottom. A tap on a row stops following. Output follows
+A step, run or failed turn grows into one card. In Focus the Subagent bubble
+grows into that card and shrinks back on close. The line stays in place as the
+details appear beneath it, even at the bottom. A tap stops following. Output follows
 again once the newest line is back at the bottom, for example after the row
 closes. Until then, output gives Latest its dot.
 See [the Latest review](ConversationLatest.md) for the diagnosis and focused proof.
@@ -703,6 +704,8 @@ to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
 Focus includes messages between agents in both directions, blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
+When the server names a parent row, its card holds the task and outcome.
+A task stays visible on its own until the parent page arrives.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
 A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.

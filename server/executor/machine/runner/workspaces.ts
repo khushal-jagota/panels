@@ -83,13 +83,16 @@ export class MachineWorkspaceCleanup {
   ): Promise<string | null> {
     const hold = this.local_hold(state.ticket_id);
     if (hold) return hold;
-    const children = this.dependencies.native_children
-      .retained_children()
-      .filter(
-        (child) =>
-          child_ticket_id(child.owner) === state.ticket_id &&
-          same_workspace(child.workspace, workspace),
-      );
+    // Backlog leaves an idle Worker and its process scratch in place.
+    const children = state.is_backlogged
+      ? []
+      : this.dependencies.native_children
+          .retained_children()
+          .filter(
+            (child) =>
+              child_ticket_id(child.owner) === state.ticket_id &&
+              same_workspace(child.workspace, workspace),
+          );
     if (children.length && !(await this.dependencies.retire_workspace(state, workspace)))
       return 'home refused workspace cleanup';
     for (const child of children) {

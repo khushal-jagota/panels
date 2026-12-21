@@ -571,8 +571,12 @@
     const drawn = admittedMessageIds;
     const ids = target.receiptCandidates(local.id).filter(id => !drawn.has(id));
     for (let offset = 0; offset < ids.length; offset += 64) {
-      const receipts = await local.receipts(ids.slice(offset, offset + 64));
-      if (reader !== local) return;
+      // A replacement reader cancels this request and reconciles its own snapshot.
+      const receipts = await local.receipts(ids.slice(offset, offset + 64)).catch(error => {
+        if (reader !== local) return null;
+        throw error;
+      });
+      if (!receipts || reader !== local) return;
       await target.apply({ kind: "receipts", receipts: receipts.receipts });
     }
   }
@@ -637,7 +641,7 @@
       catch{if(reader===local)openAwaitingTail=id;return;}
       if(reader!==local)return;
       await reconcileReceipts(local);
-      if(reader!==local)return;
+      if (reader !== local) return;
       theRecordHasBeenRead();
       connectionTrouble=false;
     }catch(error){

@@ -12,8 +12,8 @@ extension View {
 /// when it has more to say, the card it opens into (items/ConversationItem.svelte).
 ///
 /// The label is narration ink and the preview system ink, both regular weight. While the
-/// thing runs or waits, the ring takes the icon's slot. The row keeps its background
-/// as the details expand on a separate card below it.
+/// thing runs or waits, the ring takes the icon's slot. The line and its details share
+/// one surface, which grows down from the line and shrinks back to it.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
     var focusBubble = false
@@ -30,6 +30,7 @@ struct ConversationItemRow<Details: View>: View {
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
+    @State private var bubbleWidth: CGFloat?
     @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,6 +39,9 @@ struct ConversationItemRow<Details: View>: View {
     private var isOpen: Bool { opens && open }
 
     var body: some View {
+        let compact = focusBubble && !isOpen
+        let radius = nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius
+        let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
             if let note, !note.isEmpty { Text(note).conversationNote() }
@@ -47,12 +51,19 @@ struct ConversationItemRow<Details: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: isOpen ? nil : 0, alignment: .top)
                     .clipped()
-                    .conversationDetailCard(nested: nested)
                     .opacity(isOpen ? 1 : 0)
                     .accessibilityHidden(!isOpen)
             }
         }
         .padding(.horizontal, nested ? 0 : 8)
+        .background(alignment: .leading) {
+            RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
+                             style: compact ? .circular : .continuous)
+                .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
+                // Shrink only the surface. The output keeps its line breaks until it disappears.
+                .frame(width: compact ? bubbleWidth : nil)
+                .padding(.horizontal, compact ? 8 : 0)
+        }
         .overlay(alignment: .topTrailing) {
             if !opens || isOpen, let copyText { copyButton(copyText) }
         }
@@ -75,11 +86,14 @@ struct ConversationItemRow<Details: View>: View {
             NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
-            Button { drawn = true; open.toggle() } label: { sentence }
-                .buttonStyle(ConversationItemPressStyle())
-                .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
-                .accessibilityHint(open ? "Closes the details" : "Opens the details")
+            Button {
+                drawn = true
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
+            } label: { sentence }
+            .buttonStyle(ConversationItemPressStyle())
+            .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityHint(open ? "Closes the details" : "Opens the details")
         } else {
             sentence.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
         }
@@ -90,7 +104,10 @@ struct ConversationItemRow<Details: View>: View {
     }
 
     @ViewBuilder private var sentence: some View {
-        if focusBubble { FocusItemBubble(line: line) } else { standardSentence }
+        if focusBubble {
+            FocusItemBubble(line: line, turning: turning)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
+        } else { standardSentence }
     }
 
     private var standardSentence: some View {
@@ -156,16 +173,6 @@ struct ConversationItemRow<Details: View>: View {
         @ScaledMetric(relativeTo: .caption) private var monoSize = PanelsTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
-        }
-    }
-}
-
-extension View {
-    func conversationDetailCard(nested: Bool = false) -> some View {
-        background {
-            RoundedRectangle(cornerRadius: nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius)
-                .fill(nested ? PanelsTheme.Item.control : PanelsTheme.Item.well)
-                .padding(.horizontal, nested ? 0 : -8)
         }
     }
 }

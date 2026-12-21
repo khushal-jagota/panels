@@ -416,6 +416,9 @@ async function cleanup_pass(
       report: { build_cache: string };
     }[] = [];
   const active = options.active_ticket_ids ?? new Set<string>();
+  // During a pause, leave any repository with work in it alone.
+  const cache_hold = (path: string, state: WorkspaceState) =>
+    reason_to_keep(path, states, active, options, state.is_backlogged ? 'cache' : 'discard');
   for (let root of [tickets_root, ...(options.extra_roots ?? [])]) {
     root = admit(root, options);
     const info = await entry_stat(root);
@@ -444,7 +447,10 @@ async function cleanup_pass(
         else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
           reason = 'only logs remain';
         else if (!state) reason = 'Ticket owner or end date is unknown; User review required';
-        else if (active.has(ticket_id!) || (!state.deleted && state.done_at === null))
+        else if (
+          active.has(ticket_id!) ||
+          (!state.deleted && state.done_at === null && !state.is_backlogged)
+        )
           reason = 'Ticket is active';
         // A folder without a workspace marker or a checkout holds only served files, such as the
         // home's copy of another machine's Ticket artifacts. It follows the same seven-day clock.
@@ -462,7 +468,7 @@ async function cleanup_pass(
             identity = read_workspace_identity(path, state.ticket_id);
             // A repository inside the cache can still own another Ticket's worktree.
             const cache_path = join(path, BUILD_CACHE_DIRECTORY);
-            const hold = await reason_to_keep(cache_path, states, active, options, 'discard');
+            const hold = await cache_hold(cache_path, state);
             if (hold) {
               cache_outcome = hold;
               result.skipped.push({ path: cache_path, reason: hold });
@@ -471,10 +477,14 @@ async function cleanup_pass(
               cache_outcome = 'pending';
             }
           }
-          await remove_own_throwaway_files(path, ticket_id!, states, active, options);
-          reason = expired
-            ? await reason_to_keep(path, states, active, options, 'discard')
-            : await done_checkout_problem(path, ticket_id!, states, active, options);
+          // A pause never authorizes Git clean or retirement of the checkout.
+          if (state.is_backlogged) reason = 'Ticket is backlogged';
+          else {
+            await remove_own_throwaway_files(path, ticket_id!, states, active, options);
+            reason = expired
+              ? await reason_to_keep(path, states, active, options, 'discard')
+              : await done_checkout_problem(path, ticket_id!, states, active, options);
+          }
         }
       } catch (error) {
         options.signal?.throwIfAborted();
@@ -553,7 +563,7 @@ async function cleanup_pass(
         if (!cache) return null;
         if (!same_directory(path, item.workspace)) return 'Ticket directory changed';
         if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';
-        return reason_to_keep(cache_path, states, active, options, 'discard');
+        return cache_hold(cache_path, state);
       };
       // Finish the slow preparation before the final check. No await between
       // the locked identity checks and the renames, even when both can go.

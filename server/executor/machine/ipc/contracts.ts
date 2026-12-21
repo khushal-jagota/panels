@@ -16,7 +16,7 @@ export interface GatewayRunner
   seal_admission(): void;
 }
 export interface GatewayOptions {
-  readonly simulators?: Pick<SimulatorClones, 'create'>;
+  readonly simulators?: Pick<SimulatorClones, 'create' | 'handoff'>;
   readonly runner: GatewayRunner;
   readonly outbox: GatewayOutbox;
   readonly presence: {

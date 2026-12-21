@@ -90,7 +90,9 @@
       !error
   );
   let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf" || (resolved.kind === "html" && !artifactLink)) && !error);
-  let inline = $derived(!showsMedia && !showsDocument);
+  // Keep the failure message or link inside the space the picture occupied.
+  let failedImage = $derived(chatMedia && mode === "embedded" && resolved.kind === "image" && Boolean(error));
+  let inline = $derived(!showsMedia && !showsDocument && !failedImage);
 
   let isCard = $derived(mode === "embedded" && showsDocument);
   /** An embedded picture or video: its box is drawn at once, and the media inside it once
@@ -162,6 +164,9 @@
 
 <div
   class={`file-preview file-preview--${mode}${inline ? " file-preview--inline" : ""}${resolved.target.kind !== "external-link" ? " file-preview--managed" : ""}`}
+  class:chat-image-frame={failedImage}
+  data-media-frame={failedImage ? frame.kind : undefined}
+  style={failedImage ? frame.style : undefined}
   data-file-preview
   data-file-preview-kind={resolved.kind}
   bind:this={host} use:visibility={resolved.href}

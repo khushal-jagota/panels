@@ -19,13 +19,18 @@ export function read_workspace_states_for_tickets(
 ): WorkspaceState[] {
   if (!ids.length) return [];
   return sql
-    .all<{ ticket_id: string; done_at: number | null; deleted: number }>(
+    .all<{ ticket_id: string; done_at: number | null; deleted: number; is_backlogged: number }>(
       `WITH requested AS (SELECT value AS id FROM json_each(?))
-     SELECT id AS ticket_id,done_at,0 AS deleted FROM tickets WHERE id IN requested
-     UNION ALL SELECT ticket_id,NULL,1 FROM ticket_workspace_deletions WHERE ticket_id IN requested`,
+     SELECT id AS ticket_id,done_at,0 AS deleted,is_backlogged FROM tickets WHERE id IN requested
+     UNION ALL SELECT ticket_id,NULL,1,0 FROM ticket_workspace_deletions WHERE ticket_id IN requested`,
       [JSON.stringify(ids)],
     )
-    .map((row) => ({ ...row, deleted: Boolean(row.deleted) }));
+    .map(({ ticket_id, done_at, deleted, is_backlogged }) => ({
+      ticket_id,
+      done_at,
+      deleted: Boolean(deleted),
+      ...(is_backlogged && done_at === null ? { is_backlogged: true } : {}),
+    }));
 }
 
 export function register_workspace(
@@ -70,7 +75,8 @@ export function can_clean_workspace(sql: ReadSql, expected: WorkspaceState): boo
     current !== undefined &&
     current.done_at === expected.done_at &&
     current.deleted === expected.deleted &&
-    (current.deleted || current.done_at !== null) &&
+    current.is_backlogged === expected.is_backlogged &&
+    (current.deleted || current.done_at !== null || current.is_backlogged === true) &&
     !busy_workspace_tickets(sql).has(expected.ticket_id)
   );
 }
