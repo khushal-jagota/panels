@@ -2,7 +2,13 @@ import CoreGraphics
 
 /// Where each row stands in the thread (ProjectedTranscript.svelte's rhythm): the gap above
 /// it, and which rows are a run's steps, drawn inside that run's card rather than on their own.
-struct ConversationThreadLayout {
+/// The model creates a new layout for each projection. Pass that same immutable
+/// collection to ForEach so a status refresh does not compare every row body.
+final class ConversationThreadLayout: RandomAccessCollection {
+    var startIndex: Int { shown.startIndex }
+    var endIndex: Int { shown.endIndex }
+    subscript(index: Int) -> ConversationRow { shown[index] }
+
     private(set) var replySources: Set<String> = []
     private(set) var shown: [ConversationRow] = []
     private(set) var steps: [String: [ConversationRow]] = [:]
@@ -36,7 +42,7 @@ struct ConversationThreadLayout {
             focus(rows, backgroundKey: backgroundKey)
             for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {
                 let sources = row.pieces.isEmpty ? [row.text] : row.pieces.compactMap(\.text)
-                for text in sources where row.pieces.count > 1 || text.contains("\n") || text.contains("](") {
+                for text in sources where !text.isEmpty {
                     replySources.insert(text)
                 }
             }
@@ -72,7 +78,7 @@ struct ConversationThreadLayout {
 
     /// A turn arrives at its opening sequence. Focus puts its time after its last
     /// message, without moving the messages themselves or changing read coverage.
-    private mutating func focus(_ rows: [ConversationRow], backgroundKey: String?) {
+    private func focus(_ rows: [ConversationRow], backgroundKey: String?) {
         var last: [String: Int] = [:]
         var failed = Set<String>()
         var replies: [String: String] = [:]
@@ -91,7 +97,7 @@ struct ConversationThreadLayout {
                 bubbleTurn[row.id] = item.key
             } else {
                 if let reply = replies[item.key] { bubbleTurn[reply] = item.key }
-                endings[max(index, last[item.key] ?? index)] = row
+                endings[Swift.max(index, last[item.key] ?? index)] = row
             }
         }
         for (index, row) in rows.enumerated() {

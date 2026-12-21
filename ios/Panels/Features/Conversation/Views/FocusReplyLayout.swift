@@ -122,12 +122,14 @@ private extension PanelsMarkdownMemo.Styled {
 /// Read the actual scroll bounds on the first layout, including a jump to Latest.
 private struct FocusSlice<Content: View>: View {
     var selected = false
+    var margin: CGFloat = 1
     @ViewBuilder let content: Content
 
     var body: some View {
         GeometryReader { proxy in
             let nearby = proxy.bounds(of: .scrollView(axis: .vertical)).map { viewport in
-                viewport.maxY + viewport.height >= 0 && viewport.minY - viewport.height <= proxy.size.height
+                let buffer = viewport.height * margin
+                return viewport.maxY + buffer >= 0 && viewport.minY - buffer <= proxy.size.height
             }
             if selected || nearby != false { content }
         }
@@ -139,7 +141,9 @@ struct FocusTextSlice: View {
     @State private var selected = false
 
     var body: some View {
-        FocusSlice(selected: selected) {
+        // Bring the native text in half a screen before the adjacent picture
+        // so text layout and preview work do not land in the same update.
+        FocusSlice(selected: selected, margin: 1.5) {
             PanelsSelectableText(prepared: layout) { selected = $0 }
                 .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
         }

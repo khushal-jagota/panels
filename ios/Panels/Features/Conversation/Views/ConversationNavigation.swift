@@ -279,7 +279,6 @@ private struct ConversationSurface: View {
         if let current = store.currentConversationID(owner) { return current != conversationID }
         return !currentConversationConfirmed
     }
-    @State private var changingQueue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
     /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
@@ -300,12 +299,13 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        conversation
+        let unreachable = store.serverUnreachable
+        return conversation
         .task(id: "\(store.baseURL)|\(conversationID ?? "new")") {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.serverUnreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -343,7 +343,7 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(store.serverUnreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
             var misses = 0
             while !Task.isCancelled {
@@ -360,7 +360,7 @@ private struct ConversationSurface: View {
                 }
                 defer { fallback.cancel() }
                 do {
-                    for try await frame in store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
+                    for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
                         let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
@@ -442,7 +442,9 @@ private struct ConversationSurface: View {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else {
-                bottom.fixedSize(horizontal: false, vertical: true)
+                ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
+                                     speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
@@ -513,8 +515,23 @@ private struct ConversationSurface: View {
             return "Idle"
         }
     }
+}
 
-    private var bottom: some View {
+/// A change to the request or queue updates the controls without rebuilding
+/// the conversation surface and its connection tasks during a scroll.
+private struct ConversationControls: View {
+    let model: ConversationModel
+    let owner: ConversationOwner
+    let isPage: Bool
+    let open: () -> Void
+    let speech: ConversationSpeech
+    let refreshError: String?
+    let retry: (() async -> Void)?
+    let passesKeyboard: Bool
+    @Environment(AppStore.self) private var store
+    @State private var changingQueue = false
+
+    var body: some View {
         VStack(spacing: 8) {
             if !model.heldPrompts.isEmpty {
                 VStack(spacing: 4) {
@@ -580,6 +597,29 @@ private struct ConversationSurface: View {
                 if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
+    }
+}
+
+/// Only the request button and retention policy depend on which rows are
+/// visible. Keep changes to this set out of the lazy stack's dependencies.
+private struct ConversationRequestInset: View {
+    @Binding var visibleRowIDs: Set<String>
+    let model: ConversationModel
+    let requests: [ConversationStatus.RequestIdentity]
+    let show: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let request = requests.first(where: { pending in
+                !visibleRowIDs.contains(pending.rowKey) && model.rows.contains { $0.item?.key == pending.rowKey }
+            }) {
+                Button(request.kind == "permission" ? "Show permission request" : "Show question") {
+                    show(request.rowKey)
+                }
+                .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            }
+        }
+        .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
     }
 }
 
@@ -672,7 +712,12 @@ struct ConversationThread: View {
         }
     }
 
+    private static let latestArrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
+
     private func thread(_ layout: ConversationThreadLayout) -> some View {
+        // Load the system glyph once, before the first drag crosses the Latest threshold.
+        let arrow = Self.latestArrow
+        let requests = self.requests
         let animate = model.lens == .focus && !reduceMotion && appeared && scrollPolicy.shouldFollowContent
         let ids = model.lens == .focus ? layout.shown.map(\.id) : []
         return ScrollViewReader { proxy in
@@ -710,13 +755,13 @@ struct ConversationThread: View {
                     let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
                         layout.shown.first { $0.item?.turnKey == turn.key }?.id
                     }
-                    ForEach(layout.shown) { row in
+                    ForEach(layout) { row in
                         if model.lens != .focus, let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
                         let turn = layout.bubbleTurn[row.id]
                         let handoff = !reduceMotion ? turn.map { FocusHandoff(turn: $0, clock: clockSize) } : nil
                         let enters = animate && !focusIDs.isEmpty && !focusIDs.contains(row.id)
                         let opens = turn != nil && turn == clockSize.turn && row.presentation == .message
-                        threadRow(row, layout: layout)
+                        threadRow(row, layout: layout, requests: requests)
                             .environment(\.focusHandoff, handoff)
                             .environment(\.conversationRowTap, ConversationRowTap {
                                 scrollPolicy.tap()
@@ -768,12 +813,9 @@ struct ConversationThread: View {
             .accessibilityIdentifier("conversation-thread")
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .safeAreaInset(edge: .bottom) {
-                if let request = requests.first(where: { pending in !visibleRowIDs.contains(pending.rowKey) && model.rows.contains(where: { $0.item?.key == pending.rowKey }) }) {
-                    Button(request.kind == "permission" ? "Show permission request" : "Show question") {
-                        readingRow.page = nil
-                        proxy.scrollTo(request.rowKey, anchor: .top)
-                    }
-                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+                ConversationRequestInset(visibleRowIDs: $visibleRowIDs, model: model, requests: requests) { key in
+                    readingRow.page = nil
+                    proxy.scrollTo(key, anchor: .top)
                 }
             }
             .onAppear {
@@ -804,7 +846,6 @@ struct ConversationThread: View {
                     model.resumeWindowIfReady(followingLatest: true)
                 }
             }
-            .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
             .onChange(of: model.conversationID) { _, _ in
                 visibleRowIDs = []
                 model.setThreadMoving(false)
@@ -899,7 +940,7 @@ struct ConversationThread: View {
                                     Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6)
                                 }
                                 Text("Latest")
-                                Image(systemName: "arrow.down")
+                                arrow
                             }
                             .font(ConversationTypography.body)
                             .foregroundStyle(PanelsTheme.text)
@@ -920,7 +961,8 @@ struct ConversationThread: View {
         }
     }
 
-    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
+    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout,
+                                        requests: [ConversationStatus.RequestIdentity]) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if row.own && model.lens != .focus { Spacer(minLength: 28) }
@@ -928,9 +970,13 @@ struct ConversationThread: View {
                 if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
                     askCard(request)
                 } else {
-                    ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
+                    // Status changes on a reconnect. Only rows that show activity
+                    // need to redraw when the connection changes.
+                    let showsActivity = row.presentation == .turn || row.presentation == .tool
+                        || row.presentation == .system || row.presentation == .workGroup
+                    ConversationTranscriptRow(row: row, model: model, activityUnknown: showsActivity && activityUnknown,
                                               answerNote: note(row), readOnly: readOnly, steps: layout.steps[row.id] ?? [],
-                                              chooseModel: readOnly ? nil : { choosingModel = true })
+                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil)
                         .layoutPriority(1)
                 }
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
