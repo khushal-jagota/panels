@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import type { Snippet } from "svelte";
 
   /* One flat Settings row: label and description on the left, the control on the right.
@@ -21,8 +23,8 @@
 {#snippet body()}
   {@render lead?.()}
   <div class="settings-row-label">
-    <div class="settings-row-title" class:settings-row-title--danger={danger}>{label}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
-    {#if typeof description === "string"}<div class="settings-row-description">{description}</div>
+    <div class="settings-row-title" class:settings-row-title--danger={danger}>{linkLabels(label)}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
+    {#if typeof description === "string"}<div class="settings-row-description">{#if href}{linkLabels(description)}{:else}<LinkedText text={description} standalone />{/if}</div>
     {:else if description}<div class="settings-row-description">{@render description()}</div>{/if}
   </div>
   {@render control?.()}

@@ -152,7 +152,10 @@ struct ConversationTranscriptRow: View {
                                 .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
-                        if let whole = presented.previewInFull { ConversationItemOutput(text: whole) }
+                        if let whole = presented.previewInFull {
+                            if presented.previewIsLiteral { ConversationItemOutput(text: whole) }
+                            else { InlineProse(whole).textSelection(.enabled) }
+                        }
                         if let text = wholeDetail ?? shown, !text.isEmpty { ConversationItemOutput(text: text) }
                         if row.body?.cappedDetailSequence != nil, wholeDetail == nil {
                             Button(loadingFullDetail ? "Reading full output…" : "See full output") { Task { await loadFullDetail() } }
@@ -243,7 +246,7 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRow(line: line, turning: !activityUnknown)
                     }
                     if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
-                        Text(words).conversationNote()
+                        InlineProse(words).conversationNote()
                     }
                 }
                 .accessibilityIdentifier("conversation-ask")
@@ -267,7 +270,7 @@ struct ConversationTranscriptRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if let words, !words.isEmpty {
                 ConversationItemRow(line: line, turning: !activityUnknown, copyText: copies ? { words } : nil)
-                Text(words).conversationNote()
+                InlineProse(words).conversationNote()
             } else {
                 ConversationItemRow(line: line, turning: !activityUnknown)
             }

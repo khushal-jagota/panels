@@ -1,3 +1,4 @@
+import { linkLabels } from '../../markdownLinks';
 import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RequestSession, type ManualWriteCommand, type RequestReceipt } from '../../pageKit/requestSessions';
 import { motion, useReducedMotion } from 'motion/react';
@@ -231,7 +232,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
   const targets = dates.map(targetAt);
   const minimum = Math.min(0, ...targets.map(value => value ?? 0), ...readings.filter((item): item is number => item !== undefined));
   const maximum = Math.max(0, ...targets.map(value => value ?? 0), ...readings.map(item => item ?? 0)), span = maximum - minimum || 1;
-  const selected = selectedDate ?? today, title = block.title ?? 'Reading';
+  const selected = selectedDate ?? today, title = linkLabels(block.title ?? 'Reading');
   const numberText = (number: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format(number);
   const suffix = readingSuffix(block);
   const inline = <InlineValue control={control} value={current} state={state} onSave={replacement} cumulative={cumulative} onCancel={async () => {

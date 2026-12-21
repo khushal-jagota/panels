@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /** Every page's top line: where the page lives on the left, the actions of what is on
    *  screen on the right. It never wraps, and the facts shorten to an ellipsis first. The
    *  page's name joins the place while its large title is out of view (stageTopLineName). */
@@ -35,11 +36,11 @@
     <div class="page-line-place" data-top-line-place>
       <div class="page-facts">
         {#if mark}<span class="page-facts-mark">{@render mark()}</span>{/if}
-        <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}{#if index === 0 && factOwner}<a class="page-facts-owner" href={workspaceAddress(factOwner)} data-avatar-gaze><FeltAvatar owner={factOwner} size={20} role="still" /><span class="page-facts-owner-name">{fact}</span></a>{:else}<span>{fact}</span>{/if}{/each}</span>
+        <span class="page-facts-text" data-page-facts>{#each facts as fact, index (index)}{#if index > 0}<span class="page-facts-separator" aria-hidden="true">·</span>{/if}{#if index === 0 && factOwner}<a class="page-facts-owner" href={workspaceAddress(factOwner)} data-avatar-gaze><FeltAvatar owner={factOwner} size={20} role="still" /><span class="page-facts-owner-name">{linkLabels(fact)}</span></a>{:else}<span>{linkLabels(fact)}</span>{/if}{/each}</span>
         {#if stateFact}<span class="page-facts-separator" aria-hidden="true">·</span><span class="page-facts-state" data-page-state>{stateFact}</span>{/if}
         {#if name}
           <span class="page-line-name" class:page-line-name--shown={stageTopLineNameShown()} aria-hidden={!stageTopLineNameShown()} data-page-line-name>
-            <span class="page-line-name-separator" aria-hidden="true">›</span><span class="page-line-name-text">{#if nameOwner}<FeltAvatar owner={nameOwner} size={20} role="still" class="page-line-name-avatar" />{/if}<span class="page-line-name-words">{name}</span></span>
+            <span class="page-line-name-separator" aria-hidden="true">›</span><span class="page-line-name-text">{#if nameOwner}<FeltAvatar owner={nameOwner} size={20} role="still" class="page-line-name-avatar" />{/if}<span class="page-line-name-words">{linkLabels(name)}</span></span>
           </span>
         {/if}
       </div>

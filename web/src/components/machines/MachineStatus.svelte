@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import { queryClient } from "../../lib/queryClient";
   import { queries } from "../../lib/queryCatalogue";
@@ -36,7 +37,7 @@
     {/if}
     {#each cleanup as item, index}
       <span class="machine-status-title" data-worker-cleanup-notice>Worker cleanup not proven</span>
-      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{cleanupTickets[index]?.data?.title ?? "Affected Ticket"}</a>: {item.reason}</span>
+      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(cleanupTickets[index]?.data?.title ?? "Affected Ticket")}</a>: {item.reason}</span>
     {/each}
     {#if legacyCleanup}<span class="machine-contact" data-worker-cleanup-notice>{legacyCleanup}</span>{/if}
     <span class="machine-contact">{measuredContact(health)}</span>

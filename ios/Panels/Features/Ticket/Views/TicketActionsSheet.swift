@@ -106,7 +106,7 @@ struct TicketActionsSheet: View {
 private extension TicketDeletion {
     var title: String {
         switch self {
-        case .confirm(let preview, _): "Delete “\(preview.title)”?"
+        case .confirm(let preview, _): "Delete “\(InlineMarkdown.label(preview.title))”?"
         case .refused: "Ticket not deleted"
         case .unknown: "Deletion status unknown"
         case .deleted: "Ticket deleted"
@@ -120,7 +120,7 @@ private extension TicketDeletion {
             if preview.stopRequired { text += "Regular Staff will stop the Worker first. " }
             text += "This permanently deletes the Ticket, its artifacts and any work you did not push. You cannot undo this."
             if !preview.blocks.isEmpty {
-                let titles = preview.blocks.map { "“\($0.title)”" }.formatted()
+                let titles = preview.blocks.map { "“\(InlineMarkdown.label($0.title))”" }.formatted()
                 text += "\n\nThis removes a block on \(titles). Work can start if all other checks pass."
             }
             return text

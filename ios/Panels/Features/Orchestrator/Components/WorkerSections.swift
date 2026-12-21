@@ -76,19 +76,20 @@ struct WorkerRows<T: GroupedWorker>: View {
                 let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth)
                 let group = WorkerGroup.classify(ticket).title
                 let repeatsMark = group == mark?.spokenLabel
-                let title = repeatsMark ? ticket.title : "\(ticket.title), \(group)"
+                let title = InlineMarkdown.label(ticket.title)
+                let spoken = repeatsMark ? title : "\(title), \(group)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
                         TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId)
-                        Text(ticket.title).font(PanelsTheme.TypeScale.body)
+                        Text(title).font(PanelsTheme.TypeScale.body)
                             .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                         TicketActivityMark(mark: mark, colour: markColour)
                     }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).systemCopyText(ticket.title).accessibilityIdentifier("worker-\(ticket.id)")
+                }.buttonStyle(.plain).systemCopyText(title).accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(TicketMachine.accessibilityLabel(title, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth))
+                    .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth))
                     .accessibilityValue(mark?.spokenLabel ?? "")
             }
         }

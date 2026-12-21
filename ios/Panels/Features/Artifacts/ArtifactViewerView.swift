@@ -106,7 +106,7 @@ struct ArtifactViewerView: View {
                 }
             }
             ToolbarItem(placement: .principal) {
-                PanelsSelectableText(pageName, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+                PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

@@ -120,7 +120,7 @@ struct ReviewView: View {
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
             if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
-                Text(row.managerTitle ?? "The Boss").font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(row.managerTitle ?? "The Boss")).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
             }
             Spacer(minLength: 0)
             if let other = passAction {
@@ -341,7 +341,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+                    PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
                         color: UIColor(PanelsTheme.Web.strong), tracking: -0.37)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
@@ -349,11 +349,11 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     if inline, let recap, !recap.isEmpty {
                         TicketRecapText(text: recap).padding(.top, 8)
                     } else if let recap, !recap.isEmpty {
-                        PanelsSelectableText((try? AttributedString(markdown: recap, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(recap),
+                        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                             font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
-                            .accessibilityLabel("Recap").accessibilityValue(recap)
+                            .accessibilityLabel("Recap").accessibilityValue(InlineMarkdown.label(recap))
                             .modifier(DecisionForegroundFade())
                     }
                     if inline {

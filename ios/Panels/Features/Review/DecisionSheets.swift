@@ -48,7 +48,7 @@ struct ReviewSettings: View {
             if intent != .reviewer || ticket.reviewChoices != nil {
                 Section("Review stage") {
                     ForEach(choices) { choice in
-                        CheckRow(label: choice.id == "done" ? "No further review" : choice.label,
+                        CheckRow(label: choice.id == "done" ? "No further review" : InlineMarkdown.label(choice.label),
                                  selected: choice.id == selected) {
                             stage = choice.id
                             Haptics.play(.selection)
@@ -85,7 +85,7 @@ struct ReviewSettings: View {
     }
 
     private func label(_ principal: Principal) -> String {
-        if intent == nil, principal.kind == "manager", let title = ticket.managerTitle { return "Manager · \(title)" }
+        if intent == nil, principal.kind == "manager", let title = ticket.managerTitle { return "Manager · \(InlineMarkdown.label(title))" }
         return ticket.reviewerRole(principal)
     }
 

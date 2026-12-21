@@ -1,14 +1,16 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import type { PageDocument } from "../../lib/pageKit";
   import PageBlocks from "./PageBlocks.svelte";
 
   let { document, showHeader = true, supplementary = false }: { document: PageDocument; showHeader?: boolean; supplementary?: boolean } = $props();
 </script>
 
-<article class="page-kit" data-page-title={document.title}>
+<article class="page-kit" data-page-title={linkLabels(document.title)}>
   {#if showHeader}<header class="page-header">
-    <h1>{document.title}</h1>
-    <p class="summary">{document.summary}</p>
+    <h1>{linkLabels(document.title)}</h1>
+    <p class="summary"><LinkedText text={document.summary} /></p>
   </header>{/if}
   <div class="page-body" class:with-header={showHeader}>
     <PageBlocks blocks={document.blocks} {supplementary} />

@@ -1,3 +1,4 @@
+import { linkLabels } from "../markdownLinks";
 import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -38,7 +39,7 @@ const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Mana
 /** Who the opened conversation is with, for its top bar: the owner's own name for it when the
  * page gave one, else the role the pane already knows. Never blank, never invented. */
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
-  return title?.trim() || ROLE_TITLES[role];
+  return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }
 
 /** What went wrong last, if the last thing that happened went wrong: the newest turn ended

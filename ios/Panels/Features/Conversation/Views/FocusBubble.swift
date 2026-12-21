@@ -100,8 +100,8 @@ struct FocusItemBubble: View {
         FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
             HStack(spacing: 8) {
                 ConversationItemIcon(mark: line.mark, size: 16)
-                Text(line.label).layoutPriority(1)
-                if let name = line.preview {
+                Text(line.displayLabel).layoutPriority(1)
+                if let name = line.displayPreview {
                     Text(name).font(.caption).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
                 }
             }

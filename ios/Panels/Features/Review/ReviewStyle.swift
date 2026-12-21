@@ -98,7 +98,7 @@ struct ReviewInlineNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold)
-            Text(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true)
+            InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(tone == .refused ? PanelsTheme.Web.errorText : PanelsTheme.accentText)
         .padding(.horizontal, 13).padding(.vertical, 11)
@@ -122,10 +122,11 @@ struct ReviewerKey: View {
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let draft = ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":guidance" }
+        let reviewer = InlineMarkdown.label(name ?? ticket.reviewerRole)
         Button(action: show) {
             HStack(spacing: 4) {
                 Text("Reviewer").opacity(0.75)
-                Text(name ?? ticket.reviewerRole).fontWeight(.medium)
+                Text(reviewer).fontWeight(.medium)
                 if !inStage { Image(systemName: "chevron.down").font(.caption2) }
             }
             .panelsScaledFont(size: PanelsTheme.Web.smallSize)
@@ -133,7 +134,8 @@ struct ReviewerKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: inStage, open: open))
-        .accessibilityLabel("Reviewer \(name ?? ticket.reviewerRole)")
+        .systemCopyText("Reviewer \(reviewer)")
+        .accessibilityLabel("Reviewer \(reviewer)")
         .accessibilityIdentifier("decision.reviewer")
         // The sheet can approve a later stage even with the note folded away.
         .disabled(voicePending)
@@ -146,12 +148,10 @@ struct ReviewerKey: View {
 
 struct ProposalText: View {
     let proposal: TicketProposal
-    let dock: ArtifactDock
     let lead: Bool
     @Environment(AppStore.self) private var store
     var body: some View {
         PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead)
-            .reviewArtifactLinks(dock: dock)
     }
 }
 

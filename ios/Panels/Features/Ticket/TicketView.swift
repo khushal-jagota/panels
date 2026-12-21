@@ -99,7 +99,7 @@ struct TicketView: View {
                     refresh: { await load(); await store.refresh() })
             }
         }
-        .modifier(ProseLinkNavigation(conversationOwner: .ticket(ticketID)))
+        .modifier(ProseLinkNavigation(dock: .conversation(.ticket(ticketID))))
     }
 
     private var ticketMenu: some View {
@@ -118,9 +118,9 @@ struct TicketView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
-                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.title).multilineTextAlignment(.leading) }
+                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(InlineMarkdown.label(blocker.title)).multilineTextAlignment(.leading) }
                             .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                            .systemCopyText(blocker.title)
+                            .systemCopyText(InlineMarkdown.label(blocker.title))
                     }
                 }
             }
@@ -137,19 +137,19 @@ struct TicketView: View {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                    Text(managerTitle ?? "The Boss").lineLimit(1)
+                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
             .panelsScaledFont(size: PanelsTheme.Web.smallSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
-            .accessibilityLabel("Open \(managerTitle ?? "The Boss")")
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
-                Text("· " + label).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
             }
         }
-        PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+        PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("ticket-title")

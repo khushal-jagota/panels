@@ -44,7 +44,7 @@ struct ReviewProposalCard: View {
                             VStack(alignment: .leading, spacing: 0) { stage; reviewer(ticket) }
                         }
                         .foregroundStyle(PanelsTheme.Web.secondary)
-                        ProposalText(proposal: proposal, dock: .reviewProposal(itemID: item.id), lead: true)
+                        ProposalText(proposal: proposal, lead: true)
                         if proposal.field == "brief" {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
                         }
@@ -65,6 +65,7 @@ struct ReviewProposalCard: View {
             ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
                                sheet: $sheet, busyAction: $busyAction, onHold: onHold, onResolve: onResolve)
         }
+        .modifier(ProseLinkNavigation(dock: .reviewProposal(itemID: item.id)))
         // The Ticket's record stays in the view while this card is on screen, so a move
         // to another reviewer can say who reviews it now.
         .navigationDemand("review.card:\(item.id)", selected: ViewOwner(kind: "ticket", id: item.ticketId))
@@ -83,7 +84,7 @@ struct ReviewProposalCard: View {
     }
 
     private var stage: some View {
-        Text(decision.fieldLabel(item.field)).panelsScaledFont(size: PanelsTheme.Web.smallSize)
+        Text(InlineMarkdown.label(decision.fieldLabel(item.field))).panelsScaledFont(size: PanelsTheme.Web.smallSize)
     }
     private func reviewer(_ ticket: TicketDetail) -> some View {
         ReviewerKey(ticket: ticket, open: sheet != nil, name: notice?.reviewer) { sheet = .reviewer }

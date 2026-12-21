@@ -285,6 +285,9 @@ it('gives the sidebar tag and tint from a holder headline, and none for a neutra
 it('keeps the whole card for a chart with no readings or only zeros, and names the parts of a stacked chart',()=>{
  const authored=(values:(number|null)[][]):ChartBlock=>({type:'chart',id:'parts',kind:'bar',placement:'primary',stacked:true,series:values.map((points,index)=>({name:`Project ${index}`,points:points.map((reading,at)=>({label:`P${at}`,value:reading}))}))});
  const draw=(block:ChartBlock,props:{loading?:boolean}={})=>renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:`quiet-${block.kind}`,...props}));
+ const linked=draw({...chart,title:'[Distance](/files/title)',caption:'[Route](/files/route.html)'});
+ expect(linked).toContain('<h2>Distance</h2>');
+ expect(linked).toContain('href="/files/route.html"');
  // Each card keeps its headline row and its plot. No readings says so inside the plot; zeros are a reading.
  const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<svg/,true]];
  for(const [block,plot,empty] of cases){

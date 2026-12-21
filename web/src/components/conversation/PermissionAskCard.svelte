@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
   /** What the agent has stopped for, in the ask shell (AskShell) every ask wears, inside the
    * composer's own frame while it waits.
    *
@@ -110,7 +111,7 @@
     <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
   {/if}
   {#if shape !== "question" && ask.reason}
-    <p class="c2-ask-note" data-conversation-ask-reason>{ask.reason}</p>
+    <p class="c2-ask-note" data-conversation-ask-reason><LinkedText text={ask.reason} /></p>
   {/if}
   <div class="cv-ask-rows c2-ask-choices" class:after-detail={shape !== "question" && detail} role="group" aria-label="Answers">
     {#each tiles as row, index (row.optionId)}

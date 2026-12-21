@@ -30,10 +30,10 @@ struct TicketStepRow: View {
                 } label: {
                     HStack(spacing: 10) {
                         mark
-                        Text(field.label).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
+                        Text(InlineMarkdown.label(field.label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
                         Spacer(minLength: 0)
                         if let status {
-                            Text(status).panelsScaledFont(size: PanelsTheme.Web.smallSize)
+                            Text(InlineMarkdown.label(status)).panelsScaledFont(size: PanelsTheme.Web.smallSize)
                                 .foregroundStyle(PanelsTheme.Web.tertiary).multilineTextAlignment(.trailing)
                         }
                     }
@@ -55,16 +55,19 @@ struct TicketStepRow: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
                     if let proposal {
-                        ProposalText(proposal: proposal, dock: .ticketProposal(ticketID: ticket.id, source: proposal), lead: false)
+                        ProposalText(proposal: proposal, lead: false)
+                            .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
                     } else if current {
                         if ticket.stage != "needs_brief" {
+                            let stage = InlineMarkdown.label(presentation.ceilingLabel)
                             Button(action: openReview) {
-                                Text(ticket.ceiling == "done" ? "**No further review**" : "Review at **\(presentation.ceilingLabel)** · Reviewer **\(ticket.reviewerRole)**")
+                                Text(ticket.ceiling == "done" ? "**No further review**" : "Review at **\(stage)** · Reviewer **\(ticket.reviewerRole)**")
                                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
+                                .systemCopyText(ticket.ceiling == "done" ? "No further review" : "Review at \(stage) · Reviewer \(ticket.reviewerRole)")
                                 .foregroundStyle(PanelsTheme.Web.secondary).padding(.leading, 20)
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -154,13 +157,13 @@ private struct StageResult: View {
                 PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL)
                 if editable {
                     Button("Edit") { original = value; draft = value; editing = true }
-                        .frame(minHeight: 44).accessibilityLabel("Edit \(field.label)")
+                        .frame(minHeight: 44).accessibilityLabel("Edit \(InlineMarkdown.label(field.label))")
                 }
             } else { ProgressView() }
         }
         .resourceDemand(resource)
         .sheet(isPresented: $editing) {
-            SheetForm(title: field.label, confirmTitle: "Save", canConfirm: draft != original, action: action, confirm: {
+            SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original, action: action, confirm: {
                 action.start({
                     try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original)
                     store.resources.invalidate([resource.key])
@@ -168,7 +171,7 @@ private struct StageResult: View {
                     await refresh()
                 }, onSuccess: { editing = false })
             }) {
-                TextEditor(text: $draft).frame(minHeight: 210).accessibilityLabel(field.label)
+                TextEditor(text: $draft).frame(minHeight: 210).accessibilityLabel(InlineMarkdown.label(field.label))
             }
         }
     }

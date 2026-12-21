@@ -520,7 +520,7 @@ private struct ConversationSurface: View {
                 VStack(spacing: 4) {
                     ForEach(model.heldPrompts, id: \.heldPromptId) { held in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(held.text).textSelection(.enabled).lineLimit(2)
+                            Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
                             HStack {
                                 Text(held.note).textSelection(.enabled).foregroundStyle(PanelsTheme.faint)
                                 Spacer(minLength: 8)
@@ -877,7 +877,7 @@ struct ConversationThread: View {
                 .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scrollPolicy.showLatest)
             }
         }
-        .reviewArtifactLinks(dock: .conversation(owner))
+        .modifier(ProseLinkNavigation(dock: .conversation(owner)))
         .task(id: model.conversationID) {
             loadingLineDue = false
             do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
@@ -1218,11 +1218,11 @@ extension ConversationThread {
             Group {
                 if line.failed {
                     Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
-                } else { Text(line.words) }
+                } else { Text(InlineMarkdown.label(line.words)) }
             }
             .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(line.words)
+            .accessibilityLabel(InlineMarkdown.label(line.words))
             if line.failed, !readOnly {
                 if step, case .ticket(let id) = owner {
                     WorkerRestartButton(ticketID: id, label: "Try again")

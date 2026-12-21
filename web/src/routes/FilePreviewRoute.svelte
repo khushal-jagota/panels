@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
@@ -80,7 +81,7 @@
 <section class="file-preview-route" data-file-preview-route>
   {#if target}
     <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
-      <p>{owner?.title ?? "Artifact"}</p>
+      <p>{linkLabels(owner?.title ?? "Artifact")}</p>
       {#snippet conversation()}
         {#if owner && !ownerError}
           {#key identity}
@@ -89,8 +90,8 @@
               : messageDraftKey(owner)}
             <LiveConversation bind:conversationState conversationId={owner.conversationId}
               {persistenceKey} uploadOwner={{kind: owner.kind, id: owner.id}}
-              label={owner.title} title={owner.title} locale={"locale" in owner ? owner.locale : undefined}
-              composerPlaceholder={`Message ${owner.title}...`} {backends} startValues={startValues ?? null}
+              label={linkLabels(owner.title)} title={linkLabels(owner.title)} locale={"locale" in owner ? owner.locale : undefined}
+              composerPlaceholder={`Message ${linkLabels(owner.title)}...`} {backends} startValues={startValues ?? null}
               senderLabel="owner" {sendMessage} />
           {/key}
         {:else if ownerError || ownerLoaded}

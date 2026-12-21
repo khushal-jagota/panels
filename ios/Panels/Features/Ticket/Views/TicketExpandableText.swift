@@ -17,12 +17,13 @@ private struct TicketReadOnlyText: View {
     let font: UIFont
     let color: UIColor
     let lineSpacing: CGFloat
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
     @State private var collapsedHeight: CGFloat = 0
     private var rendered: AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        InlineMarkdown.render(text, baseURL: store.baseURL)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

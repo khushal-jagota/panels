@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /** The ⌘K command menu: a search field over every command, grouped. "This page" holds the
    *  current page's actions, "Go to" the places, "App" the window's own. Typing also lists
    *  Managers and Tickets from the sidebar's data, which is already loaded. Every row shows its
@@ -150,8 +151,8 @@
           <button type="button" class="command-row" class:current={offset + index === at} id={`command-row-${offset + index}`} role="option" tabindex="-1"
             aria-selected={offset + index === at} data-command-current={offset + index === at || undefined} data-command-row={row.label}
             onmousemove={() => { if (cursor !== offset + index) cursor = offset + index; }} onmousedown={(event) => event.preventDefault()} onclick={() => run(row)}>
-            <span class="command-label">{row.label}</span>
-            {#if row.detail}<small>{row.detail}</small>{/if}
+            <span class="command-label">{linkLabels(row.label)}</span>
+            {#if row.detail}<small>{linkLabels(row.detail)}</small>{/if}
             {#if row.key}<KeyCaps id={row.key} />{/if}
           </button>
         {/each}

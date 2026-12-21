@@ -28,7 +28,7 @@ struct ReviewMessageCard: View {
                         Text("Message").textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         ForEach(decision.events) { event in
                             if event.id != decision.events.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
-                            ReviewMessageContent(pieces: event.payload.pieces, conversationID: item.conversationId ?? "", dock: .reviewMessage(itemID: item.id))
+                            ReviewMessageContent(pieces: event.payload.pieces, conversationID: item.conversationId ?? "")
                                 .accessibilityIdentifier("review.message.\(event.sequence)")
                         }
                         if decision.events.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
@@ -49,6 +49,7 @@ struct ReviewMessageCard: View {
         } dock: {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: { onSkip(nil) }, onResolve: onResolve)
         }
+        .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
         .onChange(of: isActive && decision.loaded ? decision.through : nil, initial: true) { _, through in
             if let through { decision.present(through: through) }
         }
@@ -180,7 +181,6 @@ struct ReviewMessageDock: View {
 private struct ReviewMessageContent: View {
     let pieces: [ReviewMessageEvent.Piece]
     let conversationID: String
-    let dock: ArtifactDock
     @Environment(AppStore.self) private var store
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
@@ -196,6 +196,5 @@ private struct ReviewMessageContent: View {
                 }
             }
         }
-        .reviewArtifactLinks(dock: dock)
     }
 }
