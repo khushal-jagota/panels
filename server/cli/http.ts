@@ -515,6 +515,8 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'simulator.handoff' && response.unconfirmed != null)
+    fail_validation(inv, 'The Mac did not confirm the handoff. Do not pass on this device yet.');
   if (payload.operation === 'simulator.clone' && response.unconfirmed != null)
     fail_validation(
       inv,

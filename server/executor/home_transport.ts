@@ -293,7 +293,8 @@ export class HomeExecutor {
             states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter((state) =>
               state.deleted || state.done_at !== null
                 ? !busy.has(state.ticket_id)
-                : this.owns_ticket(sql, state.ticket_id),
+                : this.owns_ticket(sql, state.ticket_id) &&
+                  (!state.is_backlogged || !busy.has(state.ticket_id)),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
           };

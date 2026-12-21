@@ -14,6 +14,8 @@ export interface WorkspaceSafetyInspection {
 export interface WorkspaceState {
   readonly ticket_id: string;
   readonly done_at: number | null;
+  /** Only the private cache is eligible while a Ticket is backlogged. */
+  readonly is_backlogged?: boolean;
   readonly deleted: boolean;
 }
 export interface WorkspaceIdentity {

@@ -723,13 +723,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
   const as_json = v.as_json;
   let data: Body;
   switch (path) {
+    case 'simulator handoff':
     case 'simulator clone':
       if (!executor_client_settings(inv.environment).root)
         fail_validation(inv, 'Run this command as a Mac Ticket Worker.');
-      data = await executor_request(inv, 'write', {
-        operation: 'simulator.clone',
-        arguments: { source: v.source },
-      });
+      data = await executor_request(
+        inv,
+        'write',
+        path === 'simulator handoff'
+          ? { operation: 'simulator.handoff', arguments: { udid: v.udid } }
+          : { operation: 'simulator.clone', arguments: { source: v.source } },
+      );
       return emit(data, as_json, data.udid);
     case 'message status':
       data = await send(inv, 'GET', `/api/messages/${quote(v.message_id)}/status`);
