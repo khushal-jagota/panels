@@ -1,4 +1,6 @@
 {
+  "versions": ["1.2.3", "1.0.125", null, null, null],
+  "ordering": [true, false, true],
   "probes": [
     {
       "name": "codex-native-saved-login",

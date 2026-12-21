@@ -113,7 +113,13 @@ export async function run(cases: readonly Case[]) {
   }
   return {
     cards,
-    versions: ['codex-cli v1.2.3 (synthetic)', '1.2.3.4'].map(parse_version),
+    versions: [
+      'codex-cli v1.2.3 (synthetic)',
+      'GitHub Copilot CLI 1.0.125.',
+      '1.2.3.4',
+      '1.2.3.4.',
+      '192.168.0.1',
+    ].map(parse_version),
     ordering: [
       ['1.2.10', '1.2.9'],
       ['1.2', '1.2.0'],
