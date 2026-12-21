@@ -1055,6 +1055,12 @@ title and recap, before authored content. Pages omit empty authored documents,
 including their section spacing. Tickets stay in one fixed place and old authored
 Tickets blocks do not render.
 
+Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
+A file link opens the in-app viewer. Back returns to the source, and the viewer retains
+the source conversation or Review controls. Global Settings uses the Chief conversation.
+Titles, controls and compact previews show only the link label. The app keeps the original
+text for edits, answers and Share delivery. Commands and code stay literal.
+
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
 Tables keep their headers and rows in one horizontal scroll with aligned columns.

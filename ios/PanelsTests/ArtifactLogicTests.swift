@@ -4,12 +4,29 @@ import XCTest
 final class ArtifactLogicTests: XCTestCase {
     private let base = URL(string: "https://panels.example")!
 
+    func testInlineFileLinkResolvesAgainstHomeBeforeDeliveryToTheViewer() throws {
+        let path = "/files/managers/m_demo/artifacts/setup.html"
+        let value = InlineMarkdown.render("See [Setup and devices](\(path)).", baseURL: base)
+        XCTAssertEqual(String(value.characters), "See Setup and devices.")
+        let url = try XCTUnwrap(value.runs.compactMap(\.link).first)
+        XCTAssertEqual(url.absoluteString, base.absoluteString + path)
+        let dock = ArtifactDock.reviewProposal(itemID: "proposal")
+        XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: dock),
+                       .artifact(owner: .init(kind: .manager, id: "m_demo"), path: "artifacts/setup.html",
+                                 title: "setup.html", dock: dock))
+    }
+
+    func testBriefPreviewKeepsOnlyTheLabelOfALinkWithParentheses() {
+        let preview = ConversationItemPresentation.oneLine("Read [the **plan**](/files/a_(1).md)\nnext.")
+        XCTAssertEqual(preview, "Read the plan next.")
+    }
+
     func testProseRoutesLegacyAndCanonicalManagerLinksWithEitherID() throws {
         for id in ["si_saved", "m_replacement"] {
             for address in ["#/workspace/item/\(id)", "/#/workspace/manager/\(id)",
                             "\(base)/#/workspace/item/\(id)", "\(base)/#/workspace/manager/\(id)"] {
                 let url = try XCTUnwrap(URL(string: address))
-                XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, conversationOwner: .ticket("t_source")), .orchestrator(id), address)
+                XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: .conversation(.ticket("t_source"))), .orchestrator(id), address)
             }
         }
     }
@@ -24,14 +41,14 @@ final class ArtifactLogicTests: XCTestCase {
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
-            XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, conversationOwner: .chief), expected, address)
+            XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: .conversation(.chief)), expected, address)
         }
     }
 
     func testProseKeepsArtifactOwnerAndDockAndHandsOtherLinksToTheSystem() throws {
         let owner = ConversationOwner.manager("m_source")
         let artifact = try XCTUnwrap(URL(string: "/files/tickets/t_other/artifacts/proof.html"))
-        XCTAssertEqual(AppRoute.proseLink(artifact, baseURL: base, conversationOwner: owner),
+        XCTAssertEqual(AppRoute.proseLink(artifact, baseURL: base, dock: .conversation(owner)),
                        .artifact(owner: .init(kind: .ticket, id: "t_other"), path: "artifacts/proof.html",
                                  title: "proof.html", dock: .conversation(owner)))
 
@@ -39,7 +56,7 @@ final class ArtifactLogicTests: XCTestCase {
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
                         "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
             let external = try XCTUnwrap(URL(string: address))
-            XCTAssertNil(AppRoute.proseLink(external, baseURL: base, conversationOwner: owner), address)
+            XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
         }
     }
 

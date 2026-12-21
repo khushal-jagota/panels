@@ -93,6 +93,7 @@ struct SidebarView: View {
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
                       destination: AppDestination) -> some View {
+        let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
         return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
@@ -231,20 +232,21 @@ struct SidebarView: View {
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
-        HStack(spacing: 8) {
-            SidebarChoice(copy: manager.title) { select(.manager(manager.id)) } label: {
+        let title = InlineMarkdown.label(manager.title)
+        return HStack(spacing: 8) {
+            SidebarChoice(copy: title) { select(.manager(manager.id)) } label: {
                 HStack {
                     FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
-                    Text(manager.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ConversationSignalMark(signal: manager.conversationSignal)
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
-                .conversationAccessibility(label: manager.title, signal: manager.conversationSignal)
+                .conversationAccessibility(label: title, signal: manager.conversationSignal)
             // A phone has no hover, so Reopen stays in sight on every row.
             Button("Reopen") { reopen(manager.id) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(manager.title)")
+                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(title)")
         }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)

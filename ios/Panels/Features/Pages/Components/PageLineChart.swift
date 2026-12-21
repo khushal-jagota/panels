@@ -346,7 +346,7 @@ struct PageLineChart: View {
                 .overlay { inspection }
                 Canvas { context, size in
                     for fade in motion.ticks.values {
-                        let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                        let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                         var layer = context; layer.opacity = fade.opacity.value(at: time)
                         layer.draw(text, at: CGPoint(x: 10, y: rowY(fade.value) + 8), anchor: .leading)
                     }
@@ -367,7 +367,7 @@ struct PageLineChart: View {
             .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
-                    let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                    let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                     var layer = context; layer.opacity = fade.opacity.value(at: time)
                     layer.draw(text, at: CGPoint(x: fade.value * w, y: 8), anchor: UnitPoint(x: fade.value, y: 0))
                 }
@@ -421,7 +421,7 @@ struct PageLineChart: View {
 
     private func tooltip(_ datum: PageChartDatum?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(datum?.label ?? "").font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum?.label ?? "")).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(visible, id: \.key) { line in
                 HStack(spacing: 8) {
                     Group {
@@ -432,7 +432,7 @@ struct PageLineChart: View {
                             }
                         } else { RoundedRectangle(cornerRadius: 2).fill(pointColor(line, datum)) }
                     }.frame(width: 10, height: 2.5)
-                    Text(line.label).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
+                    Text(InlineMarkdown.label(line.label)).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     Text(datum.flatMap { d in data.firstIndex(of: d).map { line.values[$0] } }.map(formatValue) ?? "No reading").fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
                 }.font(.system(size: 13))

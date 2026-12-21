@@ -2,6 +2,18 @@ import Charts
 import SwiftUI
 import UIKit
 
+/// Short prose inherits its surrounding font, spacing and line limits.
+struct InlineProse: View {
+    @Environment(AppStore.self) private var store
+    let source: String
+
+    init(_ source: String) { self.source = source }
+
+    var body: some View {
+        Text(InlineMarkdown.render(source, baseURL: store.baseURL))
+    }
+}
+
 struct ArtifactMarkdownView: View {
     let source: String
     let baseURL: URL
@@ -334,7 +346,7 @@ private struct ArtifactChartView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Text(chart.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+            Text(InlineMarkdown.label(chart.title)).textSelection(.enabled).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
                 .accessibilityAddTraits(.isHeader)
             plot.frame(height: PanelsTheme.PageKit.plotHeight)
             if chart.series.count > 1 { legend }
@@ -361,7 +373,7 @@ private struct ArtifactChartView: View {
                         LineMark(x: .value("Label", point.label), y: .value("Value", point.value), series: .value("Line", point.line))
                             .foregroundStyle(color(index)).interpolationMethod(.monotone)
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            .accessibilityLabel("\(series.name), \(point.label)").accessibilityValue(chart.reading(point.value))
+                            .accessibilityLabel(InlineMarkdown.label("\(series.name), \(point.label)")).accessibilityValue(chart.reading(point.value))
                         // A reading with no neighbour has no line to sit on.
                         if point.alone {
                             PointMark(x: .value("Label", point.label), y: .value("Value", point.value))
@@ -376,12 +388,12 @@ private struct ArtifactChartView: View {
                             if chart.stacked {
                                 BarMark(x: .value("Label", datum.id), y: .value("Value", value))
                                     .foregroundStyle(Color.clear)
-                                    .accessibilityLabel("\(series.name), \(datum.label)").accessibilityValue(chart.reading(value))
+                                    .accessibilityLabel(InlineMarkdown.label("\(series.name), \(datum.label)")).accessibilityValue(chart.reading(value))
                             } else {
                                 BarMark(x: .value("Label", datum.id), y: .value("Value", value))
                                     .foregroundStyle(Color.clear)
                                     .position(by: .value("Series", series.key))
-                                    .accessibilityLabel("\(series.name), \(datum.label)").accessibilityValue(chart.reading(value))
+                                    .accessibilityLabel(InlineMarkdown.label("\(series.name), \(datum.label)")).accessibilityValue(chart.reading(value))
                             }
                         }
                     }
@@ -392,7 +404,7 @@ private struct ArtifactChartView: View {
         .chartYScale(domain: .automatic(includesZero: true))
         .chartXAxis {
             AxisMarks(values: axisLabels) { value in
-                AxisValueLabel { Text(value.as(String.self) ?? "").textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.Web.tertiary) }
+                AxisValueLabel { Text(InlineMarkdown.label(value.as(String.self) ?? "")).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.Web.tertiary) }
             }
         }
         .chartYAxis {
@@ -488,7 +500,7 @@ private struct ArtifactChartView: View {
 
     private var legendItems: some View {
         ForEach(Array(chart.series.enumerated()), id: \.element.key) { index, series in
-            Text(series.name).textSelection(.enabled).foregroundStyle(color(index))
+            Text(InlineMarkdown.label(series.name)).textSelection(.enabled).foregroundStyle(color(index))
         }
     }
 }

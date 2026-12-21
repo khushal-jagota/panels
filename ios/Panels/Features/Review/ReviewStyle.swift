@@ -98,7 +98,7 @@ struct ReviewInlineNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold)
-            Text(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true)
+            InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(tone == .refused ? PanelsTheme.Web.errorText : PanelsTheme.accentText)
         .padding(.horizontal, 13).padding(.vertical, 11)
@@ -117,15 +117,14 @@ struct DecisionProposalCard: View {
     let reviewer: String
     let text: String
     let baseURL: URL
-    /// What an artifact linked from the proposal docks below it.
-    let dock: ArtifactDock
     var reviewerEnabled = true
     let onReviewer: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Text(fieldLabel).textSelection(.enabled).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(fieldLabel)).textSelection(.enabled).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                 Spacer(minLength: 0)
+                let reviewer = InlineMarkdown.label(self.reviewer)
                 Button(action: onReviewer) {
                     HStack(spacing: 4) { Text("Reviewer \(reviewer)"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
                         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -142,7 +141,6 @@ struct DecisionProposalCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(DecisionForegroundFade())
             .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
-            .reviewArtifactLinks(dock: dock)
     }
 }
 

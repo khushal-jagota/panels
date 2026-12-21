@@ -17,11 +17,11 @@ struct TicketStepRow: View {
             } label: {
                 HStack(spacing: 10) {
                     TicketStepMark(field: field.id, presentation: presentation)
-                    Text(field.label).panelsScaledFont(size: PanelsTheme.Web.bodySize)
+                    Text(InlineMarkdown.label(field.label)).panelsScaledFont(size: PanelsTheme.Web.bodySize)
                         .foregroundStyle(PanelsTheme.Web.secondary)
                     Spacer(minLength: 0)
                     if let approval = presentation.ticket.fieldApprovals[field.id] {
-                        Text(approval.displayLabel).panelsScaledFont(size: PanelsTheme.Web.smallSize)
+                        Text(InlineMarkdown.label(approval.displayLabel)).panelsScaledFont(size: PanelsTheme.Web.smallSize)
                             .foregroundStyle(PanelsTheme.Web.tertiary)
                     }
                 }.frame(minHeight: 40).padding(.horizontal, 8).contentShape(Rectangle())

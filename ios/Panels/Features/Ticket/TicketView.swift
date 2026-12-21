@@ -98,7 +98,7 @@ struct TicketView: View {
         .sheet(isPresented: $configurationOpen) {
             if let detail { TicketWorkerSetup(ticket: detail) { await load() } }
         }
-        .modifier(ProseLinkNavigation(conversationOwner: .ticket(ticketID)))
+        .modifier(ProseLinkNavigation(dock: .conversation(.ticket(ticketID))))
     }
 
     private var ticketMenu: some View {
@@ -117,9 +117,9 @@ struct TicketView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
-                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.title).multilineTextAlignment(.leading) }
+                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(InlineMarkdown.label(blocker.title)).multilineTextAlignment(.leading) }
                             .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                            .systemCopyText(blocker.title)
+                            .systemCopyText(InlineMarkdown.label(blocker.title))
                     }
                 }
             }
@@ -135,15 +135,15 @@ struct TicketView: View {
         Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
             HStack(spacing: 6) {
                 FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                Text(managerTitle ?? "The Boss").lineLimit(1)
+                Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
             }
         }
         .buttonStyle(.plain)
         .panelsScaledFont(size: PanelsTheme.Web.smallSize)
         .foregroundStyle(PanelsTheme.Web.tertiary)
-        .accessibilityLabel("Open \(managerTitle ?? "The Boss")")
+        .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
         .accessibilityIdentifier("ticket-owner")
-        PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+        PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("ticket-title")
@@ -159,21 +159,21 @@ struct TicketView: View {
             }
         } else {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                Text(presentation.terminal ? "Done" : presentation.currentStage?.label ?? presentation.heading)
+                Text(InlineMarkdown.label(presentation.terminal ? "Done" : presentation.currentStage?.label ?? presentation.heading))
                     .panelsScaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong)
                     .accessibilityAddTraits(.isHeader).textSelection(.enabled)
                 if !presentation.terminal {
                     Button { scopeOpen = true } label: {
                         HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                            Text(presentation.ticket.ceiling == "done" ? "**No further review**" : "Review at **\(presentation.ceilingLabel)** · Reviewer **\(presentation.holderLabel(presentation.ticket.ceilingHolder))**")
+                            Text(presentation.ticket.ceiling == "done" ? "**No further review**" : "Review at **\(InlineMarkdown.label(presentation.ceilingLabel))** · Reviewer **\(InlineMarkdown.label(presentation.holderLabel(presentation.ticket.ceilingHolder)))**")
                                 .multilineTextAlignment(.leading)
                             Image(systemName: "chevron.down").font(PanelsTheme.TypeScale.caption)
                         }.panelsScaledFont(size: PanelsTheme.Web.bodySize)
                             .foregroundStyle(PanelsTheme.Web.secondary)
                             .frame(minHeight: 44, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                        .systemCopyText(presentation.ticket.ceiling == "done" ? "No further review" : "Review at \(presentation.ceilingLabel) · Reviewer \(presentation.holderLabel(presentation.ticket.ceilingHolder))")
+                        .systemCopyText(presentation.ticket.ceiling == "done" ? "No further review" : "Review at \(InlineMarkdown.label(presentation.ceilingLabel)) · Reviewer \(InlineMarkdown.label(presentation.holderLabel(presentation.ticket.ceilingHolder)))")
                 }
             if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "user", let field = presentation.currentField,
                presentation.ticket.pendingProposal?.field != field {

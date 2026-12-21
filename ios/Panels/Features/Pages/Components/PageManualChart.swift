@@ -12,7 +12,7 @@ private struct PageManualCounter: View {
     }
     var body: some View {
         if let literal = PageChartPresentation.manualLiteral(displayBlock, value: value) {
-            Text(literal).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
+            Text(InlineMarkdown.label(literal)).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
         } else { PageCounter(block: PageChartPresentation.manualDisplayBlock(displayBlock, value: value), value: value, size: size) }
     }
 }
@@ -129,7 +129,7 @@ struct PageManualChart: View {
         return PageChartPresentation.number(current - target, decimals: 20, trim: true) + " beyond target"
     }
     @ViewBuilder private var title: some View {
-        let label = Text(block["title"].string ?? "Reading").panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var increments: some View {
@@ -268,7 +268,7 @@ struct PageManualBars: View {
             for (_, value, label, dashed) in lines {
                 let at = y(value, plot: plot) + 8
                 context.stroke(Path { $0.move(to: .init(x: 0, y: at)); $0.addLine(to: .init(x: width, y: at)) }, with: .color(dashed ? PanelsTheme.faint : PanelsTheme.border), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
-                context.draw(Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
+                context.draw(Text(InlineMarkdown.label(label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
             }
         }.frame(height: plot + 16).offset(y: -8).allowsHitTesting(false)
             .overlay(alignment: .trailing) { Color.clear.frame(width: 32).contentShape(Rectangle()).systemCopyText(lines.map { $0.2 }.filter { !$0.isEmpty }.joined(separator: "\n")) }
@@ -320,7 +320,7 @@ struct PageManualBars: View {
     private func row(_ label: String, _ value: String, _ color: Color, dashed: Bool) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 2.5).opacity(dashed ? 0.8 : 1)
-            Text(label).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
+            Text(InlineMarkdown.label(label)).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
             Spacer(minLength: 8)
             Text(value).textSelection(.enabled).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit()
         }.font(.system(size: 13))

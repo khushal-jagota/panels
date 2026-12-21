@@ -25,14 +25,14 @@ extension EnvironmentValues {
 }
 
 struct ProseLinkNavigation: ViewModifier {
-    let conversationOwner: ConversationOwner
+    let dock: ArtifactDock
     @Environment(AppStore.self) private var store
     @Environment(\.openRoute) private var openRoute
     @Environment(\.screenTextEntry) private var textEntry
 
     func body(content: Content) -> some View {
         content.environment(\.openURL, OpenURLAction { url in
-            guard let route = AppRoute.proseLink(url, baseURL: store.baseURL, conversationOwner: conversationOwner)
+            guard let route = AppRoute.proseLink(url, baseURL: store.baseURL, dock: dock)
             else { return .systemAction }
             if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
             else { openRoute(route) }

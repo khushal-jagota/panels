@@ -86,7 +86,7 @@ struct ConversationItemRow<Details: View>: View {
     }
 
     private var spoken: String {
-        [line.status == .running ? "Running" : nil, line.label, line.preview, line.ended].compactMap { $0 }.joined(separator: ", ")
+        [line.status == .running ? "Running" : nil, line.displayLabel, line.displayPreview, line.ended].compactMap { $0 }.joined(separator: ", ")
     }
 
     @ViewBuilder private var sentence: some View {
@@ -105,9 +105,9 @@ struct ConversationItemRow<Details: View>: View {
                 }
             }
             .padding(.top, stacked ? 12 : 0)
-            let label = Text(line.label)
+            let label = Text(line.displayLabel)
                 .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
-            let preview = line.preview.flatMap { $0.isEmpty ? nil : $0 }.map {
+            let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
@@ -274,7 +274,7 @@ struct ConversationStatusLineView<Actions: View>: View {
                 }
                 .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
             }
-            Text(line.words).foregroundStyle(accent ? PanelsTheme.Item.accent : PanelsTheme.Item.system)
+            Text(InlineMarkdown.label(line.words)).foregroundStyle(accent ? PanelsTheme.Item.accent : PanelsTheme.Item.system)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
             actions()

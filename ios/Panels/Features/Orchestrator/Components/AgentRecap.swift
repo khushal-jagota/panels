@@ -5,6 +5,7 @@ struct AgentRecap: View {
     let recap: String
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
@@ -39,7 +40,7 @@ struct AgentRecap: View {
     }
 
     private func recapText(lineLimit: Int? = nil) -> some View {
-        PanelsSelectableText((try? AttributedString(markdown: recap, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(recap),
+        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                              font: .preferredFont(forTextStyle: .body), color: UIColor(PanelsTheme.muted), lineSpacing: PanelsTheme.Space.xs, lineLimit: lineLimit)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
