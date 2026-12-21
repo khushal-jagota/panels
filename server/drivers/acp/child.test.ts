@@ -694,6 +694,87 @@ test('shutdown cancels pending unsolicited admission', async () => {
   expect(turn_ended(peer)).toBe(false);
 });
 
+// Risk: Qwen Code 0.30.0 marks background work with zero-length text chunks after a completed
+// reply. Each formerly opened an agent turn that held the session, so the next prompt stayed
+// queued and a restart before the quiet end recovered finished work. One synthetic peer proves
+// the markers open no turn, so nothing interrupted remains, and the next prompt is not delayed.
+test('a zero-length text chunk opens no turn and does not delay the next prompt', async () => {
+  const start_agent_turn = vi.fn(async () => ({ conversation_id: 'scripted', turn_number: 2 }));
+  const peer = scripted({}, ordinary, { start_agent_turn });
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  await peer.prompt();
+  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+  await peer.ended;
+  const ended_count = peer.events.filter((event) => event instanceof TurnEnded).length;
+  // Both markers of the memory extraction request: its start and, 1,856 ms later, its end.
+  // A zero-length thought chunk is metadata in the same way and opens no turn either.
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  peer.update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '' } });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  await tick();
+  expect(start_agent_turn).not.toHaveBeenCalled();
+  expect(peer.events.some((event) => event instanceof AgentMessageDelta)).toBe(false);
+  expect(peer.events.some((event) => event instanceof AgentMessageCompleted)).toBe(false);
+  expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(ended_count);
+  // The next prompt writes at once, because no agent turn held the session.
+  await peer.prompt('next', null, 2);
+  expect(peer.requests('session/prompt')).toHaveLength(2);
+  await peer.child.stop();
+});
+
+// Risk: a zero-length chunk before or between real chunks drops the real content or delivers it
+// twice, or the filter catches whitespace too. A marker must vanish, while real text, whitespace
+// included, still arrives once. Whitespace is content: only the empty string is metadata.
+test('an empty chunk is ignored and real content, whitespace included, still delivers once', async () => {
+  const start_agent_turn = vi.fn(async () => ({ conversation_id: 'scripted', turn_number: 2 }));
+  const peer = scripted({}, ordinary, { start_agent_turn });
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  // No turn is open, so the first marker opens none.
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  await tick();
+  expect(start_agent_turn).not.toHaveBeenCalled();
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello' } });
+  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
+  // A marker inside the open turn delivers nothing. A whitespace chunk is real content.
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' ' } });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'world' } });
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof AgentMessageDelta)).toHaveLength(3),
+  );
+  peer.end();
+  await peer.ended;
+  expect(
+    peer.events
+      .filter((event) => event instanceof AgentMessageDelta)
+      .map((event) => event.text_delta),
+  ).toEqual(['Hello', ' ', 'world']);
+  expect(peer.events.filter((event) => event instanceof AgentMessageCompleted)).toEqual([
+    new AgentMessageCompleted({ content: text_message_content('Hello world') }),
+  ]);
+  await peer.child.stop();
+});
+
+// Risk: an ignored marker resets the turn's silence clock, so a hung agent that emits only markers
+// holds the conversation forever. The clock must keep its original deadline.
+test('a zero-length chunk during a prompt turn resets no clock', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const peer = scripted({ prompt_inactivity_timeout_ms: 1000 }, ordinary);
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  await peer.prompt();
+  await vi.advanceTimersByTimeAsync(500);
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  await tick();
+  expect(peer.events.some((event) => event instanceof AgentMessageDelta)).toBe(false);
+  expect(turn_ended(peer)).toBe(false);
+  // The marker did not rearm the clock, so the original deadline still ends the turn.
+  await vi.advanceTimersByTimeAsync(500);
+  expect(turn_ended(peer)).toBe(true);
+  expect((await peer.ended).ending).toBe('failed');
+  await expect(peer.prompt('next', null, 2)).rejects.toBeInstanceOf(NeedsRebind);
+  await peer.child.stop();
+});
+
 // Risk: an async command's tool stays open after its prompt ends. Ordinary finishing formerly
 // hid the live task, and its late completion formerly vanished or opened a spurious agent turn.
 // Reuse the peer for the prompted-to-background boundary and the late idle completion.

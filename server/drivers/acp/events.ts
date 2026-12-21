@@ -75,6 +75,19 @@ export interface AcpEndingFacts {
   wire_ended(): boolean;
   break_wire(cause: unknown): void;
 }
+/**
+ * A zero-length text chunk carries no agent content. Qwen Code 0.30.0 sends one to mark the start
+ * and the end of background work. Such a chunk must open no turn and deliver nothing. A chunk with
+ * any text, whitespace included, or with any non-text content, is real agent activity.
+ */
+export function is_empty_text_chunk(update: SessionNotification['update']): boolean {
+  if (
+    update.sessionUpdate !== 'agent_message_chunk' &&
+    update.sessionUpdate !== 'agent_thought_chunk'
+  )
+    return false;
+  return update.content.type === 'text' && update.content.text === '';
+}
 export function tool_call_detail(content?: readonly ToolCallContent[] | null): string | null {
   const texts = (content ?? []).flatMap((item) =>
     item.type === 'content' && item.content.type === 'text' && item.content.text
@@ -180,6 +193,9 @@ export class AcpEvents {
     }
     const turn = this.turn;
     if (!turn) return;
+    // A zero-length text chunk is metadata, not agent content. Ignore it without touching the
+    // turn's clocks, so it streams no empty delta and does not delay the quiet end.
+    if (is_empty_text_chunk(update)) return;
     this.heard_from_agent(turn);
     if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       const description = this.flavor.background_task_description?.(update);
