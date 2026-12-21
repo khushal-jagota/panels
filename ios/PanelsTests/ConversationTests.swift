@@ -783,24 +783,29 @@ import UniformTypeIdentifiers
          {"kind":"background_task_started","task_id":"monitor","task_description":"Watch results","task_status":"stopped"}}},
         {"kind":"row","key":"parent","row_kind":"background_task_started","order":{"sequence":2,"slot":0},"body":{"kind":"inline","value":
          {"kind":"background_task_started","task_id":"study","task_description":"File the study","launches_subagent":true,"task_status":"completed"}}},
-        {"kind":"row","key":"other","order":{"sequence":3,"slot":0},"body":{"kind":"inline","value":
+        {"kind":"row","key":"failed","parent_task_key":"parent","order":{"sequence":3,"slot":0},"body":{"kind":"inline","value":
+         {"kind":"background_task_started","task_id":"export","task_description":"Export reels","task_status":"failed"}}},
+        {"kind":"row","key":"other","order":{"sequence":4,"slot":0},"body":{"kind":"inline","value":
          {"kind":"background_task_started","task_id":"other","task_description":"Watch results","task_status":"completed"}}},
-        {"kind":"turn","key":"turn:e4","order":{"sequence":4,"slot":1},"settled":true,"duration_seconds":4},
-        {"kind":"row","key":"reply","turn_key":"turn:e4","order":{"sequence":5,"slot":0},"body":{"kind":"inline","value":
+        {"kind":"turn","key":"turn:e5","order":{"sequence":5,"slot":1},"settled":true,"duration_seconds":4},
+        {"kind":"row","key":"reply","turn_key":"turn:e5","order":{"sequence":6,"slot":0},"body":{"kind":"inline","value":
          {"kind":"agent_message","content":[{"piece":"text","text":"Filed."}]}}}
-        """#, through: 5)
+        """#, through: 6)
         let items = settled.page.items
-        let delta = ConversationTailChanges(lens: "focus", fromSequence: 1, coverage: .init(throughSequence: 5),
+        let delta = ConversationTailChanges(lens: "focus", fromSequence: 1, coverage: .init(throughSequence: 6),
             upserts: items, scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: items.map(\.key), removedKeys: [])],
             removedKeys: [], invalidatedScopes: [], status: settled.status)
         for frame in [ConversationTailFrame.changes(delta), .snapshot(settled)] {
             let applied = await model.applyTail(frame, using: service)
             XCTAssertTrue(applied)
             let layout = model.threadLayout
-            XCTAssertEqual(layout.map(\.id), ["parent", "other", "reply", "turn:e4"])
-            XCTAssertEqual(layout.steps["parent"]?.map(\.id), ["child"])
-            let child = try XCTUnwrap(layout.steps["parent"]?.first?.body)
-            XCTAssertEqual(ConversationItemPresentation.backgroundTask(child, gone: false).ended, "Stopped")
+            XCTAssertEqual(layout.map(\.id), ["parent", "other", "reply", "turn:e5"])
+            let tasks = try XCTUnwrap(layout.steps["parent"])
+            XCTAssertEqual(tasks.map(\.id), ["child", "failed"])
+            let outcomes = try tasks.map { task in
+                ConversationItemPresentation.backgroundTask(try XCTUnwrap(task.body), gone: false).ended
+            }
+            XCTAssertEqual(outcomes, ["Stopped", "Failed"])
         }
     }
 
