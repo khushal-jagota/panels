@@ -14,6 +14,28 @@ static LSSharedFileListItemRef loginItem(LSSharedFileListRef list, NSURL *url) {
     return NULL;
 }
 
+static void updatePin(NSURL *source, NSURL *destination) {
+    NSUserDefaults *dock = [[NSUserDefaults alloc] initWithSuiteName:@"com.apple.dock"];
+    NSMutableArray *pins = [[dock arrayForKey:@"persistent-apps"] mutableCopy];
+    for (NSUInteger i = 0; i < pins.count; i++) {
+        NSMutableDictionary *tile = [pins[i] mutableCopy];
+        NSMutableDictionary *data = [tile[@"tile-data"] mutableCopy];
+        if (![data[@"bundle-identifier"] isEqual:@"com.khushaljagota.panels.desktop"]) continue;
+        NSString *location = data[@"file-data"][@"_CFURLString"];
+        if (!location || ![[NSURL URLWithString:location].path isEqual:source.path]) continue;
+        data[@"file-data"] = @{@"_CFURLString":destination.absoluteString, @"_CFURLStringType":@15};
+        data[@"file-label"] = @"Personnel";
+        [data removeObjectForKey:@"book"];
+        tile[@"tile-data"] = data;
+        pins[i] = tile;
+        [dock setObject:pins forKey:@"persistent-apps"];
+        [dock synchronize];
+        NSLog(@"Set Dock label");
+        [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.dock.prefchanged" object:nil userInfo:nil deliverImmediately:YES];
+        break;
+    }
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 2) return 1;
@@ -30,15 +52,17 @@ int main(int argc, char **argv) {
         if (old) {
             id hidden = CFBridgingRelease(LSSharedFileListItemCopyProperty(old, kLSSharedFileListLoginItemHidden));
             NSDictionary *properties = @{(__bridge NSString *)kLSSharedFileListLoginItemHidden: hidden ?: @NO};
-            LSSharedFileListItemRef replacement = LSSharedFileListInsertItemURL(list, old,
+            NSLog(@"remove status %d",LSSharedFileListItemRemove(list, old));
+            LSSharedFileListItemRef replacement = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
                 NULL, NULL, (__bridge CFURLRef)destination, (__bridge CFDictionaryRef)properties, NULL);
-            if (!replacement || LSSharedFileListItemRemove(list, old) != noErr) {
+            if (!replacement) {
                 if (replacement) LSSharedFileListItemRemove(list, replacement);
                 [NSFileManager.defaultManager moveItemAtURL:destination toURL:source error:&error];
                 NSLog(@"Could not transfer the login item: %@", error);
                 return 1;
             }
         }
+        updatePin(source,destination);
         return 0;
     }
 }
