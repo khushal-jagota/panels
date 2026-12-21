@@ -395,6 +395,7 @@ test('catalog failure cancels and joins the outstanding allowance read', async (
         parse_backend_instance_id('codex'),
         {
           label: 'Codex',
+          live: true,
           adapter: {
             async refresh(options = {}) {
               entered.resolve();
