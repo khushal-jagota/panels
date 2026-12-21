@@ -247,7 +247,7 @@
 {/snippet}
 
 {#snippet content()}
-  {#if !composerOnly}
+  {#if !composerOnly && !step}
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
@@ -385,6 +385,5 @@
     .approver.in-step:hover .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
     .approver.in-step:hover .reviewer { color:var(--control-lit-ink); }
   }
-  .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:var(--section-pad) var(--control-pad) var(--cv-s4); }
-  .step-content .proposal-prose { margin:0 0 0 calc(var(--list-inset) - var(--control-pad)); }
+  .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>
