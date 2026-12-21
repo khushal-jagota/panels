@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// A reading that changes with the system's numeric transition: the digits that change roll
-/// the way the number moved. A held column's number moves the same way, on a short spring.
+/// the way the number moved. A held column's number moves the same way, with the state timing.
 struct PageCounter: View {
     let block: PageJSON
     let value: Double?
@@ -14,7 +14,7 @@ struct PageCounter: View {
         let formatted = PageChartPresentation.format(block, value)
         Text(formatted).font(.system(size: font, weight: .medium)).monospacedDigit().lineLimit(1)
             .contentTransition(reduceMotion ? .identity : .numericText(value: value ?? 0))
-            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: formatted)
+            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: formatted)
             .foregroundStyle(PanelsTheme.strong)
             .accessibilityHidden(true)
             .overlay {
@@ -25,7 +25,7 @@ struct PageCounter: View {
 }
 
 /// The web's range control: one highlight that slides between equal segments on the
-/// state spring, with no press dimming.
+/// state timing, with no press dimming.
 struct PageRangeSwitch: View {
     let choices: [(String, String)]
     @Binding var selection: String
@@ -48,7 +48,7 @@ struct PageRangeSwitch: View {
                     .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: CGFloat(index) * (width + 2))
-                    .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: index)
+                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: index)
             }
         }
         .padding(4).background(PanelsTheme.PageKit.range, in: RoundedRectangle(cornerRadius: 16))

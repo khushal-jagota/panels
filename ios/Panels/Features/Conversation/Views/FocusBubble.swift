@@ -87,7 +87,7 @@ struct FocusBubble<Content: View>: View {
             progress = 0
         }
         .task(id: start) {
-            if progress == 0 { withAnimation(PanelsSpring.move.animation) { progress = 1 } }
+            if progress == 0 { withAnimation(PanelsTiming.move.animation) { progress = 1 } }
         }
     }
 }
@@ -113,7 +113,7 @@ struct FocusItemBubble: View {
 }
 
 /// The scroll view sets the new bottom position at layout time. Compensate
-/// on that same frame, then move the entire stack with a single spring.
+/// on that same frame, then move the entire stack together.
 /// The rows and their text always have their final layout.
 private struct FocusBottomAnchor: GeometryEffect {
     var height: CGFloat
@@ -141,7 +141,7 @@ struct FocusThreadMotion: ViewModifier {
         content
             .modifier(FocusBottomAnchor(height: height, enabled: enabled))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { next in
-                withAnimation(enabled && height > 0 ? PanelsSpring.move.animation : nil) {
+                withAnimation(enabled && height > 0 ? PanelsTiming.move.animation : nil) {
                     height = next
                     anchor = first
                 }

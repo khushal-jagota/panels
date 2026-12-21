@@ -411,8 +411,7 @@ reason, and background updates, reads and read retries never buzz. Disclosures, 
 sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
 feedback. The generators are prepared ahead of drags and writes, follow the system
 haptics setting, and recording sessions allow haptics so that record start and stop play.
-Native pushes retain system motion; shared disclosures use the same bounce-free
-spring, with instant changes under Reduce Motion.
+Native pushes keep system motion. Shared disclosures use the move timing and change at once under Reduce Motion.
 
 ## Usage, VPS and Settings
 
@@ -468,14 +467,13 @@ motion, or physical haptic behavior is claimed as verified.
 
 ## Motion
 
-The iPhone app, Share extension and Live Activity share the four springs in
-[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). The web and desktop apps
-no longer use springs: they use plain timed curves in
-[timings.ts](../web/src/lib/motion/timings.ts). No test ties the iPhone values to the web.
-UIKit takes its physical parameters from the same SwiftUI springs.
+The iPhone app and Live Activity use the same three ease-out timings as web and desktop.
+The web test compares [PanelsTiming.swift](Panels/Core/Theme/PanelsTiming.swift) with
+[timings.ts](../web/src/lib/motion/timings.ts). SwiftUI, UIKit and custom frames use the same curve.
 
-Small changes use state. Content, charts, the composer and Review cards use move.
-The sidebar and its cards use frame. Only frame bounces. Broad fades use colour.
+Small changes use state. The sidebar, cards, charts and composer use move.
+Broad fades use colour. A new target starts a fresh move from the visible position.
+A repeated target keeps the original end time.
 Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
@@ -487,12 +485,12 @@ on a pushed page the same edge is the system Back swipe. It closes on a tap on t
 scrim, a choice, or a drag back that starts anywhere on the panel or the scrim.
 
 One offset places the panel, the scrim and the shadow (`SidebarPresentation`). A
-finger moves the panel 1:1, and past fully open it stretches with resistance. A
+finger moves the panel 1:1 up to the fully open position. A
 mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
-continues at the finger's speed on the frame spring. The button, a tap and a
-choice use the same spring. Each motion starts its clock on
+slides to that side without the finger’s speed. The button, a tap and a
+choice use the same move timing. Each motion starts its clock on
 its first drawn frame, so a late frame plays the whole motion and does not skip to its
 end. The panel stays on screen until it has slid away, and a finger can catch it on the
 way. With Reduce Motion, drags still follow the finger; other sidebar moves use a short fade.
@@ -528,7 +526,7 @@ more of it is below. The row has two cards. The Review card reads "341 to review
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
 other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
 open one card above the row, as the desktop does: a full-width box grows upward to the card's
-height on the frame spring, the card rises with it from behind the row, and the list above gives it
+height with the move timing, the card rises with it from behind the row, and the list above gives it
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
@@ -1069,8 +1067,8 @@ lines and keys at lit; while a column is held, that column at fill and the
 others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
-uses the shared springs. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers change
+uses the shared timings. When the range changes, a line reshapes
+from what is on screen while its scale moves on the same curve. Numbers change
 with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 

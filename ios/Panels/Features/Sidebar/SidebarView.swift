@@ -82,7 +82,7 @@ struct SidebarView: View {
         // replaces another; the box follows with the same motion.
         .onChange(of: cardHeight) { _, height in
             guard drawer != nil else { return }
-            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = height }
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { boxHeight = height }
         }
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
@@ -115,7 +115,7 @@ struct SidebarView: View {
             drawer = nil
             closes += 1
             let close = closes
-            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation, completionCriteria: .logicallyComplete) {
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation, completionCriteria: .logicallyComplete) {
                 boxHeight = 0
             } completion: { if drawer == nil, closes == close { shown = nil } }
         } else {
@@ -123,7 +123,7 @@ struct SidebarView: View {
             // A card still in the box, open or closing, keeps its height until the new card
             // measures itself, so the box heads back to it; a new height then moves it on.
             if shown != nil {
-                withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = cardHeight }
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { boxHeight = cardHeight }
             }
             shown = next
         }

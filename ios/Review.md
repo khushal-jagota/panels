@@ -104,8 +104,8 @@ the card itself; there are no toasts, banners or connection notes.
 
 Swipe left past 30% of the screen to skip, or use Skip. The swipe never approves.
 The card follows a leftward finger drag; releasing short of the threshold returns it
-without bounce. Skip uses the move spring. The next card enters when the exit ends.
-Reduce Motion keeps direct finger control and uses the shorter state spring for fades. Writes give
+without bounce. Skip uses the move timing. The next card enters when the exit ends.
+Reduce Motion keeps direct finger control and uses the shorter state timing for fades. Writes give
 light feedback on submission and success or error feedback on response. Skip gives
 a light impact on proposals and selection feedback on messages and asks. Crossing the swipe
 threshold gives a light impact.

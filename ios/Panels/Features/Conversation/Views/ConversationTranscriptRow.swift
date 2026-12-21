@@ -509,7 +509,7 @@ private struct ConversationFailedCard<Words: View>: View {
     var body: some View {
         VStack(alignment: focus ? .center : .leading, spacing: focus ? 8 : 0) {
             Button {
-                if focus { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { open.toggle() } }
+                if focus { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() } }
                 else { open.toggle() }
             } label: { words().frame(minHeight: focus ? 24 : 32).contentShape(Rectangle()) }
                 .buttonStyle(ConversationItemPressStyle())
@@ -534,7 +534,7 @@ private struct ConversationFailedCard<Words: View>: View {
             if open && !focus { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
-        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: open)
     }
 }
 

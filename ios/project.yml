@@ -65,7 +65,7 @@ targets:
   PanelsLiveActivity:
     type: app-extension
     platform: iOS
-    sources: [PanelsLiveActivity, LiveActivity, Panels/Core/Theme/PanelsSpring.swift]
+    sources: [PanelsLiveActivity, LiveActivity, Panels/Core/Theme/PanelsTiming.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity
