@@ -27,7 +27,7 @@ struct DevicesView: View {
                     ForEach(list.devices) { device in
                         Button { opened = device } label: { DeviceRow(device: device) }
                             .foregroundStyle(PanelsTheme.text)
-                            .accessibilityIdentifier("devices.row")
+                            .accessibilityIdentifier("devices.row.\(device.id)")
                     }
                 } footer: {
                     if let removedName {
@@ -69,7 +69,7 @@ private struct DeviceRow: View {
             Label {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     Text(device.title)
-                    Text(device.thisDevice ? "This device" : "Last used \(DeviceTimes.used(device.lastUsed))")
+                    Text(device.thisDevice ? "This iPhone" : "Last used \(DeviceTimes.used(device.lastUsed))")
                         .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                 }
             } icon: { Image(systemName: device.symbol) }

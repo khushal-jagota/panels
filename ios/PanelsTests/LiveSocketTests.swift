@@ -82,6 +82,10 @@ final class LiveSocketTests: XCTestCase {
     }
 
     func testEveryDropEndsEveryOpenStreamWithItsOwnError() async throws {
+        // The "device removed" close must not erase a simulator app that hosts these tests.
+        let real = DeviceRemoval.announce
+        DeviceRemoval.announce = { _ in }
+        defer { DeviceRemoval.announce = real }
         for (name, drop) in [
             ("gap", { (c: FakeLiveConnection) in c.deliver(self.envelope(3, "change")) }),
             ("update needed", { $0.close(code: 4001) }),
