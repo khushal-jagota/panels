@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
 import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
-import { buildWorkspaceRail, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
+import { buildWorkspaceRail, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
 import { SPRINGS } from "../src/lib/motion/springs";
@@ -22,6 +22,13 @@ const item = (id: string, values: Partial<BoardManager> = {}): BoardManager => (
 });
 
 describe("manager rail projection", () => {
+  it("shows only completed minutes on the preview work clock", () => {
+    expect([0, 59, 60, 61, 729, 3600, 4350].map(previewWorkLabel)).toEqual([
+      "Working", "Working", "Working for 1m", "Working for 1m",
+      "Working for 12m", "Working for 1h 0m", "Working for 1h 12m"
+    ]);
+  });
+
   it("keeps active empty and completed managers until explicit Settle", () => {
     const rail = buildWorkspaceRail([], [
       item("empty"), item("complete", { tickets: [card("done", { stage: "done", ticket_status: "empty", group: "done" })] }),
