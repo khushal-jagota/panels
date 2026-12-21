@@ -1025,7 +1025,10 @@
 
 /* === Light =================================================================================
    The one light theme (owner, 19 Dec: "sort of like how Claude's light mode is", warm and soft,
-   no variants). lib/appearance.svelte.ts sets data-theme on <html>: System follows the device,
+   no variants; 21 Dec: a little softer and more beige, to sit with the landing page). Every
+   neutral moved by one rule: hue towards the landing beige, a little more colour, the page a
+   touch darker. Text, accent and status colours kept at least their earlier contrast on the
+   page, cards and sidebar. lib/appearance.svelte.ts sets data-theme on <html>: System follows the device,
    Light and Dark hold. Each token below takes its light value here; every token not named keeps
    its dark value, because it reads the same on both grounds (the bright set, chart series,
    media overlays, spacing, type and motion). */
@@ -1033,59 +1036,59 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces: a warm paper page on a slightly darker warm ground. Menus and the composer are
-     white, the one raised plane. */
-  --stage-ground: #e9e6dd;
-  --surface-1: #faf9f6;
-  --surface-2: #f2f0ea;
-  --surface-recessed: #f0eee7;
-  --surface-rail: #f3f1eb;
+  /* Surfaces: a warm beige paper page on a slightly darker warm ground. Menus and the composer
+     are near-white cream, the one raised plane. */
+  --stage-ground: #eadcca;
+  --surface-1: #faefe3;
+  --surface-2: #f2e6d7;
+  --surface-recessed: #f1e4d4;
+  --surface-rail: #f3e7d8;
   --surface-code: rgb(40 32 20 / 5%);
-  --surface-raised: #ffffff;
-  --surface-hover: #ebe8e0;
-  --surface-input-hover: #e3dfd5;
-  --surface-selected: #e2ded4;
+  --surface-raised: #fefaf5;
+  --surface-hover: #ecdecd;
+  --surface-input-hover: #e4d5c2;
+  --surface-selected: #e3d4c1;
   --border-raised: rgb(40 32 20 / 10%);
-  --surface-input: #edeae2;
-  --surface-ink: #1f1e1c;
+  --surface-input: #eee0cf;
+  --surface-ink: #1a1611;
   --interaction-hover: linear-gradient(rgb(40 32 20 / 5%), rgb(40 32 20 / 5%));
   --scrim: rgb(40 34 26 / 28%);
-  --link-artifact: #3d5a9e;
+  --link-artifact: #385598;
 
   /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
-  --tone-strong: #1f1e1c;
-  --tone-primary: #34322e;
-  --tone-secondary: #625e57;
-  --tone-tertiary: #716c64;
-  --tone-faint: #a29d93;
+  --tone-strong: #1a1611;
+  --tone-primary: #312c25;
+  --tone-secondary: #61584d;
+  --tone-tertiary: #6f6559;
+  --tone-faint: #a19585;
 
   /* The accent ("needs you") and the status marks, deep enough to read on paper. */
-  --accent-bright: #4c67a6;
+  --accent-bright: #4761a0;
   --accent-surface: #e3e8f3;
-  --accent-badge: rgb(76 103 166 / 14%);
+  --accent-badge: rgb(71 97 160 / 14%);
   --error-surface: #f6e2df;
-  --accent-text: #2b4177;
-  --accent-attention: #9a6410;
-  --accent-done: #4f7d34;
-  --accent-error: #b2483f;
-  --accent-needs-me: #1f1e1c;
+  --accent-text: #263b71;
+  --accent-attention: #945e03;
+  --accent-done: #49772e;
+  --accent-error: #ac423a;
+  --accent-needs-me: #1a1611;
 
   /* Charts: cards, grid and tracks on paper. The series keep their dark-theme hues. */
-  --chart-surface: #f2f0ea;
-  --chart-surface-raised: #ebe8e0;
-  --chart-surface-muted: #f3f1eb;
+  --chart-surface: #f2e6d7;
+  --chart-surface-raised: #ecdecd;
+  --chart-surface-muted: #f3e7d8;
   --chart-grid: rgb(40 32 20 / 10%);
   --chart-grid-faint: rgb(40 32 20 / 6%);
   --chart-border-strong: rgb(40 32 20 / 16%);
-  --chart-reference: #8a857b;
-  --chart-sample-control: #e6e3da;
-  --chart-meter-track: #e6e3da;
-  --chart-budget-track: #d5d1c6;
-  --chart-budget-remaining: #aea89c;
+  --chart-reference: #8a7e6f;
+  --chart-sample-control: #e7d9c7;
+  --chart-meter-track: #e7d9c7;
+  --chart-budget-track: #d6c7b3;
+  --chart-budget-remaining: #aea08e;
 
   /* Links in text: a deeper rose at rest. The cobalt hover block keeps white words. */
-  --link-ink: #b03a68;
-  --link-underline: color-mix(in srgb, #b03a68 45%, transparent);
+  --link-ink: #aa3463;
+  --link-underline: color-mix(in srgb, #aa3463 45%, transparent);
 
   --skeleton-line: rgb(40 32 20 / 6%);
   --skeleton-block: rgb(40 32 20 / 4%);
@@ -1098,31 +1101,31 @@
 
   /* Controls: primary is still inverse, now dark on paper; a hover still adds one step. */
   --state-step: rgb(40 32 20 / 6%);
-  --button-primary-fill: rgb(31 30 28 / 92%);
-  --button-primary-fill-hover: rgb(31 30 28 / 100%);
-  --button-primary-ink: #faf9f6;
+  --button-primary-fill: rgb(26 22 17 / 92%);
+  --button-primary-fill-hover: rgb(26 22 17 / 100%);
+  --button-primary-ink: #faefe3;
 
   /* The sidebar and the page system. */
   --wash-context: rgb(40 32 20 / 3%);
-  --rail-tone-bright: #1f1e1c;
-  --rail-tone-rest: #6f6a62;
-  --rail-tone-title: #45423c;
-  --rail-tone-label: #716c64;
+  --rail-tone-bright: #1a1611;
+  --rail-tone-rest: #6d6357;
+  --rail-tone-title: #443c33;
+  --rail-tone-label: #6f6559;
   --rail-preview-shadow: 0 0 0 1px rgb(40 32 20 / 8%), 0 6px 16px rgb(40 32 20 / 10%);
-  --rail-preview-surface: #ffffff;
+  --rail-preview-surface: #fefaf5;
   --rail-preview-well: var(--surface-2);
   --page-card-wash: rgb(40 32 20 / 4%);
-  --page-ring-fill: #2a2825;
+  --page-ring-fill: #27211b;
   --page-ring-track: rgb(40 32 20 / 12%);
-  --composer-quiet-tone: #716c64;
+  --composer-quiet-tone: #6f6559;
 
   /* Colour steps on paper. The page takes a step through colourStep (lib/stage/seams.ts), which
      reads --light-theme-<colour>-<step> here before the dark step. The order turns round: deep
      (the frame) is a pale wash of the fill, rest and lit come up towards it, and light, the step
      that stands out most, goes darker than the fill. The fill is shared by both themes. The Felt 2
      avatars read the dark steps in both themes: the felt is an object, the same on any ground. */
-  --light-step-paper: #fbf9f4;
-  --light-step-shade: #15120e;
+  --light-step-paper: #fbefe1;
+  --light-step-shade: #0b0602;
   --light-step-deep: 22%;
   --light-step-rest: 46%;
   --light-step-lit: 70%;
@@ -1189,47 +1192,47 @@
   --light-theme-colour-steel-light: color-mix(in oklab, var(--colour-steel-fill) var(--light-step-light), var(--light-step-shade));
 
   /* The conversation system. */
-  --cv-canvas: #faf9f6;
-  --cv-well: #f2f0ea;
-  --cv-raised: #ffffff;
-  --cv-control: #ebe8e0;
-  --cv-control-hover: #e3dfd5;
-  --cv-float: #ffffff;
+  --cv-canvas: #faefe3;
+  --cv-well: #f2e6d7;
+  --cv-raised: #fefaf5;
+  --cv-control: #ecdecd;
+  --cv-control-hover: #e4d5c2;
+  --cv-float: #fefaf5;
   --cv-line: rgb(40 32 20 / 9%);
   --cv-line-strong: rgb(40 32 20 / 15%);
   --cv-shadow-float: 0 12px 32px rgb(40 32 20 / 12%), 0 1px 3px rgb(40 32 20 / 8%);
-  --cv-t1: #1f1e1c;
-  --cv-t2: #34322e;
-  --cv-t3: #625e57;
-  --cv-placeholder: #8a857b;
-  --cv-accent: #3d5a9e;
-  --cv-accent-wash: rgb(61 90 158 / 10%);
-  --cv-accent-line: rgb(61 90 158 / 40%);
-  --cv-danger: #b2483f;
-  --cv-caution: #956212;
-  --cv-primary-fill: #1f1e1c;
-  --cv-primary-ink: #faf9f6;
+  --cv-t1: #1a1611;
+  --cv-t2: #312c25;
+  --cv-t3: #61584d;
+  --cv-placeholder: #8a7e6f;
+  --cv-accent: #385598;
+  --cv-accent-wash: rgb(56 85 152 / 10%);
+  --cv-accent-line: rgb(56 85 152 / 40%);
+  --cv-danger: #ac423a;
+  --cv-caution: #8f5d07;
+  --cv-primary-fill: #1a1611;
+  --cv-primary-ink: #faefe3;
   --cv-link-underline: rgb(40 32 20 / 30%);
   --cv-chart-grid: rgb(40 32 20 / 8%);
-  --cv-code-ink: #2f2d29;
+  --cv-code-ink: #2c261f;
   --cv-syntax-keyword: #7444b8;
   --cv-syntax-string: #44772b;
   --cv-syntax-number: #a4560c;
   --cv-syntax-type: #2a6a96;
-  --cv-syntax-comment: #857f74;
-  --cv-system-ink: #716c64;
-  --cv-system-action-ink: #34322e;
-  --cv-failure-ink: #b8382c;
+  --cv-syntax-comment: #837869;
+  --cv-system-ink: #6f6559;
+  --cv-system-action-ink: #312c25;
+  --cv-failure-ink: #b13126;
   --lift-rgb: 40 32 20;
-  --cv-send-fill: #1f1e1c;
+  --cv-send-fill: #1a1611;
   --cv-send-fill-hover: #000000;
-  --cv-send-ink: #faf9f6;
-  --cv-ask-well: #ffffff;
-  --cv-ask-edge: #d5d1c6;
-  --cv-disabled-ink: #a29d93;
-  --cv-shimmer-peak: #b5b0a6;
-  --shimmer-base: #efece5;
-  --shimmer-peak: #e0dcd2;
+  --cv-send-ink: #faefe3;
+  --cv-ask-well: #fefaf5;
+  --cv-ask-edge: #d6c7b3;
+  --cv-disabled-ink: #a19585;
+  --cv-shimmer-peak: #b4a898;
+  --shimmer-base: #efe2d2;
+  --shimmer-peak: #e1d2bf;
   --shadow-dialog: 0 24px 64px rgb(40 32 20 / 18%), 0 0 0 1px rgb(40 32 20 / 6%);
 }
 /* The softer cobalt and magenta of the gutter belong to the dark ground. */
@@ -1238,31 +1241,31 @@
   --light-theme-colour-9-deep: color-mix(in oklab, var(--colour-9-fill) var(--light-step-deep), var(--light-step-paper));
 }
 :root[data-theme="light"] :is(.page-list, [data-conversation-pane], [data-review-outgoing-replies], [data-review-key-request], [data-composer]) {
-  --cv-accent: #3d5a9e;
-  --cv-accent-wash: rgb(61 90 158 / 10%);
-  --cv-accent-line: rgb(61 90 158 / 40%);
-  --cv-danger: #b2483f;
-  --cv-t3: #625e57;
-  --cv-placeholder: #8a857b;
-  --cv-ink: #1f1e1c;
+  --cv-accent: #385598;
+  --cv-accent-wash: rgb(56 85 152 / 10%);
+  --cv-accent-line: rgb(56 85 152 / 40%);
+  --cv-danger: #ac423a;
+  --cv-t3: #61584d;
+  --cv-placeholder: #8a7e6f;
+  --cv-ink: #1a1611;
   --cv-hover-ink: #000000;
-  --cv-quiet-ink: #57534c;
-  --cv-narration-ink: #55514a;
-  --cv-narration-code-ink: #3a3732;
-  --cv-narration-compact-ink: #5c5850;
-  --cv-list-marker: #8a857b;
-  --cv-inline-code-surface: #ebe8e0;
-  --cv-inline-code-ink: #2f2d29;
-  --cv-surface: #ffffff;
-  --cv-bubble: #edeae2;
-  --cv-bubble-own: #2a55c9;
-  --cv-bubble-own-ink: #ffffff;
-  --cv-queued-ink: #2a55c9;
-  --cv-surface-edge: #e2ded4;
-  --cv-code-surface: #f2f0ea;
-  --cv-control-edge: #d5d1c6;
+  --cv-quiet-ink: #564d42;
+  --cv-narration-ink: #534b40;
+  --cv-narration-code-ink: #38312a;
+  --cv-narration-compact-ink: #5b5246;
+  --cv-list-marker: #8a7e6f;
+  --cv-inline-code-surface: #ecdecd;
+  --cv-inline-code-ink: #2c261f;
+  --cv-surface: #fefaf5;
+  --cv-bubble: #eee0cf;
+  --cv-bubble-own: #254fc3;
+  --cv-bubble-own-ink: #fefaf5;
+  --cv-queued-ink: #254fc3;
+  --cv-surface-edge: #e3d4c1;
+  --cv-code-surface: #f2e6d7;
+  --cv-control-edge: #d6c7b3;
   --cv-media-edge: rgb(40 32 20 / 14%);
-  --cv-spinner-track: #d5d1c6;
-  --cv-data-1: #3d5a9e;
+  --cv-spinner-track: #d6c7b3;
+  --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
 }
