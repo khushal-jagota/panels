@@ -52,7 +52,13 @@ main() {
   command -v curl >/dev/null || fail "install curl, then run this command again."
 
   work=''
-  cleanup() { [ -z "$work" ] || rm -rf -- "$work"; }
+  # Root's own files stay in a folder that only root can change. The panels user could
+  # otherwise put a link there and have root overwrite a file of its choice.
+  root_work=$(mktemp -d)
+  cleanup() {
+    rm -rf -- "$root_work"
+    [ -z "$work" ] || rm -rf -- "$work"
+  }
   trap cleanup EXIT
   trap 'exit 130' INT TERM
 
@@ -60,7 +66,7 @@ main() {
   # Usage: wait_for_address KIND COMMAND...  The command's output goes to the log.
   wait_for_address() {
     kind=$1; shift
-    log="$work/$kind.log"
+    log="$root_work/$kind.log"
     "$@" >"$log" 2>&1 &
     pid=$!
     shown=''
@@ -114,6 +120,8 @@ main() {
 
   report step installing
   if [ -e "$home_root" ]; then
+    as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
+      || fail "Regular Staff in $home_root is not running. An earlier install may not have finished. Start it, or remove that folder, then run this command again."
     echo "Regular Staff is already installed in $home_root."
   else
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
@@ -143,13 +151,17 @@ main() {
   [ "$(tailscale_state)" = Running ] || fail "Tailscale is not running after sign-in."
   # The login that approved this server becomes the home's owner, and the server's name is
   # its address. From now on only that Tailscale login is the owner, also on loopback.
-  tailscale status --json >"$work/status.json"
-  as_home "$python" - "$work/status.json" "$home_root/data/config.yaml" >"$work/identity" <<'EOF'
+  # The status arrives on stdin, so root writes nothing into the panels user's folders.
+  settings_program=$(cat <<'EOF'
 import json, os, sys
-status_path, settings_path = sys.argv[1:]
-with open(status_path) as file:
-    status = json.load(file)
+settings_path = sys.argv[1]
+status = json.load(sys.stdin)
 me = status["Self"]
+if me.get("Tags"):
+    sys.exit(
+        "Regular Staff setup refused: this server joined Tailscale as a tagged device, so no "
+        "person owns it. Run tailscale logout, then run this command again and sign in as the owner."
+    )
 login = status["User"][str(me["UserID"])]["LoginName"]
 origin = "https://" + me["DNSName"].rstrip(".")
 with open(settings_path) as file:
@@ -166,8 +178,11 @@ os.replace(settings_path + ".new", settings_path)
 print(login)
 print(origin)
 EOF
-  owner_login=$(sed -n 1p "$work/identity")
-  origin=$(sed -n 2p "$work/identity")
+)
+  tailscale status --json \
+    | as_home "$python" -c "$settings_program" "$home_root/data/config.yaml" >"$root_work/identity"
+  owner_login=$(sed -n 1p "$root_work/identity")
+  origin=$(sed -n 2p "$root_work/identity")
   echo "The owner is $owner_login. The address is $origin."
   as_home systemctl --user restart "$HOME_SERVICE"
   # The owner-only route must refuse a loopback caller once the settings apply.

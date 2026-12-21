@@ -44,8 +44,14 @@ export async function setUpServer(
   try {
     await connect(client, request, onEvent);
     // Upload first, so that stdin of the run itself carries only the sudo password.
-    const upload = await run(client, 'umask 077 && f=$(mktemp) && cat > "$f" && echo "$(id -u) $f"', request.script);
-    const [uid, path] = upload.stdout.trim().split(' ');
+    // A marker finds the answer even if the login shell prints something of its own.
+    const upload = await run(
+      client,
+      'umask 077 && f=$(mktemp) && cat > "$f" && echo "regular-staff-upload $(id -u) $f"',
+      request.script,
+    );
+    const marker = upload.stdout.split('\n').find((line) => line.startsWith('regular-staff-upload '));
+    const [, uid, path] = marker?.split(' ') ?? [];
     if (upload.code !== 0 || !path) throw new Error(`Could not copy the setup script: ${upload.stderr.trim()}`);
     const options = [
       ...(request.timeZone ? ['--time-zone', request.timeZone] : []),
@@ -84,6 +90,10 @@ function connect(
     port: request.port ?? 22,
     username: request.username,
     readyTimeout: 30_000,
+    // The run has long quiet stretches: the download and the Tailscale sign-in. Keepalives
+    // notice a connection that dropped without a word, so the run ends instead of hanging.
+    keepaliveInterval: 15_000,
+    keepaliveCountMax: 4,
     hostVerifier: (key: Buffer) => {
       const digest = createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
       onEvent({ kind: 'host-key', fingerprint: `SHA256:${digest}` });
@@ -138,21 +148,36 @@ function run(
       if (error) return reject(error);
       let stdout = '';
       let stderr = '';
-      let pending = '';
-      channel.on('data', (data: Buffer) => {
-        stdout += data.toString();
-        if (!onLine) return;
-        pending += data.toString();
-        const lines = pending.split('\n');
-        pending = lines.pop() ?? '';
-        for (const line of lines) onLine(line);
+      // Whole lines only, decoded as text across chunk boundaries.
+      const lines = () => {
+        let pending = '';
+        return {
+          add(text: string) {
+            if (!onLine) return;
+            const parts = (pending + text).split('\n');
+            pending = parts.pop() ?? '';
+            for (const line of parts) onLine(line);
+          },
+          end() {
+            if (onLine && pending) onLine(pending);
+          },
+        };
+      };
+      const out = lines();
+      const err = lines();
+      channel.setEncoding('utf8');
+      channel.stderr.setEncoding('utf8');
+      channel.on('data', (text: string) => {
+        stdout += text;
+        out.add(text);
       });
-      channel.stderr.on('data', (data: Buffer) => {
-        stderr += data.toString();
-        if (onLine) for (const line of data.toString().split('\n')) if (line) onLine(line);
+      channel.stderr.on('data', (text: string) => {
+        stderr += text;
+        err.add(text);
       });
       channel.on('close', (code: number | null) => {
-        if (onLine && pending) onLine(pending);
+        out.end();
+        err.end();
         resolve({ code: code ?? 1, stdout, stderr });
       });
       channel.end(input);
