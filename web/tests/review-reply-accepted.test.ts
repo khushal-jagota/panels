@@ -1,3 +1,4 @@
+import { tabStorage } from './support/tabStorage';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
@@ -12,6 +13,7 @@ import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledge
 // A reply that home holds for a busy agent is done at acceptance: the composer counts it as
 // sent, and the ledger keeps it as held for the conversation, not as a reply still going.
 it('ends a queued reply at acceptance and keeps it as held in the ledger', async () => {
+  tabStorage();
   const composer = new ReviewReplyComposer({
     draftKey: 'review-accepted-test', attachmentDraftId: 'review-accepted-test', owner: { kind: 'chief', id: 'chief' },
     destination: () => 'conversation-1', attemptKey: 'review-accepted-attempts', attemptMetadataKey: 'review-accepted-meta'

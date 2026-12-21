@@ -349,6 +349,7 @@ export class PromptDiscardedEventPayload {
   /** The person took the queued message back into the composer to edit it. Its words
    *  live on in the composer, so the transcript draws no "Discarded" for it. */
   readonly withdrawn_for_edit: boolean;
+  readonly edit_request: string | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -359,6 +360,7 @@ export class PromptDiscardedEventPayload {
     recovery_references?: readonly DeploymentRecoveryReference[];
     suppression_reason?: string | null;
     withdrawn_for_edit?: boolean;
+    edit_request?: string | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -373,6 +375,7 @@ export class PromptDiscardedEventPayload {
     this.suppression_reason =
       values.suppression_reason === undefined ? null : values.suppression_reason;
     this.withdrawn_for_edit = values.withdrawn_for_edit === true;
+    this.edit_request = values.edit_request ?? null;
   }
 }
 

@@ -234,7 +234,7 @@
     /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
     /** Resolves with false when the server did not discard the message. */
-    onDiscardHeldPrompt?: (messageId: string, forEdit?: boolean) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (
@@ -342,7 +342,7 @@
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
-    editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
+    editHeld: message => composerHandle?.editHeld(message),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
     retryUpload: id => composerHandle?.retryPendingSend(id),
@@ -350,18 +350,11 @@
   };
   setContext<TranscriptSendActions>(TRANSCRIPT_SEND_ACTIONS, sendActions);
 
+  export function editPendingSend(id: string): Promise<boolean> {
+    return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
+  }
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
     return composerHandle?.takeBackUnsentMessage(content) ?? false;
-  }
-  async function editHeldPrompt(heldPromptId: string, words: string): Promise<void> {
-    const composer = composerHandle;
-    const origin = conversationId;
-    if (!onDiscardHeldPrompt || composer === null) return;
-    // The write's own answer says whether the message left the queue. A message that
-    // already ran keeps its words in the thread, so they do not come back here.
-    if (await onDiscardHeldPrompt(heldPromptId, true) === false) return;
-    if (composer !== composerHandle || origin !== conversationId || readOnly) return;
-    composer.takeBackQueuedWords(words);
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 

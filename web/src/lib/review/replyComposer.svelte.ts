@@ -5,6 +5,7 @@ import { isPanelsUnreachable, NOT_SENT_UNREACHABLE, reachPanels } from '../conne
 import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
+import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
 import { heldPromptLenses } from '../conversation/lens';
@@ -178,7 +179,7 @@ export class ReviewReplyComposer {
         watchReplyRecovery(this);
         $effect(() => {
           for (const reply of this.replies) {
-            for (const upload of reply.uploads ?? []) {
+            for (const upload of messageUploads(reply)) {
               // File transfer ownership stays with the draft registry; the
               // same reactive handles now belong to this outgoing message.
               void upload.phase;
@@ -338,7 +339,7 @@ export class ReviewReplyComposer {
       const unrecordedUpload = this.uploads.some(upload => !savedDraft?.some(piece =>
         (piece.piece === 'attachment_upload' || piece.piece === 'video_upload') && piece.upload_id === upload.uploadId));
       if (savedDraft && !unrecordedUpload && openedText === this.text
-        && this.replies.some(reply => !reply.uploads && JSON.stringify(reply.content) === JSON.stringify(savedDraft))) {
+        && this.replies.some(reply => !messageUploads(reply).length && JSON.stringify(reply.content) === JSON.stringify(savedDraft))) {
         this.text = '';
         this.#clearAttachments();
         await this.#attachmentWrite;
@@ -350,7 +351,7 @@ export class ReviewReplyComposer {
     }
     if (signal.aborted) return;
     for (const reply of this.replies) {
-      for (const attachment of reply.uploads ?? []) {
+      for (const attachment of messageUploads(reply)) {
         if (attachment.uploadId && attachment.phase === 'ready') {
           attachment.phase = 'validating';
           void this.#transfers.validate(attachment);
@@ -497,14 +498,15 @@ export class ReviewReplyComposer {
       // The reply's own files come back, renumbered for this box. One still on its way starts
       // again here, which stops the ledger's transfer of it.
       const firstId = Math.max(0, ...this.uploads.map(item => item.id)) + 1;
-      reply.uploads?.forEach((upload, index) => { upload.id = firstId + index; });
-      const uploads = reply.uploads
-        ? [...this.uploads, ...reply.uploads]
+      const transfers = messageUploads(reply);
+      transfers.forEach((upload, index) => { upload.id = firstId + index; });
+      const uploads = transfers.length
+        ? [...this.uploads, ...transfers]
         : restoredPendingUploads(pieces, attemptDestination, this.uploads);
       this.#setUploads(uploads);
       if (!await this.#saveAttachments()) return false;
       await this.#ledger.apply({ kind: 'remove', messageId: reply.messageId });
-      for (const upload of reply.uploads ?? []) if (upload.phase !== 'ready' && upload.file) void this.#transfers.start(upload);
+      for (const upload of messageUploads(reply)) if (upload.phase !== 'ready' && upload.file) void this.#transfers.start(upload);
       return true;
     } finally {
       this.#editing = false;

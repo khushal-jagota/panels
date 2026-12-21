@@ -12,7 +12,8 @@ import {
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, VideoUploadAdapter, VideoUploadStatus } from '../src/lib/conversation/videoUploads/contracts';
-import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
+import { tabStorage } from "./support/tabStorage";
+import { recallSentMessages, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
 
@@ -92,7 +93,7 @@ describe('the server\'s held and pending lists', () => {
         content: [{ piece: 'image', stored_file_id: 'f', media_type: 'image/png' }] }]);
     expect(messages.find(entry => entry.messageId === 'steer')).toMatchObject({ fromServer: true, senderLabel: 'Chief',
       content: [{ piece: 'text', text: 'pending words' }], fate: { kind: 'accepted' } });
-    expect(messages.find(entry => entry.messageId === 'picture')).toMatchObject({ content: [], attachmentNames: ['Image message'], sentAtUnixMilliseconds: 9 });
+    expect(messages.find(entry => entry.messageId === 'picture')).toMatchObject({ content: [{ piece: 'image', stored_file_id: 'f' }], sentAtUnixMilliseconds: 9 });
     // Its own pending copy is this tab's message, not a second one.
     expect(view([message({ kind: 'sending' }, { messageId: 'steer' })], [], [{ sender_message_id: 'steer' }]).map(entry => entry.messageId)).toEqual(['steer']);
     // A message whose row is drawn does not come back from a late list.
@@ -152,18 +153,8 @@ describe('where and how a message is drawn', () => {
 });
 
 describe('the ledger', () => {
-  const stored = new Map<string, string>();
-  beforeEach(() => {
-    stored.clear();
-    resetSentMessageBytesForTest();
-    vi.stubGlobal('window', { sessionStorage: {
-      get length() { return stored.size; },
-      key: (index: number) => [...stored.keys()][index] ?? null,
-      getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => { stored.set(key, value); },
-      removeItem: (key: string) => { stored.delete(key); }
-    } });
-  });
+  let stored: Map<string, string>;
+  beforeEach(() => { stored = tabStorage(); });
   afterEach(() => vi.useRealTimers());
 
   it('saves a message before it goes, and says no answer is coming when the wait runs out', async () => {
@@ -191,6 +182,10 @@ describe('the ledger', () => {
       await ledger.pump();
       expect(posted).toEqual([]);
       expect(ledger.messages).toEqual([]);
+      vi.spyOn(window.sessionStorage, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+      expect(await ledger.add(message({ kind: 'waiting' }))).toContain('could not be saved');
+      expect(ledger.messages).toEqual([]);
+      expect(posted).toEqual([]);
     } finally {
       setSentMessageFileStoreForTest({ read: async () => [], write: async () => undefined, remove: async () => undefined });
     }
