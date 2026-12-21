@@ -4,6 +4,9 @@ import SwiftUI
 
 @MainActor @Observable final class AppStore {
     var baseURL: URL
+#if canImport(UIKit)
+    let chatPreviews = ChatPreviews()
+#endif
     private let session: URLSession
     /// The one live socket of the selected server. `configure` replaces it with the address.
     @ObservationIgnored private var live: LiveSocket
@@ -143,6 +146,9 @@ import SwiftUI
     }
 
     func configure(baseURL: URL) {
+#if canImport(UIKit)
+        chatPreviews.reset()
+#endif
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast

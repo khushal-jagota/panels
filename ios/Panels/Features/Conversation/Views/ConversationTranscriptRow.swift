@@ -358,7 +358,7 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.workerBrief(brief), open: $open, copyText: { brief }) {
                     ConversationItemWords {
                         VStack(alignment: .leading, spacing: 8) {
-                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact) }
+                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
                             ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
                                 ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
                             }
