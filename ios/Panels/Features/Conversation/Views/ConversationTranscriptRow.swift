@@ -390,13 +390,19 @@ struct ConversationTranscriptRow: View {
     }
 
     private func agentMessage(_ line: ConversationItemLine, body: ConversationBody, failure: String?, principal: ConversationBody.Principal?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ConversationItemRow(line: line, copyText: { body.text })
-            VStack(alignment: .leading, spacing: 8) {
-                pieces
-                if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
+        let content = VStack(alignment: .leading, spacing: 8) {
+            pieces
+            if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if model.lens == .full {
+                ConversationItemRow(line: line, open: $open, copyText: { body.text }) {
+                    ConversationItemWords { content }
+                }
+            } else {
+                ConversationItemRow(line: line, copyText: { body.text })
+                content.conversationNote()
             }
-            .conversationNote()
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
