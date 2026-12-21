@@ -45,7 +45,7 @@ test('a Ticket created behind a blocker parks its Brief, and starts once unblock
   expect(world.take()).toMatchObject([{ kind: 'step_opener', stage: 'needs_what_changes' }]);
 });
 
-test('a block stops new steps, and an unblock lets the next step open', async () => {
+test('a block stops new steps, an unblock opens the next step, and only a confirmed delete releases its dependents', async () => {
   const world = await open_world();
   const blocker = await world.create();
   const ticket = await world.create({ ceiling: 'needs_implementation' });
@@ -64,6 +64,23 @@ test('a block stops new steps, and an unblock lets the next step open', async ()
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_implementation' },
   ]);
+
+  // The new step is live. Neither a stale list of dependents nor a Worker
+  // acting on its own Ticket can authorize a destructive stop.
+  const before = await world.owner.preview_delete(ticket);
+  expect(before.body).toMatchObject({ stop_required: true, blocks: [] });
+  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
+  expect((await world.owner.block(blocker, ticket)).status).toBe(200);
+  expect((await world.owner.delete(ticket, before.body.confirmation, true)).status).toBe(409);
+  const updated = await world.owner.preview_delete(ticket);
+  expect(updated.body.blocks).toMatchObject([{ id: blocker }]);
+  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation, true);
+  expect(refused.body.error.code).toBe('agent_forbidden');
+  expect(await world.turn_running(ticket)).toBe(true);
+  const removed = await world.owner.delete(ticket, updated.body.confirmation, true);
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  expect((await world.owner.preview_delete(ticket)).status).toBe(404);
+  expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });
 
 test('backlog stops new steps, and resume opens the waiting step', async () => {

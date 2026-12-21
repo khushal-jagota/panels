@@ -119,7 +119,7 @@
             <input id={`${id}-field`} bind:value={draft} placeholder={entry.field.placeholder} autocomplete="off" spellcheck="false" />
           </form>
         {:else}
-          <button type="button" class="item" role="menuitem" disabled={entry.disabled} data-page-action={entry.id} onclick={() => void choose(entry)}>
+          <button type="button" class="item" class:destructive={entry.destructive} role="menuitem" disabled={entry.disabled} data-page-action={entry.id} onclick={() => void choose(entry)}>
             <span class="label">{"run" in entry && armed === entry.id ? entry.confirm : entry.label}</span>
             {#if entry.value !== undefined}<span class="value">{entry.value}</span>{/if}
           </button>
@@ -138,6 +138,7 @@
   .page-actions-menu { width:264px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; background:var(--surface-raised); border-radius:var(--radius-lg); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); -webkit-app-region:no-drag; }
   .item { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font:inherit; font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; }
   .item:is(:hover, :focus-visible):not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; }
+  .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
   .label { flex:none; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }

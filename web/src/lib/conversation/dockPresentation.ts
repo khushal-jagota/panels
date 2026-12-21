@@ -33,7 +33,7 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 }
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'Chief of Staff' };
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'The Boss' };
 /** Who the opened conversation is with, for its top bar: the owner's own name for it when the
  * page gave one, else the role the pane already knows. Never blank, never invented. */
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {

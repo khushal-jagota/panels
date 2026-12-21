@@ -90,7 +90,7 @@
           "update_command": "codex update",
           "latest_version": null,
           "update_available": false,
-          "detail": "Panels can run this backend's own update command; there is no newer version to report."
+          "detail": "Personnel can run this backend's own update command; there is no newer version to report."
         },
         "diagnoses": [],
         "cached_usage": null,
@@ -140,7 +140,7 @@
           "update_command": "codex update",
           "latest_version": null,
           "update_available": false,
-          "detail": "Panels can run this backend's own update command; there is no newer version to report."
+          "detail": "Personnel can run this backend's own update command; there is no newer version to report."
         },
         "diagnoses": [
           "`codex` is not signed in. Run `codex login` in a terminal.",
@@ -308,11 +308,11 @@
           "update_command": null,
           "latest_version": null,
           "update_available": false,
-          "detail": "Panels only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself."
+          "detail": "Personnel only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself."
         },
         "diagnoses": [
-          "`claude --version` did not report a version, so Panels cannot tell which one is installed.",
-          "Panels could not read who `claude` is signed in as.",
+          "`claude --version` did not report a version, so Personnel cannot tell which one is installed.",
+          "Personnel could not read who `claude` is signed in as.",
           "Claude is installed but did not answer when asked what it can run, so no models are listed. Check that `claude` starts from a terminal."
         ],
         "cached_usage": null,
@@ -860,7 +860,7 @@
           "update_command": null,
           "latest_version": null,
           "update_available": false,
-          "detail": "Panels only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself."
+          "detail": "Personnel only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself."
         },
         "diagnoses": [],
         "cached_usage": null,

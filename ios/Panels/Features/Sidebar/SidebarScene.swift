@@ -2,27 +2,19 @@ import JavaScriptCore
 import SwiftUI
 
 struct SidebarScene: View {
-    let character: String
-    let colours: ColourSteps
-    let light: Bool
-    let title: CGRect?
-    let stacked: Bool
-    let size: CGSize
-    @Environment(\.displayScale) private var scale
+    // The Manager row owns the image. A new request never clears the last successful print.
+    let print: StoryPrint?
     @State private var rendered: (print: StoryPrint, image: CGImage)?
 
     var body: some View {
-        let print = StoryPrint(character: character, title: title, stacked: stacked,
-                               width: Int(size.width.rounded()),
-                               height: Int(size.height.rounded()), scale: scale, colours: colours.css, light: light)
         ZStack {
             PanelsTheme.Web.rail
-            if let rendered, rendered.print == print {
-                Image(decorative: rendered.image, scale: scale).resizable()
+            if let rendered {
+                Image(decorative: rendered.image, scale: rendered.print.scale).resizable()
             }
         }
         .task(id: print) {
-            guard print.width > 0, print.height > 0 else { return }
+            guard let print, print != rendered?.print, print.width > 0, print.height > 0 else { return }
             if let image = await StoryPainter.shared.image(print), !Task.isCancelled {
                 rendered = (print, image)
             }
@@ -32,7 +24,7 @@ struct SidebarScene: View {
     }
 }
 
-private struct StoryPrint: Equatable, Sendable {
+struct StoryPrint: Equatable, Sendable {
     let character: String
     let title: CGRect?
     let stacked: Bool
@@ -40,6 +32,24 @@ private struct StoryPrint: Equatable, Sendable {
     let scale: CGFloat
     let colours: [String]
     let light: Bool
+
+    init?(character: String?, colours: [String], light: Bool, scale: CGFloat, card: CGSize,
+         stacked: Bool, label: CGSize?, leading: CGFloat, lineHeight: CGFloat, direction: LayoutDirection) {
+        guard let character, let label else { return nil }
+        self.character = character
+        self.colours = colours
+        self.light = light
+        self.scale = scale
+        width = Int(card.width.rounded())
+        height = Int(card.height.rounded())
+        self.stacked = stacked
+
+        // The inline label is centered vertically. A screen-resolved anchor also includes
+        // pixel alignment during the slide, even when neither local size changes.
+        let x = direction == .rightToLeft ? card.width - leading - label.width : leading
+        let bounds = CGRect(origin: CGPoint(x: x, y: (card.height - label.height) / 2), size: label)
+        title = !stacked && (label.height > lineHeight || bounds.maxX >= card.width - 80) ? bounds : nil
+    }
 }
 
 /// Run only the bundled, DOM-free generator. Reuse one context off the main thread.

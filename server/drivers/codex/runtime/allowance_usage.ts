@@ -85,7 +85,7 @@ export class CodexUsageAdapter implements BackendUsageAdapter {
     const windows = parse_codex_windows(response);
     if (windows === null) return result('failed', 'Codex could not refresh its usage. Try again.');
     if (!windows.length)
-      return result('failed', 'Codex returned usage in a format Panels does not understand.');
+      return result('failed', 'Codex returned usage in a format Personnel does not understand.');
     return {
       backend_key: parse_backend_instance_id('codex'),
       outcome: 'succeeded',

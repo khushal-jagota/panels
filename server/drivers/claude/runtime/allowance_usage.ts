@@ -45,7 +45,7 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
       return result('failed', 'Claude could not be asked for its usage. Try again.');
     }
     if (!object(answer) || typeof answer.rate_limits_available !== 'boolean')
-      return result('failed', 'Claude returned usage in a format Panels does not understand.');
+      return result('failed', 'Claude returned usage in a format Personnel does not understand.');
     // The CLI reports no plan limits without a claude.ai login: none at all, an API key, a cloud
     // provider, or a login that predates the profile scope. `claude auth login` fixes each.
     if (!answer.rate_limits_available)
@@ -58,7 +58,7 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
       return result('failed', 'Claude could not refresh its usage. Try again.');
     const windows = claude_usage_windows(answer.rate_limits);
     if (!windows.length)
-      return result('failed', 'Claude returned usage in a format Panels does not understand.');
+      return result('failed', 'Claude returned usage in a format Personnel does not understand.');
     return {
       backend_key: parse_backend_instance_id('claude'),
       outcome: 'succeeded',

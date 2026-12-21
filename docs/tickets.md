@@ -95,7 +95,11 @@ Backlog pauses the next automatic Worker step. The stage, any parked proposal, t
 
 Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
 
-Delete removes the Ticket's record and leaves its files. It is available from the command line and the API, not the browser, to anyone who stands above the Ticket. It refuses while the Worker is still busy, unless the caller forces it. A forced delete stops the Worker first. Transfer or delete any sources the Ticket owns before deleting it.
+The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
+
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Panels asks again. **Stop and delete** stops the Worker first. If Panels cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
+
+Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 
 ## Where the Worker runs
 

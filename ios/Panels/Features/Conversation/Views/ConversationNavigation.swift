@@ -1092,7 +1092,7 @@ struct ConversationSmokeView: View {
         RouteStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("Chief of Staff").font(PanelsTheme.TypeScale.detailTitle)
+                    Text("The Boss").font(PanelsTheme.TypeScale.detailTitle)
                     Text("Keep the whole operation in view.").foregroundStyle(PanelsTheme.faint)
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
@@ -1101,7 +1101,7 @@ struct ConversationSmokeView: View {
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
-                .screenLoadState("Chief of Staff", hasContent: true, error: refreshError, retry: refresh)
+                .screenLoadState("The Boss", hasContent: true, error: refreshError, retry: refresh)
                 .task {
                     while !Task.isCancelled {
                         await refresh()

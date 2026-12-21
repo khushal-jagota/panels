@@ -19,7 +19,7 @@ import Observation
     var note: String? {
         guard let attempt else { return nil }
         if attempt.gaveUp { return ConversationDelivery.unconfirmedNote }
-        if attempt.refused { return attempt.note.isEmpty ? "The message did not reach Chief." : attempt.note }
+        if attempt.refused { return attempt.note.isEmpty ? "The message did not reach the Boss." : attempt.note }
         return attempt.note.isEmpty ? nil : attempt.note
     }
 

@@ -9,7 +9,7 @@ const quiet: ConversationStateFacts = { readOnly: false, activityUncertain: fals
 describe("the opened pane's top bar", () => {
   it("names who the conversation is with, from the page or else the role", () => {
     expect(paneTitleFor("Vylo pricing and launch", "Manager")).toBe("Vylo pricing and launch");
-    expect(paneTitleFor("  ", "Chief")).toBe("Chief of Staff");
+    expect(paneTitleFor("  ", "Chief")).toBe("The Boss");
     expect(paneTitleFor(null, "Worker")).toBe("Worker");
   });
 

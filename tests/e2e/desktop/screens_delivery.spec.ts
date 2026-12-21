@@ -106,7 +106,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     current = 'C';
     await expect(page.locator('h1')).toHaveText('Screen C', { timeout: 35_000 });
     await expect(page.locator('#script')).toHaveText('Script C');
-    await expect(page.locator('h1')).toHaveText('Panels could not open the update', { timeout: 30_000 });
+    await expect(page.locator('h1')).toHaveText('Personnel could not open the update', { timeout: 30_000 });
     await expect(page).toHaveURL('panels://recovery/');
     await expect(page.locator('#script')).toHaveCount(0);
     const statePath = join(desktop.userData, 'screens/state.json');
@@ -114,7 +114,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     await captureSuccess(page, 'screens-rollback.png');
     // Reload cannot expose old editable screens while the server still names C.
     await page.reload();
-    await expect(page.locator('h1')).toHaveText('Panels could not open the update');
+    await expect(page.locator('h1')).toHaveText('Personnel could not open the update');
     await expect(page).toHaveURL('panels://recovery/');
     // The real recovery bridge opens a usable, verified replacement.
     current = 'D';

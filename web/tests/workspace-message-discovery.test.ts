@@ -97,7 +97,7 @@ describe("exact unread conversation discovery", () => {
       card("explicit-child", {awaiting_reply:true,manager_id:null,manager:{kind:"manager",id:"live"}})
     ], [item("stale",{settled:true}),item("live",{title:"Current parent"})]);
     expect(rows.map((row) => [row.parentId,row.parentTitle,row.settled])).toEqual([
-      ["chief","Chief of Staff",false],["live","Current parent",false]
+      ["chief","The Boss",false],["live","Current parent",false]
     ]);
   });
 

@@ -112,18 +112,18 @@ export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard
 /** The card's words. A message with an action is one whole-card press. `version` is the Mac
  * app's own version, which only the Mac app has. */
 export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined, version?: string | null): UpdateCard {
-  const install = { label: "Update Panels", does: "install" } as const;
+  const install = { label: "Update Personnel", does: "install" } as const;
   // A server older than this page sends no card, so the page asks for its own refresh.
   if ((state === "available" || state === "failed" || state === "check_unavailable") && !status?.card)
     return updateCard("refresh_needed", status);
   switch (state) {
     case "mac_available":
     case "available":
-      return { word: "Update Panels", tone: "update", action: state === "mac_available" || status?.card?.action ? install : undefined };
+      return { word: "Update Personnel", tone: "update", action: state === "mac_available" || status?.card?.action ? install : undefined };
     case "refresh_needed":
       return { word: "Refresh to the new version", tone: "update", action: { label: "Refresh", does: "refresh" } };
     case "unreachable":
-      return { word: "Can't reach Panels", tone: "plain", mark: "problem", action: { label: "Try now", does: "reconnect" } };
+      return { word: "Can't reach Personnel", tone: "plain", mark: "problem", action: { label: "Try now", does: "reconnect" } };
     case "offline":
       return { word: "This device is offline", tone: "plain", mark: "problem", action: { label: "Try now", does: "reconnect" } };
     case "done":

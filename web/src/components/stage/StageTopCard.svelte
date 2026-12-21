@@ -11,7 +11,7 @@
 
   const desktopWindow = isDesktopWindow();
   // ⌃⌘S is the keyboard layer's (App registers it). The shared tooltip shows the key.
-  const sidebarLabel = $derived((stageSidebar.hidden ? "Show sidebar" : "Hide sidebar") + (stageSidebar.hidden && unreachable ? " — cannot reach Panels" : ""));
+  const sidebarLabel = $derived((stageSidebar.hidden ? "Show sidebar" : "Hide sidebar") + (stageSidebar.hidden && unreachable ? " — cannot reach Personnel" : ""));
 </script>
 
 {#if desktopWindow}

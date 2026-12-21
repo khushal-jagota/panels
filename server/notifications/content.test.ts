@@ -47,7 +47,7 @@ test('failed context enrichment commits its source and retains generic copy with
     .write((sql) => pending_deliveries(sql, now))
     .find((item) => item.edge.notification_type === 'awaiting_approval')!;
   expect(delivery.intent).toMatchObject({
-    title: 'Panels',
+    title: 'Personnel',
     body: 'Test ticket needs your approval.',
     reply: null,
   });

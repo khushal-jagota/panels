@@ -59,7 +59,7 @@ export async function probe_card(
   const version = parse_version(outcome.standard_output + outcome.standard_error);
   if (version === null)
     diagnoses.push(
-      `\`${recipe.executable_name} --version\` did not report a version, so Panels cannot tell which one is installed.`,
+      `\`${recipe.executable_name} --version\` did not report a version, so Personnel cannot tell which one is installed.`,
     );
   let identity: BackendIdentity | null = null;
   if (recipe.identity_arguments !== null && parts.read_identity !== null) {
@@ -86,7 +86,8 @@ export async function probe_card(
     );
   if (identity?.status === 'unknown')
     diagnoses.push(
-      identity.detail || `Panels could not read who \`${recipe.executable_name}\` is signed in as.`,
+      identity.detail ||
+        `Personnel could not read who \`${recipe.executable_name}\` is signed in as.`,
     );
   diagnoses.push(...catalog.diagnoses);
   const advisory = context.discover_update_advisory

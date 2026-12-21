@@ -113,7 +113,7 @@ export function workMoveDuration(ms: number): string {
 }
 
 export type WorkMoveKind = WorkMoveOwner["kind"];
-const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Ticket", manager: "Manager", chief: "Chief"};
+const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Ticket", manager: "Manager", chief: "the Boss"};
 
 /** What the person does after a failure. "Stopped" is said only if the agent reached the stopping phase. */
 export function workMoveNextStep(item: WorkMoveItem, kind: WorkMoveKind, sourceName: string | null): string {
@@ -141,5 +141,5 @@ export function workMoveFinishedTitle(items: readonly WorkMoveItem[], everything
 }
 
 export function workMoveIdleTitle(kind: WorkMoveKind | null): string {
-  return kind === null ? "Move everything" : kind === "chief" ? "Move the Chief" : `Move this ${KIND_NOUN[kind]}`;
+  return kind === null ? "Move everything" : kind === "chief" ? "Move the Boss" : `Move this ${KIND_NOUN[kind]}`;
 }

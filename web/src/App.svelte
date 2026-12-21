@@ -155,14 +155,14 @@
     const route = await updateRoute(desktopBridge());
     // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = "Panels could not open the Mac update. Try again.";
+      updateError = "Personnel could not open the Mac update. Try again.";
       return true;
     }
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
     if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
-      updateError = "Panels could not save the current screen for the update. Try again.";
+      updateError = "Personnel could not save the current screen for the update. Try again.";
       return true;
     }
     location.assign("panels://update/");

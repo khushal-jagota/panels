@@ -24,7 +24,7 @@
     original = saved;
     return saved;
   });
-  const failure = "Could not save. Panels did not change the model.";
+  const failure = "Could not save. Personnel did not change the model.";
   let error = $derived.by(() => {
     if (editor.saveError) {
       const detail = errorMessage(editor.saveError);

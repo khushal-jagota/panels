@@ -1041,13 +1041,13 @@
   onPreviewRunSelection={(selection) => { composerSelection = selection; }}
   title={title ?? null}
   subtitle={subtitle ?? null}
-  roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "Chief of Staff" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
+  roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "The Boss" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"
-    ? `Panels workspace on ${destinationName}` : view?.workspace_folder ?? null}
+    ? `Personnel workspace on ${destinationName}` : view?.workspace_folder ?? null}
   {reader}
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}
   bind:viewAnchor

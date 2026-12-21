@@ -305,6 +305,19 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270101_chief_label(tx) {
+    // Only the old default label changes. Any other label stays as stored.
+    tx.run(`INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model)
+      VALUES('chief_of_staff','Chief of Staff','codex','m'),('gardener','Head Gardener','codex','m')
+      ON CONFLICT(employee_id) DO UPDATE SET label=excluded.label`);
+    return {
+      read: (sql) => sql.all('SELECT employee_id,label FROM chief_settings ORDER BY employee_id'),
+      expected: [
+        { employee_id: 'chief_of_staff', label: 'The Boss' },
+        { employee_id: 'gardener', label: 'Head Gardener' },
+      ],
+    };
+  },
 };
 
 function pending(revision: string) {

@@ -238,7 +238,7 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
   ]);
   const human = (await cli()).stdout;
   expect(human).toContain('Agents working: 3');
-  expect(human).toContain('chief · Chief of Staff · Home · working · background tasks: 0');
+  expect(human).toContain('chief · The Boss · Home · working · background tasks: 0');
   expect(human).toContain(
     'manager · Research · Home · unknown · background tasks: 0 · Missing activity (research)',
   );
@@ -451,9 +451,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(asking.database.read(review_body)).toMatchObject({
       available: true,
       total: 1,
-      cards: [
-        { kind: 'chief', id: 'chief', title: 'Chief of Staff', waits: ['question'], stage: null },
-      ],
+      cards: [{ kind: 'chief', id: 'chief', title: 'The Boss', waits: ['question'], stage: null }],
     });
     expect(quiet.database.read(review_body)).toEqual({ available: true, total: 0, cards: [] });
     expect(fixture().read(review_body)).toEqual({ available: false, total: null, cards: [] });
@@ -691,7 +689,7 @@ test('the Live Activity counts one entry per Review card and treats an unavailab
     expect(cards).toEqual(
       expect.arrayContaining([
         { key: `ticket:${ticket.id}:proposal`, title: 'Parked', skipped: false },
-        { key: 'chief:chief:question', title: 'Chief of Staff', skipped: false },
+        { key: 'chief:chief:question', title: 'The Boss', skipped: false },
       ]),
     );
     expect(fixture().read(read_review_cards)).toBeNull();
@@ -960,7 +958,7 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       {
         kind: 'chief',
         id: 'chief',
-        title: 'Chief of Staff',
+        title: 'The Boss',
         conversation_id: 'actual',
         activity: 'waiting_for_you',
       },

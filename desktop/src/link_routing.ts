@@ -74,7 +74,7 @@ export function routeLink(
     return { kind: 'browser', url: `${address}${url.pathname}${url.search}${url.hash}` };
   }
   if (url.protocol === screens.protocol || REFUSED_LINK_SCHEMES.has(url.protocol)) {
-    return { kind: 'refuse', reason: 'Panels does not open links to files, network shares, remote access, program launchers or its own internal pages.' };
+    return { kind: 'refuse', reason: 'Personnel does not open links to files, network shares, remote access, program launchers or its own internal pages.' };
   }
   // An app link (slack:, zoommtg:, vscode:) opens its app directly, as the owner chose, but
   // only when the person clicked it. A page script that asks on its own gets nothing.
