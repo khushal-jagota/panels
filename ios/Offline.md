@@ -21,23 +21,45 @@ save. A card whose detail this phone never read acts on the saved view: its Mark
 reads through the conversation's newest message when the view was built, and its ask
 comes from the view ([Review](Review.md#cards)). New responses apply
 immediately, including changes that move rows. A failed refresh keeps the content
-on screen with no note; the next stream event or pull replaces it. A short interruption shows no connection notice. With no saved response, rough blocks appear after 300 milliseconds.
+on screen with no note; the next stream event or pull replaces it. A short interruption of the server shows no connection notice. With no saved response, rough blocks appear after 300 milliseconds.
 
-Repeated failures that prove a sustained loss of server contact show one native
-full-screen cover above navigation and open sheets. Definite network, host, and DNS
-failures need two attempts and eight foreground seconds after the first failure.
-Timeouts and lost connections need three attempts and at least 45 foreground seconds
-from the first attempt. Existing request timeouts can extend that wait. Background
-time does not establish an outage. HTTP responses, including errors, and live
-heartbeats clear the cover. TLS and decode errors retain their ordinary handling.
+## When the home cannot be reached
 
-Try again requests a fresh connection attempt. Continue offline restores the same
-route and any open sheet, with saved Review cards, artifacts, drafts, and queued
-work intact. That choice lasts for the outage, including a background return in
-the same app session. A real server response, a new server address, or a fresh
-launch resets it. Reconnect attempts and outbox replay continue under the cover.
-Covered content earns no read credit. The TestFlight update gate takes precedence
-and offers no Continue offline action.
+The phone says why it cannot reach the home, from three facts it can see:
+
+- **No network.** iOS reports no usable network path. A banner says "You’re offline.
+  Messages will send when you’re back." at once, with no wait. "Back online." shows
+  briefly when the network returns.
+- **Tailscale is off.** The server address ends in `.ts.net`, there is a network, and
+  the phone has no Tailscale address: no `utun` interface with an address in
+  100.64.0.0/10 or fd7a:115c:a1e0::/48. A full-screen cover says "Tailscale is off"
+  above navigation and open sheets, with Open Tailscale and a quiet Continue offline.
+- **The home does not answer.** Anything else. A banner says "Can’t reach panels-vps.
+  It may be asleep, or its internet is down. Work waits until it’s back." The name is
+  the first part of the server address. "Tell me when it’s back" changes to "We’ll tell
+  you when it’s back." When the home answers, "panels-vps is back." shows briefly.
+
+The phone cannot tell Tailscale not installed from Tailscale off, or Tailscale on but
+signed out from on. A Tailscale on the wrong account counts as a home that does not
+answer. The phone cannot tell a home that is asleep from one that is restarting or
+offline. "Tell me when it’s back" works only while the app is open: an alert on the lock
+screen needs a push from the home.
+
+The two reasons other than no network need repeated failures that prove a sustained
+loss of server contact. Definite network, host, and DNS failures need two attempts and
+eight foreground seconds after the first failure. Timeouts and lost connections need
+three attempts and at least 45 foreground seconds from the first attempt. Existing
+request timeouts can extend that wait. Background time does not establish an outage.
+HTTP responses, including errors, and live heartbeats clear it. TLS and decode errors
+retain their ordinary handling. Every failure looks at the phone's addresses again.
+
+Under a banner the person keeps reading and writing. Saved Review cards, artifacts,
+drafts and queued work stay, and reads earn credit as usual. Continue offline on the
+Tailscale cover restores the same route and any open sheet. That choice lasts for the
+outage, including a background return in the same app session. A real server response,
+a new server address, or a fresh launch resets it. Reconnect attempts and outbox replay
+continue under the cover. Covered content earns no read credit. The TestFlight update
+gate takes precedence and offers no Continue offline action.
 
 Successful reads publish before serial background cache writes. Bounded pending
 work coalesces replacements by server and key. An identical response still refreshes
@@ -257,4 +279,4 @@ process termination and the restored screen after relaunch. It runs on an alread
 booted lane under its lock, uses a separate test bundle, and never calls the live
 Regular Staff server.
 
-The outage cover keeps its explanation short: “Regular Staff can’t reach the server. Check that Tailscale is connected.” Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed. Regular Staff cannot inspect Tailscale’s connection state.
+Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed.

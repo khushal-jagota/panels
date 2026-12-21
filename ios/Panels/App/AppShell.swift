@@ -103,7 +103,8 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
-        .onChange(of: Outbox.shared.networkAvailable) { _, available in
+        .onChange(of: Outbox.shared.networkAvailable, initial: true) { _, available in
+            store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
                 Task { await store.refresh() }

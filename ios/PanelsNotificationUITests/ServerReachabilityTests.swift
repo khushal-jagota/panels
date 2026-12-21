@@ -1,9 +1,9 @@
 import XCTest
 
-/// Real listener refusal must replace every screen, including an existing sheet. Saved
-/// work survives the cover and a relaunch, then reaches the server once after recovery.
+/// Real listener refusal names a home that does not answer in a banner and leaves every
+/// screen usable. Saved work survives a relaunch, then reaches the server once after recovery.
 final class ServerReachabilityTests: XCTestCase {
-    @MainActor func testUnreachableServerShowsCoverAndRecovers() async throws {
+    @MainActor func testUnreachableServerShowsBannerAndRecovers() async throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         addTeardownBlock { MainActor.assumeIsolated { app.terminate() } }
@@ -44,16 +44,16 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(copyLink.waitForExistence(timeout: 5))
         capture(app, "reachability-pushed-ticket-sheet")
 
-        let retry = app.buttons["server-unreachable.retry"]
-        let offline = app.buttons["server-unreachable.offline"]
+        let banner = app.otherElements["connection-banner.unreachable"]
+        let tellMe = app.buttons["connection-banner.tell-me"]
         // A real short refusal must remain quiet, including after the server returns.
         try await state("offline")
         try await Task.sleep(for: .seconds(2))
-        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(banner.exists)
         try await state("online")
         XCTAssertTrue(copyLink.isHittable)
         for _ in 0..<9 {
-            XCTAssertFalse(retry.exists, "A short drop must not leave a delayed cover")
+            XCTAssertFalse(banner.exists, "A short drop must not leave a delayed banner")
             try await Task.sleep(for: .seconds(1))
         }
 
@@ -62,28 +62,23 @@ final class ServerReachabilityTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
 
-        XCTAssertTrue(retry.waitForExistence(timeout: 30))
-        XCTAssertTrue(retry.isHittable)
-        XCTAssertTrue(app.buttons["server-unreachable.tailscale"].isHittable)
-        XCTAssertTrue(offline.isHittable)
-        XCTAssertFalse(copyLink.isHittable, "The cover must block an already presented sheet")
-        capture(app, "unreachable-cover-above-sheet")
-        retry.tap()
-        XCTAssertTrue(retry.waitForExistence(timeout: 5))
-        XCTAssertTrue(offline.isHittable, "A failed retry must leave the confirmed outage visible")
-        offline.tap()
-        XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(copyLink.waitForExistence(timeout: 5))
-        XCTAssertTrue(copyLink.isHittable, "Continue offline must restore the same sheet")
-        capture(app, "unreachable-continue-offline-sheet")
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.descendants(matching: .any)["tailscale-off"].exists, "A server outside Tailscale never shows Tailscale is off")
+        XCTAssertTrue(copyLink.isHittable, "A home that does not answer must leave the open sheet usable")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(actions.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableText("Can’t reach 127.0.0.1. It may be asleep, or its internet is down. Work waits until it’s back.").exists)
+        capture(app, "unreachable-banner")
+        tellMe.tap()
+        XCTAssertTrue(app.readableText("We’ll tell you when it’s back.").waitForExistence(timeout: 5))
+        XCTAssertFalse(tellMe.exists)
+        capture(app, "unreachable-banner-tell-me")
         app.backButton.tap()
         XCTAssertTrue(proposal.waitForExistence(timeout: 8))
         app.openDestination("sidebar-chief")
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
-        let message = "Queued through the server cover"
+        let message = "Queued while the home was away"
         input.typeText(message)
         app.buttons["Send message"].tap()
         let line = app.buttons["conversation-line"]
@@ -95,32 +90,21 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(savedMessage.waitForExistence(timeout: 5))
         capture(app, "unreachable-saved-message-offline")
         app.backButton.tap()
-        // The explicit offline choice survives a background return during this outage.
-        XCUIDevice.shared.press(.home)
-        app.activate()
-        for _ in 0..<10 {
-            XCTAssertFalse(retry.exists, "A background return must preserve Continue offline")
 
-            try await Task.sleep(for: .seconds(1))
-        }
-
-        // A fresh launch resets the choice but retains the message in the durable outbox.
-        // Large text exercises the real cover's layout without a second connected host.
+        // A fresh launch keeps the message in the durable outbox and finds the outage again.
+        // Large text exercises the real banner's layout without a second connected host.
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(retry.waitForExistence(timeout: 30))
-        XCTAssertTrue(retry.isHittable)
-        // The native cover can scroll when the text size does not fit one screen.
-        if !offline.isHittable { app.swipeUp() }
-        XCTAssertTrue(offline.isHittable)
-        capture(app, "unreachable-cover-large-text")
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        XCTAssertTrue(tellMe.exists, "A new outage asks again")
+        capture(app, "unreachable-banner-large-text")
         try await state("online")
-        XCTAssertTrue(retry.waitForNonExistence(timeout: 35), "A real answer must dismiss the cover without a tap")
-        XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 8))
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 35), "A real answer must clear the banner without a tap")
+        XCTAssertTrue(app.readableText("127.0.0.1 is back.").waitForExistence(timeout: 5))
         capture(app, "unreachable-recovered")
         let delivered = try await waitForMessage(base)
-        XCTAssertEqual(delivered.messages.map(\.text), ["Queued through the server cover"])
+        XCTAssertEqual(delivered.messages.map(\.text), ["Queued while the home was away"])
         XCTAssertEqual(delivered.writes.filter { $0 == "message" }.count, 1)
     }
 

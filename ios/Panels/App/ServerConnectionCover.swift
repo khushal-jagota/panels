@@ -175,7 +175,7 @@ private struct ServerConnectionCoverRoot: View {
                     } else if store.homeCompatibility.requiresUpdate {
                         HomeCompatibilityCover(store: store)
                     } else {
-                        ServerUnreachableView(retry: { await store.pull() }, continueOffline: store.serverConnection.continueOffline)
+                        TailscaleOffView(continueOffline: store.serverConnection.continueOffline)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
@@ -224,46 +224,115 @@ private struct HomeCompatibilityCover: View {
     }
 }
 
-private struct ServerUnreachableView: View {
-    let retry: () async -> Void
+/// The one connection reason that covers the app: without Tailscale, nothing reaches the
+/// home. The cover leaves by itself when the home answers again.
+private struct TailscaleOffView: View {
     let continueOffline: () -> Void
-    @State private var retrying = false
 
     var body: some View {
         ContentUnavailableView {
             Label {
-                MoreUnavailableText(text: "Regular Staff can’t reach the server.")
+                MoreUnavailableText(text: "Tailscale is off")
             } icon: { Image(systemName: "network.slash") }
         } description: {
-            MoreUnavailableText(text: "Check that Tailscale is connected.", secondary: true)
+            MoreUnavailableText(text: "This iPhone reaches Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
         } actions: {
             VStack(spacing: 12) {
                 Button {
-                    guard !retrying else { return }
-                    retrying = true
-                    Task {
-                        await retry()
-                        retrying = false
-                    }
-                } label: {
-                    Text(retrying ? "Retrying…" : "Try again").frame(minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
-                .disabled(retrying)
-                .accessibilityIdentifier("server-unreachable.retry")
-                Button("Open Tailscale") {
                     let app = URL(string: "tailscale://")!
                     let store = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
                     UIApplication.shared.open(UIApplication.shared.canOpenURL(app) ? app : store)
+                } label: {
+                    Text("Open Tailscale").frame(minHeight: 32)
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("server-unreachable.tailscale")
+                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                .accessibilityIdentifier("tailscale-off.open")
                 Button("Continue offline", action: continueOffline)
                     .buttonStyle(.plain)
                     .foregroundStyle(PanelsTheme.muted)
                     .frame(minHeight: 44)
-                    .accessibilityIdentifier("server-unreachable.offline")
+                    .accessibilityIdentifier("tailscale-off.offline")
             }
         }
+        .accessibilityIdentifier("tailscale-off")
+    }
+}
+
+/// Each page carries the banner below its own navigation bar, so the bar's buttons stay usable.
+struct ServerConnectionBannerInset: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            ServerConnectionBanner(connection: store.serverConnection, server: store.baseURL)
+        }
+    }
+}
+
+/// No network, or a home that does not answer, leaves the app usable: a banner says why
+/// above every screen. Saved work stays readable and the outbox sends when it can.
+struct ServerConnectionBanner: View {
+    let connection: ServerConnection
+    let server: URL
+    @State private var back: String?
+
+    /// The Tailscale machine name, the first part of its address, as the prototype names it.
+    /// A numeric address stays whole.
+    private var serverName: String {
+        guard let host = server.host, !host.isEmpty else { return "the server" }
+        guard let first = host.split(separator: ".").first, first.contains(where: \.isLetter) else { return host }
+        return String(first)
+    }
+
+    var body: some View {
+        Group {
+            switch connection.loss {
+            case .offline:
+                row("wifi.slash", "You’re offline. Messages will send when you’re back.", id: "connection-banner.offline")
+            case .homeUnreachable:
+                row("moon.zzz", "Can’t reach \(serverName). It may be asleep, or its internet is down. Work waits until it’s back.",
+                    id: "connection-banner.unreachable") {
+                    if connection.tellWhenBack {
+                        Text("We’ll tell you when it’s back.").foregroundStyle(PanelsTheme.faint).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Button { connection.tellWhenBack = true } label: {
+                            Text("Tell me when it’s back").fixedSize(horizontal: false, vertical: true)
+                        }
+                            .buttonStyle(.bordered).foregroundStyle(PanelsTheme.strong)
+                            .accessibilityIdentifier("connection-banner.tell-me")
+                    }
+                }
+            case .tailscaleOff, nil:
+                if let back { row("checkmark.circle", back, id: "connection-banner.back", good: true) }
+            }
+        }
+        .animation(.default, value: connection.loss)
+        .onChange(of: connection.loss) { old, new in
+            if old == .homeUnreachable, new == nil { back = "\(serverName) is back." }
+            if old == .offline, new == nil { back = "Back online." }
+            if new != nil { back = nil }
+        }
+        .task(id: back) {
+            guard back != nil else { return }
+            do { try await Task.sleep(for: .seconds(3.5)) } catch { return }
+            back = nil
+        }
+    }
+
+    private func row(_ icon: String, _ text: String, id: String, good: Bool = false,
+                     @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(good ? PanelsTheme.success : PanelsTheme.muted)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text).foregroundStyle(PanelsTheme.strong).fixedSize(horizontal: false, vertical: true)
+                action()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 }
