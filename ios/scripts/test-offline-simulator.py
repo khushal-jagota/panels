@@ -205,6 +205,8 @@ def main() -> int:
             ticket.update(
                 worker_type="coding", workflow=workflow, stage="needs_what_changes",
                 ceiling="needs_what_changes", manager_id=None,
+                stage_reviewers=dict(needs_what_changes=ticket["ceiling_holder"],
+                                     needs_implementation=None, needs_consequences=ticket["manager"]),
                 title="Match the iPhone app to the web",
                 recap=(
                     "The approved design brings the web sidebar cards, focused work and one "
@@ -1521,6 +1523,8 @@ def main() -> int:
                             ticket.update(title=f"Approval proof {key}", stage=stage, ceiling=stage,
                                           proof_revision=approval_revision, ticket_status="awaiting_approval",
                                           ceiling_holder=dict(kind="owner", id="owner"))
+                            if final:
+                                ticket["stage_reviewers"] = {stage: ticket["ceiling_holder"]}
                             ticket["pending_proposal"].update(field=field, proposal_id=approval_revision,
                                 created_at=approval_revision, body=(
                                     approval_template["pending_proposal"]["body"] if key == "artifact"

@@ -112,7 +112,8 @@ struct ReviewInlineNote: View {
 
 struct ReviewerKey: View {
     let ticket: TicketDetail
-    var inStage = false
+    var stage: String? = nil
+    private var inStage: Bool { stage != nil }
     var open = false
     var name: String? = nil
     let show: () -> Void
@@ -121,7 +122,7 @@ struct ReviewerKey: View {
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
-        let draft = ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":guidance" }
+        let draft = inStage && stage != ticket.stage ? nil : ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":guidance" }
         let reviewer = InlineMarkdown.label(name ?? ticket.reviewerRole)
         Button(action: show) {
             HStack(spacing: 4) {
@@ -137,7 +138,7 @@ struct ReviewerKey: View {
         .systemCopyText("Reviewer \(reviewer)")
         .accessibilityLabel("Reviewer \(reviewer)")
         .accessibilityIdentifier("decision.reviewer")
-        // The sheet can approve a later stage even with the note folded away.
+        // A handoff changes the draft identity. Wait for any voice note on this proposal.
         .disabled(voicePending)
         .onChange(of: "\(server)|\(draft ?? "")|\(LocalStore.shared.outgoingRevision(server))", initial: true) { _, _ in
             guard let draft else { voicePending = false; return }

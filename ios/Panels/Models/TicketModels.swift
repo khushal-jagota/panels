@@ -25,6 +25,7 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
+    var stageReviewers: [String: Principal?]? = nil
     let ceiling: String
     let ceilingHolder: Principal
     let manager: Principal

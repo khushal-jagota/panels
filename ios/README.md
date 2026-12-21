@@ -185,10 +185,10 @@ A proposal stays read-only. Only a completed stage offers Edit.
 Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
 Files from a proposal keep its decision controls.
 
-The server supplies the effect of each review choice for each entry point.
-Reviewer alone changes who decides. A change to the current gate leaves the proposal open.
-Approve with a later gate advances one stage. A final approval takes one tap.
-The same native form shows settings without a proposal. Settings use the online Ticket edit route.
+Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
+Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
+No further review clears all later reviews. A final approval takes one tap.
+Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
 
 ## Build and run headless
 

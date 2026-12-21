@@ -905,9 +905,20 @@ import XCTest
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         return PendingWork(id: id, created: .now, kind: kind, ticketID: detail.id, proposal: proposal,
-            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
+            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation",
+                nextHolder: .init(kind: "owner", id: "owner"), expectedStageReviewers: detail.stageReviewers) : nil,
             guidance: guidance ?? (kind == .sendBack ? "Keep these exact words" : nil))
     }
+    func testUnreceivedLegacyShortcutCannotReplaceANewerPlan() async throws {
+        let outbox = Outbox(store: store)
+        var original = try decision("legacy-shortcut")
+        original.approval?.expectedStageReviewers = nil
+        try outbox.enqueue(original, api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: original.id)?.state, .failed)
+        XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+    }
+
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
         var outbox = Outbox(store: store)
         var original = try decision("committed", guidance: "  Exact approval note 🪶  ")

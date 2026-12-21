@@ -117,7 +117,8 @@ import os
             guard approval.proposalID == proposal.proposalID else { throw OutgoingStore.StoreError.invalidTransition }
             command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID,
                 usesProposalRevision: proposal.usesProposalRevision, nextCeiling: approval.nextCeiling,
-                nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) }, message: work.guidance,
+                nextHolder: approval.nextHolder.map { DecisionHolder(kind: $0.kind, id: $0.id) },
+                expectedStageReviewers: approval.expectedStageReviewers, message: work.guidance,
                 attachments: work.decisionAttachments)
         } else if work.kind == .sendBack {
             command = DecisionCommand(decision: "send_back", field: proposal.field, proposalID: proposal.proposalID,
@@ -694,6 +695,14 @@ import os
             if let existing = try await api.lookupReviewDecision(ticketID: ticketID, operationID: fact.id, command: identity) {
                 receipt = existing
             } else {
+                // An older app froze a shortcut without the plan it would replace.
+                if captured.nextCeiling != nil && captured.expectedStageReviewers == nil {
+                    try await store.writeOutgoing(server: server) {
+                        try $0.settle(server: server, id: fact.id, state: .failed,
+                            note: "This approval lacks the original review plan. Review the proposal again.")
+                    }
+                    return
+                }
                 let body: Data
                 let command: DecisionCommand
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -714,7 +723,7 @@ import os
                     command = DecisionCommand(decision: captured.decision, field: captured.field,
                         proposalID: captured.proposalID, usesProposalRevision: captured.usesProposalRevision,
                         nextCeiling: captured.nextCeiling, nextHolder: captured.nextHolder,
-                        message: captured.message, attachments: attachments)
+                        expectedStageReviewers: captured.expectedStageReviewers, message: captured.message, attachments: attachments)
                     body = try APIClient.encodeReviewDecision(command)
                     delivery.frozenDecisionBody = body
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: fact.id) }

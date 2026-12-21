@@ -17,7 +17,6 @@ struct TicketView: View {
     @State private var artifacts: ArtifactPage?
     private var error: String? { resource.error ?? manifestResource?.error }
     @State private var artifactError: String?
-    @State private var scopeOpen = false
     @State private var actionsOpen = false
     @State private var deleted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,7 +40,7 @@ struct TicketView: View {
                         VStack(spacing: 4) {
                             ForEach(presentation.manifest.fields) { field in
                                 TicketStepRow(field: field, presentation: presentation, decision: decision,
-                                              openReview: { scopeOpen = true }, refresh: { await load(); await store.refresh() })
+                                              refresh: { await load(); await store.refresh() })
                             }
                         }
                         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
@@ -79,14 +78,6 @@ struct TicketView: View {
         }
         .navigationDemand("ticket:\(ticketID)", selected: ViewOwner(kind: "ticket", id: ticketID))
         .task(id: "\(store.baseURL)|\(artifacts == nil ? store.connectionSession : 0)") { await loadArtifacts() }
-        .sheet(isPresented: $scopeOpen) {
-            if let presentation {
-                TicketApprovalLimitSheet(presentation: presentation) { ceiling, holder in
-                    try await store.client.setTicketApprovalLimit(ticketID, ceiling: ceiling, holder: holder)
-                    await load(); await store.refresh()
-                }
-            }
-        }
         .sheet(isPresented: $actionsOpen, onDismiss: {
             if deleted {
                 dismiss()
