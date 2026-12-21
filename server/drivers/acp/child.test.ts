@@ -19,6 +19,7 @@ import {
   PromptAttachmentUnsupported,
   PromptWriteFailed,
   PromptWriteRefused,
+  TokenUsageReported,
   ToolCallFinished,
   TurnEnded,
 } from '../../conversation/backends/contracts.ts';
@@ -834,8 +835,13 @@ test('a zero-length chunk during a prompt turn resets no clock', async () => {
 
 // Risk: an async command's tool stays open after its prompt ends. Ordinary finishing formerly
 // hid the live task, and its late completion formerly vanished or opened a spurious agent turn.
-// Reuse the peer for the prompted-to-background boundary and the late idle completion.
-test('only unfinished async tools become background tasks and late completion needs no turn', async () => {
+// Reuse the peer for the prompted-to-background boundary and the late idle completion. The folded
+// refusal case shares this background setup: an ACP refusal (fx returns one when a local model is
+// unavailable, with the cause only in streamed text) formerly completed the turn, so a provider
+// failure looked like finished work, its open tool completed, and a candidate was promoted. A
+// refusal now fails the turn over a healthy, reusable child, keeps the streamed text, carries no
+// raw stderr tail, finishes the open tool failed, and promotes nothing.
+test('only unfinished async tools become background tasks, a refusal promotes none, and late completion needs no turn', async () => {
   const start_agent_turn = vi.fn(async () => null);
   const peer = scripted(
     {
@@ -881,6 +887,50 @@ test('only unfinished async tools become background tasks and late completion ne
   expect(peer.tokens.at(-1)).toBe(null);
   expect(start_agent_turn).not.toHaveBeenCalled();
   expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(1);
+  // Folded refusal case: a later prompt on this reusable child streams its provider error as text,
+  // opens a tool, and returns `refusal`. A failed turn normally attaches the stderr tail; a refusal
+  // must not, so override the null stub with a non-null tail to prove the suppression.
+  vi.spyOn(AcpLauncher.prototype, 'standard_error_tail').mockReturnValue('raw provider stderr');
+  await peer.prompt('refused', null, 2);
+  peer.update({
+    sessionUpdate: 'agent_message_chunk',
+    content: { type: 'text', text: 'HTTP 404: model unavailable' },
+  });
+  peer.update({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'refused-tool',
+    title: 'Edit after refusal',
+    status: 'in_progress',
+  });
+  await tick();
+  peer.reply('session/prompt', {
+    result: { stopReason: 'refusal', usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 } },
+  });
+  await vi.waitFor(() =>
+    expect(peer.events.filter((event) => event instanceof TurnEnded)).toHaveLength(2),
+  );
+  const refusal_turn = peer.events.filter((event) => event instanceof TurnEnded).at(-1)!;
+  expect([
+    refusal_turn.ending,
+    refusal_turn.child_disposition,
+    refusal_turn.standard_error_tail,
+  ]).toEqual(['failed', 'reusable', null]);
+  expect(refusal_turn.error_summary).toBe('Scripted refused to complete this turn.');
+  // The streamed text survives, usage is kept, the open tool finishes failed, and no new background
+  // task starts: the only one is still the `long` task from the first turn.
+  expect(
+    peer.events
+      .filter((event) => event instanceof AgentMessageCompleted)
+      .some((event) => JSON.stringify(event.content).includes('HTTP 404')),
+  ).toBe(true);
+  expect(peer.events.some((event) => event instanceof TokenUsageReported)).toBe(true);
+  expect(
+    peer.events
+      .filter((event) => event instanceof ToolCallFinished)
+      .filter((event) => event.tool_call_id === 'refused-tool')
+      .map((event) => event.tool_call_status),
+  ).toEqual(['failed']);
+  expect(peer.events.filter((event) => event instanceof BackgroundTaskStarted)).toHaveLength(1);
   await peer.child.stop();
 });
 

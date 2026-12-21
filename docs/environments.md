@@ -100,6 +100,36 @@ env -i PATH="$PATH" HOME="$TEST_SERVER_ROOT/home" TMPDIR="$TMPDIR" \
 
 The command runs the normal server in test mode with an empty environment apart from these values. Stop it when the work ends. The Worker runtime owns the temporary directory and removes it when the backend process ends. The production smoke uses a populated fixture, the production server and private home machine code connected through its local socket; this test server uses a fresh database and the test-mode composition.
 
+## Offline adapter checks
+
+A local adapter check must reach nothing beyond loopback. A pointed environment variable cannot ensure that: Panels strips it from the agent environment, and an agent can route to its own hosted provider from its saved login. So the test-only helper `server/drivers/testing/network_isolation.ts` denies the network itself. It runs the private loopback fixture, the agent and every descendant inside one bubblewrap sandbox — the same `bwrap` sandbox the demo uses (`ops/panels-demo`) — with user, network, pid, ipc and uts namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment and every capability dropped. It verifies the boundary before it starts the fixture or the agent, and it refuses to launch when the boundary does not hold. The pid namespace and `--die-with-parent` reap every descendant when the sandbox ends.
+
+The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed base names and specific listed synthetic inputs, and every sentinel proven absent. Each reserved documentation address must fail closed with positive no-route evidence (`ENETUNREACH` or `EHOSTUNREACH`) before the agent starts; a connection, a refusal or a timeout keeps the launch closed. A sentinel socket is proven absent by its missing pathname (`ENOENT`), with no connection attempted; a present pathname, a timeout or an unexpected error fails closed. Host homes and host sockets are absent because the sandbox mounts only the needed system paths, a curated set of individual `/etc` runtime files, and the exact source files it runs — not the rest of `/etc` or this whole folder. The agent's supervision root (`PLAN_WORKER_PROCESS_ROOT`) is set internally to a private, writable directory inside the sandbox tmpfs (`/run/panels`), and a caller cannot override it. Loopback stays usable, so the fixture works. The outer `bwrap` launcher runs with a minimal explicit environment and a trusted absolute `bwrap` path, because `--clearenv` cleans only the environment inside the sandbox.
+
+This is a synthetic verification tool, not a real-adapter runner. The launch is constrained to the bundled synthetic probe: the probe's argv is built internally, and a request that asks for any other command or argument is refused at the launch point before anything runs. What is enforced, tested and not available, precisely: the confinement is the network namespace, which gives the sandboxed payload and its descendants only a loopback interface with no route off it; the mount namespace hides host homes and sockets; all capabilities are dropped. The proof covers exactly this traffic: loopback connections to the private fixture succeed, and synthetic IPv4 and IPv6 connects to reserved documentation addresses fail with no-route errors; the private sentinel socket is absent and the supervision root is private and writable — no real remote destination and no real credential. What is **not** available is an explicit per-socket-family filter: a seccomp program would be a bespoke low-level sandbox, which is out of scope, and route and interface reads do not exercise every socket family. So the helper runs the synthetic probe only and is **not** certified to run a real adapter (`REAL_ADAPTER_ISOLATION_READY` is `false`). Running a real adapter needs an enforced address-family restriction through a supported mechanism, or verified equivalent host confinement, before it is enabled.
+
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs the synthetic probe as a three-generation tree. It prints each skipped check on its own `skip` line, separate from the `ok` passes, ends with the pass and skip counts, and prints the enforced/tested/unavailable assurance summary. A caller invokes the synthetic check without naming a command — the probe argv is internal — and reads the outcome:
+
+```ts
+import { run_in_loopback_namespace } from './network_isolation.ts';
+import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
+
+try {
+  // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
+  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
+  if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
+  // outcome.boundary holds the verified loopback-only evidence the probe ran behind.
+} catch (error) {
+  if (error instanceof NetworkBoundaryNotIsolated) {
+    // Isolation did not hold, so the probe never started. error.violations lists each reason.
+  }
+  throw error;
+}
+```
+
+The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip for each sandbox check and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the whole tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
+
 ## Ticket scratch
 
 Regular Staff owns each Ticket's workspace. A Project can store a Git repository URL and optional default branch. A Ticket without a Project, or in a Project with no repository URL, gets a plain work folder. Before repository work starts, it creates the branch and the `worktree/` folder inside that machine's Ticket files folder. The sibling `artifacts/` folder holds documents and evidence. One module, `server/files/logic/ticket_folder.ts`, names these paths for the server, the executor and the Worker. The Worker's role text gives the artifacts folder and its served link form, and `PLAN_TICKET_ARTIFACTS_DIR` names the same folder for scripts. The shared home setup also gives the Ticket folder a `logs/` folder, where the Worker notes problems, and a CLAUDE.md and an AGENTS.md that explain it. Managers and the Chief get the same home setup (`server/agent_homes/`), each with their own short router file and a `rules/` folder. Regular Staff creates each of these only when it is missing, so the agent's own edits last across restarts. TypeScript Workers start in the Ticket folder on the home and on other machines. Their checkout stays inside `worktree/`. Workers use the same workspace on later turns. They install dependencies, commit, push, open pull requests, and perform approved merges. They do not create worktrees or remove Ticket files.
