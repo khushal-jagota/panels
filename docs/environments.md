@@ -100,6 +100,22 @@ env -i PATH="$PATH" HOME="$TEST_SERVER_ROOT/home" TMPDIR="$TMPDIR" \
 
 The command runs the normal server in test mode with an empty environment apart from these values. Stop it when the work ends. The Worker runtime owns the temporary directory and removes it when the backend process ends. The production smoke uses a populated fixture, the production server and private home machine code connected through its local socket; this test server uses a fresh database and the test-mode composition.
 
+## Offline adapter checks
+
+A local adapter check must reach nothing beyond loopback. A pointed environment variable cannot ensure that: Panels strips it from the agent environment, and an agent can route to its own hosted provider from its saved login. So the test-only helper `server/drivers/testing/network_isolation.ts` denies the network itself. It runs the private loopback fixture, the agent and every descendant inside one bubblewrap sandbox — the same `bwrap` sandbox the demo uses (`ops/panels-demo`) — with user, network, pid, ipc and uts namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment and every capability dropped. It verifies the boundary before it starts the fixture or the agent, and it refuses to launch when the boundary does not hold. The pid namespace and `--die-with-parent` reap every descendant when the sandbox ends.
+
+The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed and `PANELS_`-prefixed synthetic names, and no reachable sentinel socket. Host homes and host sockets are absent because only the needed system paths and this one directory are mounted. Loopback stays usable, so the fixture works.
+
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs a synthetic agent, child and grandchild. A caller runs a real check the same way the proof does:
+
+```ts
+import { run_in_loopback_namespace } from './network_isolation.ts';
+const outcome = await run_in_loopback_namespace({ payload: [agentExecutable, ...agentArgs] });
+// outcome.refused is true, with outcome.violations, when the boundary did not hold.
+```
+
+The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
+
 ## Ticket scratch
 
 Regular Staff owns each Ticket's workspace. A Project can store a Git repository URL and optional default branch. A Ticket without a Project, or in a Project with no repository URL, gets a plain work folder. Before repository work starts, it creates the branch and the `worktree/` folder inside that machine's Ticket files folder. The sibling `artifacts/` folder holds documents and evidence. One module, `server/files/logic/ticket_folder.ts`, names these paths for the server, the executor and the Worker. The Worker's role text gives the artifacts folder and its served link form, and `PLAN_TICKET_ARTIFACTS_DIR` names the same folder for scripts. The shared home setup also gives the Ticket folder a `logs/` folder, where the Worker notes problems, and a CLAUDE.md and an AGENTS.md that explain it. Managers and the Chief get the same home setup (`server/agent_homes/`), each with their own short router file and a `rules/` folder. Regular Staff creates each of these only when it is missing, so the agent's own edits last across restarts. TypeScript Workers start in the Ticket folder on the home and on other machines. Their checkout stays inside `worktree/`. Workers use the same workspace on later turns. They install dependencies, commit, push, open pull requests, and perform approved merges. They do not create worktrees or remove Ticket files.
