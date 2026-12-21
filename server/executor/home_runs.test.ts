@@ -1,4 +1,5 @@
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import BetterSqlite3 from 'better-sqlite3';
 import { dirname } from 'node:path';
 import { fixture, fixture_path, create, read } from '../tests/ticket_fixture.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
@@ -19,6 +20,7 @@ import type {
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
+import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
@@ -935,10 +937,39 @@ test.each(['refused', 'uncertain'] as const)(
   },
 );
 
+// This test needs real WAL commits and independent reads, but no recovery after power loss.
+// A disk sync for each commit made both Worker starts depend on the CI disk speed.
+function restart_ticket_database(): Database {
+  const calls = vi.spyOn(BetterSqlite3.prototype, 'pragma');
+  try {
+    const database = fixture();
+    const writer = calls.mock.contexts.find(
+      (connection): connection is BetterSqlite3.Database =>
+        connection instanceof BetterSqlite3 &&
+        !connection.readonly &&
+        connection.name === fixture_path(database),
+    );
+    if (!writer) throw new Error('Missing restart fixture writer');
+    writer.pragma('synchronous = NORMAL');
+    return database;
+  } finally {
+    calls.mockRestore();
+  }
+}
+
+// Vitest can time out before the test body reaches finally. This hook runs before
+// the Ticket fixture closes its database. Stopping the mailbox wakes the pending poll.
+let close_restart_fixture: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  const close = close_restart_fixture;
+  close_restart_fixture = undefined;
+  await close?.();
+});
+
 // Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
 // confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
 test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
-  const database = fixture();
+  const database = restart_ticket_database();
   database.write((tx) =>
     tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
   );
@@ -971,7 +1002,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   let after = 0;
   const run_poll_loop = async () => {
     while (polling) {
-      const reply = await mailbox.poll(identity, after, 0.05);
+      const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
       const stops: WireValue<'ChildCommand'>[] = [];
@@ -1022,21 +1053,33 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     }
   };
   let poll_loop: Promise<void> = Promise.resolve();
-  try {
-    await presence.accept_lease({
-      identity,
-      process_id: 4242,
-      mac_wall_clock_ms: Date.now(),
-      queue_depth: 0,
-      oldest_item_age_ms: null,
-      waiting_conversations: [],
-      waiting_conversations_truncated: false,
-      working_turns: [],
-      admission_stopped: false,
-      cleanup_uncertainties: [],
-      driver_kinds: ['codex', 'claude'],
-    });
-    poll_loop = run_poll_loop();
+  close_restart_fixture = async () => {
+    polling = false;
+    const options = { deadline: performance.now() / 1000 + 2 };
+    await Promise.all([
+      runs.stop(options),
+      presence.stop(options),
+      mailbox.stop(options),
+      poll_loop,
+      f.core.shutdown(options),
+    ]);
+    await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
+  };
+  await presence.accept_lease({
+    identity,
+    process_id: 4242,
+    mac_wall_clock_ms: Date.now(),
+    queue_depth: 0,
+    oldest_item_age_ms: null,
+    waiting_conversations: [],
+    waiting_conversations_truncated: false,
+    working_turns: [],
+    admission_stopped: false,
+    cleanup_uncertainties: [],
+    driver_kinds: ['codex', 'claude'],
+  });
+  poll_loop = run_poll_loop();
+  const check_restart = async () => {
     const ticket = create(f.database, { now: 100 });
     f.database.write((tx) => {
       tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
@@ -1076,18 +1119,9 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
-  } finally {
-    polling = false;
-    await poll_loop.catch(() => {});
-    const options = { deadline: performance.now() / 1000 + 2 };
-    await Promise.all([
-      runs.stop(options),
-      presence.stop(options),
-      mailbox.stop(options),
-      f.core.shutdown(options),
-    ]);
-    await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
-  }
+  };
+  // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
+  await Promise.race([check_restart(), poll_loop]);
 });
 
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
