@@ -1,7 +1,8 @@
 import Foundation
 
 /// The owner removed this iPhone on the Devices list. The home then refuses every request and
-/// live socket from it with `device_removed`, and the app erases itself.
+/// live socket from it with `device_removed`, and the app erases itself. Only that exact
+/// refusal, from the home the app has saved, can start the erase.
 enum DeviceRemoval {
     static let code = "device_removed"
     static let liveCloseCode = 4004
@@ -9,21 +10,44 @@ enum DeviceRemoval {
     static let notification = Notification.Name("PanelsDeviceRemoved")
     private static let lock = NSLock()
     nonisolated(unsafe) private static var removedFrom = Set<String>()
+    nonisolated(unsafe) private static var announcer: @Sendable (URL) -> Void = { home in
+        NotificationCenter.default.post(name: notification, object: home)
+    }
 
-    /// Tell the app, and send nothing more to that home: a request made after the erase would
-    /// carry a new id and add this iPhone again. The share extension has no listener and only
-    /// shows the error.
-    static func refused(by home: URL?) {
-        if let home { lock.withLock { _ = removedFrom.insert(origin(home)) } }
-        NotificationCenter.default.post(name: notification, object: nil)
+    /// Tests replace the announcement, so that a test never erases the app that hosts it.
+    static var announce: @Sendable (URL) -> Void {
+        get { lock.withLock { announcer } }
+        set { lock.withLock { announcer = newValue } }
+    }
+
+    /// HTTP 410 with the `device_removed` code. Any other answer is not a removal.
+    static func isRefusal(_ response: URLResponse, data: Data) -> Bool {
+        struct Envelope: Decodable { struct Failure: Decodable { let code: String? }; let error: Failure }
+        guard (response as? HTTPURLResponse)?.statusCode == 410 else { return false }
+        return (try? JSONDecoder().decode(Envelope.self, from: data))?.error.code == code
+    }
+
+    /// The home that the request was for refused this iPhone. Send nothing more to it: a
+    /// request after the erase would carry a new id and add this iPhone again. Then tell the
+    /// app, which erases only if this is its saved home.
+    static func refused(by home: URL) {
+        lock.withLock { _ = removedFrom.insert(origin(home)) }
+        announce(home)
     }
 
     static func isRemoved(from home: URL) -> Bool { lock.withLock { removedFrom.contains(origin(home)) } }
+
+    /// Only the saved home's refusal erases. A late answer from a home the app left does not.
+    static func concernsSavedHome(_ home: URL, saved: URL?) -> Bool {
+        guard let saved else { return false }
+        return origin(home) == origin(saved)
+    }
 
     /// The person chose Start again and entered a home.
     static func startAgain() { lock.withLock { removedFrom = [] } }
 
     private static func origin(_ url: URL) -> String {
-        "\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
+        let scheme = url.scheme?.lowercased() ?? "https"
+        return "\(scheme)://\(url.host?.lowercased() ?? ""):\(url.port ?? (scheme == "http" ? 80 : 443))"
     }
 }

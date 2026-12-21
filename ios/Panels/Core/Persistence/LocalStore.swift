@@ -257,6 +257,9 @@ import SwiftData
         }
         if kind != "cache" { workRevision += 1 }
     }
+    /// False when the store could not open. Its files can then be deleted from disk.
+    var isOpen: Bool { container != nil }
+
     /// After Remove: every saved record and unsent message leaves, and every file beside
     /// the store, such as recordings and artifact copies. The store itself stays open.
     func eraseAll() throws {

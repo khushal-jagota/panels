@@ -61,7 +61,7 @@ extension MessageTransport {
         }
         guard !DeviceRemoval.isRemoved(from: baseURL) else {
             // Tell the app again: the first refusal may have come while no screen was listening.
-            DeviceRemoval.refused(by: baseURL)
+            DeviceRemoval.announce(baseURL)
             throw APIError(status: 410, message: DeviceRemoval.message)
         }
         var request = URLRequest(url: target)
@@ -82,10 +82,8 @@ extension MessageTransport {
                 throw APIError(status: 426, message: NativeBuildGate.message)
             }
         }
-        if http.statusCode == 410, (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code == DeviceRemoval.code {
-            DeviceRemoval.refused(by: http.url)
-            throw APIError(status: 410, message: DeviceRemoval.message)
-        }
+        // The transport that sent the request has already told the app; see APIClient.data(for:).
+        if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
             throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).")
@@ -257,37 +255,88 @@ enum DeviceModelName {
         "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
         "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
         "iPhone17,5": "iPhone 16e",
+        "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air", "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
+        "iPhone18,5": "iPhone 17e",
+        "iPhone19,2": "iPhone 18 Pro", "iPhone19,3": "iPhone 18 Pro Max", "iPhone19,4": "iPhone Duo",
     ]
 }
 
 /// An installation identifier, independent of notification permission and credentials.
 /// The app and its share extension read one id from the keychain group they share, so one
-/// iPhone is one row on the Devices list.
+/// iPhone is one row on the Devices list. Only the app creates it: it moves the id that
+/// earlier builds kept in the app's own defaults, or makes a new one when there is none.
+/// The share extension uses the shared id, or its own earlier id until the app has run.
 enum NativeClientIdentity {
-    private static let defaultsKey = "panels.client.deviceID"
+    struct Keychain: Sendable {
+        /// Nil only when there is no item. Any other failure throws.
+        var read: @Sendable () throws -> Data?
+        var store: @Sendable (Data) throws -> Void
+        var remove: @Sendable () -> Void
+
+        /// An item in memory, for tests.
+        static func memory() -> Keychain {
+            let box = Box()
+            return Keychain(read: { box.lock.withLock { box.data } },
+                            store: { data in box.lock.withLock { box.data = data } },
+                            remove: { box.lock.withLock { box.data = nil } })
+        }
+    }
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var data: Data?
+    }
+    struct MissingIdentity: LocalizedError {
+        var errorDescription: String? { "Open Regular Staff once, then share again." }
+    }
+
+    static let legacyKey = "panels.client.deviceID"
     private static let keychainKey = "clientDeviceID"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: String?
+#if os(iOS)
+    private static let keychain = Keychain(
+        read: { try SharedServerAddress.read(keychainKey) },
+        store: { try SharedServerAddress.store($0, for: keychainKey) },
+        remove: { SharedServerAddress.remove(keychainKey) })
+#else
+    // Host tests run on a Mac. They keep the id in memory, never in the Mac's own keychain.
+    private static let keychain = Keychain.memory()
+#endif
+    private static let inExtension = Bundle.main.bundlePath.hasSuffix(".appex")
 
-    static var deviceID: String {
-        lock.withLock {
+    /// Throws when the keychain cannot be read or written, as before the first unlock. The
+    /// request then fails, and a later one tries again. A new id is made only for no item.
+    static func deviceID() throws -> String {
+        try lock.withLock {
             if let cached { return cached }
-            let shared = SharedServerAddress.data(for: keychainKey).map { String(decoding: $0, as: UTF8.self) }
-            // Earlier builds kept the id only in the target's own defaults. It is kept there too,
-            // so the id holds when the keychain refuses a write, as in an unsigned build.
-            let id = shared ?? UserDefaults.standard.string(forKey: defaultsKey) ?? UUID().uuidString
-            if shared == nil { SharedServerAddress.write(Data(id.utf8), for: keychainKey) }
-            if UserDefaults.standard.string(forKey: defaultsKey) != id { UserDefaults.standard.set(id, forKey: defaultsKey) }
+            let id = try resolve(keychain: keychain, defaults: .standard, inExtension: inExtension)
             cached = id
             return id
         }
     }
 
+    static func resolve(keychain: Keychain, defaults: UserDefaults, inExtension: Bool) throws -> String {
+        let earlier = defaults.string(forKey: legacyKey)
+        if let shared = try keychain.read() {
+            // The app's id now lives in the keychain. The extension's own earlier id is no longer used.
+            if earlier != nil { defaults.removeObject(forKey: legacyKey) }
+            return String(decoding: shared, as: UTF8.self)
+        }
+        if inExtension {
+            guard let earlier else { throw MissingIdentity() }
+            return earlier
+        }
+        let id = earlier ?? UUID().uuidString
+        try keychain.store(Data(id.utf8))
+        defaults.removeObject(forKey: legacyKey)
+        return id
+    }
+
     /// After Remove: the next request comes from a new installation.
     static func forget() {
         lock.withLock {
-            SharedServerAddress.remove(keychainKey)
-            UserDefaults.standard.removeObject(forKey: defaultsKey)
+            keychain.remove()
+            UserDefaults.standard.removeObject(forKey: legacyKey)
             cached = nil
         }
     }
@@ -310,7 +359,7 @@ enum NativeClientIdentity {
     }
 
     static func header() throws -> String {
-        let identity = Identity(device_id: deviceID, name: name, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
+        let identity = Identity(device_id: try deviceID(), name: name, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
         return String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
     }
 }
