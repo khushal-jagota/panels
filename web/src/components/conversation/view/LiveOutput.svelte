@@ -2,7 +2,21 @@
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
   import MarkdownBlock from '../../MarkdownBlock.svelte';
-  import { untrack } from 'svelte';
+  import { setContext, untrack } from 'svelte';
+  import { markdownLinkHrefs } from '../../../lib/markdownPipeline';
+  import { targetFromHref } from '../../../lib/filePreview';
+  import { readLinkedMedia, messageMedia } from '../../../lib/chatMediaPreview';
+  import type { LinkedMedia } from '../../../lib/conversation/view/contracts';
+  // Streamed text has no recorded row yet. Resolve new links before publishing this version.
+  const media: LinkedMedia = {};
+  setContext(messageMedia, () => media);
+  async function prepareMedia(value: string, signal: AbortSignal) {
+      for (const href of markdownLinkHrefs(value)) {
+          if (signal.aborted || targetFromHref(href).kind !== 'conversation-file') continue;
+          const path = new URL(href, window.location.href).pathname;
+          if (!(path in media)) media[path] = await readLinkedMedia(href, signal).catch(() => null);
+      }
+  }
   let { reader }: {
       reader: ConversationViewReader;
   } = $props();
@@ -37,6 +51,7 @@
       abort = new AbortController();
       try {
           const value = await reader.body(reference, abort.signal);
+          if (value.includes("/api/conversation/conversations/")) await prepareMedia(value, abort.signal);
           if (generation === current) {
               expired = false;
               arriving = reader.liveOutputIsArrival(reference, lastReference !== "");

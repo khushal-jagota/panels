@@ -1,16 +1,32 @@
-/** Preview URLs stay on this Panels server, including the desktop app's custom scheme. */
+import { mediaSizeOf } from "./mediaFrame";
+import type { LinkedMedia } from "./conversation/view/contracts";
+import { clientFetch } from "./clientIdentity";
+import { isManagedFile, targetFromHref } from "./filePreview";
+
+export const messageMedia = Symbol("message media");
+export type MessageMedia = () => LinkedMedia | undefined;
+
+/** Use the same file addresses as the viewer, including the desktop app's custom scheme. */
 export function chatMediaPreviewHref(href: string): string | null {
-  const local = new URL(window.location.href);
-  const original = new URL(href, local);
-  if (original.protocol !== local.protocol || original.host !== local.host) return null;
-  const path = original.pathname;
-  if (/^\/files\/(tickets|managers|sprint-items|chief)\//.test(path)) {
-    return path.replace(/^\/files\//, "/files/chat-previews/");
-  }
-  if (/^\/api\/conversation\/conversations\/[^/]+\/files\/[^/]+$/.test(path)) {
-    return path + "/chat-preview";
-  }
-  return null;
+  const target = targetFromHref(href);
+  if (target.kind === "external-link") return null;
+  const path = new URL(href, window.location.href).pathname;
+  return isManagedFile(target)
+    ? path.replace(/^\/files\//, "/files/chat-previews/")
+    : path + "/chat-preview";
+}
+
+/** A pasted conversation address carries an opaque ID, without the attachment's file name. */
+export async function readLinkedMedia(href: string, signal: AbortSignal): Promise<LinkedMedia[string]> {
+  const response = await clientFetch(href, { method: "HEAD", redirect: "error", signal });
+  if (!response.ok) return null;
+  const type = response.headers.get("content-type")?.split("/")[0];
+  if (type !== "image" && type !== "video") return null;
+  const size = mediaSizeOf({
+    width: Number(response.headers.get("x-media-width")),
+    height: Number(response.headers.get("x-media-height")),
+  });
+  return { kind: type, ...size };
 }
 
 function delay(milliseconds: number, signal: AbortSignal): Promise<void> {

@@ -13,8 +13,9 @@
   } from "../lib/filePreview";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { readManagedFile } from "../lib/managedFileRead";
-  import { mediaFrame, type MediaSize } from "../lib/mediaFrame";
+  import { mediaFrame, mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
 
+  import { readLinkedMedia } from "../lib/chatMediaPreview";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
   let {
@@ -57,7 +58,23 @@
 
   let text = $state<string | null>(null);
   let error = $state("");
-  let resolved = $derived(resolvePreview(target));
+  const original = $derived(resolvePreview(target));
+  const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
+  let media = $state<{ href: string; kind: "image" | "video"; width?: number; height?: number } | null>(null);
+  const resolved = $derived(linked
+    ? { ...original, kind: media?.href === original.href ? media.kind : original.kind, label: linkText || original.label }
+    : original);
+
+  $effect(() => {
+    // Only standalone Markdown lacks a conversation row with the file types.
+    if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
+    const href = original.href;
+    const controller = new AbortController();
+    void readLinkedMedia(href, controller.signal).then(hint => {
+      if (hint && !controller.signal.aborted) media = { href, ...hint };
+    }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
+    return () => controller.abort();
+  });
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
   // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
   // is one press away, so nothing is fetched or framed here.
@@ -79,7 +96,7 @@
   /** An embedded picture or video: its box is drawn at once, and the media inside it once
    *  it comes into view. */
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
-  let frame = $derived(mediaFrame(mediaSize));
+  let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
   function clipping(element: HTMLElement) {
     const inner = element.firstElementChild;
     const measure = () => element.classList.toggle("file-preview-clip--cut",
@@ -242,7 +259,7 @@
       preload="none"
       onerror={onMediaError}
     ></audio>
-  {:else if error}
+  {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
   {:else if resolved.kind === "pdf"}
@@ -273,6 +290,8 @@
         {#if text !== null}<pre class="conversation-text-preview">{text}</pre>{/if}
       </SkeletonRegion>
     </article>
+  {:else if linked}
+    <a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if resolved.kind === "download"}
     <a class="file-preview-link" href={resolved.href} download="">Download {resolved.label}</a>
   {:else}

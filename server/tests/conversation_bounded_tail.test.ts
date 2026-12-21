@@ -1,7 +1,8 @@
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { readSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { fixture } from './ticket_fixture.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { fixture, fixture_path } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ResolvedConversationStart } from '../conversation/contracts.ts';
 import {
@@ -11,7 +12,7 @@ import {
   PromptEventPayload,
   TurnEndedEventPayload,
 } from '../conversation/events.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { MessageImage, text_message_content } from '../conversation/message_content.ts';
 import { ConversationLiveTail, MAXIMUM_HELD_TAIL_ITEMS } from '../conversation/live_tail.ts';
 import { conversation_view_frames } from '../conversation/views/routes.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
@@ -24,6 +25,11 @@ test('replay joins live publication without a hole and bounded tails reset safel
   const store = new ConversationStore(database, { integer_now: () => 100 });
   const tail = new ConversationLiveTail();
   const id = 'bounded';
+  const message_files = new ConversationMessageFiles(fixture_path(database));
+  const photo = await message_files.keep(id, Buffer.from('fixture'), { media_type: 'image/jpeg' });
+  const href = `/api/conversation/conversations/${id}/files/${photo.stored_file_id}`;
+  const video = await message_files.keep(id, Buffer.from('video'), { media_type: 'video/mp4' });
+  const clip = `/api/conversation/conversations/${id}/files/${video.stored_file_id}`;
   store.create_conversation(
     new ResolvedConversationStart({
       conversation_id: id,
@@ -37,7 +43,10 @@ test('replay joins live publication without a hole and bounded tails reset safel
   );
   store.append_events(id, [
     new PromptEventPayload({
-      content: text_message_content('Begin'),
+      content: [
+        ...text_message_content(`Begin [photo](${href}) [clip](${clip})`),
+        new MessageImage({ ...photo, media_size: { width: 720, height: 480 } }),
+      ],
       sender_label: 'owner',
       mode: 'queue',
     }),
@@ -45,6 +54,7 @@ test('replay joins live publication without a hole and bounded tails reset safel
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
     database,
+    message_files,
     store,
     live_tail: tail,
     sse_heartbeat_ms: 100,
@@ -87,6 +97,12 @@ test('replay joins live publication without a hole and bounded tails reset safel
     expect(first.value).toContain('event: snapshot');
     expect(first.value).toContain('"through_sequence":2');
     expect(first.value).toContain('During replay');
+    expect(first.value).toContain(
+      JSON.stringify({
+        [href]: { kind: 'image', width: 720, height: 480 },
+        [clip]: { kind: 'video' },
+      }),
+    );
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');
