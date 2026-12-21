@@ -170,7 +170,7 @@ struct ReviewCardExit: Equatable {
             else { lifecycle = try await api.reviewManifest(fetched.workerType) }
             guard !Task.isCancelled else { return }
             guard lifecycle.fields.contains(where: { $0.id == incoming.field }) else {
-                throw APIError(status: 0, message: "This proposal field is unavailable for its worker type.")
+                throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
             ticket = fetched; manifest = lifecycle; changed = false

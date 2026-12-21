@@ -22,7 +22,7 @@ struct TicketApprovalLimitSheet: View {
     private var unchanged: Bool { ceiling == presentation.ticket.ceiling && holder == presentation.ticket.ceilingHolder }
 
     var body: some View {
-        SheetForm(title: "Approval limit", confirmTitle: "Save", canConfirm: !unchanged, action: action, confirm: {
+        SheetForm(title: "Review", confirmTitle: "Save", canConfirm: !unchanged, action: action, confirm: {
             let changedCeiling = ceiling == presentation.ticket.ceiling ? nil : ceiling
             Task { if await action.run({ try await save(changedCeiling, holder) }) { dismiss() } }
         }) {

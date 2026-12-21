@@ -45,16 +45,16 @@ enum ConversationItemPresentation {
         return "\(seconds)s"
     }
     /// How the line names the other agent of a message between agents: a Ticket or a Manager
-    /// by its title once read, the Chief as "the Boss", otherwise the name in the label Panels wrote.
+    /// by its title once read, the Chief as "The Boss", otherwise the name in the label Panels wrote.
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
-        if principal?.kind == "chief" { return "the Boss" }
+        if principal?.kind == "chief" { return "The Boss" }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
         switch principal?.kind {
         case "ticket": return "Ticket \(principal!.id)"
         case "manager": return "Manager \(principal!.id)"
-        default: return principal?.id ?? "another agent"
+        default: return principal?.id ?? "another staff member"
         }
     }
 
@@ -92,13 +92,13 @@ enum ConversationItemPresentation {
             preview: body.taskDescription, ended: taskEnding(status))
     }
 
-    /// A message this agent sent another agent. A send Panels could not deliver ends "Failed".
+    /// A message this agent sent another staff member. A send Panels could not deliver ends "Failed".
     static func messageSent(_ body: ConversationBody, name: String) -> ConversationItemLine {
         ConversationItemLine(mark: .icon(.message), label: "Message sent", preview: "to \(name)",
             ended: body.deliveryFailure?.isEmpty == false ? "Failed" : nil)
     }
 
-    /// A message from another agent. One that did not reach this agent says what became of it.
+    /// A message from another staff member. One that did not reach this agent says what became of it.
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
@@ -121,13 +121,20 @@ enum ConversationItemPresentation {
         let plain = reason.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: #"(?i)^(?:not delivered\b[\s·:.]*)+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        guard !plain.isEmpty else { return "Not delivered. The agent did not receive it." }
+        guard !plain.isEmpty else { return "Not delivered. The staff member did not receive it." }
         let sentence = plain.prefix(1).uppercased() + plain.dropFirst()
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
-    /// A decision on a Ticket proposal: "Sent back Wireframe · by Khushal".
-    static func stepDecision(_ decision: ConversationBody.StepDecision, name: String) -> ConversationItemLine {
+    /// A decision on a Ticket proposal: "Sent back Wireframe · by User".
+    static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
+        let name = switch decision.decidedBy.kind {
+        case "owner": "User"
+        case "chief": "The Boss"
+        case "manager": "Manager"
+        case "ticket": "Worker"
+        default: "Staff"
+        }
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -182,7 +189,7 @@ enum ConversationItemPresentation {
         let questions = body.questions ?? []
         let preview = permission ? body.title : questions.isEmpty ? nil : questions.count == 1 ? questions[0].question : "\(questions.count) questions"
         let label: String
-        if waiting { label = permission ? "Needs your permission" : "Needs your answer" }
+        if waiting { label = permission ? "Needs User permission" : "Needs User answer" }
         else if open { label = permission ? "Permission request" : "Question" }
         else if permission {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)
@@ -259,7 +266,7 @@ enum ConversationItemPresentation {
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
             (#"(?i)disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout"#, "The connection to the model dropped", false),
-            (#"(?i)exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm"#, "The agent's process exited", false),
+            (#"(?i)exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm"#, "The backend process exited", false),
         ]
         for (pattern, reason, model) in causes where (said ?? "").range(of: pattern, options: .regularExpression) != nil {
             var reason = reason

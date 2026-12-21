@@ -166,14 +166,14 @@ struct TicketView: View {
                 if !presentation.terminal {
                     Button { scopeOpen = true } label: {
                         HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                            Text(presentation.ticket.ceiling == "done" ? "Approved until **\(presentation.ceilingLabel)**" : "Approved until **\(presentation.ceilingLabel)**, then **\(presentation.holderLabel(presentation.ticket.ceilingHolder))** reviews")
+                            Text(presentation.ticket.ceiling == "done" ? "**No further review**" : "Review at **\(presentation.ceilingLabel)** · Reviewer **\(presentation.holderLabel(presentation.ticket.ceilingHolder))**")
                                 .multilineTextAlignment(.leading)
                             Image(systemName: "chevron.down").font(PanelsTheme.TypeScale.caption)
                         }.panelsScaledFont(size: PanelsTheme.Web.bodySize)
                             .foregroundStyle(PanelsTheme.Web.secondary)
                             .frame(minHeight: 44, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                        .systemCopyText("Approved until \(presentation.ceilingLabel), then \(presentation.holderLabel(presentation.ticket.ceilingHolder)) reviews")
+                        .systemCopyText(presentation.ticket.ceiling == "done" ? "No further review" : "Review at \(presentation.ceilingLabel) · Reviewer \(presentation.holderLabel(presentation.ticket.ceilingHolder))")
                 }
             if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "user", let field = presentation.currentField,
                presentation.ticket.pendingProposal?.field != field {

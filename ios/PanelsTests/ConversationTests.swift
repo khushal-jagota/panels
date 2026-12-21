@@ -270,9 +270,9 @@ import UniformTypeIdentifiers
             }
         }
         let neutral = ["Permission request", "Question"]
-        let waiting = ["Needs your permission", "Needs your answer"]
+        let waiting = ["Needs User permission", "Needs User answer"]
         XCTAssertEqual(try labels(json), waiting)
-        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "current", with: "stale")), neutral)
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
@@ -479,7 +479,7 @@ import UniformTypeIdentifiers
             XCTAssertEqual(model.rows.first?.own, sender == "owner")
             XCTAssertEqual(model.rows.first?.senderLabel, sender == "owner" ? nil : sender)
             XCTAssertNil(model.rows.first?.note, "A delivered message shows no status")
-            XCTAssertEqual(model.latestLine, "\(sender == "owner" ? "You" : sender): Continue the authorized step.")
+            XCTAssertEqual(model.latestLine, "\(sender == "owner" ? "User" : sender): Continue the authorized step.")
         }
     }
     func testUnchangedPollRetainsProjectionButBodyAndOutgoingChangesRefreshIt() async throws {
@@ -498,7 +498,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.latestLine, "After")
         XCTAssertEqual(model.projectionBuildCount, count + 1)
         model.outgoing = [.init(id: "pending", text: "New")]
-        XCTAssertEqual(model.latestLine, "You: New")
+        XCTAssertEqual(model.latestLine, "User: New")
         XCTAssertEqual(model.projectionBuildCount, count + 2)
         model.expandedBodies["reply"] = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"agent_message","content":[{"piece":"text","text":"Expanded"}]}"#.utf8))
         XCTAssertEqual(model.rows.first?.text, "Expanded")
@@ -712,13 +712,14 @@ import UniformTypeIdentifiers
         let decision = try XCTUnwrap(focus.decisions.first)
         XCTAssertEqual(decision.note, "Shorter, please.")
         XCTAssertEqual(decision.attachments.map(\.fileName), ["shot.png"])
-        let line = ConversationItemPresentation.stepDecision(decision, name: "Khushal")
+        let line = ConversationItemPresentation.stepDecision(decision)
         XCTAssertEqual(line.label, "Sent back Plan")
-        XCTAssertEqual(line.preview, "by Khushal")
+        XCTAssertEqual(line.preview, "by User")
         XCTAssertEqual(line.mark, .icon(.sendBack))
         let full = ConversationItemPresentation.workerStep(try opener(.full), lens: .full)
-        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0, name: $0.decidedByLabel).label },
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).label },
                        ["Sent back Plan", "Approved Wireframe"])
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by User", "by The Boss"])
         XCTAssertNil(full.decisions.last?.note)
         XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
         XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
@@ -1258,12 +1259,12 @@ import UniformTypeIdentifiers
         _ = await model.send(to: .chief, using: service)
         let rowID = try XCTUnwrap(model.rows.first?.id)
         XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "You: Hello")
+        XCTAssertEqual(model.latestLine, "User: Hello")
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.count, 1)
         XCTAssertEqual(model.rows.first?.id, rowID)
         XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "You: Hello")
+        XCTAssertEqual(model.latestLine, "User: Hello")
     }
 
     func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
@@ -1438,7 +1439,7 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         // The resend keeps its bubble's identity and draws where the server recorded it, as on the web.
         XCTAssertEqual(model.rows.map(\.id), ["reply-before-delivery", original])
-        XCTAssertEqual(model.latestLine, "You: Hello")
+        XCTAssertEqual(model.latestLine, "User: Hello")
     }
 
     /// A send answers at acceptance; its later outcome arrives as a receipt, even outside the loaded window.
@@ -2224,7 +2225,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
         XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
-        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the agent.")
+        XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 

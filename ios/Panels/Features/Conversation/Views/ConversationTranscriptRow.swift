@@ -340,8 +340,7 @@ struct ConversationTranscriptRow: View {
         let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
-                ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision,
-                    name: agentName(decision.decidedBy, label: decision.decidedByLabel)))
+                ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))
                     .accessibilityIdentifier("conversation-step-decision")
                 let note = decision.note.flatMap { $0.isEmpty ? nil : ConversationBody.Piece(piece: "text", text: $0, fileName: nil) }
                 let said = (note.map { [$0] } ?? []) + decision.attachments
@@ -587,8 +586,7 @@ struct ConversationTurnClock: View {
     private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
     private var waitingFor: String? {
         guard live, model.status?.activity == .waitingForYou else { return nil }
-        return model.status?.pendingUserInput != nil ? "Needs your answer"
-            : model.status?.pendingPermission != nil ? "Needs your approval" : ConversationActivity.waitingForYou.busyWords
+        return model.status?.waitingWords
     }
     var head: ConversationStatusLine {
         ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,

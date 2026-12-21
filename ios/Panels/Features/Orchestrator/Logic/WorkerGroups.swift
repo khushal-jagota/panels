@@ -26,16 +26,26 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .approval: "Needs Your Approval"
-        case .answer: "Needs Your Answer"
+        case .approval: "Needs User review"
+        case .answer: "Needs User answer"
         case .yours: "Paired"
         case .errored: "Errored"
-        case .agent: "Agent owned"
-        case .agentApproval: "Awaiting an Agent’s Approval"
+        case .agent: "Staff owned"
+        case .agentApproval: "Needs Manager review"
         case .empty: "Empty"
         case .blocked: "Blocked"
         case .backlogged: "Backlogged"
         case .done: "Done"
+        }
+    }
+    // The original titles remain part of the automation identifiers.
+    var identifierTitle: String {
+        switch self {
+        case .approval: "Needs Your Approval"
+        case .answer: "Needs Your Answer"
+        case .agent: "Agent owned"
+        case .agentApproval: "Awaiting an Agent’s Approval"
+        default: title
         }
     }
     // Only the groups that wait on the owner start open; the reader's choice then holds for the visit.
@@ -76,6 +86,15 @@ enum TicketRowMark: String {
     case agentReview = "Awaiting an agent's approval"
     case working = "Working"
     case settingUp = "Setting up"
+
+    var spokenLabel: String {
+        switch self {
+        case .review: WorkerGroup.approval.title
+        case .answer: WorkerGroup.answer.title
+        case .agentReview: WorkerGroup.agentApproval.title
+        default: rawValue
+        }
+    }
 
     static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?) -> Self? {
         if ticket.conversationSignal?.messageForOwner == true { return .message }

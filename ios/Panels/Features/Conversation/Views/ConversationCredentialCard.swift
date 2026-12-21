@@ -13,7 +13,7 @@ struct ConversationCredentialCard: View {
     /// Who asks, where the screen around the card does not say it.
     var requester: String? = nil
     /// In the conversation thread the request is an item (the conversation items' design):
-    /// a row with the ring and "Needs a key" that opens onto the form. Review keeps its card.
+    /// a row with the ring and "Needs User input" that opens onto the form. Review keeps its card.
     var inThread = false
     @State private var threadCardOpen = true
     @State private var showsKey = false
@@ -66,7 +66,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(["Needs a key", requester].compactMap { $0 }.joined(separator: " · ")).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.accent)
+                Text(["Needs User input", requester].compactMap { $0 }.joined(separator: " · ")).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.accent)
                 Text(CredentialRequestEntry.title(current)).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     Text(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -239,7 +239,7 @@ struct ConversationCredentialCard: View {
 }
 
 extension ConversationCredentialCard {
-    /// The request as a conversation item. Waiting: the ring, "Needs a key" and the key it
+    /// The request as a conversation item. Waiting: the ring, "Needs User input" and the key it
     /// needs, open onto the form. Settled: one still row, "API key saved" and the provider.
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
         let provider = current.provider ?? "API"
@@ -266,9 +266,9 @@ extension ConversationCredentialCard {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if readOnly {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: "\(provider) API key"))
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: "\(provider) API key"))
                 } else {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs a key", preview: CredentialRequestEntry.title(current)),
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: CredentialRequestEntry.title(current)),
                                         open: $threadCardOpen, note: current.use) {
                         threadForm(current, draft: draft)
                     }
