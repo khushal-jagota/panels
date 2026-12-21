@@ -198,7 +198,7 @@ try {
   // The ZIP retains the legacy verification path. Install A with the name on the DMG.
   const extracted = join(builds, 'initial');
   execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, extracted]);
-  execFileSync('/usr/bin/ditto', [join(extracted, 'Panels.app'), bundle]);
+  execFileSync('/bin/mv', [join(extracted, 'Panels.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
@@ -230,6 +230,7 @@ try {
   if (names) {
     async function inspect(label: string) {
       if (label === 'fresh' || label === 'updated') {
+        execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, 'enable', String(processIds()[0])], { stdio: 'inherit' });
         notify = true;
         await delay(5500);
       }

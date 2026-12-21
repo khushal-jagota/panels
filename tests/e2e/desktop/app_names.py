@@ -18,17 +18,27 @@ def shot(name):
     time.sleep(1.3)
     run('screencapture','-x',str(pathlib.Path(out)/(label+'-'+name+'.png')))
 bundle='/Applications/Personnel.app' if os.path.isdir('/Applications/Personnel.app') else '/Applications/Panels.app'
-def capture(process):
-    apple('tell application "System Events" to tell process "'+process+'" to get name of every UI element of window 1')
-    apple('tell application "System Events" to tell process "'+process+'" to get value of every static text of entire contents of window 1')
-if label in ['updated','fresh']:
-    shot('notification')
-    capture('NotificationCenter')
-    apple('tell application "System Events" to tell process "NotificationCenter" to get entire contents of window 1')
-    apple('tell application "System Events" to click button "Options" of group 1 of UI element 1 of scroll area 1 of group 1 of window 1 of process "NotificationCenter"')
-    shot('options')
-    apple('tell application "System Events" to key code 53')
-
+if label=='enable':
+    run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
+    time.sleep(4)
+    shot('settings')
+    apple('tell application "System Events" to tell process "System Settings" to get entire contents of window 1')
+    apple('tell application "System Events" to tell process "System Settings" to click at {810,223}')
+    shot('allowed')
+    apple('tell application "System Settings" to quit')
+    sys.exit(0)
+if label in ['updated','fresh']: shot('notification')
+if label=='old':
+    run('clang','-Wno-deprecated-declarations','-fobjc-arc','-framework','AppKit','-framework','CoreServices','tests/e2e/desktop/login_probe.m','-o',os.environ['RUNNER_TEMP']+'/probe')
+if label!='fresh':
+    run(os.environ['RUNNER_TEMP']+'/probe')
+if label in ['baseline','updated','again']:
+    apple('tell application "System Events" to get path of every login item')
+    run('sh','-c','defaults read com.apple.dock persistent-apps | tail -38')
+    run('sfltool','dumpbtm')
+if label=='updated':
+    run(os.environ['RUNNER_TEMP']+'/probe','fix')
+    run(os.environ['RUNNER_TEMP']+'/probe')
 dock='tell application "System Events" to tell list 1 of process "Dock" to '
 item='(first UI element whose name is "Panels" or name is "Personnel")'
 if label in ['old','fresh']:
@@ -69,6 +79,7 @@ if label in ['updated','fresh','again']:
     shot('login')
     run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
     time.sleep(3)
+    time.sleep(3)
     shot('notifications')
     apple('tell application "System Settings" to quit')
     apple('tell application "Finder" to reveal POSIX file "'+bundle+'"')
@@ -77,7 +88,7 @@ if label in ['updated','fresh','again']:
     apple('tell application "System Events" to key code 49 using command down')
     time.sleep(.8)
     apple('tell application "System Events" to keystroke "Personnel"')
-    time.sleep(3)
+    time.sleep(6)
     apple('tell application "System Events" to key code 125')
     shot('spotlight')
     apple('tell application "System Events" to key code 53')
