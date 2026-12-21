@@ -8,11 +8,11 @@
  *
  * The motion itself is handed to the browser as Web Animations keyframes sampled at 120 a second.
  * Transform and opacity then run on the compositor, at the display's own rate, even while the
- * page is busy. Height and width run on the main thread, as any layout change must. */
+ * page is busy. Height, width and margin run on the main thread, as any layout change must. */
 import { TIMINGS, cssTiming, ease, type TimingName } from "./timings";
 
-/** x and y move in px, scale is a factor, opacity 0..1, height and width in px. */
-export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width", number>>;
+/** x and y move in px, scale is a factor, opacity 0..1, height, width and marginLeft in px. */
+export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width" | "marginLeft", number>>;
 type Property = keyof MotionValues;
 
 export type MoveOptions = {
@@ -35,6 +35,12 @@ type Track = { channels: Map<Property, Channel>; animation: Animation | null; wa
 const tracks = new WeakMap<Element, Map<string, Track>>();
 const REST: Record<string, number> = { x: 0, y: 0, scale: 1, opacity: 1 };
 const FRAME_MS = 1000 / 120;
+
+/** Where a layout value stands now, for a move that starts from rest with no `from`. */
+function measured(node: Element, key: Property): number {
+  if (key === "marginLeft") return parseFloat(getComputedStyle(node).marginLeft) || 0;
+  return key === "height" ? node.getBoundingClientRect().height : node.getBoundingClientRect().width;
+}
 
 /** The time every sample is taken at: the frame the browser is drawing. */
 function now(): number {
@@ -63,6 +69,7 @@ function keyframe(values: Map<Property, number>): Keyframe {
   if (values.has("opacity")) frame.opacity = String(values.get("opacity"));
   if (values.has("height")) frame.height = `${values.get("height")}px`;
   if (values.has("width")) frame.width = `${values.get("width")}px`;
+  if (values.has("marginLeft")) frame.marginLeft = `${values.get("marginLeft")}px`;
   return frame;
 }
 
@@ -148,7 +155,7 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
     if (given !== undefined) value = given;
     else if (existing) value = sample(existing, at);
     else if (key in REST) value = REST[key];
-    else if (pseudoElement === "") value = key === "height" ? node.getBoundingClientRect().height : node.getBoundingClientRect().width;
+    else if (pseudoElement === "") value = measured(node, key);
     else value = target;
     const delay = options.delay ?? 0;
     // A value already on its target needs no time. Otherwise it takes the timing's full time.

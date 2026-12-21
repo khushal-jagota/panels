@@ -40,6 +40,7 @@
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
+  import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
 
   import type { Snippet } from "svelte";
@@ -188,27 +189,23 @@
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
   let resizing = $state(false);
-  // Only a sidebar toggle animates the grid track. A resize from the grip stays immediate.
+  // Only a sidebar toggle moves the page over the sidebar. A resize from the grip stays immediate.
   const railHidden = $derived(stageSidebar.hidden);
-  let railMoving = $state(false);
+  let pageElement = $state<HTMLElement | null>(null);
+  const sidebarMotion = createSidebarMotion(() => shellElement, () => pageElement);
   let railHiddenBefore: boolean | null = null;
+  $effect.pre(() => {
+    const hidden = railHidden;
+    untrack(() => { if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.before(); });
+  });
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      // Only a wide layout moves the grid track; a phone has no transition to end the move.
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore && matchMedia("(min-width: 721px)").matches
-        && !matchMedia("(prefers-reduced-motion: reduce)").matches && !layoutChangesJump()) railMoving = true;
+      // Only a wide layout moves the page; a phone shows the sidebar on its own screen.
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(matchMedia("(min-width: 721px)").matches && !layoutChangesJump());
       railHiddenBefore = hidden;
     });
   });
-  // A sidebar turned around halfway cancels the first move and starts the second at once.
-  // The move ends only when no grid track transition still runs.
-  function railMoved(event: TransitionEvent): void {
-    const shell = event.currentTarget as HTMLElement;
-    if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
-    railMoving = shell.getAnimations().some((animation) => animation instanceof CSSTransition
-      && animation.transitionProperty === "grid-template-columns" && animation.playState === "running");
-  }
   // A page draws its body once it has what it reads (lib/pageReads). Start the reads when the
   // pointer or the focus reaches a link to it, so a click usually finds the page whole.
   function readPageAhead(event: Event): void {
@@ -440,7 +437,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead}>
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
         <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
@@ -492,6 +489,7 @@
           class:board-workspace-right--chief={opening.chiefMarked && !managerId}
           class:board-workspace-right--item={itemPane}
           class="board-workspace-right"
+          bind:this={pageElement}
           aria-label={opening.chiefMarked && !managerId ? "The Boss conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
         >
           {#if externalPane}
@@ -555,8 +553,8 @@
   @media(min-width:721px) {
     .approved-rail-shell { background:var(--stage-ground); }
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
-    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
-    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--timing-move-duration) var(--timing-ease); }
+    /* With the sidebar away, the page reaches back over the sidebar's column to the gap. */
+    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:calc(var(--stage-gap) - var(--rail-width)); }
     /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
        in the top layer, above both. */
     .board-workspace-right { z-index:2; }
@@ -622,12 +620,10 @@
   /* The whole sidebar moves as its top card does, on the same curve. Resized, the column eases
      to its new width and everything in it lays out against that moving edge, while the page
      follows the grip at once. Hidden, the page slides over the sidebar, and shown, it slides off
-     it: the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
+     it, its left margin moving on the motion engine (lib/stage/sidebarMotion.ts): the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
      shows on top of the page. Only the top card narrows into the sidebar button. */
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); transition:width var(--timing-move-duration) var(--timing-ease); }
-    .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
-    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--timing-move-duration) var(--timing-ease); }
     .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--timing-move-duration) var(--timing-ease), visibility 0s linear var(--timing-move-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
