@@ -161,15 +161,15 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
         }
 
-        /// A row taller than two screens keeps a cell of its own. Its content is built once and
-        /// not again each time the row comes back, which took a display frame or more.
-        /// A row on screen keeps the cell it has until it leaves, so an update reuses that cell.
+        /// A tall row keeps a cell of its own. Its content is built once, and not again each time
+        /// the row comes back: one build took a display frame or more. A row on screen keeps the
+        /// cell it has until it leaves, so an update reuses that cell.
         private var keptCells: Set<String> = []
 
         private func keptCell(_ id: String, at indexPath: IndexPath) -> String? {
             let identifier = "kept:" + id
             if keptCells.contains(identifier) { return identifier }
-            guard (layout.heights[id] ?? 0) > 2 * view.bounds.height, !view.indexPathsForVisibleItems.contains(indexPath) else { return nil }
+            guard layout.isTall(id), !view.indexPathsForVisibleItems.contains(indexPath) else { return nil }
             keptCells.insert(identifier)
             view.register(ConversationThreadCell.self, forCellWithReuseIdentifier: identifier)
             return identifier
@@ -512,6 +512,10 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         frames.indices.compactMap { frames[$0].intersects(rect) ? attributes(at: $0) : nil }
     }
+
+    /// A row taller than two screens, which keeps its cell once built: a collection view builds
+    /// a row in the frame it reaches the screen, and a reply this tall took longer than a frame.
+    func isTall(_ id: String) -> Bool { (heights[id] ?? 0) > 2 * visibleHeight }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
         frames.indices.contains(indexPath.item) ? attributes(at: indexPath.item) : nil

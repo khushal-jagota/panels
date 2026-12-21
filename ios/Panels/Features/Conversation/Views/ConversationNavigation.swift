@@ -886,12 +886,20 @@ struct ConversationThread: View {
                 scroll.reset()
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
-            .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, new in
+            // A note that is not drawn, such as an unconfirmed delivery, is not new output.
+            .onChange(of: model.rows.last.map { [$0.id, $0.text, drawnNote($0) ?? ""] }) { old, new in
                 // A deferred body read in place, such as Read message, is not new output.
                 let readInPlace = old?.first == new?.first && model.rows.last?.item?.body?.reference != nil
                 if old != nil && !readInPlace { scroll.receiveOutput() }
             }
             .overlay(alignment: .bottomTrailing) { ConversationLatestButton(scroll: scroll, model: model) }
+    }
+
+    /// The note under a row: a step's, or a failure or longer wait of the User's message.
+    /// A routine delivery update that clears on its own is not drawn.
+    private func drawnNote(_ row: ConversationRow) -> String? {
+        guard let note = row.note, row.body?.workerStep != nil || (row.own && note != ConversationDelivery.unconfirmedNote) else { return nil }
+        return note
     }
 
     @ViewBuilder private func threadRow(_ row: ConversationRow, steps: [ConversationRow],
@@ -912,9 +920,7 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if let note = row.note, row.body?.workerStep != nil || (row.own && note != ConversationDelivery.unconfirmedNote) {
-                messageNote(row, note: note)
-            }
+            if let note = drawnNote(row) { messageNote(row, note: note) }
         }
         .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
     }
