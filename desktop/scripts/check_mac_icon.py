@@ -33,10 +33,10 @@ def sha256(path):
 
 
 metadata = info(app)
-# Electron finds its helper apps by the unlocalized CFBundleName, so it stays Panels.
-for key in ['CFBundleName', 'CFBundleExecutable']:
+# Electron finds its helper apps by the unlocalized CFBundleName. macOS shows the localized
+# Personnel only when the file name Panels.app matches the unlocalized CFBundleDisplayName.
+for key in ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable']:
     assert metadata[key] == 'Panels', (key, metadata[key])
-assert metadata['CFBundleDisplayName'] == 'Personnel', metadata['CFBundleDisplayName']
 assert metadata.get('LSHasLocalizedDisplayName') is True
 localized = (app / 'Contents/Resources/en.lproj/InfoPlist.strings').read_text()
 assert 'CFBundleDisplayName = "Personnel";' in localized and 'CFBundleName = "Personnel";' in localized
@@ -86,6 +86,11 @@ def visible_names(pid):
     names['menu_bar'] = macos(f'tell application "System Events" to tell {process} to get name of menu bar item 2 of menu bar 1', 'AppleScript')
     names['app_menu'] = macos(f'tell application "System Events" to tell {process} to get name of every menu item of menu 1 of menu bar item 2 of menu bar 1', 'AppleScript')
     names['menu_bar_screen'] = screenshot('menu-bar.png')
+    # The app asks to move to Applications first. Not Now leaves the app where it is.
+    names['move_dialog'] = macos(f'tell application "System Events" to tell {process}\n'
+                                 'click button "Not Now" of window 1\n'
+                                 'end tell', 'AppleScript')
+    time.sleep(2)
     names['about'] = macos(f'tell application "System Events" to tell {process}\n'
                            'click menu item 1 of menu 1 of menu bar item 2 of menu bar 1\n'
                            'delay 2\n'
