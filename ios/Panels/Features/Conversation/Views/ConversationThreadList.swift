@@ -69,6 +69,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     /// that arrives below one must not push the reader's message away.
     let holdsPlace: (Entry) -> Bool
     let moving: (Bool) -> Void
+    /// A finger started to move the thread.
+    let dragStarted: () -> Void
     let scrolledFromTop: (CGFloat) -> Void
     let endEditing: () -> Void
     /// What the rows draw with besides their entries, such as the lens and the measured text.
@@ -99,6 +101,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     func updateUIView(_ view: ConversationThreadCollectionView, context: Context) {
         let coordinator = context.coordinator
         coordinator.moving = moving
+        coordinator.dragStarted = dragStarted
         coordinator.scrolledFromTop = scrolledFromTop
         coordinator.endEditing = endEditing
         coordinator.layout.bottomAligned = bottomAligned
@@ -129,6 +132,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private var order: [String] = []
         var content: (Entry) -> AnyView = { _ in AnyView(EmptyView()) }
         var moving: (Bool) -> Void = { _ in }
+        var dragStarted: () -> Void = {}
         var scrolledFromTop: (CGFloat) -> Void = { _ in }
         var endEditing: () -> Void = {}
         private var isMoving = false
@@ -147,9 +151,28 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
                 self?.configure(cell, id)
             }
-            dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
-                view.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+            dataSource = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, indexPath, id in
+                guard let self, let kept = self.keptCell(id, at: indexPath) else {
+                    return view.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+                }
+                let cell = view.dequeueReusableCell(withReuseIdentifier: kept, for: indexPath) as! ConversationThreadCell
+                self.configure(cell, id)
+                return cell
             }
+        }
+
+        /// A row taller than two screens keeps a cell of its own. Its content is built once and
+        /// not again each time the row comes back, which took a display frame or more.
+        /// A row on screen keeps the cell it has until it leaves, so an update reuses that cell.
+        private var keptCells: Set<String> = []
+
+        private func keptCell(_ id: String, at indexPath: IndexPath) -> String? {
+            let identifier = "kept:" + id
+            if keptCells.contains(identifier) { return identifier }
+            guard (layout.heights[id] ?? 0) > 2 * view.bounds.height, !view.indexPathsForVisibleItems.contains(indexPath) else { return nil }
+            keptCells.insert(identifier)
+            view.register(ConversationThreadCell.self, forCellWithReuseIdentifier: identifier)
+            return identifier
         }
 
         /// Each row's content revision, new when the row arrives, its entry changes or the rows
@@ -354,6 +377,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             scroll?.update { $0.beginGesture() }
+            dragStarted()
             setMoving(true)
         }
 

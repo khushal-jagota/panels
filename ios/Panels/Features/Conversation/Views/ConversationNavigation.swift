@@ -857,6 +857,7 @@ struct ConversationThread: View {
                 }
             },
             moving: { model.setThreadMoving($0) },
+            dragStarted: { model.dragStarted() },
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
             drawing: [AnyHashable(model.lens), AnyHashable(replies.measuredFor)],

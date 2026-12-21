@@ -39,7 +39,7 @@ import XCTest
                 ConversationThreadList(entries: rows.rows, scroll: scroll, bottomAligned: bottomAligned,
                                        animatesInserts: rows.animates, topInset: 0, bottomInset: 0,
                                        rises: { $0.own }, gap: { $0.gap }, holdsPlace: { !$0.control },
-                                       moving: { _ in }, scrolledFromTop: { _ in }, endEditing: {}, drawing: 0) { row in
+                                       moving: { _ in }, dragStarted: {}, scrolledFromTop: { _ in }, endEditing: {}, drawing: 0) { row in
                     Cell(row: row, rows: rows)
                 }
                 Color.clear.frame(height: rows.composer)
@@ -237,6 +237,24 @@ import XCTest
         thread.rows.composer = 0
         try await settle(thread.view)
         XCTAssertEqual(try XCTUnwrap(thread.drawnTop("r2")) + 80, thread.visibleBottom, accuracy: 0.5, "and on the shorter one")
+    }
+
+    // Added for the tall-row display gaps. Risk: a row taller than two screens is built again each
+    // time it comes back, because its cell went to other rows. On the device each build took
+    // 24-48 ms, a display gap. Proving the gap itself takes the 36-drag device run.
+    func testATallRowKeepsItsCellWhileTheReaderIsAway() async throws {
+        var start = rows("r", 60)
+        start.insert(Row(id: "tall", height: 2000), at: 20)
+        let thread = try await thread(start)
+        let tall = IndexPath(item: 20, section: 0)
+        try await read(thread, at: "tall", top: 100)      // measured
+        try await read(thread, at: "r50", top: 100)
+        try await read(thread, at: "tall", top: 100)
+        let cell = try XCTUnwrap(thread.view.cellForItem(at: tall))
+        try await read(thread, at: "r55", top: 100)
+        XCTAssertFalse(thread.view.visibleCells.contains(cell), "Away, the tall row's cell shows no other row")
+        try await read(thread, at: "tall", top: 300)
+        XCTAssertTrue(thread.view.cellForItem(at: tall) === cell, "Back, the tall row has the cell it had")
     }
 
     // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.

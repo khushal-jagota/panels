@@ -268,10 +268,14 @@ import UniformTypeIdentifiers
             releaseOversizedBody()
         }
     }
+    /// Latest replaces the reading window with the newest page. Only the read it starts does:
+    /// a read that fails, or a drag into history before it lands, leaves the window as it is.
     func returnToLatest(using service: any ConversationServing) async {
         replaceHistoryOnSnapshot = true
         await refresh(using: service, transcript: true)
     }
+    /// A finger moved the thread: a move to Latest that has not landed is obsolete.
+    func dragStarted() { replaceHistoryOnSnapshot = false }
     private func admitHistoryScope(_ scope: ConversationCursor.Scope, keys: Set<String>) {
         scopeKeys[scope, default: []].formUnion(keys)
         let discarded = historyScopes.admit(scope, keys: keys, visibleKeys: visibleRows,
@@ -457,15 +461,9 @@ import UniformTypeIdentifiers
         if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
             try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
-        // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
-        // As in syncOutbox, a send of this phone stops drawing only once it finished. A message
-        // queued on another device has no record here and goes at once.
-        let settled = Set(added)
-        outgoing.removeAll { row in
-            guard settled.contains(row.id) else { return false }
-            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: row.id) else { return true }
-            return fact.state == PendingWork.State.sent.rawValue
-        }
+        // A settled message keeps its bubble until its server row arrives. A receipt can come
+        // before the row, and the bubble then left the thread for a moment. reconcileItems
+        // removes it with the update that brings the row, so the thread never draws neither.
     }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
@@ -474,6 +472,9 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
         let settled = Set(settledMessageIDs.keys)
+        // A sent message leaves once its server row is here. A settled one not on screen, as at
+        // a reopen, leaves too: its row is in the history. One on screen waits for its row.
+        func leaves(_ id: String) -> Bool { received.contains(id) || (settled.contains(id) && previous[id] == nil) }
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -502,7 +503,7 @@ import UniformTypeIdentifiers
             settle(savedWork.filter { $0.kind == .message && $0.state == .sent && delivered.contains($0.id) }.map(\.id))
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
-                    work.state != .sent || !(received.contains(work.id) || settled.contains(work.id)) else { return nil }
+                    work.state != .sent || !leaves(work.id) else { return nil }
                 return marked(previous[work.id] ?? rendered(work), state: work.state.rawValue, note: work.note)
             }.filter { !supersededIDs.contains($0.id) }
             return
@@ -513,7 +514,7 @@ import UniformTypeIdentifiers
         // A sent message whose prompt row arrived before the outbox loaded settles now.
         settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
-            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !(received.contains(fact.id) || settled.contains(fact.id)) else { return nil }
+            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !leaves(fact.id) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
@@ -1139,7 +1140,10 @@ import UniformTypeIdentifiers
                             tailHadSnapshot: tailHadSnapshot, using: service)
             error = nil
             await settleSideReads()
-        } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
+        } catch {
+            replaceHistoryOnSnapshot = false
+            if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) }
+        }
     }
     /// A read that could not reach the server says nothing: the screen keeps what it has
     /// and reads again when the connection returns. With the conversation on screen, no

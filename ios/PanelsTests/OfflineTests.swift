@@ -743,6 +743,43 @@ import XCTest
         XCTAssertEqual(reopened.rows.map(\.id), [], "The message does not come back as a local bubble")
     }
 
+    /// "iPhone sent message feels weird": the delivery receipt can come before the message's
+    /// row. The bubble stays until the row arrives, and the row replaces it in one update.
+    /// The row keeps the sent photo from this phone, so it does not turn into a spinner (R1 of
+    /// "Find iPhone regressions and faults").
+    func testSentMessageStaysUntilItsServerRowReplacesIt() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        await model.refresh(using: api, transcript: true)
+        let sent = PendingWork(id: "sent", created: Date(timeIntervalSinceNow: -59), kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "sent"), tinyPhoto], senderMessageId: "sent", sentAtUnixMilliseconds: 1000))
+        try LocalStore.shared.outgoing.enqueue(sent, server: shared)
+        await Outbox.shared.drain(api: api)
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["sent"])
+        OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["sent"], "The receipt came first: the bubble stays")
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["sent"], "An outbox update keeps it too")
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "sent", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "sent"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["sent"])
+        XCTAssertNotNil(model.rows.first?.item, "The server's row replaced the bubble")
+        XCTAssertEqual(model.rows.first?.attachments.map(\.fileName), ["photo.png"], "The row draws the photo from this phone")
+        XCTAssertTrue(model.outgoing.isEmpty)
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.
@@ -1290,6 +1327,8 @@ private final class OfflineState: @unchecked Sendable {
         var messageFates: [String: String] = [:]
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
+        /// Delivery receipts by sender message ID.
+        var viewReceipts: [String: String] = [:]
         var createdConversation: String?
         var requests: [String] = []
         var reads: [(String, Int)] = []
@@ -1325,6 +1364,7 @@ private final class OfflineState: @unchecked Sendable {
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
+    var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
     var answerFate: String { get { value(\.answerFate) } set { store(\.answerFate, newValue) } }
     var answerReceipts: [String: String] { get { value(\.answerReceipts) } set { store(\.answerReceipts, newValue) } }
@@ -1454,7 +1494,9 @@ private final class OfflineState: @unchecked Sendable {
                 let receipt: Any = values.answerReceipts[operationID].map { ["operation_id": operationID, "fate": $0] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
-            if path.hasSuffix("/view/receipts") { return Data(#"{"receipts":[]}"#.utf8) }
+            if path.hasSuffix("/view/receipts") {
+                return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { ["sender_message_id": $0.key, "fate": $0.value] }])
+            }
             if path.hasSuffix("/view") {
                 let input: Any = values.pendingUserInput.map { ["kind": "user_input", "request_id": $0, "row_key": "input", "source_sequence": 2] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["page": ["items": values.viewItems, "older": NSNull()],

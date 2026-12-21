@@ -1881,6 +1881,43 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
+    /// F9 of "Find iPhone regressions and faults". Risk: Latest's page change outlives its read.
+    /// A read that failed, or a drag into history before the read landed, left it armed, and a
+    /// later read then replaced the history the reader was in. Latest's own success is above.
+    func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        let records: [[String: Any]] = (1...320).map { index in
+            var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
+            row["order"] = ["sequence": index, "slot": 0]
+            return row
+        }
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        model.setVisibleRows(["row-21"])
+        let older = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items
+        await service.setPage(ConversationPage(items: older, older: nil))
+        await model.loadOlder(using: service)
+        XCTAssertEqual(model.items.first?.id, "row-1")
+        XCTAssertTrue(model.hasNewerHistory)
+
+        await service.setSnapshot("not a snapshot")
+        await model.returnToLatest(using: service)
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.items.first?.id, "row-1", "A read after a failed Latest keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory, "and Latest stays offered")
+
+        await service.holdNextSnapshot()
+        let latest = Task { await model.returnToLatest(using: service) }
+        while !(await service.snapshotHeld) { await Task.yield() }
+        model.dragStarted()
+        await service.releaseSnapshot()
+        await latest.value
+        XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory)
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")
