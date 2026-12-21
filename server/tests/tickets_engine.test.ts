@@ -4,7 +4,11 @@ import {
   discover_model,
   require_usable_model,
   save_machine_model_list,
+  write_model_enablement,
 } from '../conversation/backend_state.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { Deferred } from '../core/deferred.ts';
 import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
 // protects stage/attempt ordering and atomic row updates that pure decision tests omit.
@@ -19,7 +23,12 @@ import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
-import { worker_resolve } from '../runtime/conversation_start.ts';
+import {
+  send_to_agent_conversation,
+  send_to_ticket_conversation,
+  worker_resolve,
+} from '../runtime/conversation_start.ts';
+import { resolve_manager_conversation_start } from '../runtime/logic/conversation_start_resolution.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -474,7 +483,7 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
-test('worker model overrides use the named destination rather than the legacy Mac catalogue', async () => {
+test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
   db.write((tx) => seed_machine_lease(tx, grant.machine_id));
@@ -498,11 +507,13 @@ test('worker model overrides use the named destination rather than the legacy Ma
   });
   const options = { workspace_folder: '/synthetic' };
   expect(() =>
-    worker_resolve(
-      db,
-      ticket,
-      { ...data.ticket_run_choice(ticket), model: 'original-model' },
-      options,
+    db.read((sql) =>
+      require_usable_model(
+        sql,
+        parse_backend_instance_id('codex'),
+        'original-model',
+        grant.machine_id,
+      ),
     ),
   ).toThrow('not offered by codex on Build host');
   expect(
@@ -515,6 +526,25 @@ test('worker model overrides use the named destination rather than the legacy Ma
   ).toMatchObject({
     model: 'remote-model',
   });
+  // Explicit configuration checks still use the destination list. A start lets the tool decide.
+  const system = new InMemoryConversationSystem();
+  const unavailable = vi.fn(async () => {
+    throw new Error('unexpected launch probe');
+  });
+  bind_model_source(db, () => ({ retained: () => null, snapshot: unavailable }));
+  const send = (id: string, model?: string) =>
+    send_to_ticket_conversation(system, db, id, text_message_content('new model'), {
+      conversation_id: null,
+      sender_label: 'test',
+      now,
+      pick: model ? { ...data.ticket_run_choice(ticket), model } : null,
+    });
+  const cold = create(db, { employee_launch_model: 'cold-model' });
+  const first = await send(cold.id);
+  expect(system.backend_model(first.conversation_id!)).toBe('cold-model');
+  const picked = await send(ticket.id, 'original-model');
+  expect(system.backend_model(picked.conversation_id!)).toBe('original-model');
+  expect(unavailable).not.toHaveBeenCalled();
   // A stale list must not reject a new choice before its destination answers.
   const backend = parse_backend_instance_id('claude');
   const source = new TicketModelSnapshots();
@@ -534,7 +564,7 @@ test('worker model overrides use the named destination rather than the legacy Ma
   await discover_model(db, target, backend, source.model);
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
   const check = (name: string, saved = false) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target, saved));
+    db.read((sql) => require_usable_model(sql, backend, name, target, saved ? 'saved' : 'pick'));
   check(source.model);
   // Only the tool can resolve a previous explicit choice absent from its menu.
   expect(() => check('previous')).toThrow('not offered');
@@ -543,6 +573,104 @@ test('worker model overrides use the named destination rather than the legacy Ma
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
   );
   expect(() => check('previous', true)).toThrow('disabled');
+
+  // A successful choice check does not prove that the first prompt can pass a stuck probe.
+  const alias = 'opus';
+  const exact = 'claude-opus-5-6';
+  source.models = [alias, 'other'];
+  const card = await source.snapshot(backend);
+  db.write((tx) =>
+    save_machine_model_list(tx, target, {
+      ...card,
+      default_model_id: exact,
+      available_models: card.available_models.map((m) =>
+        m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+      ),
+    }),
+  );
+  const launch = (saved: string, pick?: string) => {
+    const t = create(db, {
+      machine_id: target,
+      employee_backend: backend,
+      employee_launch_model: 'other',
+    });
+    // Seed the saved value directly so creation cannot fill the default or refuse a disabled model.
+    db.write((tx) =>
+      tx.run('UPDATE tickets SET employee_launch_model=? WHERE id=?', [saved, t.id]),
+    );
+    return send_to_ticket_conversation(system, db, t.id, text_message_content('opener'), {
+      conversation_id: null,
+      sender_label: 'test',
+      now,
+      pick: pick ? { backend_key: backend, model: pick, reasoning_effort: null } : null,
+    });
+  };
+  const probe = new Deferred<typeof card>();
+  const snapshot = vi.fn(() => probe.promise);
+  bind_model_source(db, () => ({ retained: () => null, snapshot }));
+  const discovery = discover_model(db, target, backend, '');
+  expect(snapshot).toHaveBeenCalledOnce();
+  snapshot.mockClear();
+  const check_launches = async () => {
+    for (const [saved, pick, expected] of [
+      [alias, undefined, alias],
+      [exact, undefined, exact],
+      ['', undefined, alias],
+      ['other', exact, exact],
+    ] as const) {
+      const delivery = launch(saved, pick);
+      expect(snapshot).not.toHaveBeenCalled();
+      const { conversation_id } = await delivery;
+      expect(system.backend_model(conversation_id!)).toBe(expected);
+      const writes = system.backend_prompt_writes(conversation_id!);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]!.text).toMatch(/opener$/);
+    }
+  };
+  await check_launches();
+  const manager = resolve_manager_conversation_start({
+    ...options,
+    shared_workspace_folder: '',
+    machine_id: target,
+    manager_id: 'synthetic',
+    choice: { backend_key: backend, model: alias, reasoning_effort: null },
+  });
+  const result = await send_to_agent_conversation(
+    system,
+    db,
+    'manager_synthetic',
+    text_message_content('agent opener'),
+    manager,
+    { conversation_id: null, sender_label: 'test' },
+  );
+  expect(system.backend_model(result.conversation_id!)).toBe(alias);
+  expect(system.backend_prompt_writes(result.conversation_id!)).toHaveLength(1);
+  expect(snapshot).not.toHaveBeenCalled();
+  probe.reject(new Error('probe rejected'));
+  await expect(discovery).rejects.toThrow('probe rejected');
+  await check_launches();
+  snapshot.mockResolvedValue({
+    ...card,
+    models_complete: false,
+    default_model_id: null,
+    available_models: [],
+  });
+  await expect(discover_model(db, target, backend, '')).resolves.toBe('');
+  snapshot.mockClear();
+  await check_launches();
+
+  db.write((tx) => write_model_enablement(tx, backend, exact, false));
+  await expect(launch(alias)).rejects.toThrow('disabled');
+  await expect(launch('')).rejects.toThrow('disabled');
+  await expect(launch('other', alias)).rejects.toThrow('disabled');
+  db.write((tx) => {
+    write_model_enablement(tx, backend, exact, true);
+    write_model_enablement(tx, backend, alias, false);
+  });
+  await expect(launch(exact)).rejects.toThrow('disabled');
+  db.write((tx) => save_machine_model_list(tx, target, { ...card, default_model_id: null }));
+  await expect(launch('')).rejects.toThrow('no default model');
+  expect(snapshot).not.toHaveBeenCalled();
 });
 
 // Gap: simple stage tests omit final holder preservation, raw receipt replay after
