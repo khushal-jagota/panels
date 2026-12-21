@@ -24,6 +24,12 @@ export interface DriverNameAllowance {
   readonly path: string;
   /** The driver whose names the path may contain. */
   readonly driver_kind: string;
+  /**
+   * When set, the allowance covers only the exact token that equals this environment name,
+   * not every name of the driver. Any other spelling, and any other name of the same driver
+   * in the same path, stays uncovered.
+   */
+  readonly name?: string;
   readonly reason: string;
   /** The stage that removes the allowance. */
   readonly until: DriverStage;
@@ -433,7 +439,10 @@ export function check_driver_names(options: {
   const uncovered = findings.filter((finding) => {
     if (finding.rule === 'name') {
       const allowance = options.name_allowances.find(
-        (item) => item.driver_kind === finding.driver_kind && covered(finding.path, item.path),
+        (item) =>
+          item.driver_kind === finding.driver_kind &&
+          covered(finding.path, item.path) &&
+          (item.name === undefined || item.name === finding.text),
       );
       if (allowance) used_names.add(allowance);
       return allowance === undefined;
@@ -504,7 +513,7 @@ function main(print_findings: boolean): void {
     );
   for (const allowance of report.stale_names)
     console.error(
-      `Stale allowance: ${allowance.path} no longer names ${allowance.driver_kind}. Delete it (${allowance.until}).`,
+      `Stale allowance: ${allowance.path} no longer names ${allowance.name ?? allowance.driver_kind}. Delete it (${allowance.until}).`,
     );
   for (const allowance of report.stale_imports)
     console.error(
