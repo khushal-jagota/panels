@@ -47,13 +47,13 @@ describe('Ticket section presentation',()=>{
       unread.value.attention.current!.awaiting_answer=false;
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[record,unread]}),'section');
       const view=knowledge.accept(adapter.getPublication()!),section=ticketSection(detail,configuration)!;
-      expect(ticketSectionRunLabel(section,view)).toBe('Awaiting approval');
+      expect(ticketSectionRunLabel(section,view)).toBe('Needs Manager review');
       expect(ticketSectionFieldState(section,view,'plan')).toBe('current-awaiting-approval');
       const lost=knowledge.loseRuntime()!;
       expect(lost.publication).toBe(view.publication);
       // Runtime loss does not remove the loaded section.
       expect(ticketSection(detail,configuration)).toBeDefined();
-      expect(ticketSectionRunLabel(section,lost)).toBe('Awaiting approval');
+      expect(ticketSectionRunLabel(section,lost)).toBe('Needs Manager review');
       expect(ticketSectionFieldState(section,lost,'plan')).toBe('current-awaiting-approval');
       // The server's last decision stays; only the conversation facts become unknown.
       expect(ticketSectionFacts(section,lost)).toMatchObject({group:'status_awaiting_approval',awaiting_reply:true,awaiting_answer:null,
@@ -74,7 +74,7 @@ describe('Ticket section presentation',()=>{
       expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Waiting');
       const ask=conversation('conversation',0,false,false);
       adapter.publishSnapshot(currentSnapshot({...continuity,revision:'1',records:[held,ask]}),'held-ask');
-      expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Needs your answer');
+      expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Needs User answer');
       const resumed=conversation('conversation',0,false,false);
       resumed.value.attention.current!.activity='working';
       resumed.value.attention.current!.awaiting_answer=false;

@@ -2,6 +2,10 @@ import SwiftUI
 import UIKit
 import ObjectiveC
 
+extension EnvironmentValues {
+    @Entry var markdownLinkInk: Color? = nil
+}
+
 /// Read-only native text, with the system's selection handles, Copy menu, and link actions.
 /// Callers supply their existing font so selection does not change the type scale.
 struct PanelsSelectableText: UIViewRepresentable {
@@ -12,6 +16,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     var lineLimit: Int?
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
+    @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
@@ -67,7 +72,7 @@ struct PanelsSelectableText: UIViewRepresentable {
         }
         view.textContainer.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
-        view.linkTextAttributes = [.foregroundColor: UIColor(PanelsTheme.accent), .underlineStyle: NSUnderlineStyle.single.rawValue]
+        view.linkTextAttributes = [.foregroundColor: UIColor(linkInk ?? PanelsTheme.accent), .underlineStyle: NSUnderlineStyle.single.rawValue]
         view.invalidateIntrinsicContentSize()
     }
 

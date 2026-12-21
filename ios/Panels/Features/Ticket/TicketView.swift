@@ -92,15 +92,7 @@ struct TicketView: View {
             if let detail {
                 TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
-                    askForRecap: {
-                        let delivery = try await store.client.requestTicketRecap(ticketID)
-                        if let note = delivery.note { throw APIError(status: 0, message: note) }
-                        await load(); await store.refresh()
-                    },
-                    setBacklog: {
-                        try await store.client.setTicketBacklogged(detail, backlogged: !detail.isBacklogged)
-                        await load(); await store.refresh()
-                    })
+                    refresh: { await load(); await store.refresh() })
             }
         }
         .sheet(isPresented: $configurationOpen) {
@@ -174,14 +166,14 @@ struct TicketView: View {
                 if !presentation.terminal {
                     Button { scopeOpen = true } label: {
                         HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                            Text(presentation.ticket.ceiling == "done" ? "Approved until **\(presentation.ceilingLabel)**" : "Approved until **\(presentation.ceilingLabel)**, then **\(presentation.holderLabel(presentation.ticket.ceilingHolder))** reviews")
+                            Text(presentation.ticket.ceiling == "done" ? "**No further review**" : "Review at **\(presentation.ceilingLabel)** · Reviewer **\(presentation.holderLabel(presentation.ticket.ceilingHolder))**")
                                 .multilineTextAlignment(.leading)
                             Image(systemName: "chevron.down").font(PanelsTheme.TypeScale.caption)
                         }.panelsScaledFont(size: PanelsTheme.Web.bodySize)
                             .foregroundStyle(PanelsTheme.Web.secondary)
                             .frame(minHeight: 44, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                        .systemCopyText("Approved until \(presentation.ceilingLabel), then \(presentation.holderLabel(presentation.ticket.ceilingHolder)) reviews")
+                        .systemCopyText(presentation.ticket.ceiling == "done" ? "No further review" : "Review at \(presentation.ceilingLabel) · Reviewer \(presentation.holderLabel(presentation.ticket.ceilingHolder))")
                 }
             if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "user", let field = presentation.currentField,
                presentation.ticket.pendingProposal?.field != field {

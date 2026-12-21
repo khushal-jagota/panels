@@ -78,11 +78,11 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.every(belongsInQueueTray)).toBe(true);
   });
 
-  it('says the agent did not confirm a held message the server is unsure of, in the thread', () => {
+  it('says the backend did not confirm a held message the server is unsure of, in the thread', () => {
     const [entry] = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm', delivery_uncertain: true }]);
     expect(entry?.fate).toEqual({ kind: 'uncertain', heldPromptId: 'h0' });
     expect(belongsInQueueTray(entry!)).toBe(false);
-    expect(sentMessageNote(entry!)).toBe('The agent did not confirm receipt.');
+    expect(sentMessageNote(entry!)).toBe('The backend did not confirm receipt.');
   });
 
   it('shows another sender\'s accepted message once, names its pictures, and keeps one without an instant last', () => {

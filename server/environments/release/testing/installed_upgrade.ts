@@ -609,7 +609,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       const cards = slot.locator('.status-card');
       if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
-        await slot.getByText('This update stops your agents', { exact: false }).count(),
+        await slot.getByText('This update stops active work', { exact: false }).count(),
         0,
       );
       await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });

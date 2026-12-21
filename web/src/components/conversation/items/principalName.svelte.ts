@@ -1,9 +1,10 @@
 /** What a message between agents calls the other agent: a Ticket by its title, a Manager by
- *  its title, the Chief as "Chief". "Message received · from <name>" and "Message sent · to
+ *  its title, The Boss as "The Boss". "Message received · from <name>" and "Message sent · to
  *  <name>" both read it here, so the two directions always name an agent the same way.
  *
  *  A title is read, so the name follows a rename. Until it arrives, or when it cannot be read
  *  (a deleted Ticket), the name comes from the label Panels wrote on the message. */
+import { senderName } from "../../../../../server/conversation/logic/sender_name";
 import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../../../lib/queryCatalogue";
 import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
@@ -12,7 +13,7 @@ import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
  *  Chief` and `Manager "Title" (manager m_…)` give their title; anything else is kept. */
 export function nameFromSenderLabel(label: string): string {
   const quoted = /^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)/.exec(label.trim());
-  return quoted?.[1] ?? label.trim();
+  return quoted?.[1] ?? senderName(label.trim());
 }
 
 /** Whether a message was written by Panels itself rather than by an agent or a person:
@@ -34,14 +35,15 @@ export function principalName(
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId ?? ""), enabled: managerId !== null, retry: false }));
   const current = $derived.by(() => {
     const who = principal();
-    if (who?.kind === "chief") return "the Boss";
+    if (who?.kind === "owner") return "User";
+    if (who?.kind === "chief") return "The Boss";
     const title = who?.kind === "ticket" ? ticket.data?.title : who?.kind === "manager" ? manager.data?.title : undefined;
     if (title?.trim()) return title.trim();
     const fromLabel = nameFromSenderLabel(senderLabel());
     if (fromLabel) return fromLabel;
     if (who?.kind === "ticket") return `Ticket ${who.id}`;
     if (who?.kind === "manager") return `Manager ${who.id}`;
-    return who?.id ?? "another agent";
+    return who?.id ?? "another staff member";
   });
   return { get current() { return current; } };
 }

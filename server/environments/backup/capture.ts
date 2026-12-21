@@ -1,6 +1,7 @@
 /** Verified online snapshots in the existing backup-v2 format. */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { Worker } from 'node:worker_threads';
 import { basename, dirname, join } from 'node:path';
 import {
   onlineBackup,
@@ -100,13 +101,12 @@ async function capture_managed_files(
 }
 
 /**
- * While the home still serves: an online copy and its full integrity check, in a temporary
+ * While the home still serves: a provisional online copy, in a temporary
  * folder of the backup directory. The update's stopped capture publishes it.
  */
 export async function stage_database_copy(
   sourceDatabase: string,
   backupDirectory: string,
-  options: { integrity_alarm?: IntegrityAlarm } = {},
 ): Promise<string> {
   const source = await resolved_path(sourceDatabase);
   const root = await resolved_path(backupDirectory);
@@ -116,12 +116,6 @@ export async function stage_database_copy(
   try {
     const image = join(temporary, 'database.sqlite');
     await onlineBackup(source, image);
-    try {
-      verifyDatabaseIntegrity(image);
-    } catch (error) {
-      await (options.integrity_alarm ?? alarm_backup_integrity_failure)(source);
-      throw error;
-    }
     return temporary;
   } catch (error) {
     await remove_temporary(temporary);
@@ -154,15 +148,65 @@ export async function is_staged_copy(path: string, backupDirectory: string): Pro
   );
 }
 
-/**
- * Make the staged image byte-identical to the stopped database. Only blocks that differ are
- * written. Returns the sha256 of the stopped database's bytes, read in the same pass.
- */
-async function catch_up_staged_image(source: string, image: string): Promise<string> {
-  return readStoppedDatabaseFile(source, () => copy_differing_blocks(source, image));
+function stopped_reader(source: string, job: 'integrity' | 'digest'): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./stopped_check.ts', import.meta.url), {
+      workerData: { source, job },
+    });
+    let result: string | undefined;
+    let failure: unknown;
+    worker.once('message', (message) => {
+      result = message;
+    });
+    worker.once('error', (error) => {
+      failure = error;
+    });
+    worker.once('exit', (code) => {
+      if (
+        code === 0 &&
+        result &&
+        !failure &&
+        (job === 'digest' ? /^[a-f0-9]{64}$/.test(result) : result === 'ok')
+      )
+        resolve(result);
+      else reject(failure ?? new Error('The stopped database check did not finish'));
+    });
+  });
 }
-async function copy_differing_blocks(source: string, image: string): Promise<string> {
-  const digest = createHash('sha256');
+
+/** All three readers must finish under the same checkpoint and empty-WAL guard.
+ * Alert only once the read transaction closes. The alarm itself can write. */
+async function catch_up_staged_image(
+  source: string,
+  image: string,
+  alarm: IntegrityAlarm,
+): Promise<string> {
+  let failed_check = false;
+  try {
+    return await readStoppedDatabaseFile(source, async () => {
+      const [check, copy, digest] = await Promise.allSettled([
+        stopped_reader(source, 'integrity'),
+        copy_differing_blocks(source, image).then(() => sha256_file(image)),
+        stopped_reader(source, 'digest'),
+      ]);
+      if (check.status === 'rejected') {
+        failed_check = true;
+        throw check.reason;
+      }
+      if (copy.status === 'rejected') throw copy.reason;
+      if (digest.status === 'rejected') throw digest.reason;
+      if (copy.value !== digest.value) {
+        failed_check = true;
+        throw new Error('The snapshot checksum differs from the stopped database');
+      }
+      return digest.value;
+    });
+  } catch (error) {
+    if (failed_check) await alarm(source);
+    throw error;
+  }
+}
+async function copy_differing_blocks(source: string, image: string): Promise<void> {
   const stopped = await fs.open(source, 'r');
   try {
     const staged = await fs.open(image, 'r+');
@@ -174,11 +218,17 @@ async function copy_differing_blocks(source: string, image: string): Promise<str
         const { bytesRead: length } = await stopped.read(wanted, 0, CATCH_UP_READ_BYTES, offset);
         if (length === 0) break;
         const { bytesRead: existing } = await staged.read(present, 0, length, offset);
-        digest.update(wanted.subarray(0, length));
+        if (existing === length && wanted.subarray(0, length).equals(present.subarray(0, length))) {
+          offset += length;
+          continue;
+        }
         for (let block = 0; block < length; block += CATCH_UP_BLOCK_BYTES) {
           const end = Math.min(block + CATCH_UP_BLOCK_BYTES, length);
-          if (wanted.compare(present, block, Math.min(end, existing), block, end) !== 0)
-            await staged.write(wanted, block, end - block, offset + block);
+          if (end > existing || wanted.compare(present, block, end, block, end) !== 0) {
+            const written = await staged.write(wanted, block, end - block, offset + block);
+            if (written.bytesWritten !== end - block)
+              throw new Error('Short write to the staged snapshot');
+          }
         }
         offset += length;
       }
@@ -190,7 +240,6 @@ async function copy_differing_blocks(source: string, image: string): Promise<str
   } finally {
     await stopped.close();
   }
-  return digest.digest('hex');
 }
 
 async function remove_temporary(temporary: string): Promise<void> {
@@ -208,7 +257,11 @@ export async function create_database_backup(
   sourceDatabase: string,
   backupDirectory: string,
   deployedRevision: string,
-  options: { integrity_alarm?: IntegrityAlarm; staged_copy?: string } = {},
+  options: {
+    integrity_alarm?: IntegrityAlarm;
+    staged_copy?: string;
+    checked_digest?: (sha256: string) => void;
+  } = {},
 ): Promise<string> {
   const stagedCopy = options.staged_copy;
   const source = await resolved_path(sourceDatabase);
@@ -235,9 +288,19 @@ export async function create_database_backup(
       }
       sha256 = await sha256_file(image);
     } else {
-      if (!(await is_file(image))) throw new Error('the staged copy has no database image');
-      sha256 = await catch_up_staged_image(source, image);
+      if (
+        (await is_symlink(image)) ||
+        !(await is_file(image)) ||
+        (await fs.stat(image)).nlink !== 1
+      )
+        throw new Error('the staged copy has no private database image');
+      sha256 = await catch_up_staged_image(
+        source,
+        image,
+        options.integrity_alarm ?? alarm_backup_integrity_failure,
+      );
     }
+    options.checked_digest?.(sha256);
     const metadata: SnapshotMetadata = {
       format: SNAPSHOT_FORMAT,
       created_at: parseIsoDatetime(new Date().toISOString()).iso,
@@ -280,8 +343,7 @@ export class UpdateSnapshotCheckFailure extends Error {
 }
 
 /**
- * After an update's home serves again: the full integrity check that the stopped window
- * skipped, then the retention that it deferred. A damaged image loses its verified mark, so
+ * After health, compare the image with the stopped digest from the installer journal. A damaged image loses its verified mark, so
  * retention and restore no longer count it.
  */
 export async function verify_update_snapshot(
@@ -290,42 +352,53 @@ export async function verify_update_snapshot(
   options: {
     /** The live database, which holds the owner's push devices. */
     readonly database: string;
+    readonly expected_sha256: string;
     readonly timed?: (part: 'late_check' | 'retention', seconds: number) => void;
     readonly integrity_alarm?: (database: string, restore_point: string | null) => Promise<void>;
   },
 ): Promise<void> {
   const timed = options.timed ?? (() => {});
   const started = performance.now();
-  const path = await resolved_path(snapshot);
-  const root = await resolved_path(backupDirectory);
+  const path = expand_path(snapshot);
+  const root = expand_path(backupDirectory);
   try {
-    if (!(await is_verified_snapshot(path)))
-      throw new UpdateSnapshotCheckFailure('the update snapshot no longer matches its sha256');
-    try {
-      verifyDatabaseIntegrity(join(path, 'database.sqlite'));
-    } catch (error) {
+    if (
+      !basename(path).startsWith('snapshot-') ||
+      (await is_symlink(root)) ||
+      (await is_symlink(path)) ||
+      (await resolved_path(dirname(path))) !== (await resolved_path(root))
+    )
+      throw new UpdateSnapshotCheckFailure('unexpected update snapshot path');
+    if (!(await is_verified_snapshot(path, options.expected_sha256))) {
+      // A replacement can carry its own consistent metadata. Do not select it for restore.
       const metadata_path = join(path, 'metadata.json');
-      const metadata = JSON.parse(await fs.readFile(metadata_path, 'utf8')) as SnapshotMetadata;
-      const replacement = metadata_path + '.unverified';
-      await fs.writeFile(
-        replacement,
-        JSON.stringify({ ...metadata, verified: false }, null, 2) + '\n',
-      );
-      await fs.rename(replacement, metadata_path);
+      if ((await is_file(metadata_path)) && !(await is_symlink(metadata_path))) {
+        const metadata = JSON.parse(await fs.readFile(metadata_path, 'utf8')) as SnapshotMetadata;
+        const replacement = metadata_path + '.unverified';
+        await fs.writeFile(
+          replacement,
+          JSON.stringify({ ...metadata, verified: false }, null, 2) + '\n',
+          { flag: 'wx' },
+        );
+        await fs.rename(replacement, metadata_path);
+      }
       throw new UpdateSnapshotCheckFailure(
-        `the update snapshot failed SQLite's integrity check: ${String(error)}`,
-        { cause: error },
+        'the update snapshot no longer matches the stopped database',
       );
     }
   } catch (error) {
-    if (error instanceof UpdateSnapshotCheckFailure) {
-      const restore_point = (await verified_snapshots(root))[0];
-      await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
-        options.database,
-        restore_point === undefined ? null : basename(restore_point),
-      );
-    }
-    throw error;
+    const points = await verified_snapshots(root).catch((cause: unknown) => {
+      console.warn('Could not identify an earlier restore point', cause);
+      return [];
+    });
+    const restore_point = points.find((item) => basename(item) !== basename(path));
+    await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
+      options.database,
+      restore_point === undefined ? null : basename(restore_point),
+    );
+    throw new UpdateSnapshotCheckFailure('The stored update snapshot failed its check', {
+      cause: error,
+    });
   } finally {
     timed('late_check', (performance.now() - started) / 1000);
   }

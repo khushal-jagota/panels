@@ -582,7 +582,7 @@
     {#if voice.state.startError === "denied" && isDesktopWindow()}
       Microphone access is off. Enable Personnel in System Settings → Privacy &amp; Security → Microphone.
     {:else}
-      The microphone could not start. Check your audio input and try again.
+      The microphone could not start. Check the audio input and try again.
     {/if}
   </div>
 {/if}

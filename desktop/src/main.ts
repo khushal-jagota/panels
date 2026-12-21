@@ -110,7 +110,7 @@ function createWindow(resume?: () => void): BrowserWindow {
     title: 'Personnel',
     // The page colour (`--surface-1`) of the system's theme, so the window does not flash
     // another colour on load. A choice of Light or Dark in Settings takes over at first paint.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faf9f6',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faefe3',
     // On macOS, no system title bar: the traffic lights sit centred on the app's own 52px top
     // row. Other systems keep their own frame, and the page draws no top row there.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION } : {}),
@@ -226,7 +226,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
         await cancelScreenReplacement();
         return {
           phase: 'failed', status: null, mac: false, restored: false, retry: false,
-          detail: 'Personnel could not save your edits. Your work stays open. Try the update again.',
+          detail: 'Personnel could not save edits. Work stays open. Try the update again.',
         };
       }
     } finally { protecting = false; }
@@ -309,8 +309,8 @@ async function offerProtectionRetry(): Promise<boolean> {
   try {
     ({ response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Personnel could not save your edits for the update.',
-      detail: 'Your work stays open. The Mac app updates after Personnel saves it.',
+      message: 'Personnel could not save edits for the update.',
+      detail: 'Work stays open. The Mac app updates after Personnel saves it.',
       buttons: ['Try Again', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -539,7 +539,7 @@ function answerBridgeCalls(): void {
 
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
-    label: 'Change Server…',
+    label: 'Change server address…',
     enabled: !modal && !updateRun.current(),
     click: () => openWindow(ADDRESS_PAGE_URL),
   };

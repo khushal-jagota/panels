@@ -161,7 +161,7 @@ test('a withheld allow choice is refused to people, and switching Dangerous mode
   const dangerous_mode = { on: false };
   const { f, child, raise, rows } = await conversation(dangerous_mode);
   await raise('untargeted', {
-    detail: 'The agent did not specify a target.',
+    detail: 'The backend did not specify a target.',
     options: [deny],
     withheld_options: [allow],
   });

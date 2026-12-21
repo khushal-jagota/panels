@@ -31,8 +31,8 @@ const source = (path: string): string => readFileSync(new URL(path, import.meta.
 describe("a waiting ask in the docked conversation", () => {
   it("is the composer at rest, and the dock line gives it the preview's room", () => {
     for (const [props, label] of [
-      [{ ask }, "Needs your permission"],
-      [{ userInput }, "Needs your answer"]
+      [{ ask }, "Needs User permission"],
+      [{ userInput }, "Needs User answer"]
     ] as const) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", ...props } }).body;
       expect(body).toContain(label);

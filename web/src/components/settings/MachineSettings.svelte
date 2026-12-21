@@ -227,7 +227,7 @@
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label={`Join ${newName.trim()}`} tabindex="-1" bind:this={sheet}
         onkeydown={sheetKeydown} data-join-grant>
         <h3>Join {newName.trim()} to Personnel</h3>
-        <p>Check that this is your home’s address before you share anything: <strong>{grant.home_url}</strong></p>
+        <p>Before sharing, check the home address. <strong>{grant.home_url}</strong></p>
         <div class="machine-step">
           <p>1. Sign in to Tailscale on {newName.trim()}, then run this command to download the official machine code:</p>
           <pre class="machine-codebox">{grant.command}<Button onclick={() => copy("command", grant!.command)} aria-label="Copy command">{copied === "command" ? "Copied" : "Copy"}</Button></pre>

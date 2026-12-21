@@ -1034,3 +1034,61 @@ test('a confirmation that changes only the server shows nothing on the Mac', asy
   assert.equal(harness.native.restarts(), 0);
   assert.equal(harness.store.handled(home), 'from-iphone');
 });
+
+test('a signed restart after commit still requires the selected machine and its retry on the same receipt', async t => {
+  const store = diskStore(t);
+  const record = savedRun();
+  store.save(record);
+  const machine = { attempt_id: 'receipt', machine_id: 'desk', name: 'Desk', state: 'updating', build_id: 'old' };
+  const confirmation = { mac: true, expires_at: new Date(Date.now() + 60000).toISOString(),
+    minimum_bridge_version: 3, machines: record.server.machines };
+  const status = { app_sha: 'next', writes_admitted: false, machines: [machine],
+    attempt: { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: null, confirmation } };
+  let run, retries = 0;
+  const native = nativeHarness(() => run?.current() ?? false, { version: '0.0.2', bridgeVersion: 3, resumesMachines: true });
+  t.after(() => native.updater.stop());
+  const polls = [];
+  const start = version => {
+    run = testRun({
+      address: () => home, store, changed: () => {}, installMac: native.updater.installForUpdate,
+      server: () => ({
+        status: async () => status,
+        retryMachine: async row => {
+          assert.equal(row.machine_id, 'desk');
+          retries++;
+          machine.state = 'current';
+        },
+      }),
+      delay: () => new Promise(resolve => polls.push(resolve)),
+    });
+    run.restore(version);
+    run.resume();
+  };
+  start('0.0.1');
+  await settle();
+  assert.equal(native.restarts(), 0, 'commit without write admission cannot start the Mac');
+  status.writes_admitted = true;
+  polls.shift()();
+  await settle();
+  assert.equal(native.restarts(), 1);
+  assert.equal(store.load(home).awaitMachines, true);
+  run.stop();
+  machine.state = 'failed';
+  machine.can_retry = true;
+  start('0.0.2');
+  await settle();
+  assert.equal(run.view().phase, 'failed');
+  assert.equal(run.view().mac, false);
+  assert.equal(run.result(), null);
+  await run.retry();
+  await settle();
+  assert.equal(retries, 1);
+  assert.equal(run.view().step, 'machines', 'a current report with the wrong build is insufficient');
+  machine.build_id = 'new';
+  polls.shift()();
+  await settle();
+  assert.equal(run.result().attemptId, 'receipt');
+  assert.equal(native.restarts(), 1, 'a machine retry cannot restart the app twice');
+  assert.equal(store.load(home), null);
+  run.stop();
+});

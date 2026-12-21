@@ -20,12 +20,12 @@ export function permission_scope({ toolCall: tool, options }: RequestPermissionR
   const access = tool.kind && tool.kind !== 'other' ? tool.kind : null;
   const has_target = access === 'execute' ? !!command : files.length > 0 || (!access && !!command);
   const detail = [
-    access ? `Access: ${access}` : 'The agent did not specify the access it needs.',
+    access ? `Access: ${access}` : 'The backend did not specify the access it needs.',
     ...files.map((path) => `File: ${path}`),
     ...(command ? [`Command: ${command}`] : []),
   ];
-  if (access === 'execute' && !command) detail.push('The agent did not specify a command.');
-  else if (!has_target) detail.push('The agent did not specify a target.');
+  if (access === 'execute' && !command) detail.push('The backend did not specify a command.');
+  else if (!has_target) detail.push('The backend did not specify a target.');
 
   // A reply carries only an ID. If two choices share one, neither can be selected unambiguously.
   const distinct = options.filter(

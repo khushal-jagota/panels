@@ -467,7 +467,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(decide('final-scope-replay', scope)).toEqual(scoped);
   expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
-  expect(prompt.model_text).toContain('The ceiling holder reviews the Consequences report.');
+  expect(prompt.model_text).toContain('The Reviewer decides on the Consequences report.');
   expect(prompt.model_text).toContain('Do not repeat completed side effects.');
   expect(prompt.inputs[1]).toEqual({
     name: 'Consequences work and recovery',
@@ -494,7 +494,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ),
   };
   expect(() => create(db, { worker_type: null, workflow: historical })).toThrow(
-    'Consequences must be the final worker-owned stage before Done',
+    'Consequences must be the final stage before Done and must use Staff owned',
   );
   db.write((tx) =>
     tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [

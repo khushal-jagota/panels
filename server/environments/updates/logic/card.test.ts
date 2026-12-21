@@ -129,9 +129,9 @@ test('an offer describes each finished machine by the offer, and keeps an unfini
 
 test('the impact names stopped agents for an offer, a running update, and a retry', () => {
   const interruption = { stops_agents: true, agents: ['Release proof'], machine_ids: ['desk'] };
-  const stops = { sentence: 'This update stops your agents', agents: ['Release proof'] };
+  const stops = { sentence: 'This update stops active work', agents: ['Release proof'] };
   expect(at('available', { interruption }).impact).toEqual(stops);
-  expect(at('available').impact).toEqual({ sentence: 'Your agents keep running', agents: [] });
+  expect(at('available').impact).toEqual({ sentence: 'Work continues', agents: [] });
   const running = { ...attempt, state: 'failed' as const, interruption };
   expect(at('updating', { attempt: running }).impact).toEqual(stops);
   expect(at('failed', { attempt: running, allowed_actions: ['retry'] }).impact).toEqual(stops);

@@ -20,25 +20,25 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'awaiting_reply',
     label: 'Message',
-    description: 'An unread message needs your reply.',
+    description: 'An unread message needs a User reply.',
     default_enabled: true,
   },
   {
     id: 'awaiting_answer',
-    label: 'Needs an answer',
-    description: 'A worker is waiting on an answer only you can give.',
+    label: 'Needs User answer',
+    description: 'A question needs a User answer.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
-    label: 'Needs approval',
-    description: 'A Ticket has a proposal waiting for your decision.',
+    label: 'Needs User review',
+    description: 'A Ticket proposal needs User review.',
     default_enabled: true,
   },
   {
     id: 'assigned',
     label: 'Paired',
-    description: 'You and the Worker share a Paired stage.',
+    description: 'The User and the Worker share a Paired stage.',
     default_enabled: true,
   },
   {

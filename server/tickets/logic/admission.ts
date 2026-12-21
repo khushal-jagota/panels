@@ -8,7 +8,7 @@ import {
 import type { DecisionCommand, PendingTicketProposal } from '../contracts.ts';
 export function validate_manager(manager: Principal): void {
   if (!['chief', 'manager'].includes(manager.kind))
-    throw new PlannerError('validation', 'manager must name Chief or a Manager');
+    throw new PlannerError('validation', 'manager must name The Boss or a Manager');
 }
 export function require_creatable_worker_type(worker_type: string): void {
   if (RETIRED_WORKER_TYPES.has(worker_type))
@@ -42,7 +42,7 @@ export function validate_worker_creation(
   if (manager !== null && manager !== supervisor)
     throw new PlannerError(
       'agent_forbidden',
-      'A Worker can assign a Ticket only to the Chief or its own Manager.',
+      'A Worker can assign a Ticket only to The Boss or its own Manager.',
     );
 }
 export function validate_title(title: string, max_chars: number): void {

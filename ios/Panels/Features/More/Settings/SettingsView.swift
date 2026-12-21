@@ -85,7 +85,7 @@ struct SettingsView: View {
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
                         NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill) }.systemCopyText(skill.name)
                     }
-                } header: { MoreSelectableText("Agents", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText("Staff", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
                         NavigationLink {
@@ -98,7 +98,7 @@ struct SettingsView: View {
                             }
                         }.systemCopyText(worker.label + "\n" + (worker.launchDefaults.employeeLaunchModel ?? store.backendLabel(worker.launchDefaults.employeeBackend)))
                     }
-                } header: { MoreSelectableText("Workers", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText("Worker types", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
             if let dangerousMode = dangerousModeResource.value {
                 Section {
@@ -121,7 +121,7 @@ struct SettingsView: View {
             }
         }
     }
-    private static let dangerousModeWarning = "Every agent, on every machine, gets full access, and Personnel allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
+    private static let dangerousModeWarning = "All staff get full access on every machine. Personnel allows every tool request without User permission. Nothing stops a harmful command. For staff who set access at startup, the change takes effect at the next message."
     private var scheduled: some View {
         Group {
             if let schedules {
@@ -139,7 +139,7 @@ struct SettingsView: View {
                                     MoreSelectableValue("Status", value: schedule.enabled ? "Enabled" : "Disabled")
                                     MoreSelectableValue("Time", value: schedule.localTime)
                                     MoreSelectableValue("Cadence", value: schedule.cadence.replacingOccurrences(of: "_", with: " ").capitalized)
-                                    MoreSelectableValue("Worker", value: schedule.workerType.replacingOccurrences(of: "_", with: " ").capitalized)
+                                    MoreSelectableValue("Worker type", value: schedule.workerType.replacingOccurrences(of: "_", with: " ").capitalized)
                                 }.listRowBackground(PanelsTheme.raised)
                                 if !schedule.kickoffNote.isEmpty { Section { MoreSelectableText(schedule.kickoffNote) } header: { MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised) }
                             }.panelsNavigationTitle(schedule.title).navigationBarTitleDisplayMode(.inline).panelsScreen().onAppear { Haptics.play(.tap) }
@@ -295,7 +295,7 @@ struct ServerAddressSheet: View {
                     MoreSelectableText("HTTPS Address", style: .footnote, color: Color(uiColor: .secondaryLabel))
                 } footer: {
                     if isFirstLaunch {
-                        MoreSelectableText("Enter your Personnel home's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
+                        MoreSelectableText("Enter your Personnel server's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
                     }
                 }.listRowBackground(PanelsTheme.raised)
             }.panelsNavigationTitle(isFirstLaunch ? "Connect to Personnel" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()

@@ -16,6 +16,7 @@ extension View {
 /// as the details expand on a separate card below it.
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
+    var focusBubble = false
     var turning = true
     /// A step inside a run's card: 28 tall, flush with the card.
     var nested = false
@@ -88,7 +89,11 @@ struct ConversationItemRow<Details: View>: View {
         [line.status == .running ? "Running" : nil, line.label, line.preview, line.ended].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private var sentence: some View {
+    @ViewBuilder private var sentence: some View {
+        if focusBubble { FocusItemBubble(line: line) } else { standardSentence }
+    }
+
+    private var standardSentence: some View {
         // At accessibility sizes the preview goes under the label, so neither is cut to a word.
         let stacked = dynamicTypeSize.isAccessibilitySize
         return HStack(alignment: stacked ? .top : .center, spacing: 8) {
@@ -167,8 +172,8 @@ extension View {
 
 extension ConversationItemRow where Details == EmptyView {
     /// A still row: nothing to open.
-    init(line: ConversationItemLine, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
-        self.init(line: line, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
+    init(line: ConversationItemLine, focusBubble: Bool = false, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
+        self.init(line: line, focusBubble: focusBubble, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
     }
 }
 

@@ -91,7 +91,7 @@
       return rows;
   });
   const historyEdges = $derived(transcriptHistoryEdges(reader.pages, items));
-  const exits = new MessageExits<MessageDisplaySlot>();
+  const exits = new MessageExits<MessageDisplaySlot>(() => reader.lens === 'focus');
   let exitRevision = $state(0);
   let previousDisplay: MessageDisplaySlot[] = [];
   let ledger: MessageDisplaySlot[] = [];
@@ -108,6 +108,7 @@
     previousDisplay = retained;
     return retained;
   });
+  const focus = $derived(reader.lens === 'focus');
   const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
   /** The newest turn held: the one the dock's row speaks for. */
@@ -117,18 +118,19 @@
           if (item.kind === 'turn' && (newest === null || compareItems(item, newest) > 0)) newest = item;
       return newest?.key ?? null;
   });
-  /** A turn has one line in the thread, "Worked for 7m", and it stands where the turn ended:
-   *  after the last item the turn drew, a message that steered into it included. A turn's gap
-   *  never stands without it. While the newest turn runs, its background work included, the
-   *  thread draws no clock: the dock's row above the message box says what the conversation is
-   *  doing. A later turn ends that: an earlier turn whose background work still runs then ends
-   *  with its line too, counting ("Working for 9m") until that work ends. A turn the person
-   *  stopped ends with its own stopped line ("Stopped after 8m 45s"), which already says how
-   *  long it ran. */
+  /** The turn line follows the last row, including any steer. Earlier turns
+   * with active background tasks count at their own end. The newest turn
+   * uses the dock and the Focus bubble until the work ends. */
   function turnLineDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      // A failure has its own end line, with the reason and backend details.
+      if (focus && item.ending === 'failed') return false;
       const running = !item.settled || (stillWorking(item) && item.key === newestTurnKey);
       return !running && !item.stopped && item.ending !== 'interrupted';
   }
+  /** The live bubble follows the same activity as the dock. A question replaces it. */
+  const showWorking = $derived(focus && !activityUncertain &&
+      (reader.status?.activity === 'working' || background && workTurn?.key === newestTurnKey) &&
+      !reader.pages.some(page => page.scope.kind === 'timeline' && page.newer));
   /** Whether this settled turn's background work still runs. */
   function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
       return background && workTurn?.key === item.key;
@@ -172,7 +174,7 @@
    *  marks where it starts and where it ends. Inside one turn, rows stay together. Apart from
    *  that, only the person's own message stands a turn's gap from what is around it, and a
    *  message keeps its hover row's room under it. Items that draw nothing take no space. */
-  type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
+  type Rhythm = 'first' | 'turn' | 'break' | 'same' | 'item' | 'meta' | 'block' | 'row' | 'none';
   type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
   /** The record kinds drawn as one conversation item row (icon · label · preview). A message
    *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
@@ -223,7 +225,7 @@
           if (slot.local !== null) beat = 'own';
           else if (item === null || !presentation.has(item.key) && !isMessageRow(item)) beat = null;
           else if (isMessageRow(item)) beat = item.kind === 'row' && ownMessage(item) ? 'own' : 'work';
-          else if (item.kind === 'turn') beat = 'end';
+          else if (item.kind === 'turn' || focus && item.kind === 'row' && item.row_kind === 'turn_ended') beat = 'end';
           // Steps and every other one-row item stack as one list, row on row.
           else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
@@ -234,6 +236,7 @@
           const turn: string | null = (slot.local !== null ? null : turnOf(item)) ?? previousTurn;
           result.set(slot.key,
               previous === null ? 'first'
+              : focus ? focusGap(previous, beat)
               // An agent message straight after an agent message in the same turn is set off by
               // a short break, not a bare gap.
               : previous === 'prose' && beat === 'prose' && turn === previousTurn ? 'break'
@@ -246,7 +249,17 @@
           previous = beat;
           previousTurn = turn;
       }
-      return { rhythm: result, endsWithMessage: messageBeat(previous) };
+      return { rhythm: result, endsWithMessage: messageBeat(previous), last: previous };
+  });
+  function focusGap(previous: Beat, beat: Beat): Rhythm {
+      if (previous === 'end' || beat === 'end') return 'meta';
+      if (previous === beat && messageBeat(beat)) return 'same';
+      if ((previous === 'work' || beat === 'work') && previous !== 'own' && beat !== 'own') return 'item';
+      return 'block';
+  }
+  const clockGap = $derived.by(() => {
+      const previous = layout.last;
+      return previous === null ? 'first' : focusGap(previous, 'prose');
   });
   const rhythm = $derived(layout.rhythm);
   /** A message (the person's or the agent's) carries the time-and-Copy row under it. */
@@ -336,7 +349,7 @@
       {#if item.kind==='turn'}
         <div use:demand={item}>
           {#if turnLineDrawn(item)}
-          <TurnAnchor {activityUncertain} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
+          <TurnAnchor {focus} {activityUncertain} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
@@ -365,6 +378,11 @@
   {#each historyEdges.filter(boundary => boundary.anchorKey === null) as boundary (`${boundary.direction}:${boundary.scope.kind}:${boundary.scope.key}`)}
     <div use:edge={boundary} data-conversation-history-edge={boundary.direction} aria-hidden="true"></div>
   {/each}
+  {#if showWorking}
+    <ViewItem itemKey="working" rhythm={clockGap}>
+      <TurnAnchor focus active workingSinceUnixMilliseconds={reader.workStartedAt} />
+    </ViewItem>
+  {/if}
   {#if reader.lens==='full'&&reader.status?.live_output}
     <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
   {/if}

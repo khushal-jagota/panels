@@ -20,6 +20,7 @@ mac:
   # productName also names Electron's helpers, which must match CFBundleName.
   extendInfo:
     CFBundleIconName: Panels
+    PanelsResumesMachineUpdates: true
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity

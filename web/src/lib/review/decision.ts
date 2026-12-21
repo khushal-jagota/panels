@@ -170,7 +170,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
     const saved: SavedDecision = previous ?? { version: 1, ticketId, operationId: crypto.randomUUID(),
       command, ...(attachmentCount ? { attachmentCount } : {}) };
     if (!previous && attachmentCount && !await saveReviewDraft(attachmentKey(identity), attachments)) {
-      throw new Error("The pictures and files could not be saved in this browser. Your note is kept.");
+      throw new Error("The pictures and files could not be saved in this browser. The note is kept.");
     }
     save(identity, saved);
     return resolve(identity, saved);

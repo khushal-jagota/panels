@@ -87,7 +87,7 @@ it("reads the clock in tenths and says stopped only when the agent was stopped",
   expect(workMoveDuration(64300)).toBe("1m 04.3s");
   expect(workMoveDuration(-500)).toBe("0.0s");
   const reachedStopping = item([["queued", 0, 0], ["stopping", 0, 1], ["failed", 1, 1]], refusal);
-  expect(workMoveNextStep(reachedStopping, ticketKind, "VPS 1")).toBe("Nothing was lost. The agent on VPS 1 is stopped. Fix the problem above, then try again.");
+  expect(workMoveNextStep(reachedStopping, ticketKind, "VPS 1")).toBe("Nothing was lost. The turn on VPS 1 is stopped. Fix the problem above, then try again.");
   expect(workMoveNextStep(item([["queued", 0, 0], ["failed", 0, 0]], refusal), ticketKind, "VPS 1")).toBe("Nothing was lost. Fix the problem above, then try again.");
   expect(workMoveNextStep({...reachedStopping, result: {...refusal, moved: true}}, "manager", "VPS 1")).toBe("Nothing was lost. Fix the problem above, then choose “New conversation” on this Manager.");
   expect(workMoveNextStep({...reachedStopping, result: {...refusal, error: null}}, ticketKind, "VPS 1")).toBe("");

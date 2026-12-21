@@ -25,6 +25,11 @@ test('named durable facts match the complete read and omit other conversations',
     event('read', 1, 'message_to_owner');
     event('unread', 2, 'message_to_owner');
     event('failed', 1, 'turn_ended', '{"ending":"failed"}');
+    // Tool results after a failure must not mask it. A later prompt must.
+    event('failed', 2, 'tool_call_finished');
+    event('quiet', 1, 'turn_ended', '{"ending":"failed"}');
+    event('quiet', 2, 'prompt');
+    event('quiet', 3, 'tool_call_finished');
     tx.run("INSERT INTO conversation_background_tasks VALUES('failed','task','Task')");
     event('acknowledged', 1, 'turn_ended', '{"ending":"failed"}');
     tx.run("INSERT INTO conversation_error_acknowledgements VALUES('acknowledged',1)");

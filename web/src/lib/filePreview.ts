@@ -126,7 +126,7 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
     throw new Error("unsafe Manager file target");
   }
   if (target.kind === "chief-file" && !chiefFileTarget(target.path)) {
-    throw new Error("unsafe Chief file target");
+    throw new Error("Unsafe file target for The Boss");
   }
   return {
     kind: KIND_BY_EXTENSION.get(extensionFor(target.path)) || "download",

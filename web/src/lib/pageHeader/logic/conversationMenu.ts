@@ -17,7 +17,7 @@ export function conversationMenuRows(conversation: {
 }): PageMenuEntry[] {
   const rows: PageMenuEntry[] = [];
   if (!conversation.readOnly) {
-    if (conversation.stoppable) rows.push({ id: "conversation-stop", label: "Stop the agent", run: actions.stop });
+    if (conversation.stoppable) rows.push({ id: "conversation-stop", label: "Stop the turn", run: actions.stop });
     rows.push({ id: "conversation-new", label: "New conversation", confirm: "Confirm — this ends the current one", run: actions.startNew });
   }
   if (conversation.hasHistory) rows.push({ id: "conversation-history", label: "Earlier conversations…", run: actions.openHistory });

@@ -3,11 +3,12 @@ import SwiftUI
 /// Web Ticket marks use a half-turn arc. Other rings use a quarter turn.
 struct RingSpinner: View {
     enum Size {
-        case ticket, item, compact, small, regular
+        case ticket, item, focus, compact, small, regular
         var diameter: CGFloat {
             switch self {
             case .ticket: 10
             case .item: PanelsTheme.Item.ring
+            case .focus: 13
             case .compact: PanelsTheme.Spinner.compact
             case .small: PanelsTheme.Spinner.small
             case .regular: PanelsTheme.Spinner.regular
@@ -31,7 +32,7 @@ struct RingSpinner: View {
 
     var body: some View {
         VStack(spacing: PanelsTheme.Space.sm) {
-            RingSpinnerRepresentable(ticket: size == .ticket, color: color, reduceMotion: reduceMotion || still)
+            RingSpinnerRepresentable(ticket: size == .ticket, focus: size == .focus, color: color, reduceMotion: reduceMotion || still)
                 .frame(width: size.diameter, height: size.diameter)
             if let label { Text(label).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
         }
@@ -42,10 +43,11 @@ struct RingSpinner: View {
 
 private struct RingSpinnerRepresentable: UIViewRepresentable {
     let ticket: Bool
+    let focus: Bool
     let color: Color
     let reduceMotion: Bool
 
-    func makeUIView(context: Context) -> RingSpinnerUIView { RingSpinnerUIView(ticket: ticket) }
+    func makeUIView(context: Context) -> RingSpinnerUIView { RingSpinnerUIView(ticket: ticket, focus: focus) }
     func updateUIView(_ view: RingSpinnerUIView, context: Context) {
         view.tintColor = UIColor(color)
         view.reduceMotion = reduceMotion
@@ -60,8 +62,10 @@ final class RingSpinnerUIView: UIView {
     var reduceMotion = false { didSet { updateAnimation() } }
 
     private let ticket: Bool
-    init(ticket: Bool = false, frame: CGRect = .zero) {
+    private let focus: Bool
+    init(ticket: Bool = false, focus: Bool = false, frame: CGRect = .zero) {
         self.ticket = ticket
+        self.focus = focus
         super.init(frame: frame)
         isUserInteractionEnabled = false
         for shape in [track, arc] {
@@ -90,8 +94,12 @@ final class RingSpinnerUIView: UIView {
 
     private func updateColors() {
         let color = tintColor.resolvedColor(with: traitCollection)
-        track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).resolvedColor(with: traitCollection).cgColor
-            : color.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
+        if focus {
+            track.strokeColor = UIColor(PanelsTheme.Focus.spinnerTrack).resolvedColor(with: traitCollection).cgColor
+        } else {
+            track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).resolvedColor(with: traitCollection).cgColor
+                : color.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
+        }
         arc.strokeColor = color.cgColor
     }
 

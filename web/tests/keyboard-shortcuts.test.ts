@@ -19,7 +19,7 @@ describe("the shortcut table", () => {
     expect(shortcutFor(press("k", { metaKey: true, altKey: true }), true)).toBeNull();
   });
 
-  it("tells Approve from Send it back, and ⌃⌘S from Ctrl+Shift+S", () => {
+  it("tells Approve from Send back, and ⌃⌘S from Ctrl+Shift+S", () => {
     expect(shortcutFor(press("Enter", { metaKey: true }), true)).toBe("approve");
     expect(shortcutFor(press("Enter", { metaKey: true, shiftKey: true }), true)).toBe("sendBack");
     expect(shortcutFor(press("Enter", { ctrlKey: true, shiftKey: true }), false)).toBe("sendBack");

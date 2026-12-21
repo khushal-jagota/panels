@@ -5,7 +5,6 @@
   import { conversationPreview } from "../lib/conversation/preview.svelte";
   import { activity_holds_work } from "../../../server/conversation/activity.ts";
   import { elapsedTurnTime } from "../lib/conversation/elapsedTime.svelte";
-  import { formatDuration } from "../lib/conversation/transcript";
   import HeadlinePreview from "./pageKit/HeadlinePreview.svelte";
   import { headlineTag } from "../lib/pageKit/headlines";
   import { requestBlockScroll } from "../lib/pageKit/blockScroll.svelte";
@@ -20,7 +19,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { RAIL_HOVER_RECAP_MAX_LINES } from "../lib/workspaceRailInteraction";
-  import { workspaceWorkerStage } from "../lib/workspaceRail";
+  import { previewWorkLabel, workspaceWorkerStage } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import HoverRecap from "./HoverRecap.svelte";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
@@ -58,7 +57,7 @@
   // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
   let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
   const showWorkClock = $derived(preview.activity === "Working");
-  let activity = $derived(showWorkClock ? elapsed.seconds !== null ? `Working for ${formatDuration(elapsed.seconds)}` : preview.activity
+  let activity = $derived(showWorkClock ? previewWorkLabel(elapsed.seconds)
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
@@ -196,7 +195,7 @@
     const moved = event.relatedTarget as Node | null;
     if (moved !== null && !element?.contains(moved)) { focusVisit = false; onLeave?.(); }
   }}>
-  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} showName />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
+  <div class="kicker">{#if currentWorker?.locale}<MachineIdentity machineId={currentWorker.machine_id} locale={currentWorker.locale} />{/if}<span data-preview-model>{preview.modelLabel}</span><span class="activity" data-preview-activity>{#if showWorkClock}<StageMark state="current-running" aria-hidden="true" />{/if}{activity ?? ""}</span></div>
   <!-- The clock owns the spinner. Keep the title mark for unread messages and setup. -->
   <div class="title" data-avatar-gaze>{#if avatarOwner}{#key avatarOwner.kind === "chief" ? "chief" : avatarOwner.id}<FeltAvatar owner={avatarOwner} size={40} role="peek" />{/key}{/if}<span class="title-text">{currentWorker?.title ?? title}</span><MachineActivityMark working={!showWorkClock} machineId={currentWorker?.machine_id} agentHold={currentWorker ?? undefined} locale={currentWorker?.locale} signal={currentWorker?.conversation_signal ?? signal} conversationId={currentWorker?.conversation_id ?? conversationId} />{#if tag}<button type="button" class="headline-tag" data-headline-status={tag.status} aria-label={`Headline: ${tag.label}`} onclick={openHeadline}>{tag.label}</button>{/if}</div>
   {#if recapText || recapTarget}

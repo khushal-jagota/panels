@@ -1,7 +1,6 @@
 import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts, type WorkItemTicketGroupKey } from "./workItemPresentation";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { viewWindow } from "./navigation/views/owner";
-import { workspaceGroupLabel } from "./workspaceRail";
 
 export type TicketsCardGroupKey = string;
 export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts, W = unknown> = {
@@ -15,7 +14,7 @@ export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts
 
 /** The active groups, in the sidebar's order. Backlogged and Done follow them. */
 export const TICKETS_CARD_ACTIVE_GROUPS = WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "backlog" && group.key !== "done");
-/** "Needs your approval" and "Paired" start open. A reader's choice lasts for the visit. */
+/** "Needs User review" and "Paired" start open. A reader's choice lasts for the visit. */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
   chosen[key] ?? (key === "awaiting_approval" || key === "assigned");
 
@@ -42,7 +41,7 @@ export function ticketsCardGroups<T extends WorkItemTicketFacts, W>(
   const byKey = new Map(active.map((group) => [group.key, group]));
   const groups: TicketsCardGroup<T, W>[] = TICKETS_CARD_ACTIVE_GROUPS.flatMap((definition) => {
     const group = byKey.get(definition.key);
-    return group ? [{ ...group, label: workspaceGroupLabel(definition.key, definition.label) }] : [];
+    return group ? [{ ...group, label: definition.label }] : [];
   });
   groups.push({ key: "backlog", label: "Backlogged", ...backlog });
   groups.push({ key: "done", label: "Done", ...done });

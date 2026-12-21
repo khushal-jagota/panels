@@ -78,6 +78,7 @@ export class MachinePollLoop {
           );
         } catch (error) {
           if (!this.lifetime.alive) return;
+          this.dependencies.on_disconnect?.();
           throw error;
         }
         if (!this.lifetime.alive) return;

@@ -314,6 +314,8 @@ test('a corrupt archive stays refused across repeated offers', async () => {
 });
 test('trial admission waits for supervisor selection, and an inactive target stops nothing', async () => {
   const f = fixture(true, true);
+  const selected = vi.fn();
+  f.controller.start(selected);
   await atomic_record(f.files, f.runtime.handoff_path!, {
     executor_incarnation: f.identity.executor_incarnation,
     connection_generation: 7,
@@ -354,6 +356,7 @@ test('trial admission waits for supervisor selection, and an inactive target sto
     request_id: 'current',
     application_revision: f.identity.application_revision,
   });
+  expect(selected).not.toHaveBeenCalled();
   const key = createHash('sha256').update(current.request_id).digest('hex');
   await atomic_record(f.files, join(f.root, 'updates/launcher-receipts', key + '.json'), {
     ready: true,
@@ -381,6 +384,7 @@ test('trial admission waits for supervisor selection, and an inactive target sto
   await f.controller.apply(f.check(null));
   expect(f.runner.resume_after_cancelled_update).toHaveBeenCalledTimes(1);
   expect(f.phases).toEqual(['ready_to_restart', 'current', 'current']);
+  expect(selected).toHaveBeenCalledTimes(1);
   expect(f.downloads()).toBe(0);
 });
 test('a capable home must acknowledge the verified trial before the executor records an exit', async () => {

@@ -28,7 +28,6 @@
     stageLocked = false,
     below = false,
     document = false,
-    triggerLabel = null,
     holderLabel = null,
     pendingStage = null,
     approvalCeiling = null,
@@ -43,7 +42,6 @@
     document?: boolean;
     /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
     controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined };
-    triggerLabel?: string | null;
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
     ceiling?: string | null;
@@ -95,9 +93,9 @@
   let holderName = $derived(holderLabel ? holderLabel(holder) : holderLabelFor(manager, holder));
   let draftCeilingName = $derived(ceilingLabelFor(lifecycle,draftCeiling));
   let draftHolderName = $derived(holderLabel ? holderLabel(draftHolder ?? holder) : holderLabelFor(manager,draftHolder ?? holder));
-  let resolvedTriggerLabel = $derived(triggerLabel ?? (stageLocked
-    ? `then ${holderName}`
-    : ceiling === "done" ? `Until ${ceilingName}` : `Until ${ceilingName ?? "Choose ceiling"} · then ${holderName}`));
+  let resolvedTriggerLabel = $derived(stageLocked ? `Reviewer ${holderName}`
+    : ceiling === "done" ? ceilingName
+    : `${ceiling === null ? "" : "Review at "}${ceilingName} · Reviewer ${holderName}`);
 
   function preferredCeiling(): string | null {
     return ceiling ?? preferredScopeCeilingFor(lifecycle, newStage);
@@ -140,7 +138,7 @@
     picker.close();
   }
 
-  // ←→ and Tab move between the two lists, How far and Who reviews.
+  // ←→ and Tab move between the two lists, How far and Reviewer.
   function switchList(event: KeyboardEvent): void {
     if (!(event.target instanceof Element) || event.target.getAttribute("role") !== "listbox") return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -174,7 +172,7 @@
   items={rows}
   {selectedValue}
   label={resolvedTriggerLabel}
-  listLabel={showing === "ceiling" ? "Ceiling stage" : "Who holds the ceiling"}
+  listLabel={showing === "ceiling" ? "Review stage" : "Reviewer"}
   kind="rail"
   hideTrigger={externalTrigger}
   anchor={approvalAnchor}
@@ -193,18 +191,18 @@
 >
   {#snippet triggerContent()}
     {#if document}
-      <span>Approved until <b>{ceilingName ?? "Choose ceiling"}</b>{#if ceiling !== "done"}, then <b>{holderName}</b> reviews{/if}</span>
+      <span>{#if ceiling === "done"}<b>{ceilingName}</b>{:else}{ceiling === null ? "" : "Review at "}<b>{ceilingName}</b> · Reviewer <b>{holderName}</b>{/if}</span>
     {:else}<span>{resolvedTriggerLabel}</span>{/if}
   {/snippet}
   {#snippet beforeList()}
-    <PickerRail label="Parts of the ceiling" attributes={{ "data-ceiling-rail": "" }}>
+    <PickerRail label="Review settings" attributes={{ "data-ceiling-rail": "" }}>
       <!-- Each rail row keeps its current choice visible while the other half's list
            is open. The active half is also ticked in the list. -->
       <PickerRailRow
         on={showing === "ceiling"}
         dim={stageLocked}
         disabled={stageLocked}
-        label="How far"
+        label="Review stage"
         detail={draftCeilingName}
         attributes={{
           "data-ceiling-part": "ceiling",
@@ -215,7 +213,7 @@
       />
       <PickerRailRow
         on={showing === "holder"}
-        label="Who reviews"
+        label="Reviewer"
         detail={draftHolderName}
         attributes={{
           "data-ceiling-part": "holder",
@@ -224,7 +222,7 @@
         onclick={() => show("holder")}
       />
     </PickerRail>
-    {#if document}<div class="document-list-label">{showing === "ceiling" ? "Ceiling stage" : "Who holds the ceiling"}</div>{/if}
+    {#if document}<div class="document-list-label">{showing === "ceiling" ? "Review stage" : "Reviewer"}</div>{/if}
   {/snippet}
   {#snippet optionContent(choice)}
     {#if showing === "holder"}

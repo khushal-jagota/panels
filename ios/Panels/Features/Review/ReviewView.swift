@@ -10,6 +10,7 @@ struct ReviewView: View {
     // A linked Review starts at the summary without resetting the shared pass.
     @State private var showsSummary: Bool
     private var shown: ReviewItem? { showsSummary ? nil : session.shown }
+    @State private var actionItem: ReviewItem?
     @State private var appeared = false
     private var active: Bool { isActive && appeared && scenePhase == .active && !store.contentCovered }
     /// How many cards are read before they reach the screen, the shown one included.
@@ -33,6 +34,19 @@ struct ReviewView: View {
             VStack(spacing: 0) {
                 topBar(textEntry)
                 content
+            }
+        }
+        .sheet(item: $actionItem) { item in
+            switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
+            case .ticket(let id):
+                ticketActions(id)
+            case .manager(let id):
+                AgentActionsSheet(target: Principal(kind: "manager", id: id),
+                                  settled: store.presentation?.managersById[id]?.settled ?? false) { await store.refresh() }
+            case .chief:
+                AgentActionsSheet(target: Principal(kind: "chief", id: "chief"), settled: nil) { await store.refresh() }
+            case nil:
+                EmptyView()
             }
         }
         .onAppear { appeared = true }
@@ -65,11 +79,33 @@ struct ReviewView: View {
         }
     }
 
+    // A message or ask need not have read the Ticket. Get its current record for Backlog.
+    private func ticketActions(_ id: String) -> some View {
+        let resource = store.resources.handle(TicketResources.detail(id))
+        let detail = resource.value?.detail
+        return Group {
+            if let detail {
+                let terminal = detail.workflow?.stages.first { $0.id == detail.stage }?.isTerminal
+                    ?? store.presentation?.ticketsById[id]?.terminal ?? false
+                TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
+                    onDeleted: {
+                        actionItem = nil
+                        Task { await store.reviewQueueResource.refresh() }
+                    },
+                    refresh: { await store.reviewQueueResource.refresh() })
+            } else {
+                Color.clear
+            }
+        }
+        .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
+        .resourceDemand(resource)
+        .presentationDetents([.medium])
+    }
+
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
     /// on the summary, Chief.
     @ViewBuilder private func topBar(_ textEntry: ScreenTextEntryContext) -> some View {
-        // On a narrow phone the full pass title beside "Open conversation" does not fit on
-        // one line; the bar then shows "Skipped (n)", and VoiceOver keeps the full title.
+        // Shorten both labels on narrow phones. VoiceOver keeps the full titles.
         ViewThatFits(in: .horizontal) {
             topBarRow(textEntry, short: false)
             topBarRow(textEntry, short: true)
@@ -86,8 +122,22 @@ struct ReviewView: View {
                     .accessibilityIdentifier("review.otherPass")
             }
             if let route = barRoute {
-                barButton(route.title) { textEntry.endEditingBeforeNavigation { openRoute(route.route) } }
-                    .accessibilityIdentifier(route.identifier)
+                barButton(short && shown != nil ? "Open" : route.title) {
+                    textEntry.endEditingBeforeNavigation { openRoute(route.route) }
+                }
+                .accessibilityLabel(route.title)
+                .accessibilityIdentifier(route.identifier)
+            }
+            if savedWork.key?.server == server, let item = shown {
+                Button {
+                    textEntry.endEditing()
+                    actionItem = item
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .foregroundStyle(PanelsTheme.Web.text)
+                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Ticket actions")
+                .accessibilityIdentifier("review.actions")
             }
         }
     }

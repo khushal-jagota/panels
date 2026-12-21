@@ -23,6 +23,8 @@ export type SpringName = keyof typeof SPRINGS;
 /** How long a thing that arrives in new space waits for that space to open, so it never lands on
  *  top of what is still moving out of its way: nearly half the move. */
 export const MAKE_ROOM_MS = Math.round(SPRINGS.move.duration * 450);
+/** Focus fades the departing bubble in place as its neighbors move together. */
+export const FOCUS_EXIT_MS = 110;
 export type Spring = { readonly duration: number; readonly bounce: number };
 
 /** Where a spring released at displacement `d0` (from its target) with velocity `v0` (per
@@ -93,6 +95,7 @@ export function springTokens(): string {
     if (spring.bounce !== 0) lines.push(`  --spring-${name}-easing: ${easing};`);
   }
   lines.push(`  --spring-make-room: ${MAKE_ROOM_MS}ms;`);
+  lines.push(`  --motion-focus-exit: ${FOCUS_EXIT_MS}ms;`);
   lines.push(`  --spring-ease: ${cssSpring({ duration: 1, bounce: 0 }).easing};`);
   return lines.join("\n");
 }

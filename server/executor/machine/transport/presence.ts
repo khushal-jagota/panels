@@ -24,6 +24,9 @@ import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import {
   LEASE_INTERVAL_SECONDS,
+  RECONNECT_LEASE_SECONDS,
+  ACTIVATION_LEASE_SECONDS,
+  RECONNECT_WINDOW_SECONDS,
   MAX_LEASE_WAITING_CONVERSATIONS,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
@@ -165,6 +168,20 @@ export class MachineLeaseLoop {
   private readonly cancellation = new AbortController();
   private task: Promise<void> | undefined;
   private lease: Promise<boolean> | undefined;
+  private wakeup = new AbortController();
+  private reconnect_until = 0;
+  private activation_until = 0;
+  private offered = false;
+  /** A dropped command poll sees a home stop even while the lease loop sleeps.
+   * Repeated failures cannot extend the window. Only a successful lease resets it. */
+  reconnect(): void {
+    if (this.closed || this.reconnect_until !== 0) return;
+    this.reconnect_until = performance.now() + RECONNECT_WINDOW_SECONDS * 1000;
+    this.wake();
+  }
+  wake(): void {
+    this.wakeup.abort();
+  }
   private workspace_cleanup: Promise<void> | undefined;
   private next_workspace_cleanup = 0;
   private workspace_lifecycle: string | undefined;
@@ -239,12 +256,14 @@ export class MachineLeaseLoop {
       this.cancellation.signal.throwIfAborted();
       presence.failed(failure_detail(error));
       this.diagnostics.report(error, 'lease');
+      this.reconnect();
       return true;
     }
     this.cancellation.signal.throwIfAborted();
     if ('error' in reply) {
       const code = typeof reply.error.code === 'string' ? reply.error.code : 'unknown';
       presence.failed(`Lease refused: ${code}`, reply.refusal);
+      if (code === 'retry_later') this.reconnect();
       if (code === 'executor_incarnation_not_current') {
         runner.seal();
         this.options.replaced();
@@ -253,6 +272,13 @@ export class MachineLeaseLoop {
       if (reply.update !== null) updates.offer(reply.update);
       return true;
     }
+    // A restart can admit leases while the new home still checks its archive.
+    // Ask again within a second only if we saw an offer before the disconnect.
+    if (this.reconnect_until && this.offered)
+      this.activation_until = performance.now() + RECONNECT_WINDOW_SECONDS * 1000;
+    this.reconnect_until = 0;
+    this.offered = !!reply.update.prefetch || reply.update.target?.activate === false;
+    if (reply.update.target?.activate) this.activation_until = 0;
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
     this.options.after_lease?.();
@@ -349,13 +375,20 @@ export class MachineLeaseLoop {
     try {
       while (!this.closed) {
         const started = performance.now();
+        if (this.wakeup.signal.aborted) this.wakeup = new AbortController();
+        const wake = this.wakeup.signal;
         if (!(await this.lease_once())) return;
         if (this.closed) return;
-        await sleep(
-          Math.max(0, started + LEASE_INTERVAL_SECONDS * 1000 - performance.now()),
-          undefined,
-          { signal: this.cancellation.signal },
-        ).catch((error: unknown) => {
+        const interval =
+          performance.now() < this.reconnect_until
+            ? RECONNECT_LEASE_SECONDS
+            : performance.now() < this.activation_until
+              ? ACTIVATION_LEASE_SECONDS
+              : LEASE_INTERVAL_SECONDS;
+        await sleep(Math.max(0, started + interval * 1000 - performance.now()), undefined, {
+          signal: AbortSignal.any([this.cancellation.signal, wake]),
+        }).catch((error: unknown) => {
+          if (wake.aborted && error instanceof Error && error.cause === wake.reason) return;
           if (
             this.cancellation.signal.aborted &&
             error instanceof Error &&

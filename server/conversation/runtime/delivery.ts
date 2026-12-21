@@ -119,7 +119,7 @@ async function ensure_child(
   await host.ensure_local_custody(state);
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
-      'The agent stopped after an earlier failure and was not replaced yet.',
+      'The backend stopped after an earlier failure and was not replaced yet.',
     );
   if (state.child !== null) {
     if (
@@ -127,7 +127,7 @@ async function ensure_child(
       (!state.interrupted_session.process_identity ||
         state.child.process_session_identity !== state.interrupted_session.process_identity)
     )
-      throw new SessionLoadFailed('The previous agent is still present.');
+      throw new SessionLoadFailed('The previous backend process is still present.');
     return state.child;
   }
   if (waits_for_recorded_source(state))

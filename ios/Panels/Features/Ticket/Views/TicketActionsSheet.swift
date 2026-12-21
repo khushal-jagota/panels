@@ -7,8 +7,7 @@ struct TicketActionsSheet: View {
     let canChange: Bool
     let client: APIClient
     let onDeleted: () -> Void
-    let askForRecap: () async throws -> Void
-    let setBacklog: () async throws -> Void
+    let refresh: () async -> Void
     @State private var action = SheetAction()
     @State private var running: String?
     @State private var deletion: TicketDeletion?
@@ -83,6 +82,17 @@ struct TicketActionsSheet: View {
         } label: {
             HStack { Label(title, systemImage: systemImage); Spacer(); if action.busy && running == id { ProgressView() } }
         }.foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(id)")
+    }
+
+    private func askForRecap() async throws {
+        let delivery = try await client.requestTicketRecap(ticket.id)
+        if let note = delivery.note { throw APIError(status: 0, message: note) }
+        await refresh()
+    }
+
+    private func setBacklog() async throws {
+        try await client.setTicketBacklogged(ticket, backlogged: !ticket.isBacklogged)
+        await refresh()
     }
 
     private func copyLink() {

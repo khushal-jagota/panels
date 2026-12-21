@@ -39,12 +39,12 @@ it("draws a system notice as a Model row of its own identity", () => {
     { key: "e3", source_sequence: 3, created_at: 3 },
     {
       kind: "system_notice",
-      notice_text: "Automatic compaction did not finish.\nRun /compact before you continue.",
+      notice_text: "Automatic compaction did not finish.\nRun /compact before the next step.",
     },
   );
   expect(row).toMatchObject({
     kind: "system_notice",
-    noticeText: "Automatic compaction did not finish.\nRun /compact before you continue.",
+    noticeText: "Automatic compaction did not finish.\nRun /compact before the next step.",
   });
   const html = render(ConversationTranscript, {
     props: {
@@ -60,7 +60,7 @@ it("draws a system notice as a Model row of its own identity", () => {
   expect(html).toContain('data-conversation-row="system_notice"');
   expect(html).toContain(">Model</span>");
   expect(html).not.toContain("aria-expanded");
-  expect(html).toContain("Automatic compaction did not finish.\nRun /compact before you continue.");
+  expect(html).toContain("Automatic compaction did not finish.\nRun /compact before the next step.");
 });
 
 // A task is one row for its whole life: the ring while it runs, its icon once it ends. An end

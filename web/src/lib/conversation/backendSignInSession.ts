@@ -78,7 +78,7 @@ function endedAfterItVanished(pending: BackendSignIn): BackendSignIn {
     state: "ended",
     verification_url: null,
     user_code: null,
-    detail: "The pending sign-in ended. Start another one if you still need it."
+    detail: "The pending sign-in ended. Start another one if it is still necessary."
   };
 }
 

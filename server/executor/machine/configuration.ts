@@ -44,6 +44,10 @@ export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
 export const LAUNCH_AGENT_RESTART_THROTTLE_SECONDS = 10;
 export const LEASE_INTERVAL_SECONDS = 10;
+// Only during reconnect. A prolonged outage falls back to the ordinary lease interval.
+export const RECONNECT_LEASE_SECONDS = 0.25;
+export const ACTIVATION_LEASE_SECONDS = 1;
+export const RECONNECT_WINDOW_SECONDS = 30;
 export const LEASE_TIMEOUT_SECONDS = 10;
 export const LEASE_CONTINUITY_SECONDS = 25;
 export const MAX_LEASE_WAITING_CONVERSATIONS = 64;

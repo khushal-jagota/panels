@@ -13,17 +13,15 @@ The database and the folders are copied back to back, not at one transactional i
 
 ## How snapshots are made and kept
 
-A snapshot is written to a temporary folder and published only after the database integrity check and the file checksums pass. A failure leaves earlier snapshots untouched. A failed integrity check also raises the Panels Backup failed alert: a push, and a message to the Chief when the server is up. See [Notifications](notifications.md). Only the newest few verified snapshots are kept. Two callers take them, both through the installed app: the nightly timer described in [Environments](environments.md), and [Deployment](deployment.md) before an update whose new release changes the database schema (including a TypeScript release with pending schema steps). Every Mac trial takes one too. The installed launcher forwards backup and maintenance commands to the same CLI as manual operations. The timer units stay unchanged for a TypeScript release. A mismatch against the installed app record logs a warning and does not block a backup. The strict file check at install time stays.
+A snapshot is written to a temporary folder and published only after the database integrity check and the file checksums pass. A failure leaves earlier snapshots untouched. A failed integrity check also raises the Panels Backup failed alert: a push, and a message to the Chief when the server is up. See [Notifications](notifications.md). Only the newest few verified snapshots are kept. The nightly timer and the operator command take a full online backup. Each checks the copy itself because the source can change. A mismatch against the installed app record raises a warning but does not prevent the backup. See the [backup and restore commands](../ops/panels-environments/backup-restore.md).
 
 ## The update snapshot
 
-The update snapshot is the restore point if the update fails before the new home proves healthy. The update splits its work around the stop, so that the home is down for the shortest time:
+Linux and Mac homes take a snapshot only for a database change. [Deployment](deployment.md) checks the release steps and whether the home needs its first machine credential. If neither applies, the installer skips the copy and its checks.
 
-1. While the home still serves, the update takes the online copy and runs the full integrity check on it. If that check fails, the update stops there, the home keeps running, and Panels raises the Backup failed alert.
-2. After the stop, the installer brings the copy up to the stopped database. It compares the two files block by block, writes only the blocks that differ, and computes the checksum in the same pass. The snapshot is then byte-identical to the stopped database, in the same format as every other snapshot.
-3. After the new home passes health, the installer runs the full integrity check on the published snapshot, and then retention. If that check fails, the snapshot loses its verified mark, and Panels raises the Backup failed alert. The alert says that the live database may be damaged, names the previous verified snapshot as the restore point, and says what to do next. A new update is refused until this step ends. The update record keeps the seconds of each step, so the real stopped window shows in it.
-
-The pages that the home wrote between steps 1 and 2 get no integrity check before the schema steps run. Step 3 checks them, and restore checks every image again before it replaces the database. If the update fails in step 2, the live app is not replaced.
+1. When a release becomes available, the home prepares one temporary copy if space permits. The update can also take this copy at the press.
+2. After the stop, the installer compares every block and replaces all differences. In parallel it runs SQLite’s full integrity check and computes SHA-256 on the stopped database. It rereads the final copy and requires the same checksum. All checks must pass before the first database change. On failure, the old app starts again.
+3. After health passes, the installer checks the snapshot against the saved checksum and then applies retention. A mismatch disqualifies the copy and raises the Backup failed alert. The next update waits for the installer to finish.
 
 ## Restore
 

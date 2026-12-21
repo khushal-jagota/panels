@@ -8,6 +8,7 @@ export interface VerifiedDesktopUpdate {
   version: string;
   sha512: string;
   bridgeVersion: number;
+  resumesMachines: boolean;
 }
 
 export type MacUpdateOffer = 'available' | 'current' | 'check_failed';
@@ -50,6 +51,8 @@ export interface ConfirmedUpdate {
   } | null;
   step: UpdateStep;
   macTarget: string | null;
+  /** A native restart cannot complete this receipt until its machines also pass. */
+  awaitMachines?: boolean;
   failure: Omit<Extract<DesktopUpdateView, { phase: 'failed' }>, 'status'> | null;
   retryStep: UpdateStep | 'status' | null;
 }
@@ -100,7 +103,7 @@ export interface ShellUpdates {
   requireBridgeVersion(required: number): Promise<boolean>;
   available(): boolean;
   checkForOffer(): Promise<boolean>;
-  installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void): Promise<boolean>;
+  installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void, requireMachineResume?: boolean): Promise<boolean>;
   interceptQuit(): boolean;
   stop(): void;
 }

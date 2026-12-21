@@ -96,7 +96,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
         };
       });
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
-      await modal.getByText(/could not save your edits/).waitFor();
+      await modal.getByText(/could not save edits/).waitFor();
       await modal.getByRole('button', { name: 'Continue' }).click();
     } else if (action === 'cancel') await dialog.getByRole('button', { name: 'Cancel' }).click();
     else await modal.keyboard.down('Escape').catch(error => { if (!modal.isClosed()) throw error; });

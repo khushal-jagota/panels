@@ -367,6 +367,22 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     } finally {
       snapshot_db.close();
     }
+    // A manual backup from inside app must find its sibling data directory.
+    const data = join(f.root, 'data');
+    await mkdir(data);
+    await copyFile(f.environment.PLAN_DB_PATH!, join(data, 'planner.db'));
+    const manual = await f.command(
+      [launcher, 'environment', 'backup-current', '--current-app', '.'],
+      app,
+    );
+    expect(manual.code).toBe(0);
+    expect(manual.stdout.trim().startsWith(join(data, 'backups', 'snapshot-'))).toBe(true);
+    expect(
+      JSON.parse(await readFile(join(manual.stdout.trim(), 'metadata.json'), 'utf8')),
+    ).toMatchObject({
+      verified: true,
+      deployed_revision: revision,
+    });
     // The handler retains its warning-and-backup policy when installed files drift.
     await file('changed.txt', 'drift');
     const changed = await f.command([
