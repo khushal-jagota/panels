@@ -519,6 +519,10 @@ export class AcpBackendChild implements BackendChild {
     const turn = this.events.turn;
     const receipt = this.last_prompt;
     const limit = CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000;
+    // Mark this exact turn stopping and answer its open asks cancelled before the first await. The
+    // agent will not reply to the prompt while an ask is open, so Stop must unblock it while the
+    // wire is open. This runs before `session/cancel`, so an answer that races it grants nothing.
+    if (turn) this.events.start_stop(turn);
     if (turn?.agent_outcome || !receipt) {
       config.require_wire();
       await config.guarded(() => client.notify('session/cancel', { sessionId }));
@@ -565,7 +569,8 @@ export class AcpBackendChild implements BackendChild {
   async answer_permission_ask(ask_id: string, option_id: string): Promise<AnswerFate> {
     const turn = this.events.turn;
     const parked = turn?.parked_asks.get(ask_id);
-    if (!turn || !parked || parked.answer.settled || parked.request_id === null)
+    // A turn that Stop is settling grants nothing more: its asks are already cancelled.
+    if (!turn || !parked || parked.answer.settled || parked.request_id === null || turn.stopping)
       throw new PermissionAnswerWriteFailed(ask_id);
     if (!parked.options.some((option) => option.optionId === option_id)) return AnswerFate.refused;
     let client: AcpClient;
