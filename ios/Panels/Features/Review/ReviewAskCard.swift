@@ -85,7 +85,7 @@ struct AgentAskForm: View {
         switch decision.owner {
         case .ticket: "the Worker"
         case .manager: "the Manager"
-        default: "the Boss"
+        default: "The Boss"
         }
     }
 
@@ -93,7 +93,7 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: 12) {
             if decision.state?.waiting == true {
                 HStack(spacing: 6) {
-                    Text(decision.permission == nil ? "Question" : "Permission ask")
+                    Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
                         .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                     if review { Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary) }
                 }.panelsScaledFont(size: 13, weight: .medium)
@@ -148,7 +148,7 @@ struct AgentAskForm: View {
                 .accessibilityIdentifier("review.ask.detail")
         }
         if permission.options.isEmpty {
-            Text("The agent offered no answers. Stop the turn to cancel this request.")
+            Text("No answers are available. Stop the turn to cancel this request.")
                 .foregroundStyle(PanelsTheme.Web.secondary)
             if review, let owner = decision.owner, let id = decision.conversationID {
                 Button("Open conversation") { openRoute(.conversation(owner: owner, id: id)) }

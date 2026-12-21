@@ -74,8 +74,7 @@ any unsent local skips applied). It reads, in two tones at one upper-centre base
 
 The buttons use the quiet charcoal fill, never the accent. In a card's top bar, beside
 Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offers
-`Review new`. A plain line, `4 agents
-working right now`, sits above the composer when agents are working; without it
+`Review new`. A plain line, `4 staff working`, sits above the composer when staff work; without it
 nothing moves. The count is `running_conversations` from the navigation view, and
 the line hides while that view is not current. Open Chief sits in the top bar. Message Chief is anchored at the
 bottom and shares Chief's draft text and attachments. One outbox save queues the
@@ -131,25 +130,25 @@ longer than that waits for the connection, as does a card whose ask is larger th
 The read-only proposal card, shared with the Ticket page, shows the stage on the left
 and the reviewer (`You ⌄`) on the right; the reviewer opens the shared Reviewer
 sheet. Below it the dock holds the note for the worker with its Attach button and
-microphone, then Skip, Return and Approve in one equal-width row. Attach uses the
+microphone, then Skip, Send back and Approve in one equal-width row. Attach uses the
 shared Attach sheet, paste and attachment tray; pictures are prepared as a message's
 are, and kept beside the note under the same draft identity. Nothing in it is editable: the owner returns
-a proposal with a note. Return is absent for briefs; with no existing worker
-conversation it is off and says why. An empty Return focuses the note. Links resolve
+a proposal with a note. Send back is absent for briefs; with no existing worker
+conversation it is off and says why. With an empty note, Send back focuses the note. Links resolve
 against the server address; a managed file opens the in-app viewer and other links
 open in the system (`ReviewArtifacts.swift`). Only linked photos and videos also show
 inline. While a proposal loads, its card keeps the previous card's height.
 
 The viewer docks the card's own controls below the file: a proposal's note and
 decision row, or a message's reply and Mark read, on the card's decision, so a note
-typed there is the card's draft. A decision, Return, Skip, reply or Mark read there
+typed there is the card's draft. A decision, Send back, Skip, reply or Mark read there
 follows the card's order: the card is held at the save, a sheet closes first, every
 stacked viewer closes, then the queue moves on. When the card stops being the shown
 one, as when another card's refusal comes to the front, the viewers close.
 
 The first Approve tap reserves the action and captures the displayed proposal and
 note. A final proposal shows progress immediately. For other proposals the tap
-opens the shared approval sheet. Its Approved until list and Then reviews control
+opens the shared approval sheet. Its Review at list and Reviewer control
 use the Ticket's saved workflow. Confirming the sheet shows progress while the
 phone prepares and saves the decision off the main actor. If the save fails, the
 draft stays and the error appears inline.

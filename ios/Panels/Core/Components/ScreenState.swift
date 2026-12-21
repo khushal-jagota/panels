@@ -186,12 +186,20 @@ struct ConversationSignalMark: View {
     }
 }
 
+extension ConversationStatus {
+    var waitingWords: String {
+        if pendingUserInput != nil { return "Needs User answer" }
+        if pendingPermission != nil { return "Needs User permission" }
+        return ConversationActivity.waitingForYou.busyWords
+    }
+}
+
 extension ConversationActivity {
     /// The words for an agent that holds work.
     var busyWords: String {
         switch self {
         case .starting: "Starting"
-        case .waitingForYou: "Waiting for you"
+        case .waitingForYou: "Needs User input"
         default: "Working"
         }
     }

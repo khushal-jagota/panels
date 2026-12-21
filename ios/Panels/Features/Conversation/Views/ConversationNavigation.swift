@@ -508,6 +508,7 @@ private struct ConversationSurface: View {
                 guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
                 return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
+            if let status = model.status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }
             return "Idle"
         }
@@ -540,7 +541,7 @@ private struct ConversationSurface: View {
                 if let problem = model.error ?? refreshError {
                     Text(problem).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Web.error)
                 }
-                Button("Stop turn", role: .destructive) {
+                Button("Stop the turn", role: .destructive) {
                     Task {
                         guard model.conversationID == id, model.status?.requests.isEmpty == false else { return }
                         Haptics.play(.press)
@@ -1021,17 +1022,17 @@ struct ConversationModelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Agent") {
+                Section("Backend") {
                     if selected == nil && error == nil {
                         if !loaded { RingSpinner("Loading models…") }
-                        else if backend.isEmpty { Text("No agents available on this machine.") }
+                        else if backend.isEmpty { Text("No backends available on this machine.") }
                         else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
                     }
                     if model.conversationID != nil {
                         if let selected { Text(store.backendLabel(selected.id)) }
                     } else if !backends.isEmpty {
-                        Picker("Agent", selection: $backend) {
-                            if selected == nil { Text("Choose an agent").tag(backend) }
+                        Picker("Backend", selection: $backend) {
+                            if selected == nil { Text("Choose a backend").tag(backend) }
                             ForEach(backends) { entry in
                                 HStack {
                                     ConversationBackendMark(backend: entry.id)

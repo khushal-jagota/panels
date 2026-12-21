@@ -101,8 +101,8 @@ enum CredentialRequestEntry {
     /// The delivery of the result to the agent, without the secret.
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
-        case "queued": ("Result queued for the agent.", false)
-        case "refused": ("Result did not reach the agent.", false)
+        case "queued": ("Result queued for the staff member.", false)
+        case "refused": ("Result did not reach the staff member.", false)
         case "uncertain": ("Delivery is uncertain. Check the conversation before another attempt.", true)
         case "canceled": ("Result delivery canceled.", false)
         default: nil

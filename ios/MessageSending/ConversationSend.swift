@@ -86,22 +86,22 @@ struct ConversationDelivery: Decodable, Sendable {
     static let unconfirmedNote = "Delivery unconfirmed"
     static func refusalText(_ reason: String?) -> String {
         switch reason {
-        case "backend_did_not_start": "agent could not start"
+        case "backend_did_not_start": "backend could not start"
         case "model_resolution_failed": "model is unavailable"
         case "session_did_not_load": "conversation could not load"
-        case "write_to_backend_failed": "agent could not receive the message"
+        case "write_to_backend_failed": "backend could not receive the message"
         case "no_such_conversation": "conversation is unavailable"
         case "no_running_turn_to_steer_into": "no turn is running"
         case "backend_cannot_steer", "running_turn_cannot_accept_steer", "message_cannot_be_steered": "try Queue instead"
         case "running_turn_changed_before_steer": "the running turn changed"
-        case "backend_rejected_steer": "agent could not accept steering"
+        case "backend_rejected_steer": "backend could not accept steering"
         case "refused_before_acceptance": "Personnel refused this message"
         case "recipient_unavailable": "the recipient no longer exists"
         case "machine_unavailable": "its machine can no longer join"
         case "conversation_save_failed": "the conversation could not save"
         case "home_restarted_before_acceptance": "Personnel restarted before it accepted this message"
         case "recipient_conversation_replaced": "the recipient's conversation was replaced"
-        default: reason?.replacingOccurrences(of: "_", with: " ") ?? "agent could not receive the message"
+        default: reason?.replacingOccurrences(of: "_", with: " ") ?? "backend could not receive the message"
         }
     }
 }

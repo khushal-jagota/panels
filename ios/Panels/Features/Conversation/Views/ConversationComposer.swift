@@ -182,7 +182,7 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
                     || model.failedAttachment != nil || (card && replySendDisabled))
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 

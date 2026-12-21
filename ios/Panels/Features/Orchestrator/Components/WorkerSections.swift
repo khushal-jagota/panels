@@ -10,7 +10,7 @@ struct WorkerSections<T: GroupedWorker>: View {
             ForEach(WorkerGroup.allCases.filter { showHistory || ($0 != .backlogged && $0 != .done) }) { group in
                 let rows = WorkerGroup.ordered(tickets.filter { WorkerGroup.classify($0) == group })
                 if !rows.isEmpty || (showHistory && (group == .backlogged || group == .done)) {
-                    WorkerDisclosure(title: group.title, count: rows.count, unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count, initiallyExpanded: group.initiallyExpanded) {
+                    WorkerDisclosure(group: group, count: rows.count, unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count, initiallyExpanded: group.initiallyExpanded) {
                         WorkerRows(tickets: rows, markColour: markColour)
                     }
                 }
@@ -20,7 +20,7 @@ struct WorkerSections<T: GroupedWorker>: View {
 }
 
 struct WorkerDisclosure<Content: View>: View {
-    let title: String
+    let group: WorkerGroup
     let count: Int
     let unreadCount: Int
     @ViewBuilder let content: () -> Content
@@ -28,8 +28,8 @@ struct WorkerDisclosure<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: Bool
 
-    init(title: String, count: Int, unreadCount: Int = 0, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title; self.count = count; self.unreadCount = unreadCount; self.content = content
+    init(group: WorkerGroup, count: Int, unreadCount: Int = 0, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.group = group; self.count = count; self.unreadCount = unreadCount; self.content = content
         _expanded = State(initialValue: initiallyExpanded)
     }
 
@@ -39,7 +39,7 @@ struct WorkerDisclosure<Content: View>: View {
                 withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded.toggle() }
             } label: {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))) {
-                    Text(title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
+                    Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
                     Text(!expanded && unreadCount > 0 ? "\(unreadCount) unread" : count.formatted()).font(PanelsTheme.TypeScale.small).monospacedDigit().foregroundStyle(PanelsTheme.faint)
                 }
@@ -49,10 +49,10 @@ struct WorkerDisclosure<Content: View>: View {
                 .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(title), \(count) workers, \(unreadCount) unread")
-                .accessibilityHint(expanded ? "Hides workers" : "Shows workers")
+                .accessibilityLabel("\(group.title), \(count) Tickets, \(unreadCount) unread")
+                .accessibilityHint(expanded ? "Hides Tickets" : "Shows Tickets")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .accessibilityIdentifier("worker-group-\(title)")
+                .accessibilityIdentifier("worker-group-\(group.identifierTitle)")
             if expanded {
                 content().transition(.opacity)
                     .padding(.vertical, PanelsTheme.Space.xs)
@@ -69,13 +69,13 @@ struct WorkerRows<T: GroupedWorker>: View {
     var body: some View {
         VStack(spacing: 0) {
             if tickets.isEmpty {
-                Text("No workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("No Tickets").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
                 let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth)
                 let group = WorkerGroup.classify(ticket).title
-                let repeatsMark = group.replacingOccurrences(of: "’", with: "'").lowercased() == mark?.rawValue.lowercased()
+                let repeatsMark = group == mark?.spokenLabel
                 let title = repeatsMark ? ticket.title : "\(ticket.title), \(group)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
@@ -89,7 +89,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                 }.buttonStyle(.plain).systemCopyText(ticket.title).accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(TicketMachine.accessibilityLabel(title, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth))
-                    .accessibilityValue(mark?.rawValue ?? "")
+                    .accessibilityValue(mark?.spokenLabel ?? "")
             }
         }
     }
