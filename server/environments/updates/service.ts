@@ -55,7 +55,7 @@ import type {
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 
-export const RESTARTED_DETAIL = 'Panels restarted before the update began, so nothing changed.';
+export const RESTARTED_DETAIL = 'Personnel restarted before the update began, so nothing changed.';
 const states = (...values: UpdateAttemptState[]): ReadonlySet<UpdateAttemptState> =>
   new Set(values);
 const epoch = instant('1970-01-01T00:00:00+00:00');
@@ -214,7 +214,7 @@ export class UpdateService {
           // This live server owns the database. Only its real retained-home trial may reopen it.
           if (admission.prepared_home_attempt !== attempt_id) return null;
           recovery_detail =
-            'The installer stopped. Panels restored and checked the previous version.';
+            'The installer stopped. Personnel restored and checked the previous version.';
         } else if (started) {
           // Restart this APP through its own supervisor. The next startup can restore before opening SQLite.
           const socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
@@ -366,7 +366,7 @@ export class UpdateService {
     // Information only. Running work never refuses or delays an update.
     const interrupted = state === 'available' ? interruption.agents : [];
     if (interrupted.length)
-      detail = `The update interrupts this work, and Panels resumes it afterwards: ${interrupted.join(', ')}.`;
+      detail = `The update interrupts this work, and Personnel resumes it afterwards: ${interrupted.join(', ')}.`;
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
@@ -425,7 +425,7 @@ export class UpdateService {
       throw new UpdateConflict('This update is no longer ready. Refresh and try again.');
     // An update starts only from open writes, so it alone holds the pause it closes.
     if (this.options.write_admission?.writes_admitted === false)
-      throw new UpdateConflict('Writes are paused. Try again when Panels is open.');
+      throw new UpdateConflict('Writes are paused. Try again when Personnel is open.');
     this.options.runtime.assert_database_owned();
     const now = this.record_now();
     const machines = this.options.machine_updates.machine_states(release);
@@ -603,8 +603,8 @@ export class UpdateService {
           attempt_id,
           states('preparing'),
           broken
-            ? `The saved record of the Ticket '${broken.title}' is invalid, so Panels refused the update and nothing changed. Repair that Ticket, then try again.`
-            : 'A saved Ticket or Worker type failed its check, so Panels refused the update and nothing changed. The server log names it. Repair it, then try again.',
+            ? `The saved record of the Ticket '${broken.title}' is invalid, so Personnel refused the update and nothing changed. Repair that Ticket, then try again.`
+            : 'A saved Ticket or Worker type failed its check, so Personnel refused the update and nothing changed. The server log names it. Repair it, then try again.',
           error,
         );
         return;
@@ -653,7 +653,7 @@ export class UpdateService {
             states('preparing'),
             error instanceof SnapshotSpaceShortage
               ? 'The backup directory has no room for the database snapshot, so nothing changed. Free some space, then try again.'
-              : 'Panels could not measure the space for the database snapshot, so nothing changed. The server log has the details.',
+              : 'Personnel could not measure the space for the database snapshot, so nothing changed. The server log has the details.',
             error,
           );
           return;
@@ -670,7 +670,7 @@ export class UpdateService {
           this.fail(
             attempt_id,
             states('preparing'),
-            'The database snapshot failed its check before Panels stopped, so nothing changed. The server log has the details.',
+            'The database snapshot failed its check before Personnel stopped, so nothing changed. The server log has the details.',
             error,
           );
           return;
@@ -805,7 +805,7 @@ export class UpdateService {
   }
   private require_running(): void {
     if (!this.running)
-      throw new UpdateConflict('Panels is shutting down. Retry after it restarts.');
+      throw new UpdateConflict('Personnel is shutting down. Retry after it restarts.');
     const refusal = this.options.install_refusal?.() ?? null;
     if (refusal !== null) throw new UpdateConflict(refusal);
   }

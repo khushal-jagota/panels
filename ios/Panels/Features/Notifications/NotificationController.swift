@@ -167,7 +167,7 @@ import UserNotifications
 
     func receivedTap(_ open: NotificationOpen?) {
         guard let open else {
-            routingError = "This notification has no supported Panels destination. Open Review or Workspace to find the item."
+            routingError = "This notification has no supported Personnel destination. Open Review or Workspace to find the item."
             return
         }
         // Retained until the shell exists, including a launch from a terminated app.
@@ -176,13 +176,13 @@ import UserNotifications
 
     func receivedReply(_ reply: NotificationReply?, text: String, notificationID: String) async {
         guard let reply else {
-            await reportUnsentReply("This notification cannot receive a reply. Open the conversation in Panels.", notificationID: notificationID)
+            await reportUnsentReply("This notification cannot receive a reply. Open the conversation in Personnel.", notificationID: notificationID)
             return
         }
         // A text response launches the app without requiring a SwiftUI scene.
         // Read the same selected server that an ordinary launch uses.
         guard let selected = selectedServer() else {
-            await reportUnsentReply("Connect to your Panels home before you reply.", notificationID: notificationID)
+            await reportUnsentReply("Connect to your Personnel home before you reply.", notificationID: notificationID)
             return
         }
         let api = client.flatMap { LocalStore.server($0.baseURL) == LocalStore.server(selected) ? $0 : nil }
@@ -207,7 +207,7 @@ import UserNotifications
         routingError = error
         let content = UNMutableNotificationContent()
         content.title = "Reply not sent"
-        content.body = "Your reply was not sent. Open Panels to reply."
+        content.body = "Your reply was not sent. Open Personnel to reply."
         content.sound = .default
         // A tap opens the selected server's Review. Do not reuse an invalid or
         // different-server payload, and never place reply text or errors here.
@@ -222,7 +222,7 @@ import UserNotifications
         guard let open = pendingOpen else { return nil }
         pendingOpen = nil
         guard NotificationRouting.origin(serverURL.absoluteString) == open.serverURL else {
-            routingError = "This notification belongs to another Panels server. Select that server in Settings, then find the item in Review or the Sidebar."
+            routingError = "This notification belongs to another Personnel server. Select that server in Settings, then find the item in Review or the Sidebar."
             return nil
         }
         return open.destination

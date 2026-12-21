@@ -201,9 +201,9 @@ test('keeps old card fields readable and only promises restoration after the pre
     heading: "The update didn't install",
   });
   expect(installed_update_labels(current)).toEqual({
-    install: 'Update Panels',
+    install: 'Update Personnel',
     dialog: 'Not updated.',
-    heading: 'Not updated. Panels is back as it was.',
+    heading: 'Not updated. Personnel is back as it was.',
   });
   expect(() => installed_update_labels({ ...previous, title: current.title })).toThrow();
   for (const facts of [

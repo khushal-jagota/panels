@@ -60,7 +60,7 @@ export function startShellUpdates(
         issue = null;
       } catch (error) {
         logError(error);
-        issue = new Error('Panels could not download or verify the Mac update.', { cause: error });
+        issue = new Error('Personnel could not download or verify the Mac update.', { cause: error });
       }
     })().finally(() => {
       checking = undefined;
@@ -114,10 +114,10 @@ export function startShellUpdates(
     try {
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
-        title: canRestart ? 'Restart Panels' : 'Update Panels',
-        message: canRestart ? 'Panels needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
+        title: canRestart ? 'Restart Personnel' : 'Update Personnel',
+        message: canRestart ? 'Personnel needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
         detail: 'Your agents keep running.',
-        buttons: [canRestart ? 'Restart Panels' : 'Try Again', 'Later'],
+        buttons: [canRestart ? 'Restart Personnel' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
         noLink: true,

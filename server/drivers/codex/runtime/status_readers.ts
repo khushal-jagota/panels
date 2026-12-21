@@ -32,13 +32,13 @@ export function read_codex_identity(
     return identity(
       'unknown',
       label,
-      'Panels could not read the saved codex login, so it cannot say more.',
+      'Personnel could not read the saved codex login, so it cannot say more.',
     );
   if (stored.access_token_has_expired({ now }))
     return identity(
       'unknown',
       label,
-      'This saved login expired and codex has not refreshed it yet. Panels cannot confirm it works until a turn runs.',
+      'This saved login expired and codex has not refreshed it yet. Personnel cannot confirm it works until a turn runs.',
     );
   if (!reported) return identity('unknown', label);
   return identity('authenticated', label);

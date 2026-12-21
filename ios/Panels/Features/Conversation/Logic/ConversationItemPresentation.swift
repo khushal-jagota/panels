@@ -45,9 +45,9 @@ enum ConversationItemPresentation {
         return "\(seconds)s"
     }
     /// How the line names the other agent of a message between agents: a Ticket or a Manager
-    /// by its title once read, the Chief as "Chief", otherwise the name in the label Panels wrote.
+    /// by its title once read, the Chief as "the Boss", otherwise the name in the label Panels wrote.
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
-        if principal?.kind == "chief" { return "Chief" }
+        if principal?.kind == "chief" { return "the Boss" }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
@@ -154,7 +154,7 @@ enum ConversationItemPresentation {
     }
 
     static func panelsMessage() -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Panels system")
+        ConversationItemLine(mark: .icon(.panels), label: "Personnel system")
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {

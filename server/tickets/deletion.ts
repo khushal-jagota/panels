@@ -98,7 +98,7 @@ export function delete_ticket(
         busy_workspace_tickets(tx, { include_attempts: !force || conversation === null }).has(id)
       ) {
         if (!force) throw running();
-        throw new PlannerError('retry_later', 'Panels cannot confirm that the Worker stopped.');
+        throw new PlannerError('retry_later', 'Personnel cannot confirm that the Worker stopped.');
       }
       return apply(tx, 'delete', id, { principal, now: now(), even_while_running: force });
     }
@@ -133,8 +133,8 @@ export function delete_ticket(
       throw new PlannerError(
         'retry_later',
         stopped
-          ? 'The Worker stopped, but Panels could not delete the Ticket. Check the Ticket before you try again.'
-          : 'Panels cannot confirm that the Worker stopped. Check the Worker before you try again.',
+          ? 'The Worker stopped, but Personnel could not delete the Ticket. Check the Ticket before you try again.'
+          : 'Personnel cannot confirm that the Worker stopped. Check the Worker before you try again.',
         { ticket_id: id, worker_stopped: stopped },
         { cause: error },
       );

@@ -257,7 +257,7 @@ export function desktopUpdateRun({
       finish(record, true);
     } catch (error) {
       if (signal.aborted || record.failure) return;
-      fail(record, error instanceof Error ? error.message : 'Panels could not complete the update.',
+      fail(record, error instanceof Error ? error.message : 'Personnel could not complete the update.',
         record.step === 'mac' ? 'mac' : record.retryStep === 'server' ? 'server' : 'status');
     }
   }

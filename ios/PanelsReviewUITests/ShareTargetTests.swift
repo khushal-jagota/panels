@@ -82,7 +82,7 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 10), host.debugDescription)
         XCTAssertTrue(send.isEnabled, host.debugDescription)
         send.tap()
-        XCTAssertTrue(host.navigationBars["Panels"].waitForNonExistence(timeout: 60), host.debugDescription)
+        XCTAssertTrue(host.navigationBars["Personnel"].waitForNonExistence(timeout: 60), host.debugDescription)
     }
 
     /// Picks Panels in the system share sheet; its icon can sit past the first few apps.
@@ -96,7 +96,7 @@ final class ShareTargetTests: XCTestCase {
             XCTAssertTrue(entry.waitForExistence(timeout: 10), host.debugDescription)
             entry.tap()
         } else { target.tap() }
-        XCTAssertTrue(host.navigationBars["Panels"].waitForExistence(timeout: 15), host.debugDescription)
+        XCTAssertTrue(host.navigationBars["Personnel"].waitForExistence(timeout: 15), host.debugDescription)
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

@@ -143,13 +143,13 @@ struct TicketView: View {
         Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
             HStack(spacing: 6) {
                 FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                Text(managerTitle ?? "Chief of Staff").lineLimit(1)
+                Text(managerTitle ?? "The Boss").lineLimit(1)
             }
         }
         .buttonStyle(.plain)
         .panelsScaledFont(size: PanelsTheme.Web.smallSize)
         .foregroundStyle(PanelsTheme.Web.tertiary)
-        .accessibilityLabel("Open \(managerTitle ?? "Chief of Staff")")
+        .accessibilityLabel("Open \(managerTitle ?? "The Boss")")
         .accessibilityIdentifier("ticket-owner")
         PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)

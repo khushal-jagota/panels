@@ -235,19 +235,19 @@ describe("manager rail projection", () => {
   it("states the stage, approval limit and reviewer for each hover state", () => {
     const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
       ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
-    const approval = "Approved through Consequences, then Chief reviews";
+    const approval = "Approved through Consequences, then the Boss reviews";
     const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
     expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
     expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
     expect(workspaceWorkerStage({...ticket, stage_ownership:"paired"}).current).toBe("Working with you on Review");
-    expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Waiting for Chief to review Review", approval:""});
+    expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Waiting for the Boss to review Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Waiting for your review of Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Waiting for Design to review Review");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Approved through Consequences, then Design reviews");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Approved through Consequences, then you review");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
     expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Worker idle", approval});
-    expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Approved through this stage, then Chief reviews");
+    expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Approved through this stage, then the Boss reviews");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("Approved through Done");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
     for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Waiting for your answer at Review"], ["backlog", "In backlog at Review"], ["assigned", "Paired on Review"]] as const)

@@ -90,10 +90,10 @@
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} name="Chief of Staff"
+  <HolderPageHeader owner={{kind:"chief"}} name="The Boss"
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
-    {#snippet title()}Chief of Staff{/snippet}
+    {#snippet title()}The Boss{/snippet}
   </HolderPageHeader>
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
@@ -108,7 +108,7 @@
     readOnly={selectedPastConversationId !== null}
     persistenceKey={messageDraftKey({ kind: "chief", id: "chief" })}
     uploadOwner={{kind:"chief",id:"chief"}}
-    label="Chief of Staff"
+    label="The Boss"
     bind:backends
     startValues={startValues.data ?? null}
     senderLabel="owner"

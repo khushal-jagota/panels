@@ -101,7 +101,7 @@
   let permission = $derived(view?.pending_permission_ask ?? null);
   let userInput = $derived(view?.pending_user_input ?? null);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
-  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Chief");
+  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
       ? executorAnswerAvailable(view, "permission", permission.ask_id)

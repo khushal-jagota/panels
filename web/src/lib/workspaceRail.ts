@@ -111,7 +111,7 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
   if (!stage) return { current: "", approval: "" };
   const holder = ticket.ceiling_holder;
-  const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "Chief" : ticket.ceiling_holder_name ?? "Manager";
+  const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "the Boss" : ticket.ceiling_holder_name ?? "Manager";
   if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
     return { current: holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`, approval: "" };
   const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;

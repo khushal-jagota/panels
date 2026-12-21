@@ -742,7 +742,7 @@ it('a snapshot that fails its integrity check alerts the owner, names it on the 
     assert.equal(state, 'failed');
     assert.equal(
       detail,
-      `${SNAPSHOT_INTEGRITY_FAILURE_REASON}, so Panels went back to the previous version.`,
+      `${SNAPSHOT_INTEGRITY_FAILURE_REASON}, so Personnel went back to the previous version.`,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

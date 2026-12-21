@@ -425,7 +425,7 @@ export class AcpEvents {
       }
       const silent_for = duration_text(limit * (turn.limits_held_by_tool_calls + 1));
       turn.silence.resolve(
-        `${this.flavor.label} sent nothing for ${silent_for}, so Panels ended this turn. The next message starts a fresh ${this.flavor.label}.`,
+        `${this.flavor.label} sent nothing for ${silent_for}, so Personnel ended this turn. The next message starts a fresh ${this.flavor.label}.`,
       );
     }, limit);
   }

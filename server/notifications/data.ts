@@ -236,7 +236,7 @@ export function queue_deliveries(
       throw new Error(`unknown notification subject: ${edge.subject_kind}/${edge.subject_id}`);
     const label =
       subject.kind === 'chief'
-        ? 'Chief of Staff'
+        ? 'The Boss'
         : sql.get<{ title: string }>(
             `SELECT title FROM ${subject.kind === 'ticket' ? 'tickets' : 'managers'} WHERE id=?`,
             [subject.id],

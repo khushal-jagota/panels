@@ -35,7 +35,7 @@
     <Button variant="primary" disabled={checking} onclick={onCheck} data-backend-guided-check>{checking ? "Checking…" : "Check again"}</Button>
   </div>
   <p class="guided-note">
-    {label} stays signed in on {machineName} only. Panels does not copy a login to another machine.
+    {label} stays signed in on {machineName} only. Personnel does not copy a login to another machine.
   </p>
 </div>
 

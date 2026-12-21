@@ -496,7 +496,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   const approvalCard = page.locator('[data-approval-block]');
-  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('Chief');
+  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('The Boss');
   await approvalCard.locator('a[href*="proposal-note.md"]').click();
 
   const artifact = page.locator('[data-ticket-artifact]');

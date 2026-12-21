@@ -107,7 +107,7 @@ private extension TicketDeletion {
         switch self {
         case .confirm(let preview, let changed):
             var text = changed ? "The Ticket changed. Check the details again.\n\n" : ""
-            if preview.stopRequired { text += "Panels will stop the Worker first. " }
+            if preview.stopRequired { text += "Personnel will stop the Worker first. " }
             text += "This permanently deletes the Ticket, its artifacts and any work you did not push. You cannot undo this."
             if !preview.blocks.isEmpty {
                 let titles = preview.blocks.map { "“\($0.title)”" }.formatted()
@@ -115,7 +115,7 @@ private extension TicketDeletion {
             }
             return text
         case .refused(let reason): return reason
-        case .unknown: return "Panels lost the connection before it could check the result. Check again when you reconnect."
+        case .unknown: return "Personnel lost the connection before it could check the result. Check again when you reconnect."
         case .deleted: return ""
         }
     }

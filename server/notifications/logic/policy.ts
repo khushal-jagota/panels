@@ -26,7 +26,7 @@ export function decide_notification(
       ? message.sender_label
       : approval
         ? notification_label(edge.subject_label)
-        : 'Panels',
+        : 'Personnel',
     body: message
       ? message.preview
       : approval

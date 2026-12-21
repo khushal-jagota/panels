@@ -62,10 +62,10 @@
     dialog.querySelector("button")?.focus();
   }
 
-  const offline = "You are offline. Reconnect to delete this Ticket. Panels did not send a request.";
+  const offline = "You are offline. Reconnect to delete this Ticket. Personnel did not send a request.";
   function refusal(error: unknown): string {
     if (error instanceof PlannerFetchError && error.isPlannerError) return error.message;
-    return "Panels cannot reach the server. Check your connection and try again.";
+    return "Personnel cannot reach the server. Check your connection and try again.";
   }
 
   async function read(reason: "initial" | "changed" | "check"): Promise<void> {
@@ -123,12 +123,12 @@
       {#if view.kind === "confirm"}
         {@const preview = view.preview}
         {#if view.changed}<p class="warning">The Ticket changed. Check the details again.</p>{/if}
-        <p>{preview.stop_required ? "Panels will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any work you did not push. You cannot undo this.</p>
+        <p>{preview.stop_required ? "Personnel will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any work you did not push. You cannot undo this.</p>
         {#if preview.blocks.length}
           <p class="warning">This removes a block on {preview.blocks.map(block => `“${block.title}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}
       {:else if view.kind === "unknown"}
-        <p>Panels lost the connection before it could check the result. Check again when you reconnect.</p>
+        <p>Personnel lost the connection before it could check the result. Check again when you reconnect.</p>
       {:else}
         <p>{view.message}</p>
       {/if}

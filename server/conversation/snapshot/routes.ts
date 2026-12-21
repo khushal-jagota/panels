@@ -280,7 +280,7 @@ function sign_in_service(
   const key = backend(runtime, raw);
   const service = runtime.sign_in(key);
   if (service === null || (member !== undefined && service[member] === undefined))
-    throw new HttpError(404, `${key} cannot be signed in from Panels`);
+    throw new HttpError(404, `${key} cannot be signed in from Personnel`);
   return service;
 }
 async function in_force(operation: () => Promise<SignInSession>): Promise<SignInSession> {
@@ -402,7 +402,7 @@ export function createBackendRoutes(
       if (source === null)
         throw new HttpError(
           409,
-          'This machine is not connected to Panels, so its models cannot be listed.',
+          'This machine is not connected to Personnel, so its models cannot be listed.',
         );
       const snapshots = await Promise.all(
         runtime.backend_ids.map((key) =>

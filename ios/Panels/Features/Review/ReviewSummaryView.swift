@@ -48,7 +48,7 @@ struct ReviewSummaryView: View {
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .overlay(alignment: .bottomLeading) {
                 if workingCount > 0 {
-                    Text("\(workingCount) \(workingCount == 1 ? "agent" : "agents") working right now").textSelection(.enabled)
+                    Text("\(workingCount) \(workingCount == 1 ? "person" : "persons") working right now").textSelection(.enabled)
                         .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
                         .padding(.leading, 20).padding(.bottom, 12)
                         .accessibilityIdentifier("review.summary.working")

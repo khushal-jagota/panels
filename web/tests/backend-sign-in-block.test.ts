@@ -81,7 +81,7 @@ describe("the sign-in block", () => {
   it("reports a settled sign-in on an account still signed out", () => {
     const body = draw(snapshot("unauthenticated"),
       { ...idle, signIn: signIn({ state: "unconfirmed", user_code: null }) });
-    expect(body).toContain("Codex reported a sign-in and Panels could not confirm a usable credential.");
+    expect(body).toContain("Codex reported a sign-in and Personnel could not confirm a usable credential.");
     expect(body).toContain("data-backend-sign-in-start");
   });
 });

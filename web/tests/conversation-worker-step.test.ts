@@ -51,7 +51,7 @@ describe("a Worker step opener", () => {
     const html = draw("full");
     expect(html).toContain("Sent back Wireframe");
     expect(html).toContain("Approved Plan");
-    expect(html).toContain("by Chief");
+    expect(html).toContain("by the Boss");
     expect(html).toContain("Worker brief");
     expect(html).toContain("Work ticket t_synthetic — the brief.");
   });

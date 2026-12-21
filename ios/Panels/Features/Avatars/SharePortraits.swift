@@ -15,7 +15,7 @@ struct SharePortraits: ViewModifier {
     private var roster: Roster? {
         guard let window = store.workspaceView?.window("rail_parents"), store.workspaceView?.mode == "current" else { return nil }
         let names = Dictionary(uniqueKeysWithValues: store.managers.filter { $0.settled != true }.map { ($0.id, $0.title) })
-        return Roster(home: store.baseURL, names: names, chief: store.chief?.label ?? "Chief of Staff",
+        return Roster(home: store.baseURL, names: names, chief: store.chief?.label ?? "The Boss",
                       avatars: store.resources.handle(AvatarResources.all).value, complete: names.count == window.total)
     }
 

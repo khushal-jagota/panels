@@ -136,7 +136,7 @@ async function roll_back(
     record.record(
       'rollback_failed',
       'failed',
-      `${reason}. Panels could not go back to the previous version: ${problem(error)}.`,
+      `${reason}. Personnel could not go back to the previous version: ${problem(error)}.`,
     );
     return 1;
   }
@@ -151,7 +151,7 @@ async function roll_back(
   record.record(
     'failed',
     'failed',
-    `${reason}, so Panels went back to ${restore_data ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
+    `${reason}, so Personnel went back to ${restore_data ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
   );
   release_update_marker(request.data_directory, request.attempt_id);
   return 1;

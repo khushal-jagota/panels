@@ -30,7 +30,7 @@
         await confirmation.open(native.withServer ? native.status ?? undefined : undefined);
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Panels could not open the update.";
+      error = cause instanceof Error ? cause.message : "Personnel could not open the update.";
       if (!native) native = { phase: "unavailable", status: null };
     }
   }

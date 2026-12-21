@@ -1167,7 +1167,7 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
-      detail: 'This machine is not connected to Panels, so its models cannot be listed.',
+      detail: 'This machine is not connected to Personnel, so its models cannot be listed.',
     });
   } finally {
     await app.close();

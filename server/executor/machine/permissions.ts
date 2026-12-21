@@ -58,7 +58,7 @@ export async function permissions(invocation: Invocation): Promise<CommandResult
       ? 'Output reuses the workspace scope, subject to macOS protections.'
       : description(output, home),
     'No Full Disk Access or unrelated permission is requested. Python consent does not transfer automatically.',
-    'If macOS requests consent, you decide. Denial remains effective. Panels does not grant or reset access.',
+    'If macOS requests consent, you decide. Denial remains effective. Personnel does not grant or reset access.',
   ];
   if (!invocation.values.check) {
     lines.push(
