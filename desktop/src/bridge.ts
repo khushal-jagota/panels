@@ -28,6 +28,23 @@ export type TailscaleHomeSearch =
   | { kind: 'unavailable' }
   | { kind: 'searched'; account: string; homes: TailscaleHome[] };
 
+/**
+ * Setting up Regular Staff on this Mac, as the native side reports it.
+ * `found` means a server already answers on this Mac, at `address`: connect to it instead.
+ * `done` means the new home answers at `address`, and the app has opened it.
+ */
+export interface ThisMacSetupView {
+  phase: 'idle' | 'running' | 'found' | 'done' | 'failed';
+  step: 'download' | 'unpack' | 'install' | null;
+  /** Bytes downloaded so far, and the size of the download once it is known. */
+  downloaded: number;
+  size: number | null;
+  /** The installer's latest step, in plain words. */
+  detail: string | null;
+  problem: string | null;
+  address: string | null;
+}
+
 /** The desktop wire shape of server/client_versions/contracts.ts. */
 export interface DesktopClientIdentity {
   kind: 'desktop';
@@ -83,6 +100,16 @@ export interface PanelsBridge {
   openTailscaleApp?(): Promise<void>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
+  /**
+   * Setup only: download the newest trusted home release and install it on this Mac, with no
+   * terminal. A second call while setup runs joins that run. When it is done, the app stores the
+   * address and opens the screens.
+   */
+  setUpThisMac(): Promise<ThisMacSetupView>;
+  /** Setup only: the current state of setting up this Mac. */
+  thisMacSetup(): Promise<ThisMacSetupView>;
+  /** Subscribe to each change of the setup state, and return a function that removes the listener. */
+  onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
 }
 
 /** The native window's state, which the main process sends to the page as it changes. */
@@ -93,6 +120,9 @@ export interface DesktopWindowState {
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
 export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+
+/** The channel that carries `ThisMacSetupView` from the main process to setup. */
+export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';

@@ -7,6 +7,12 @@ import { install_home } from './home.ts';
 import { production_home_dependencies } from './production.ts';
 import { HOME_COMMAND } from './configuration.ts';
 
+/** A combined failure names its causes, so the refusal says what went wrong. */
+function refusal(error: unknown): string {
+  if (error instanceof AggregateError)
+    return `${error.message} (${error.errors.map(refusal).join('; ')})`;
+  return error instanceof Error ? error.message : String(error);
+}
 export async function home_main(): Promise<number> {
   const child_processes = new ChildProcesses(),
     controller = new AbortController();
@@ -33,11 +39,14 @@ export async function home_main(): Promise<number> {
       chunks.push(Buffer.from(chunk));
     }
     const request = home_install_request(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-    const deps = await production_home_dependencies({
-      child_processes,
-      signal: controller.signal,
-      deadline: null,
-    });
+    const deps = {
+      ...(await production_home_dependencies({
+        child_processes,
+        signal: controller.signal,
+        deadline: null,
+      })),
+      report_step: (text: string) => console.log(text),
+    };
     const address = await install_home(request, deps);
     console.log(`Installed Regular Staff at ${request.root}. Open ${address} on this machine.`);
     if (request.skip_command_link) {
@@ -59,7 +68,7 @@ export async function home_main(): Promise<number> {
     console.log('Next steps: see ops/mac-home/installation.md, After the install.');
     return 0;
   } catch (error) {
-    console.error(`Home setup refused: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`Home setup refused: ${refusal(error)}`);
     return interrupted ? 130 : 1;
   } finally {
     child_processes.seal();

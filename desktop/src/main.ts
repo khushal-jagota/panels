@@ -32,7 +32,8 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { bridgeChannel, RESUME_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult, type ThisMacSetupView } from './bridge';
+import { ThisMacSetup } from './this_mac/setup';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
 import { checkServer, checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
@@ -104,6 +105,34 @@ const updateRun = desktopUpdateRun({
       returnFromUpdate(updateRun.result()?.completedAt != null);
   },
 });
+
+// Setting up Regular Staff on this Mac. Setup shows each change of its state.
+const thisMac = new ThisMacSetup({
+  localAddress: localServerAddress,
+  answers: async (address) => (await checkServerAddress(address)).ok,
+  // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
+  fetch: (url, init) => fetch(url, init),
+  changed: (view) => {
+    const contents = mainWindow?.webContents;
+    if (contents && new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST)
+      contents.send(THIS_MAC_SETUP_CHANNEL, view);
+  },
+});
+let thisMacRun: Promise<ThisMacSetupView> | null = null;
+
+/** Set up this Mac, or join the run in progress. A new home becomes the server, once. */
+function setUpThisMac(): Promise<ThisMacSetupView> {
+  thisMacRun ??= (async () => {
+    const view = await thisMac.start();
+    if (view.phase !== 'done' || !view.address) return view;
+    const result = await switchServer(view.address);
+    if (!result.ok) return { ...view, phase: 'failed' as const, problem: result.problem };
+    holdNotificationStream(openRoute);
+    await openScreensWindow(lastScreenUrl(), true);
+    return view;
+  })().finally(() => { thisMacRun = null; });
+  return thisMacRun;
+}
 
 function createWindow(resume?: () => void): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
@@ -538,6 +567,15 @@ function answerBridgeCalls(): void {
     const address = serverAddress();
     return address ? { address, identity: desktopIdentity() } : null;
   });
+  ipcMain.handle(bridgeChannel('setUpThisMac'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can set up this Mac.');
+    if (updateRun.current()) throw new Error('Finish the update before setting up this Mac.');
+    return setUpThisMac();
+  });
+  ipcMain.handle(bridgeChannel('thisMacSetup'), (event) => {
+    if (!fromAddressPage(event)) throw new Error('Only setup can read the setup of this Mac.');
+    return thisMac.view();
+  });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
@@ -699,6 +737,12 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   if (shellUpdates?.interceptQuit()) {
     event.preventDefault();
+    return;
+  }
+  // The installer removes what it made before it exits. Quit after that.
+  if (thisMac.busy) {
+    event.preventDefault();
+    void thisMac.stop().finally(() => app.quit());
     return;
   }
   updateRun.stop();

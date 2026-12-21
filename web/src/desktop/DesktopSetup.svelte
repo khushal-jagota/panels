@@ -5,6 +5,7 @@
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep, { canFindHome, type FindHomeAction } from "./FindHomeStep.svelte";
   import installation from "../../../ops/mac-home/installation.md?raw";
+  import type { ThisMacSetupView } from "../../../desktop/src/bridge";
 
   type Step = "where" | "tailscale" | "join-tailscale" | "find" | "have" | "install" | "connect";
   let step = $state<Step>("where");
@@ -28,16 +29,24 @@
   // The address form opened from the find step, so Back returns there.
   let addressFromFind = $state(false);
   const findOffered = canFindHome();
+  let thisMac = $state<ThisMacSetupView | null>(null);
+  let stopWatching: (() => void) | undefined;
+  const settingUp = $derived(thisMac?.phase === "running");
+  const setsUpHere = $derived(step === "install" && place === "local");
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
     `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
-  const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "tailscale" || step === "join-tailscale" || step === "find" ? false : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
+  const canContinue = $derived(!busy && !settingUp && (step === "where" ? place !== null : step === "tailscale" || step === "join-tailscale" || step === "find" ? false : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
+  const megabytes = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
 
   onMount(async () => {
-    [stored, local] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress()]);
+    stopWatching = desktopBridge().onThisMacSetup?.(view => thisMac = view);
+    [stored, local, thisMac] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress(), desktopBridge().thisMacSetup()]);
+    // Setup that is still running when this page opens again picks up where it is.
+    if (thisMac.phase === "running") { place = "local"; have = "no"; step = "install"; }
   });
-  onDestroy(() => { clearTimeout(copyTimer); guideObserver?.disconnect(); });
+  onDestroy(() => { clearTimeout(copyTimer); guideObserver?.disconnect(); stopWatching?.(); });
 
   function choosePlace(value: "local" | "remote"): void {
     if (place !== value) have = null;
@@ -57,6 +66,7 @@
     if (!canContinue) return;
     if (step === "where") void leaveWhere();
     else if (step === "have") void show(have === "yes" ? "connect" : "install");
+    else if (setsUpHere) void setUpThisMac();
     else if (step === "install") void show("connect");
     else void connect();
   }
@@ -82,13 +92,22 @@
     addressFromFind = true;
     void show("connect");
   }
+  async function setUpThisMac(): Promise<void> {
+    if (thisMac?.phase === "found" && thisMac.address) {
+      address = thisMac.address;
+      await connect();
+      return;
+    }
+    try { thisMac = await desktopBridge().setUpThisMac(); }
+    catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
+  }
   function back(): void {
-    if (busy || findAction?.busy) return;
+    if (busy || settingUp || findAction?.busy) return;
     if (step === "connect" && addressFromFind) { addressFromFind = false; void show("find", true); return; }
     void show(step === "tailscale" || step === "join-tailscale" || step === "find" || step === "have" ? "where" : step === "install" ? "have" : have === "no" ? "install" : "have", true);
   }
   function keyboard(event: KeyboardEvent): void {
-    if (busy || findAction?.busy) return;
+    if (busy || settingUp || findAction?.busy) return;
     if (step === "find" && event.key === "Enter" && findAction && !(event.target as HTMLElement).closest("a, .inline-link, .assist-bar")) {
       event.preventDefault(); findAction.run(); return;
     }
@@ -167,7 +186,7 @@
           {#if step === "where"}
             <img class="mark" src="/static/icon-192.png" alt="" />
             <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Regular Staff run?"}</h1>
-            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Regular Staff server. It never runs one.{/if}</p>
+            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app can set up Regular Staff on this Mac, or open it on another machine.{/if}</p>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
               {#each ["local", "remote"] as value, index}
                 <button type="button" class="tile" role="radio" aria-checked={place === value} tabindex={place === value || (place === null && index === 0) ? 0 : -1}
@@ -203,23 +222,43 @@
                     {#if value === "yes"}<path d="M12 16a4.5 4.5 0 006.4 0l3.6-3.6a4.5 4.5 0 00-6.4-6.4l-1.2 1.2M16 12a4.5 4.5 0 00-6.4 0L6 15.6a4.5 4.5 0 006.4 6.4l1.2-1.2" />{:else}<path d="M14 4.5v13M8.5 12l5.5 5.5 5.5-5.5M5 23h18" />{/if}
                   </svg>
                   {@render tickMark()}
-                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "The server address is required." : "One command installs the server and machine code."}</span>
+                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "The server address is required." : place === "local" ? "This app sets it up for you." : "One command installs the server and machine code."}</span>
                 </button>
               {/each}
             </div>
+          {:else if setsUpHere}
+            <h1 id="setup-title">Set up Regular Staff on this Mac</h1>
+            {#if thisMac?.phase === "found"}
+              <p class="lead">Regular Staff already runs on this Mac, at <b>{thisMac.address}</b>. Connect to it.</p>
+              {#if problem}<p class="problem" role="alert"><span>{problem}</span></p>{/if}
+            {:else}
+              <p class="lead">The app downloads Regular Staff and starts it on this Mac. It keeps running when you close the app, and starts again when you log in.</p>
+              {#if thisMac && thisMac.phase !== "idle"}
+                <ol class="progress" aria-live="polite">
+                  {#each [["download", thisMac.size ? `Downloading Regular Staff (${megabytes(thisMac.downloaded)} of ${megabytes(thisMac.size)})` : "Downloading Regular Staff"], ["unpack", "Checking the download"], ["install", thisMac.detail ? `Installing: ${thisMac.detail}` : "Installing and starting Regular Staff"]] as [key, label], index}
+                    {@const at = ["download", "unpack", "install"].indexOf(thisMac.step ?? "")}
+                    {@const state = thisMac.phase === "done" || index < at ? "done" : index === at ? (thisMac.phase === "failed" ? "stopped" : "run") : "wait"}
+                    <li data-progress={key} data-state={state}>
+                      <span class="mark-state" aria-hidden="true">{#if state === "done"}{@render tickMark()}{:else if state === "run"}<i class="spinner"></i>{:else}<i class="dot"></i>{/if}</span>{label}
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
+              {#if thisMac?.phase === "failed"}<p class="problem" role="alert"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg><span>{thisMac.problem}</span></p>{/if}
+            {/if}
           {:else if step === "install"}
-            <h1 id="setup-title">Install Regular Staff on {place === "local" ? "this Mac" : "the other machine"}</h1>
-            <p class="hint">{place === "local" ? "Run this command in Terminal:" : "Run this command on that machine:"}</p>
+            <h1 id="setup-title">Install Regular Staff on the other machine</h1>
+            <p class="hint">Run this command on that machine:</p>
             <div class="command"><span>{command}</span><button type="button" class="button button--ghost copy" onclick={copy}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" /><path d="M3 10.5V4a1 1 0 011-1h6.5" /></svg>{copied ? "Copied" : "Copy"}</button></div>
             {#if copyProblem}<p class="problem" role="alert">{copyProblem}</p>{/if}
-            <p class="hint">{#if place === "local"}The installer prints the server’s address when it is ready.{:else}Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before the next step.{/if}</p>
+            <p class="hint">Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before the next step.</p>
             <button type="button" class="button button--ghost disclose" aria-expanded={guideOpen} aria-controls="guide" onclick={() => guideOpen = !guideOpen}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>Installation guide
             </button>
             <div id="guide" class="guide" hidden={!guideOpen} bind:this={guideHost}><MarkdownBlock text={guide} /></div>
           {:else}
             <h1 id="setup-title">Connect to the server</h1>
-            <p class="lead">{#if have === "no"}{#if place === "local"}Use the address the installer printed.{:else}Use the address from <code>tailscale serve status</code>.{/if}{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
+            <p class="lead">{#if have === "no"}Use the address from <code>tailscale serve status</code>.{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
             <form id="address-form" onsubmit={event => { event.preventDefault(); void connect(); }}>
               <label for="address">{place === "local" ? "Local server address" : "Tailscale HTTPS address"}</label>
               <input id="address" bind:this={input} bind:value={address} oninput={() => problem = ""} placeholder={place === "local" ? local : "https://machine.tailnet.ts.net"} spellcheck="false" autocomplete="url" disabled={busy} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? "problem" : undefined} />
@@ -231,12 +270,12 @@
     </div>
   </div>
   <footer class="assist-bar">
-    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
+    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy || settingUp || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
     <span class="spacer"></span>
-    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy || findAction?.busy} onclick={back}>Back</button>{/if}
+    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy || settingUp || findAction?.busy} onclick={back}>Back</button>{/if}
     {#if step === "find"}
       {#if findAction}<button type="button" class="button button--primary button--main" disabled={findAction.busy} onclick={findAction.run}>{#if findAction.busy}<i class="spinner" aria-hidden="true"></i>{/if}{findAction.busy ? "Connecting…" : findAction.label}</button>{/if}
-    {:else if step !== "tailscale" && step !== "join-tailscale"}<button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>{/if}
+    {:else if step !== "tailscale" && step !== "join-tailscale"}<button id={step === "connect" ? "connect" : setsUpHere ? "set-up-this-mac" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy || settingUp}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : settingUp ? "Setting up…" : step === "connect" || (setsUpHere && thisMac?.phase === "found") ? "Connect" : setsUpHere ? (thisMac?.phase === "failed" ? "Try again" : "Set up") : "Continue"}</button>{/if}
   </footer>
 </main>
 
@@ -294,6 +333,13 @@
   .guide[hidden] { display: none; }
   .guide :global(.flash) { animation: flash var(--setup-flash-duration) var(--motion-ease); border-radius: var(--radius-sm); }
   @keyframes flash { 0%, 40% { background: var(--accent-surface); } 100% { background: transparent; } }
+  .progress { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+  .progress li { display: flex; align-items: center; gap: var(--space-3); color: var(--tone-tertiary); }
+  .progress li[data-state="run"], .progress li[data-state="done"] { color: var(--tone-primary); }
+  .progress li[data-state="stopped"] { color: var(--accent-error); }
+  .mark-state { position: relative; display: grid; place-items: center; width: var(--setup-tick-size); height: var(--setup-tick-size); flex: none; }
+  .mark-state :global(.tick) { position: static; opacity: 1; transform: none; }
+  .dot { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: currentColor; opacity: .5; }
   .spinner { width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .step, .spinner, .guide :global(.flash) { animation: none; } .tile, .tick, .disclose svg { transition: none; } }
 </style>
