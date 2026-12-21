@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { latestMessageOutcomes, type MessageOutcomeEvent } from "../src/lib/conversation/messageOutcome";
 import { conversationSendOutcomeOfFate, fateSentence, recordedMessageFateSentence } from "../src/lib/conversation/composer";
+import { refusalOffersResend } from "../src/lib/conversation/transcript";
 import { workspaceAttentionGroups } from "../src/lib/workspaceRail";
 
 function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain", id: string): MessageOutcomeEvent {
@@ -26,6 +27,15 @@ describe("message-specific settlement", () => {
       }
     };
     expect(recordedMessageFateSentence([event], "queued", null)).toBe("Not delivered. The selected model is unavailable.");
+  });
+
+  it("tells the person to remove an unsupported attachment, and offers no Resend", () => {
+    // The attachment refusal is not recorded, so the composer bounce shows this one sentence.
+    expect(fateSentence({ fate: "refused", refusal_reason: "attachment_not_supported" })).toBe(
+      "Not delivered. This agent cannot read file attachments. Remove the file, then send it again.",
+    );
+    // A resend of the same file would refuse again, so this reason never offers Resend.
+    expect(refusalOffersResend("attachment_not_supported")).toBe(false);
   });
 
   it("reports intentional suppression with its reason", () => {

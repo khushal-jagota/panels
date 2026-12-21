@@ -93,6 +93,9 @@ function child_factory(host: Host, root?: string) {
     {
       label: driver.client.label,
       requires_sign_in: sign_in_error,
+      // The fx ACP guide states that fx skips `resource_link` blocks, so a file attachment would
+      // reach the model as nothing. Declare that here so the base refuses it instead.
+      ignores_file_links: true,
       async launch(start) {
         const overrides = [
           ...(await command.environment(host.environment, start.workspace_folder)),

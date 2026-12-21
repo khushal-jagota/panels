@@ -13,6 +13,7 @@ import {
   BackendSpawnFailed,
   DeliveryCancelled,
   NeedsRebind,
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
   SessionContinuityFailed,
@@ -617,6 +618,13 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
       refusal_detail: error.message,
       record_refusal: true,
     });
+  // An unsupported attachment refusal carries only its reason, which the client turns into a
+  // fixed actionable sentence. The backend text is logged but never becomes refusal_detail, so no
+  // file name or backend detail reaches the client on the direct, queued or executor path.
+  if (error instanceof PromptAttachmentUnsupported) {
+    log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    return result({ refusal_reason: R.attachment_not_supported, record_refusal: false });
+  }
   // A direct send's caller decides whether to record this refusal. The log keeps its text.
   if (error instanceof PromptWriteRefused)
     return backend_refusal(state, R.write_to_backend_failed, error, false);

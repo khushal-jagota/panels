@@ -20,6 +20,7 @@ import {
   NativeTimersReported,
   NeedsRebind,
   PermissionAnswerWriteFailed,
+  PromptAttachmentUnsupported,
   PromptWriteFailed,
   PromptWriteRefused,
   SessionLoadFailed,
@@ -43,6 +44,7 @@ import {
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import {
   ComposedMessageDoesNotContainSenderContent,
+  MessageFile,
   MessageText,
   message_content_starts_with_command,
   sender_labeled_composed_message_content,
@@ -79,6 +81,14 @@ interface PromptReceipt {
 type PromptOptions = Parameters<BackendChild['write_prompt']>[2];
 /** The core's canonical automatic compaction request, sent as the agent's own command. */
 const COMPACT_COMMAND = 'compact';
+/**
+ * The refusal text for a file attachment to an agent that ignores file links. It is fixed and
+ * names no file, so it is safe on every path that may surface it: the server log, the executor
+ * relay status, and a remote machine's turn-failed summary. The web and iPhone apps show the same
+ * instruction from the `attachment_not_supported` reason code.
+ */
+const FILE_ATTACHMENT_NOT_SUPPORTED =
+  'This agent cannot read file attachments. Remove the file, then send it again.';
 
 export interface AcpChildDependencies {
   readonly child_processes: OwnedChildProcesses;
@@ -393,6 +403,11 @@ export class AcpBackendChild implements BackendChild {
         throw new PromptWriteRefused(error.message, { cause: error });
       }
     }
+    // An agent that ignores file links would answer without the file. Refuse the whole prompt
+    // here, before any file read, model change or wire write, so nothing is sent in part. The
+    // message is fixed and names no file, so no backend detail or file name can reach the client.
+    if (this.flavor.ignores_file_links && content.some((piece) => piece instanceof MessageFile))
+      throw new PromptAttachmentUnsupported(FILE_ATTACHMENT_NOT_SUPPORTED);
     // Composed before the selection changes, so a message that cannot be sent changes nothing.
     const prompt = await this.messages.prompt_blocks(content);
     const { config } = this.bound();

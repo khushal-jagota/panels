@@ -7,6 +7,7 @@ import {
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   TurnEnded,
 } from '../../../../conversation/backends/contracts.ts';
@@ -34,8 +35,13 @@ const refusals = [
   [SessionContinuityFailed, 'SessionContinuityFailed'],
   [SessionLoadFailed, 'SessionLoadFailed'],
   [NeedsRebind, 'NeedsRebind'],
+  // The attachment subtype rides the PromptWriteRefused tag, with a narrow discriminator added
+  // below, so every home treats it as a refusal to write. A newer home reads the discriminator
+  // and maps it to the attachment reason; an older home ignores it and refuses to write plainly.
   [PromptWriteRefused, 'PromptWriteRefused'],
 ] as const;
+/** Narrow discriminator on the shared write-refusal tag for the one driver-declared attachment case. */
+const ATTACHMENT_REFUSAL_SUBTYPE = 'attachment_not_supported';
 
 /** Compare decoded native values, independently of JSON property order. */
 export function same_wire<K extends WireRootName>(
@@ -87,6 +93,9 @@ export function error_outcome(command: ChildCommand, error: unknown): CommandOut
   return outcome(command, refusal ? 'refused' : 'uncertain', {
     error_type: refusal?.[1] ?? name,
     error_message: bounded_detail(error_message(error)),
+    ...(error instanceof PromptAttachmentUnsupported
+      ? { refusal_subtype: ATTACHMENT_REFUSAL_SUBTYPE }
+      : {}),
     ...(error instanceof NeedsRebind ? { failed_child_recovery: error.failed_child_recovery } : {}),
   });
 }

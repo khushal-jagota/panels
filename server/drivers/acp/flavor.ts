@@ -31,6 +31,12 @@ export interface AcpFlavor {
     session_id: string,
   ): { current: string; ids: readonly string[] };
   readonly use_agent_defaults?: boolean;
+  /**
+   * True when the agent ignores file links (`resource_link` blocks). The base then refuses a
+   * prompt that carries a file attachment, before it sends any part or changes the model, so the
+   * file is never dropped in silence. Leave it unset for an agent that reads file links.
+   */
+  readonly ignores_file_links?: boolean;
   /** An ordinary ACP load alone says nothing about work in another process. */
   turn_ends_with_process?(agent: { name: string; version: string }): boolean;
   /** A candidate async tool. It becomes background work only if it outlives its prompt. */

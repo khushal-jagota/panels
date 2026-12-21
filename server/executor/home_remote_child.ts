@@ -81,6 +81,14 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     throw new backend.NeedsRebind(String(result.error_message ?? 'remote operation refused'), {
       failed_child_recovery: result.failed_child_recovery === true,
     });
+  // The attachment refusal rides the PromptWriteRefused tag with this narrow discriminator, so an
+  // older home still refuses to write plainly. A home that reads it maps it to the attachment reason.
+  if (error_name === 'PromptWriteRefused' && result.refusal_subtype === 'attachment_not_supported')
+    throw new backend.PromptAttachmentUnsupported(
+      String(
+        Object.hasOwn(result, 'error_message') ? result.error_message : 'remote operation refused',
+      ),
+    );
   const errors: Record<string, new (message: string) => backend.BackendAdapterError> = {
     BackendSpawnFailed: backend.BackendSpawnFailed,
     SessionContinuityFailed: backend.SessionContinuityFailed,
