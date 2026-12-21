@@ -230,6 +230,8 @@ try {
   if (names) {
     async function inspect(label: string) {
       if (label === 'fresh' || label === 'updated') {
+        notify = true;
+        await delay(6000);
         execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, 'enable', String(processIds()[0])], { stdio: 'inherit' });
         notify = true;
         await delay(5500);
@@ -245,12 +247,6 @@ try {
           const pid = processIds()[0]!;
           process.kill(pid, 'SIGTERM');
           await until(() => processIds().length === 0, 'full exit');
-          if (label === 'updated') {
-            execFileSync('clang', ['-fobjc-arc','-Wno-deprecated-declarations','-framework','AppKit','-framework','CoreServices','desktop/mac/rename.m','-o',join(builds!,'rename')]);
-            execFileSync(join(builds!,'rename'), [bundle]);
-            bundle = '/Applications/Personnel.app';
-            await delay(3500);
-          }
           feed = target;
           execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
           app = launch();

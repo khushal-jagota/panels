@@ -1,8 +1,8 @@
-// A manually added Open at Login item is a bookmark, not an SMAppService
-// registration. Resolve it while its old URL still exists.
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 
+// Manually added Login Items use file bookmarks, not SMAppService registrations.
+// Resolve the bookmark before the move. Match this path only, even for another Panels.app.
 static LSSharedFileListItemRef loginItem(LSSharedFileListRef list, NSURL *url) {
     NSArray *items = CFBridgingRelease(LSSharedFileListCopySnapshot(list, NULL));
     for (id item in items) {
@@ -14,11 +14,14 @@ static LSSharedFileListItemRef loginItem(LSSharedFileListRef list, NSURL *url) {
     return NULL;
 }
 
+// The Dock keeps the old file label independently of Launch Services. Replace
+// the path and label of this pin in place and let the Dock rebuild its bookmark.
 static void updatePin(NSURL *source, NSURL *destination) {
-    NSUserDefaults *dock = [[NSUserDefaults alloc] initWithSuiteName:@"com.apple.dock"];
-    NSMutableArray *pins = [[dock arrayForKey:@"persistent-apps"] mutableCopy];
-    for (NSUInteger i = 0; i < pins.count; i++) {
-        NSMutableDictionary *tile = [pins[i] mutableCopy];
+    CFStringRef domain = CFSTR("com.apple.dock");
+    NSArray *tiles = CFBridgingRelease(CFPreferencesCopyValue(CFSTR("persistent-apps"), domain,
+        kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+    for (NSUInteger i = 0; i < tiles.count; i++) {
+        NSMutableDictionary *tile = [tiles[i] mutableCopy];
         NSMutableDictionary *data = [tile[@"tile-data"] mutableCopy];
         if (![data[@"bundle-identifier"] isEqual:@"com.khushaljagota.panels.desktop"]) continue;
         NSString *location = data[@"file-data"][@"_CFURLString"];
@@ -27,48 +30,62 @@ static void updatePin(NSURL *source, NSURL *destination) {
         data[@"file-label"] = @"Personnel";
         [data removeObjectForKey:@"book"];
         tile[@"tile-data"] = data;
+        NSMutableArray *pins = [tiles mutableCopy];
         pins[i] = tile;
-        CFPreferencesSetValue(CFSTR("persistent-apps"), (__bridge CFArrayRef)pins, CFSTR("com.apple.dock"),
+        CFPreferencesSetValue(CFSTR("persistent-apps"), (__bridge CFArrayRef)pins, domain,
                               kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-        if (CFPreferencesSynchronize(CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) {
+        // The live Dock writes its cached pin back unless it reloads the new list.
+        if (CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) {
             for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
-                if ([app.bundleIdentifier isEqualToString:@"com.apple.dock"]) {
-                    NSLog(@"Refreshed pinned item %d", [app terminate]);
+                if ([app.bundleURL.path isEqualToString:@"/System/Library/CoreServices/Dock.app"]) {
+                    [app terminate];
                     break;
                 }
             }
         }
-        break;
+        return;
     }
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 2) return 1;
-        NSURL *source = [NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
-        if (![source.lastPathComponent isEqualToString:@"Panels.app"]) return 1;
+        // This executable lives at Panels.app/Contents/Helpers/rename-app.
+        NSURL *source = [NSURL fileURLWithPath:@(argv[0])].URLByDeletingLastPathComponent
+            .URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+        if (![source.lastPathComponent isEqualToString:@"Panels.app"] ||
+            ![[NSBundle bundleWithURL:source].bundleIdentifier isEqualToString:@"com.khushaljagota.panels.desktop"]) return 1;
         NSURL *destination = [source.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Personnel.app" isDirectory:YES];
         LSSharedFileListRef list = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
         LSSharedFileListItemRef old = list ? loginItem(list, source) : NULL;
         NSError *error = nil;
-        if (![NSFileManager.defaultManager moveItemAtURL:source toURL:destination error:&error]) {
+        NSFileManager *files = NSFileManager.defaultManager;
+        if (![files moveItemAtURL:source toURL:destination error:&error]) {
             NSLog(@"Could not rename the app: %@", error);
             return 1;
         }
-        if (old) {
-            id hidden = CFBridgingRelease(LSSharedFileListItemCopyProperty(old, kLSSharedFileListLoginItemHidden));
-            NSDictionary *properties = @{(__bridge NSString *)kLSSharedFileListLoginItemHidden: hidden ?: @NO};
-            NSLog(@"remove status %d",LSSharedFileListItemRemove(list, old));
-            LSSharedFileListItemRef replacement = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
+
+        // macOS coalesces two entries for the same app. Remove the old entry
+        // first and restore it if either the new bookmark or the launch fails.
+        NSDictionary *properties = nil;
+        LSSharedFileListItemRef replacement = NULL;
+        id hidden = old ? CFBridgingRelease(LSSharedFileListItemCopyProperty(old, kLSSharedFileListLoginItemHidden)) : nil;
+        if (old && LSSharedFileListItemRemove(list, old) == noErr) {
+            properties = @{(__bridge NSString *)kLSSharedFileListLoginItemHidden: hidden ?: @NO};
+            replacement = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
                 NULL, NULL, (__bridge CFURLRef)destination, (__bridge CFDictionaryRef)properties, NULL);
-            if (!replacement) {
-                if (replacement) LSSharedFileListItemRemove(list, replacement);
-                [NSFileManager.defaultManager moveItemAtURL:destination toURL:source error:&error];
-                NSLog(@"Could not transfer the login item: %@", error);
-                return 1;
-            }
         }
-        updatePin(source,destination);
-        return 0;
+        if ((!old || replacement) && [NSWorkspace.sharedWorkspace launchApplicationAtURL:destination
+                options:NSWorkspaceLaunchNewInstance | NSWorkspaceLaunchAsync configuration:@{} error:&error]) {
+            updatePin(source, destination);
+            return 0;
+        }
+
+        if (replacement) LSSharedFileListItemRemove(list, replacement);
+        if ([files moveItemAtURL:destination toURL:source error:&error] && properties) {
+            LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
+                NULL, NULL, (__bridge CFURLRef)source, (__bridge CFDictionaryRef)properties, NULL);
+        }
+        NSLog(@"Could not reopen the app or transfer the login item: %@", error);
+        return 1;
     }
 }

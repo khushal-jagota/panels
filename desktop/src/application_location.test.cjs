@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { existsSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const Module = require('node:module');
 
 function loadInstallation(electron) {
@@ -38,7 +40,7 @@ function host({ packaged = true, installed = false, response = 0, move = () => t
   };
 }
 
-test('installed apps, development launches, and other platforms never prompt or move', async () => {
+test('ordinary installed apps, development launches, and other platforms never prompt or move', async () => {
   await withMac(async () => {
     for (const options of [{ installed: true }, { packaged: false }]) {
       const native = host(options);
@@ -51,6 +53,39 @@ test('installed apps, development launches, and other platforms never prompt or 
     assert.equal(await loadInstallation(native)(), true);
     assert.equal(native.messages.length, 0);
     assert.equal(native.moves(), 0);
+  });
+});
+
+test('a failed move keeps single-instance protection and an existing destination prevents the move', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
+  const original = join(folder, 'Panels.app');
+  const destination = join(folder, 'Personnel.app');
+  const executable = process.execPath;
+  t.after(() => {
+    process.execPath = executable;
+    rmSync(folder, { recursive: true, force: true });
+  });
+  process.execPath = join(original, 'Contents', 'MacOS', 'Panels');
+  mkdirSync(original);
+  const native = host({ installed: true });
+  let locked = true;
+  native.app.releaseSingleInstanceLock = () => { locked = false; };
+  native.app.requestSingleInstanceLock = () => { locked = true; return true; };
+  let launches = 0;
+  t.mock.method(require('node:child_process'), 'execFileSync', () => {
+    launches++;
+    throw new Error('Move failed');
+  });
+  t.mock.method(console, 'warn', () => {});
+  await withMac(async () => {
+    const prepare = loadInstallation(native);
+    assert.equal(await prepare(), true);
+    assert(locked && existsSync(original) && !existsSync(destination));
+    assert.equal(launches, 1);
+    mkdirSync(destination);
+    assert.equal(await prepare(), true);
+    assert(locked && existsSync(original) && existsSync(destination));
+    assert.equal(launches, 1);
   });
 });
 

@@ -12,9 +12,6 @@ on:
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
-      replay_names:
-        type: boolean
-        default: false
       private_feed_url:
         description: Private generic feed for the signed proof builds (no release is published)
         required: true
@@ -89,7 +86,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request' && !inputs.replay_names
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     # Apple's notary service can take long for a team's first submissions.
     timeout-minutes: 120
@@ -160,6 +157,7 @@ jobs:
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist")" = true
           done
+          codesign --verify --strict --verbose=2 "$app/Contents/Helpers/rename-app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
           grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl.txt"
@@ -249,11 +247,12 @@ jobs:
           retention-days: 30
 
   name-diagnosis:
+    needs: signed-mac-app
     if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
     strategy:
       fail-fast: false
       matrix:
-        install: [upgrade]
+        install: [fresh, upgrade]
     permissions:
       contents: read
       actions: read
@@ -285,8 +284,6 @@ jobs:
         with:
           pattern: panels-desktop-mac-proof-*
           path: ${{ runner.temp }}/names
-          github-token: ${{ github.token }}
-          run-id: 50730649111
       - run: |
           npm ci --prefix tests/e2e
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/names" "$RUNNER_TEMP/name-evidence" ${{ matrix.install }}

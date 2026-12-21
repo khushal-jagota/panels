@@ -1,6 +1,6 @@
 import { app, dialog } from 'electron';
 import { execFileSync } from 'node:child_process';
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 // ShipIt must finish its relaunch at the old path. Move only the outer directory
@@ -11,21 +11,12 @@ function renameInstalledApp(): boolean {
   const destination = join(dirname(bundle), 'Personnel.app');
   if (existsSync(destination)) return true;
 
-  try {
-    renameSync(bundle, destination);
-  } catch (error) {
-    console.warn('Could not rename the installed app', error);
-    return true;
-  }
-
   app.releaseSingleInstanceLock();
   try {
-    execFileSync('/usr/bin/open', ['-n', destination]);
+    execFileSync(join(bundle, 'Contents/Helpers/rename-app'));
   } catch (error) {
-    // Restore the paths that this process uses for its helpers and resources.
-    renameSync(destination, bundle);
-    console.warn('Could not reopen Personnel', error);
-    return app.requestSingleInstanceLock();
+    console.warn('Could not move and reopen Personnel', error);
+    if (app.requestSingleInstanceLock()) return true;
   }
   app.exit(0);
   return false;

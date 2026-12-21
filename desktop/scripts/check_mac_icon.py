@@ -76,8 +76,10 @@ def visible_names(pid):
         # Finder and Spotlight show this name for the bundle.
         'finder': macos('ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath('
                         + json.dumps(str(app)) + ').js'),
-        # The Dock, the app switcher and the bold menu bar title use the running app's localized name.
-        'dock': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
+        # A saved Dock tile can keep a different name from the running process.
+        'dock': macos('tell application "System Events" to tell list 1 of process "Dock" to '
+                      'get name of first UI element whose name is "Panels" or name is "Personnel"', 'AppleScript'),
+        'process': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
     }
     macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(1)')
     time.sleep(2)

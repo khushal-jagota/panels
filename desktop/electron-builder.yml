@@ -2,6 +2,7 @@ appId: com.khushaljagota.panels.desktop
 productName: Personnel
 # Older clients verify Panels.app inside the ZIP. Keep that archive path.
 executableName: Panels
+afterPack: ./scripts/package_mac_helper.cjs
 files:
   - build/**
   - package.json

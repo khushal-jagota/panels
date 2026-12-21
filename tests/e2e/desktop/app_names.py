@@ -20,7 +20,7 @@ def shot(name):
 bundle='/Applications/Personnel.app' if os.path.isdir('/Applications/Personnel.app') else '/Applications/Panels.app'
 if label=='enable':
     run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
-    time.sleep(4)
+    time.sleep(7)
     shot('settings')
     apple('tell application "System Events" to tell process "System Settings" to get entire contents of window 1')
     apple('tell application "System Events" to tell process "System Settings" to click at {810,223}')
@@ -76,8 +76,7 @@ if label in ['updated','fresh','again']:
     time.sleep(3)
     shot('login')
     run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
-    time.sleep(3)
-    time.sleep(3)
+    time.sleep(6)
     shot('notifications')
     apple('tell application "System Settings" to quit')
     apple('tell application "Finder" to reveal POSIX file "'+bundle+'"')
@@ -86,7 +85,7 @@ if label in ['updated','fresh','again']:
     apple('tell application "System Events" to key code 49 using command down')
     time.sleep(.8)
     apple('tell application "System Events" to keystroke "Personnel"')
-    time.sleep(6)
+    time.sleep(8)
     apple('tell application "System Events" to key code 125')
     shot('spotlight')
     apple('tell application "System Events" to key code 53')
