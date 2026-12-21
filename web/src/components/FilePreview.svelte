@@ -61,12 +61,13 @@
   const original = $derived(resolvePreview(target));
   const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
   let media = $state<{ href: string; kind: "image" | "video" } | null>(null);
-  const resolved = $derived(linked && media?.href === original.href
-    ? { ...original, kind: media.kind, label: linkText || original.label }
+  const resolved = $derived(linked
+    ? { ...original, kind: media?.href === original.href ? media.kind : original.kind, label: linkText || original.label }
     : original);
 
   $effect(() => {
-    if (!linked || !visible) return;
+    // Only standalone Markdown lacks a conversation row with the file types.
+    if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
     const href = original.href;
     const controller = new AbortController();
     void linkedMediaKind(href, controller.signal).then(kind => {

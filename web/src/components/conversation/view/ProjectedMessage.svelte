@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { setContext } from 'svelte';
+  import { messageMedia } from '../../../lib/chatMediaPreview';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from '../../../lib/conversation/diagnosticExpiry';
   import UserMessage from '../UserMessage.svelte';
   import WorkerStepMessage from '../WorkerStepMessage.svelte';
@@ -13,6 +15,7 @@
     item: ConversationViewRow | null; local: SentMessage | null; reader: ConversationViewReader; ownSenderLabel: string | null;
     onStopDrawingMessage?: (id:string)=>Promise<void>|void; onSendAgain?: (id:string)=>Promise<void>|void;
   } = $props();
+  setContext(messageMedia, () => item?.linked_media);
   let deferred = $state.raw<{version:string; body:ViewRowBody}|null>(null);
   let error = $state<string|null>(null);
   const presentationAttempt = $derived(item && reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);

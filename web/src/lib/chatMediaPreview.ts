@@ -1,5 +1,9 @@
+import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
 import { isManagedFile, targetFromHref } from "./filePreview";
+
+export const messageMedia = Symbol("message media");
+export type MessageMedia = () => LinkedMedia | undefined;
 
 /** Use the same file addresses as the viewer, including the desktop app's custom scheme. */
 export function chatMediaPreviewHref(href: string): string | null {

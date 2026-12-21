@@ -1,3 +1,4 @@
+import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
@@ -81,7 +82,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -91,7 +92,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -344,7 +345,11 @@ export function createManagedMarkdownSurface(
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Conversation files have no extension. The preview checks the type once visible.
+      // The row brings the type with it. Reserve the frame before any bytes arrive.
+      if (target.kind === "conversation-file" && presentsCodeBlocks(host)) {
+        const path = new URL(target.href, window.location.href).pathname;
+        target.mediaKind = options.linkedMedia?.()?.[path] ?? null;
+      }
       // Keep images inside a link with their original anchor.
       const claimed = isImage
         ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
@@ -364,7 +369,7 @@ export function createManagedMarkdownSurface(
       const slot = document.createElement("span");
       slot.className = "file-preview-slot";
       const previewKind = resolvePreview(target).kind;
-      if (previewKind === "image" || previewKind === "video" || (isImage && target.kind === "conversation-file")) slot.dataset.mediaSlot = "";
+      if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
       if (mode === "editable") {
         slot.contentEditable = "false";
         slot.dataset.markdownAtomicSlot = "true";

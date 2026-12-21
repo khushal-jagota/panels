@@ -1,3 +1,4 @@
+import { conversationFileAddress } from "../../../server/conversation/logic/file_address";
 import {
   conversationFileMediaType,
   isSafeConversationFileName
@@ -10,7 +11,7 @@ export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "manager-file"; managerId: string; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "chief-file"; path: string; htmlSearch?: string; htmlHash?: string }
-  | { kind: "conversation-file"; href: string; fileName?: string }
+  | { kind: "conversation-file"; href: string; fileName?: string; mediaKind?: "image" | "video" | null }
   | { kind: "external-link"; href: string; label?: string };
 
 /** A file Panels itself serves and can name in an address. */
@@ -108,7 +109,7 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
       throw new Error("unsafe conversation file target");
     }
     if (target.fileName === undefined) {
-      return { kind: "download", target, href: target.href, label: "Conversation file" };
+      return { kind: target.mediaKind ?? "download", target, href: target.href, label: "Conversation file" };
     }
     return {
       kind: CONVERSATION_KIND_BY_EXTENSION.get(extensionFor(target.fileName))
@@ -166,18 +167,7 @@ export function conversationFileTarget(
     if (!fileName || conversationFileMediaType(fileName) !== dataMatch[1]?.toLowerCase()) return null;
     return { kind: "conversation-file", href, fileName };
   }
-  const path = rawPathnameFromHref(href);
-  if (!path.startsWith("/api/conversation/conversations/") || !isSameOriginHref(href)) return null;
-  const parts = path.slice("/api/conversation/conversations/".length).split("/");
-  if (parts.length !== 3 || parts[1] !== "files") return null;
-  try {
-    for (const part of [parts[0], parts[2]]) {
-      const id = decodeURIComponent(part);
-      if (!safeManagedPath(id) || id.includes("/")) return null;
-    }
-  } catch {
-    return null;
-  }
+  if (!conversationFileAddress(rawPathnameFromHref(href)) || !isSameOriginHref(href)) return null;
   return { kind: "conversation-file", href, fileName };
 }
 

@@ -24,6 +24,7 @@ import type {
   ViewPageCursor,
   ViewRowBody,
 } from '../contracts.ts';
+import { linked_files } from '../linked_media.ts';
 import { Selection } from './selection.ts';
 import type {
   RowRecord,
@@ -233,6 +234,8 @@ export function read_row(
     fold_rule,
     body: { kind: 'inline', value },
   };
+  const links = linked_files(value);
+  if (links) result.linked_media = links;
   if (encoded.byteLength > HISTORY_PAGE_BODY_BYTES) {
     result.body = { kind: 'deferred', reference: _body_reference(row, encoded) };
     return [result, 0];

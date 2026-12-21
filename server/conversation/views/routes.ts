@@ -11,6 +11,8 @@ import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
+import { resolve_linked_media } from './linked_media.ts';
+import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import {
@@ -50,6 +52,7 @@ import {
   read_page,
 } from './data/storage.ts';
 export interface ConversationViewRuntime {
+  readonly message_files: ConversationMessageFiles;
   readonly database: Database;
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationLiveTail;
@@ -300,7 +303,7 @@ export async function conversation_view_snapshot(
   newest?: Segment,
 ): Promise<ConversationViewSnapshot> {
   const facts = await runtime_facts(runtime, conversation_id);
-  return runtime.database.read((sql) => {
+  const snapshot = runtime.database.read((sql) => {
     const view = new Selection(sql, conversation_id, undefined, newest);
     const status = read_status(
       sql,
@@ -324,6 +327,8 @@ export async function conversation_view_snapshot(
       supported_lenses: [...CONVERSATION_VIEW_LENSES],
     };
   });
+  await resolve_linked_media(runtime, snapshot.page.items);
+  return snapshot;
 }
 export function conversation_view_changes(
   sql: ReadSql,
@@ -558,7 +563,12 @@ export async function* conversation_view_frames(
           return changes;
         },
       );
-      if (result === null) {
+      if (result) await resolve_linked_media(runtime, result.upserts);
+      if (
+        result === null ||
+        (result.upserts.some((item) => item.kind === 'row' && item.linked_media) &&
+          Buffer.byteLength(encode_wire(result)) > SUBSCRIBER_BYTE_LIMIT)
+      ) {
         yield frame('reset', { kind: 'reset', reason: 'gap' });
         return;
       }
@@ -690,7 +700,7 @@ export function createConversationViewRoutes(
           fail(422, 'invalid direction');
         }
         try {
-          return runtime.database.read((sql) =>
+          const page = runtime.database.read((sql) =>
             read_page(sql, conversation_id, selected_lens, {
               scope: selected_scope ?? undefined,
               cursor: selected_cursor ?? undefined,
@@ -698,6 +708,8 @@ export function createConversationViewRoutes(
               stopped: facts.running === false,
             }),
           );
+          await resolve_linked_media(runtime, page.items);
+          return page;
         } catch (error) {
           if (error instanceof Error && error.constructor === Error) {
             fail(409, error.message);
