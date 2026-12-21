@@ -25,6 +25,8 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let guideObserver: MutationObserver | undefined;
   let findAction = $state<FindHomeAction>(null);
+  // The address form opened from the find step, so Back returns there.
+  let addressFromFind = $state(false);
   const findOffered = canFindHome();
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
@@ -77,10 +79,12 @@
   function enterAddress(): void {
     place = "remote";
     have = "yes";
+    addressFromFind = true;
     void show("connect");
   }
   function back(): void {
     if (busy || findAction?.busy) return;
+    if (step === "connect" && addressFromFind) { addressFromFind = false; void show("find", true); return; }
     void show(step === "tailscale" || step === "join-tailscale" || step === "find" || step === "have" ? "where" : step === "install" ? "have" : have === "no" ? "install" : "have", true);
   }
   function keyboard(event: KeyboardEvent): void {
