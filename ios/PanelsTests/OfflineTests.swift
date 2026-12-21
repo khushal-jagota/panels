@@ -6,6 +6,20 @@ import XCTest
 @testable import Panels
 
 @MainActor final class OfflineTests: XCTestCase {
+    func testCachedVioletAvatarAndSharePortraitUsePurple() throws {
+        let data = Data("""
+        {"avatar":{"character":"wizard","eyes":"joy"},"colour":"colour-7",
+         "avatar_default":{"character":"diver","eyes":"round"},"colour_default":"colour-7"}
+        """.utf8)
+        let entry = try APIClient.decoder().decode(AvatarEntry.self, from: data)
+        let portrait = try JSONDecoder().decode(AvatarLook.self, from: data)
+        XCTAssertEqual(entry.colour, "colour-13")
+        XCTAssertEqual(entry.colourDefault, "colour-13")
+        XCTAssertEqual(entry.avatarDefault, Avatar(character: "diver", eyes: "round"))
+        XCTAssertEqual(portrait, AvatarLook(avatar: Avatar(character: "wizard", eyes: "joy"), colour: "colour-13"))
+        XCTAssertEqual(entry.look, portrait)
+    }
+
     func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
