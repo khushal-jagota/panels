@@ -1,25 +1,48 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
 
 // A reload must report the same device. An external artifact must not receive that ID.
-it('retains browser identity across module reloads and keeps it on Panels requests', async () => {
+// A removed browser must erase itself on the home's refusal and come back as a new device;
+// any other refusal leaves it alone.
+it('retains browser identity across module reloads, keeps it on Panels requests, and drops it on device removed', async () => {
   const values = new Map<string, string>();
   // Plain HTTP exposes getRandomValues, but not the secure-context randomUUID API.
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
-  vi.stubGlobal('location', { href: 'http://panels.example/', origin: 'http://panels.example' });
-  vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) });
+  vi.stubGlobal('location', { href: 'http://panels.example/', origin: 'http://panels.example', protocol: 'http:' });
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+    clear: () => values.clear(),
+  });
   vi.stubGlobal('document', { querySelector: () => ({ content: 'boot-sha' }) });
   const request = vi.fn<typeof fetch>(async () => new Response('{}'));
   vi.stubGlobal('fetch', request);
+  const sent = (index: number) => JSON.parse((request.mock.calls[index][1]?.headers as Record<string, string>)['X-Panels-Client']);
   const first = await import('../src/lib/clientIdentity');
   await first.clientFetch('/api/meta', { headers: { 'X-Panels-Client': 'renderer override' } });
-  const identity = JSON.parse((request.mock.calls[0][1]?.headers as Record<string, string>)['X-Panels-Client']);
+  const identity = sent(0);
   expect(identity).toMatchObject({ kind: 'browser', version: 'boot-sha', device_id: expect.any(String) });
   vi.resetModules();
   const second = await import('../src/lib/clientIdentity');
   await second.clientFetch('/files/tickets/note.md');
-  expect(JSON.parse((request.mock.calls[1][1]?.headers as Record<string, string>)['X-Panels-Client'])).toEqual(identity);
+  expect(sent(1)).toEqual(identity);
   await second.clientFetch('https://external.example/note.md');
   expect(request.mock.calls[2][1]?.headers).toBeUndefined();
+
+  const { browserRemoved } = await import('../src/lib/deviceRemoval');
+  const refusal = (code: string) => new Response(JSON.stringify({ error: { code, message: 'x', detail: {} } }), { status: 410 });
+  values.set('draft', 'unsent words');
+  request.mockImplementation(async () => refusal('gone'));
+  expect((await second.clientFetch('/api/tickets')).status).toBe(410);
+  expect(get(browserRemoved)).toBe(false);
+  expect(values.get('draft')).toBe('unsent words');
+  request.mockImplementation(async () => refusal('device_removed'));
+  expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
+  await vi.waitFor(() => expect(values.size).toBe(0));
+  expect(get(browserRemoved)).toBe(true);
+  await second.clientFetch('/api/meta');
+  expect(sent(5).device_id).not.toBe(identity.device_id);
 });
 
 afterEach(() => vi.unstubAllGlobals());

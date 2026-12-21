@@ -48,6 +48,8 @@
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
   import { desktopBridge } from "./desktop/bridge";
+  import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
+  import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
     if (!shellBlocked) return;
@@ -378,6 +380,7 @@
 </div>
 
 <UpdatePause covered={!!cover || coverOnScreen} />
+{#if $browserRemoved}<DeviceRemovedCover />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />

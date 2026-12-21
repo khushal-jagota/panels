@@ -1,6 +1,7 @@
 import { noteServerTime } from "./serverClock";
 import { writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
+import { deviceRemoved } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
 import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
@@ -346,6 +347,7 @@ async function openSocket(): Promise<void> {
   opened.onclose = (event) => {
     if (socket !== opened) return;
     if (event.code === LIVE_CLOSE_CODES.update_needed) end(opened, "close", event.code, "update_needed");
+    else if (event.code === LIVE_CLOSE_CODES.device_removed) end(opened, "close", event.code, "device_removed");
     else end(opened, "close", event.code, "drop");
   };
 }
@@ -435,7 +437,7 @@ function armSilence(own: WebSocket): void {
 }
 
 /** The one place a socket ends. Every subscriber is told, and the consumers recover themselves. */
-function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, how: "drop" | "update_needed"): void {
+function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, how: "drop" | "update_needed" | "device_removed"): void {
   if (socket !== own) return;
   clearWakeAttempt();
   own.onopen = own.onmessage = own.onclose = null;
@@ -454,6 +456,11 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
     // The server answered, so Panels is reachable. The existing update prompt reads the status.
     setStatus("connected");
     return handlers?.updateNeeded();
+  }
+  // The owner removed this device. It erases itself and does not reopen.
+  if (how === "device_removed") {
+    loseSubscribers("dropped");
+    return deviceRemoved();
   }
   scheduleReopen();
   loseSubscribers("dropped");
