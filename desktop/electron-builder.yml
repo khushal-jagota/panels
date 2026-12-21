@@ -17,10 +17,11 @@ mac:
     - from: resources/en.lproj
       to: en.lproj
   # The visible name is Personnel. productName stays Panels: installed updaters look for
-  # Panels.app in each update, and the settings folder keeps its name.
+  # Panels.app in each update, and the settings folder keeps its name. CFBundleName stays
+  # Panels too, because Electron finds its "<CFBundleName> Helper.app" helpers by it.
+  # Only the display name and the localized strings in resources/en.lproj say Personnel.
   extendInfo:
     CFBundleIconName: Panels
-    CFBundleName: Personnel
     CFBundleDisplayName: Personnel
     LSHasLocalizedDisplayName: true
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
