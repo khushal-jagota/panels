@@ -128,8 +128,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   below.
 - **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
   The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
-  The gutter uses the deep step with lower chroma for cobalt and magenta only. StageSeams handles each change, including the preview in the avatar editor.
-- **The editor starts with Colour.** The 13 numbered colours appear in seven columns above Character and Eyes.
+  In dark mode, the gutter and Review count use lower chroma for Pink, Viridian, Cobalt, Magenta, Azure and Purple. StageSeams handles each change, including the preview in the avatar editor.
+- **The editor starts with Colour.** The 12 Manager colours appear in two rows above Character and Eyes.
   The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
   Shuffle keeps the colour. Reset restores all defaults.

@@ -79,7 +79,7 @@ struct ReviewQuietButtonStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.strong)
             .padding(.horizontal, 22)
             .frame(minHeight: ReviewStyle.actionHeight)
-            .background(configuration.isPressed ? PanelsTheme.Web.selected : PanelsTheme.Web.hover, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.hover, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

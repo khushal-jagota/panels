@@ -11,8 +11,9 @@ import {
   type Avatar,
   type AvatarColour,
   type ManagerColour,
-  MANAGER_COLOURS,
+  NUMBERED_COLOURS,
   AVATAR_COLOURS,
+  current_colour,
   next_manager_colour,
 } from './logic/avatar.ts';
 import type { AvatarEntry, AvatarsResponse } from './contracts.ts';
@@ -23,9 +24,9 @@ export function parse_colour(raw: unknown, chief: true): AvatarColour | null;
 export function parse_colour(raw: unknown, chief?: false): ManagerColour | null;
 export function parse_colour(raw: unknown, chief = false): AvatarColour | null {
   if (raw === null) return null;
-  const colour = (chief ? AVATAR_COLOURS : MANAGER_COLOURS).find((key) => key === raw);
+  const colour = (chief ? AVATAR_COLOURS : NUMBERED_COLOURS).find((key) => key === raw);
   if (!colour) throw new PlannerError('validation', 'Choose a colour from the avatar palette');
-  return colour;
+  return current_colour(colour);
 }
 
 /** A request's `avatar`: a choice of two catalog keys, or null to clear the choice. */
@@ -81,7 +82,7 @@ export function read_chief_avatar(sql: ReadSql): AvatarEntry {
   return {
     avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? CHIEF_DEFAULT_AVATAR,
     avatar_default: CHIEF_DEFAULT_AVATAR,
-    colour: row.colour ?? CHIEF_DEFAULT_COLOUR,
+    colour: current_colour(row.colour ?? CHIEF_DEFAULT_COLOUR),
     colour_default: CHIEF_DEFAULT_COLOUR,
   };
 }
@@ -124,8 +125,8 @@ export function read_avatars(sql: ReadSql): AvatarsResponse {
         settled: Boolean(row.settled),
         avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? avatar_default,
         avatar_default,
-        colour: row.colour ?? row.colour_default,
-        colour_default: row.colour_default,
+        colour: current_colour(row.colour ?? row.colour_default),
+        colour_default: current_colour(row.colour_default),
       };
     }),
   };

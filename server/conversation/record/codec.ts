@@ -305,6 +305,7 @@ export function conversation_event_payload_from_canonical_json(
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_uncertain':
       return new E.PromptDeliveryUncertainEventPayload({
@@ -596,8 +597,7 @@ export function conversation_event_payload_json_object(
               ...(payload.system_generated ? { system_generated: true } : {}),
             }
           : {}),
-        ...((payload.kind === 'prompt' || payload.kind === 'prompt_delivery_uncertain') &&
-        payload.step_decisions.length
+        ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
           ? {
               step_decisions: payload.step_decisions.map((decision) => ({
                 decision: decision.decision,

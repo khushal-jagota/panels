@@ -262,6 +262,8 @@ export class PromptDeliveryRefusedEventPayload {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
+  /** A Worker step opener's decisions, so the refused opener still shows who decided what. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -273,6 +275,7 @@ export class PromptDeliveryRefusedEventPayload {
     sender?: Principal | null;
     recipient?: Principal | null;
     recovery_references?: readonly DeploymentRecoveryReference[];
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -287,6 +290,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.recovery_references =
       values.recovery_references === undefined ? [] : values.recovery_references;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 

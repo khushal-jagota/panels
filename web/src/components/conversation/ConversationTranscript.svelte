@@ -25,7 +25,7 @@
   import AskItem from "./items/AskItem.svelte";
   import MessageSentItem from "./items/MessageSentItem.svelte";
   import { SUBAGENT_LABEL } from "../../lib/conversation/toolCallPresentation";
-  import { isPromptRow, type TranscriptRow } from "../../lib/conversation/transcript";
+  import { isPromptRow, workerStepRefusal, type TranscriptRow } from "../../lib/conversation/transcript";
   import {
     type ThreadItem
   } from "../../lib/conversation/threadLayout";
@@ -172,6 +172,11 @@
       />
     {:else if item.row.kind === "prompt" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
+    {:else if item.row.kind === "prompt_refused" && item.row.workerStep}
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
+        outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason), detail: item.row.sentence }} />
+    {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
     {:else if isPromptRow(item.row)}
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}

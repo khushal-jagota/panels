@@ -5,6 +5,7 @@
   import SkeletonRegion from '../../SkeletonRegion.svelte';
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
   import { rowForBody } from '../../../lib/conversation/view/presentation';
+  import { workerStepRefusal } from '../../../lib/conversation/transcript';
   import type { ConversationViewRow, ViewRowBody } from '../../../lib/conversation/view/contracts';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
@@ -30,6 +31,8 @@
 </script>
 <SkeletonRegion shape="block" loading={!prompt&&!local&&!error} loadingText="Loading conversation detail…">
   {#if prompt?.kind === 'prompt' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
+  {:else if prompt?.kind === 'prompt_refused' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "refused", reason: workerStepRefusal(prompt.reason), detail: prompt.sentence }}/>
+  {:else if prompt?.kind === 'prompt_uncertain' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "uncertain" }}/>
   {:else if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
 </SkeletonRegion>
 <style>

@@ -5,7 +5,8 @@
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
   import ConversationItem from './items/ConversationItem.svelte';
   import AgentMessageItem from './items/AgentMessageItem.svelte';
-  import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
+  import { type MessageMenuAction } from './items/MessageMenu.svelte';
+  import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
   import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
@@ -202,14 +203,8 @@
 {/snippet}
 {#snippet undeliveredLine()}
   {#if undelivered}
-    <div class="c2-undelivered" role="alert" data-conversation-message-status="error">
-      <span class="c2-undelivered-dot" aria-hidden="true"></span>
-      <span class="c2-undelivered-reason" data-conversation-status-next title={undelivered.detail ?? undefined}>Not delivered<span aria-hidden="true">{" · "}</span>{statusReason(undelivered)}</span>
-      {#if primary}
-        <button type="button" class="c2-undelivered-act" {...primary.attributes} title={primary.title} disabled={busy} onclick={() => void primary.run()}>{busy ? "Sending…" : "Try again"}</button>
-      {/if}
-      <MessageMenu actions={menuActions} disabled={busy} />
-    </div>
+    <UndeliveredLine reason={statusReason(undelivered)} detail={undelivered.detail} {menuActions} {busy}
+      primary={primary ? { label: "Try again", busyLabel: "Sending…", title: primary.title, attributes: primary.attributes, run: () => void primary?.run() } : null} />
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
@@ -276,41 +271,7 @@
   .chat-u :global(.c2-piece-image-slot) { display: flex; justify-content: flex-end; max-width: 100%; }
   .chat-u :global(.conversation-file-card--media) { align-self: flex-end; }
 
-  /* Not delivered: one status line under the bubble, the primary action, the rest in "…". */
-  .c2-undelivered {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--cv-s2);
-    margin-block-start: var(--cv-s2);
-    color: var(--cv-system-ink);
-    font-family: var(--cv-font);
-    font-size: var(--cv-type-meta);
-    font-weight: var(--cv-weight-body);
-    line-height: var(--cv-leading-meta);
-  }
-  .c2-undelivered-dot { flex: none; width: 6px; height: 6px; margin-right: -2px; border-radius: 50%; background: var(--cv-failure-ink); }
-  .c2-undelivered-reason { min-width: 0; overflow-wrap: anywhere; }
-  .c2-undelivered-act {
-    flex: none;
-    height: 24px;
-    padding: 0 var(--cv-s2);
-    border: 0;
-    border-radius: var(--cv-r-md);
-    background: none;
-    color: var(--cv-system-action-ink);
-    font: inherit;
-    font-weight: var(--cv-weight-label);
-    cursor: pointer;
-    transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
-  }
-  .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); }
-  .c2-undelivered-act:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
-  .c2-undelivered-act:disabled { color: var(--cv-system-ink); cursor: default; }
   .c2-undelivered-note { margin: var(--cv-s1) 0 0; color: var(--cv-system-ink); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); text-align: end; }
-  @media (prefers-reduced-motion: reduce) {
-    .c2-undelivered-act { transition: none; }
-  }
 
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }

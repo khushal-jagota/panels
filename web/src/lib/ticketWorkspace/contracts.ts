@@ -30,6 +30,11 @@ export interface UnresolvedDecisionFeedback {
   decision_id: string;
   status: "uncertain" | "refused" | "discarded";
   message: string;
+  /** The decision the note carries, or null when its record is gone. */
+  decision: "approve" | "send_back" | null;
+  field_label: string | null;
+  decided_by: Principal | null;
+  decided_by_label: string | null;
 }
 
 export interface WorkflowControlStage {
