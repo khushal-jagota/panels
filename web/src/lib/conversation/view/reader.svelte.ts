@@ -212,7 +212,7 @@ export class ConversationViewReader {
         this.restorationOwner = null;
         this.wakeLatest();
     }
-    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: () => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
+    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: (frame?: "first" | "update") => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
         this.restoring = transcript && initialAnchor !== null && !initialAnchor.following;
         this.restorationAnchor = this.restoring ? initialAnchor ? copyViewReaderAnchor(initialAnchor) : null : null;
         this.restorationOutcome = this.restoring ? 'pending' : 'idle';
@@ -493,10 +493,17 @@ export class ConversationViewReader {
             };
             this.source = source;
             const active = () => !this.disposed && generation === this.generation;
-            const ready = () => { this.loading = false; this.tailTrouble = false; this.updateTrouble(); this.changed(); if (!settled) {
-                settled = true;
-                resolve();
-            } };
+            const ready = () => {
+                this.loading = false;
+                this.tailTrouble = false;
+                this.updateTrouble();
+                // Only live frames carry this flag. A resumed subscription can start with changes.
+                this.changed(settled ? "update" : "first");
+                if (!settled) {
+                    settled = true;
+                    resolve();
+                }
+            };
             const fail = (error: unknown) => { if (!active())
                 return; source.close(); this.source = null; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
