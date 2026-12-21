@@ -99,9 +99,9 @@ struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: Str
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
 
-    func pickerChoices(lockedTo key: String? = nil) -> [TicketBackend] {
+    func pickerChoices() -> [TicketBackend] {
         backends.filter { card in
-            (key == nil || card.id == key) && card.installed
+            card.installed
                 && card.identity?.status != "unauthenticated"
                 && card.availableModels.contains(where: \.enabled)
         }
@@ -112,12 +112,12 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         let modelId: String
         let displayName: String?
         var resolvedModelId: String? = nil
-        var selectedVariant: String? = nil
         let enabled: Bool
         let reasoningEffortOptions: [String]?
         /// The server's readable name for the model this one resolves to. Older servers omit it.
         var resolvedDisplayName: String? = nil
         var id: String { modelId }
+        var name: String { resolvedDisplayName ?? displayName ?? "Model" }
     }
     let backendKey: String
     struct Identity: Decodable, Sendable { let status: String }
@@ -134,17 +134,16 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
-    /// What to call a chosen model: the server's name for what it resolves to, then the
-    /// concrete entry's own label, then the resolved id.
-    func modelName(_ modelID: String) -> String {
-        let selected = availableModels.first { $0.modelId == modelID }
-        guard let selected, let resolved = selected.resolvedModelId, resolved != selected.selectedVariant else {
-            return selected?.displayName ?? selected?.resolvedModelId ?? modelID
-        }
-        if let name = selected.resolvedDisplayName { return name }
-        let concrete = availableModels.first { $0.modelId == resolved }?.displayName
-        if let concrete, concrete != resolved, concrete.lowercased() != selected.selectedVariant?.lowercased() { return concrete }
-        return resolved
+    var choices: [Model] { availableModels.filter(\.enabled) }
+
+    func choice(_ value: String?) -> Model? {
+        guard let value else { return nil }
+        return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
+    }
+
+    func label(in drivers: DriverCatalog?) -> String {
+        if drivers?.driver(id)?.machineNamed == true, let name = choices.first?.name { return name }
+        return DriverCatalog.label(id, in: drivers)
     }
 }
 
@@ -173,6 +172,7 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
         /// A single-colour glyph the app may tint.
         let monochrome: Bool
     }
+    var machineNamed: Bool? = nil
     let driverKind: String
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.

@@ -190,10 +190,14 @@ struct ConversationComposer: View {
         Button { textEntry?.endEditing(); modelSheet = true } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: DriverCatalog.composerBackend(model.backendKey, in: store.drivers))
-                Text(model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
+                Text(model.modelCatalog?.pickerChoices().first { $0.id == model.backendKey }?.choice(model.selectedModel)?.name ?? "Model").lineLimit(1)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
+        .task(id: owner) {
+            let catalog = try? await store.client.conversationBackends(owner: owner)
+            if !Task.isCancelled { model.modelCatalog = catalog }
+        }
     }
 
     private var field: some View {
