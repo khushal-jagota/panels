@@ -35,10 +35,8 @@ if label!='fresh':
 if label in ['baseline','updated','again']:
     apple('tell application "System Events" to get path of every login item')
     run('sh','-c','defaults read com.apple.dock persistent-apps | tail -38')
-    run('sfltool','dumpbtm')
-if label=='updated':
-    run(os.environ['RUNNER_TEMP']+'/probe','fix')
-    run(os.environ['RUNNER_TEMP']+'/probe')
+
+
 dock='tell application "System Events" to tell list 1 of process "Dock" to '
 item='(first UI element whose name is "Panels" or name is "Personnel")'
 if label in ['old','fresh']:

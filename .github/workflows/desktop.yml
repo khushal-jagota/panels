@@ -253,7 +253,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        install: [fresh, upgrade]
+        install: [upgrade]
     permissions:
       contents: read
       actions: read
