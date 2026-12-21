@@ -364,6 +364,23 @@ export function offered_model_ids(
     ? snapshot.available_models.flatMap(model_ids)
     : null;
 }
+export function default_model_refusal(
+  sql: ReadSql,
+  backend: BackendInstanceId,
+  conversation_id: string,
+  ids: readonly string[] | undefined,
+): string | null {
+  if (!ids?.length)
+    return disabled_models(sql, backend).size
+      ? 'The tool did not identify its default. Choose an enabled model.'
+      : null;
+  const machine = conversation_machine_id(sql, conversation_id) ?? HOME_MACHINE_ID;
+  for (const id of ids) {
+    const reason = model_refusal(sql, backend, id, machine, 'launch');
+    if (reason) return reason;
+  }
+  return null;
+}
 type ModelCheck = 'pick' | 'saved' | 'launch';
 export function model_refusal(
   sql: ReadSql,

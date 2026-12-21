@@ -669,7 +669,8 @@ test('Worker model checks refresh the destination catalog but launch uses only s
   });
   await expect(launch(exact)).rejects.toThrow('disabled');
   db.write((tx) => save_machine_model_list(tx, target, { ...card, default_model_id: null }));
-  await expect(launch('')).rejects.toThrow('no default model');
+  const unnamed = await launch('');
+  expect(system.backend_model(unnamed.conversation_id!)).toBe('');
   expect(snapshot).not.toHaveBeenCalled();
 });
 

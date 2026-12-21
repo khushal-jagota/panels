@@ -82,7 +82,7 @@ Plugins and MCP connections come from the backend's native account and workspace
 
 Each machine’s executor asks its installed tools for model choices in the same session that starts staff. Claude reports models at startup. Codex returns pages of models. Antigravity reports models and effort levels through ACP. Only an ACP authentication request tells the executor that Antigravity needs a login.
 
-The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
+The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
 
 Settings → Backends shows installed versions. The User and The Boss can update Claude and Codex on the selected machine. Antigravity uses the machine’s own `agy` installation. New processes use the installed tools. A CLI upgrade or a new model needs no Panels release.
 

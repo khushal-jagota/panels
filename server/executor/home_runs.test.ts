@@ -282,6 +282,13 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
       return true;
     },
     wait_prompt_result(command, options) {
+      if (command.operation === 'start' && early_result)
+        return Promise.resolve({
+          command_id: command.command_id,
+          child: reference,
+          disposition: 'succeeded' as const,
+          result: { default_model_ids: ['remote-default'] },
+        });
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
@@ -339,7 +346,16 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
-  await f.start();
+  if (early_result) {
+    const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: 'core',
+        model: '',
+        workspace_folder: '/workspace',
+      }),
+    );
+  } else await f.start();
   if (scenario === 'after_stop') {
     // The original child retired and the replacement loaded the session before this write.
     const { record_cancellation, finish_cancellation } =
@@ -505,6 +521,8 @@ test.each([
           })
         ).constructor.name,
       ).toBe(fate);
+      // A fresh home needs the start reply before a remote prompt, even for early acceptance.
+      if (early) expect(f.store.read_conversation('core')?.model).toBe('remote-default');
       expect(
         f.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
       ).toBe(status);

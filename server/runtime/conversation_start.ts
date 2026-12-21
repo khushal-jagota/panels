@@ -322,11 +322,6 @@ function start_request(
   const model =
     values.model ||
     database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
-  if (!model)
-    throw new PlannerError(
-      'validation',
-      'The tool reports no default model. Choose a model before launch.',
-    );
   database.read((sql) =>
     require_usable_model(sql, values.backend_key, model, values.machine_id, 'launch'),
   );
