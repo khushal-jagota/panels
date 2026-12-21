@@ -1,0 +1,87 @@
+import os, sys, subprocess, time, pathlib
+assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted' and sys.platform=='darwin'
+out, label, pid=sys.argv[1:]
+def run(*args):
+    print(args[0], args[-1][:80], flush=True)
+    try:
+        p=subprocess.run(args, capture_output=True,text=True,timeout=14)
+        print(p.stdout.strip(),p.stderr.strip(),flush=True)
+        return p.stdout.strip()
+    except Exception as e:
+        print(e)
+        return ''
+def apple(s):
+    return run('osascript','-e',s)
+def js(s):
+    return run('osascript','-l','JavaScript','-e','ObjC.import("AppKit"); '+s)
+def shot(name):
+    time.sleep(1.3)
+    run('screencapture','-x',str(pathlib.Path(out)/(label+'-'+name+'.png')))
+bundle='/Applications/Personnel.app' if os.path.isdir('/Applications/Personnel.app') else '/Applications/Panels.app'
+def capture(process):
+    apple('tell application "System Events" to tell process "'+process+'" to get name of every UI element of window 1')
+    apple('tell application "System Events" to tell process "'+process+'" to get value of every static text of entire contents of window 1')
+if label in ['updated','fresh']:
+    shot('notification')
+    capture('NotificationCenter')
+    apple('tell application "System Events" to tell process "NotificationCenter" to get entire contents of window 1')
+    apple('tell application "System Events" to click button "Options" of group 1 of UI element 1 of scroll area 1 of group 1 of window 1 of process "NotificationCenter"')
+    shot('options')
+    apple('tell application "System Events" to key code 53')
+
+dock='tell application "System Events" to tell list 1 of process "Dock" to '
+item='(first UI element whose name is "Panels" or name is "Personnel")'
+if label in ['old','fresh']:
+    apple('tell application "System Events" to make login item at end with properties {path:"'+bundle+'" , hidden:false}')
+    apple(dock+'perform action "AXShowMenu" of '+item)
+    time.sleep(.6)
+    apple(dock+'get name of every menu item of menu 1 of '+item)
+    apple(dock+'click menu item "Keep in Dock" of menu 1 of menu item "Options" of menu 1 of '+item)
+    apple('tell application "System Events" to key code 53')
+    time.sleep(2)
+run('sh','-c','defaults read com.apple.dock persistent-apps | grep -i -A16 -B2 panels.desktop')
+run('sh','-c','ps -axo command | grep "^/Applications/.* Helper" | cut -c1-120')
+run('mdls','-name','kMDItemDisplayName',bundle)
+run('mdfind','kMDItemCFBundleIdentifier == "com.khushaljagota.panels.desktop"')
+apple('tell application "System Events" to get name of every login item')
+apple('tell application "Finder" to get displayed name of (POSIX file "'+bundle+'"  as alias)')
+js('$.NSRunningApplication.runningApplicationWithProcessIdentifier('+pid+').localizedName.js')
+js('$.NSRunningApplication.runningApplicationWithProcessIdentifier('+pid+').activateWithOptions(1)')
+apple(dock+'get name of every UI element')
+coords=apple(dock+'get position of '+item)
+if coords:
+    x,y=map(int,coords.split(','))
+    js('ObjC.import("CoreGraphics"); $.CGEventPost(0, $.CGEventCreateMouseEvent(null,5,$.CGPointMake('+str(x+18)+','+str(y+18)+'),0))')
+shot('dock')
+run('sh','-c','db="$(getconf DARWIN_USER_DIR)com.apple.dock.launchpad/db/db"; test ! -f "$db" || sqlite3 "$db" "select title, bundleid from apps where bundleid like \'%panels%\'"')
+if label in ['updated','fresh','again']:
+    js('ObjC.import("CoreGraphics"); $.CGEventPost(0, $.CGEventCreateMouseEvent(null,5,$.CGPointMake(270,330),0))')
+    target='tell application "System Events" to tell (first process whose unix id is '+pid+') to '
+    apple(target+'click menu item 1 of menu 1 of menu bar item 2 of menu bar 1')
+    shot('about')
+    apple(target+'get value of every static text of window 1')
+    apple('tell application "System Events" to keystroke "w" using command down')
+    apple('tell application "Finder" to activate')
+    time.sleep(1)
+    apple('tell application "System Events"\nkey down command\nkey code 48\ndelay 1\ndo shell script "screencapture -x '+str(pathlib.Path(out)/(label+'-switcher.png'))+'"\nkey up command\nend tell')
+    run('open','x-apple.systempreferences:com.apple.LoginItems-Settings.extension')
+    time.sleep(3)
+    shot('login')
+    run('open','x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.khushaljagota.panels.desktop')
+    time.sleep(3)
+    shot('notifications')
+    apple('tell application "System Settings" to quit')
+    apple('tell application "Finder" to reveal POSIX file "'+bundle+'"')
+    apple('tell application "Finder" to activate')
+    shot('finder')
+    apple('tell application "System Events" to key code 49 using command down')
+    time.sleep(.8)
+    apple('tell application "System Events" to keystroke "Personnel"')
+    shot('spotlight')
+    apple('tell application "System Events" to key code 53')
+    run('open','-a','Launchpad')
+    time.sleep(1)
+    apple('tell application "System Events" to keystroke "Personnel"')
+    shot('launchpad')
+    apple('tell application "System Events" to key code 53')
+    apple('tell application "System Events" to key code 53')
