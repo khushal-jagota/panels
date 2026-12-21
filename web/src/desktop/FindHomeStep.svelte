@@ -86,7 +86,7 @@
 
 {#if search?.kind === "searched" && homes.length > 0}
   <h1 id="setup-title">Connect this Mac to your Regular Staff?</h1>
-  <p class="lead">Regular Staff found {homes.length === 1 ? "your Regular Staff" : `${homes.length} homes`} through Tailscale, signed in as <b>{search.account}</b>.{homes.length > 1 ? " Choose one." : ""}</p>
+  <p class="lead">Found {homes.length === 1 ? "" : `${homes.length} `}on Tailscale, signed in as <b>{search.account}</b>.{homes.length > 1 ? " Choose one." : ""}</p>
   {#if homes.length === 1}
     <div class="home">{@render homeCard(homes[0]!)}</div>
   {:else}
@@ -105,7 +105,7 @@
 {:else if search?.kind === "searched"}
   {@render tailscaleMark()}
   <h1 id="setup-title">No Regular Staff found yet</h1>
-  <p class="lead">This Mac is signed in to Tailscale as <b>{search.account}</b>, and Regular Staff found no Regular Staff there.</p>
+  <p class="lead">This Mac is signed in to Tailscale as <b>{search.account}</b>. Nothing found there yet.</p>
   <ol class="checks">
     <li>Is the computer with your Regular Staff on, with Tailscale on?</li>
     <li>Is it signed in to Tailscale with the same account as this Mac?</li>
