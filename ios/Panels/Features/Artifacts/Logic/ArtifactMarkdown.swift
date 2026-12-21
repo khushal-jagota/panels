@@ -101,7 +101,7 @@ struct ArtifactMarkdownDocument {
 
     init(source: String, baseURL: URL) {
         func rich(_ text: String) -> AttributedString {
-            (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace), baseURL: baseURL)) ?? AttributedString(text)
+            InlineMarkdown.render(text, baseURL: baseURL)
         }
         blocks = ArtifactMarkdownBlock.parse(source)
         var inline: [Int: AttributedString] = [:]

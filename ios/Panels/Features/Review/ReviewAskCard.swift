@@ -21,7 +21,7 @@ struct ReviewAskCard: View {
                         refresh: { await load() }) {
             if let request = item.keyRequest {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
-                                           requester: "From \(item.title)")
+                                           requester: "From \(InlineMarkdown.label(item.title))")
             } else if decision.foundNoAsk {
                 // Large credential requests can exceed the Review queue's inline body limit.
                 if let owner = item.owner, let id = item.conversationId {
@@ -52,6 +52,7 @@ struct ReviewAskCard: View {
                 }
             }
         }
+        .modifier(ProseLinkNavigation(dock: .conversation(item.owner ?? .chief)))
         .task(id: "\(isActive):\(store.connectionSession):\(item.pendingAsk?.askIdentity ?? "")") {
             if isActive { await load() }
         }
@@ -121,7 +122,7 @@ struct AgentAskForm: View {
                 ProgressView("Loading request")
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
-                Text(note).textSelection(.enabled).panelsScaledFont(size: 13)
+                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: 13)
                     .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
@@ -138,7 +139,7 @@ struct AgentAskForm: View {
     }
 
     @ViewBuilder private func permissionView(_ permission: ReviewAskState.Permission) -> some View {
-        Text(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+        InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
             .fixedSize(horizontal: false, vertical: true)
         if let detail = permission.detail, !detail.isEmpty {
             Text(detail).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
@@ -162,7 +163,7 @@ struct AgentAskForm: View {
                 if decision.answerPermission(option, askID: permission.askId, api: store.client) { resolved() }
                 else { Haptics.playError(shown: shown, now: decision.error) }
             } label: {
-                Text(option.label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                Text(InlineMarkdown.label(option.label)).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(ReviewButtonStyle(primary: option.optionKind == "allow_once"))
             .accessibilityIdentifier(option.optionKind == "allow_once" ? "review.ask.approve" : "review.ask.option.\(option.optionId)")
@@ -174,9 +175,9 @@ struct AgentAskForm: View {
     @ViewBuilder private func questionView(_ question: ReviewAskState.Question) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let header = question.header, !header.isEmpty {
-                Text(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
             }
-            Text(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+            InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 4)
             ForEach(question.options, id: \.label) { option in
@@ -187,9 +188,9 @@ struct AgentAskForm: View {
                             .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
                             .padding(.top, 1)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(option.label).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+                            Text(InlineMarkdown.label(option.label)).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
                             if let description = option.description, !description.isEmpty {
-                                Text(description).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
+                                Text(InlineMarkdown.label(description)).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
                             }
                         }
                         Spacer(minLength: 0)
@@ -204,7 +205,7 @@ struct AgentAskForm: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("review.ask.option.\(option.label)")
-                .systemCopyText([option.label, option.description].compactMap { $0 }.joined(separator: "\n"))
+                .systemCopyText([option.label, option.description].compactMap { $0 }.map(InlineMarkdown.label).joined(separator: "\n"))
             }
             if let editor = decision.editors[question.questionId], let owner = decision.owner {
                 if let messageDraft, !messageDraft.preparingPhoto,

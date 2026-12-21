@@ -1,5 +1,6 @@
 /** Sanitized logical document exchanged with the Markdown parser worker. */
 export type MarkdownTreeNode = {
+  position?: { start: { offset?: number }; end: { offset?: number } };
   type: string;
   chart?: import("./charts/contracts").MarkdownChart;
   tagName?: string;
@@ -8,6 +9,7 @@ export type MarkdownTreeNode = {
   children?: MarkdownTreeNode[];
 };
 export type MarkdownReferenceDefinition = {
+  position?: MarkdownTreeNode["position"];
   type: "definition";
   identifier: string;
   label?: string;

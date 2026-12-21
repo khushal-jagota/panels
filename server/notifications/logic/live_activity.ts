@@ -1,3 +1,4 @@
+import { notification_label } from './preview.ts';
 import type {
   ActivityDeviceState,
   LiveActivityPlan,
@@ -61,7 +62,7 @@ export function plan_live_activity(
     const added =
       known === null ? [] : cards.filter((card) => !card.skipped && !known.includes(card.key));
     const arrived = added.at(-1);
-    if (arrived) content.arrivedTitle = arrived.title;
+    if (arrived) content.arrivedTitle = notification_label(arrived.title);
     return { kind: 'update', token: device.update_token, content, generation: device.generation };
   }
   if (

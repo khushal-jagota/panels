@@ -4,7 +4,7 @@ import type { TicketDetail } from './types';
 import type { WorkflowManifest } from './lifecycle';
 import { buildLifecycle, ticketStageVisualStateFor, type Lifecycle } from './lifecycle';
 import { navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
-import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, type TicketPresentation } from '../../../server/tickets/logic/status_presentation';
+import { currentStageLabel, stageMarkerStatus, type TicketPresentation } from '../../../server/tickets/logic/status_presentation';
 import type { FieldStageVisualState } from './ui';
 
 export type TicketSection = {
@@ -61,25 +61,12 @@ export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigatio
 
 export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
   const row=section.record.value,facts=ticketSectionFacts(section,view);
-  if (row.is_backlogged) return 'Backlogged';
-  switch(facts.group) {
-    case 'awaiting_approval': return USER_REVIEW;
-    case 'status_awaiting_approval': return MANAGER_REVIEW;
-    case 'awaiting_answer': return USER_ANSWER;
-    case 'blocked': return 'Blocked';
-    case 'errored': return 'Errored';
-    case 'assigned': return 'Paired';
-  }
-  if (facts.agent_state==='setting_up') return 'Setting up';
-  return facts.agent_state==='working' ? 'Working' : 'Waiting';
+  return currentStageLabel(facts,row.is_backlogged);
 }
 
-const MARKER_STATUS:Partial<Record<TicketPresentation['group'],string>>={
-  awaiting_approval:'awaiting_approval',status_awaiting_approval:'awaiting_approval',assigned:'assigned',errored:'errored',agent:'agent_owned',
-};
 /** The stage marker shows the same group as the heading. */
 export function ticketSectionFieldState(section:TicketSection,view:EffectiveNavigationView | null | undefined,field:string):FieldStageVisualState {
   const row=section.record.value,group=ticketSectionFacts(section,view).group;
-  return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:MARKER_STATUS[group] ?? row.ticket_status,fieldName:field,
+  return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:stageMarkerStatus(group,row.ticket_status),fieldName:field,
     fieldHasProposal:row.proposal_field===field && group!=='blocked'});
 }

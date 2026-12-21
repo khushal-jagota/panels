@@ -408,7 +408,7 @@ import XCTest
         payload["pending_proposal"] = NSNull()
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
-        XCTAssertEqual(presentation.heading, "Done")
+        XCTAssertNil(presentation.currentField)
         XCTAssertTrue(presentation.terminal)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
@@ -1243,6 +1243,7 @@ import XCTest
         OfflineProtocol.state.offline = true
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "audio")?.state, .waiting)
+        XCTAssertTrue(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertTrue(outbox.transcriptionsInFlight.isEmpty, "A dropped request leaves the recording saved, not transcribing")
 
         OfflineProtocol.state.offline = false
@@ -1255,6 +1256,7 @@ import XCTest
         gate.signal()
         await drain.value
         XCTAssertTrue(online.transcriptionsInFlight.isEmpty)
+        XCTAssertFalse(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertEqual(online.work(server, id: "audio")?.state, .sent)
     }
 }

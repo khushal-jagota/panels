@@ -147,7 +147,7 @@ struct PagePlot: View {
     }
     private var lineSeries: [PageLineSeries] {
         keys.enumerated().map { index, key in
-            let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
+            let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
             // A manual reading line keeps the accent as its own colour; comparisons colour only the stroke.
             return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.PageKit.chartPrimary : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
                                   smooth: key != "target" || block["expectation"].isNull, values: data.map { $0.values[key] }, breaks: data.map { key == "target" && $0.breakBefore })
@@ -235,10 +235,10 @@ struct PagePlot: View {
     }
     private var axisLabels: some View {
         HStack {
-            Text(data.first?.label ?? "").textSelection(.enabled)
+            Text(InlineMarkdown.label(data.first?.label ?? "")).textSelection(.enabled)
             Spacer()
-            if data.count > 2 { Text(data[data.count / 2].label).textSelection(.enabled); Spacer() }
-            if data.count > 1 { Text(data.last?.label ?? "").textSelection(.enabled) }
+            if data.count > 2 { Text(InlineMarkdown.label(data[data.count / 2].label)).textSelection(.enabled); Spacer() }
+            if data.count > 1 { Text(InlineMarkdown.label(data.last?.label ?? "")).textSelection(.enabled) }
         }.font(.system(size: 9)).foregroundStyle(PanelsTheme.faint).lineLimit(1)
     }
     private var bars: some View {
@@ -280,7 +280,7 @@ struct PagePlot: View {
                         .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(labels[datum.id] ?? datum.label)
+                        .accessibilityLabel(InlineMarkdown.label(labels[datum.id] ?? datum.label))
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
@@ -301,7 +301,7 @@ struct PagePlot: View {
     }
     private func name(_ key: String) -> String {
         let index = keys.firstIndex(of: key) ?? 0
-        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current"
+        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current"
     }
     /// One side of a stacked column, from the zero line out. Each piece reaches from the zero line to
     /// its far edge and the farthest is painted first, so neighbours meet on one edge and no seam
@@ -320,7 +320,7 @@ struct PagePlot: View {
     private func inspection(_ datum: PageChartDatum) -> some View {
         let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(datum.label).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum.label)).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(rows, id: \.self) { key in
                 let index = keys.firstIndex(of: key) ?? 0
                 HStack(spacing: 8) {
@@ -355,9 +355,9 @@ struct PagePlot: View {
                 HStack(spacing: 5) {
                     if block.kind == "bar" { RoundedRectangle(cornerRadius: 3).fill(color(key, index: index)).frame(width: 8, height: 8) }
                     else { Capsule().fill(color(key, index: index)).frame(width: 14, height: 2) }
-                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current")
+                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current")
                 }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
-            }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
+            }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
     }
 }

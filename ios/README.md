@@ -180,28 +180,15 @@ with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points.
 
 ## Proposal decisions
 
-Review and Ticket share a read-only proposal card, with the stage on the left and
-the Reviewer on the right, and a docked note with Send back and Approve in one
-equal-width row. Proposal text fades across the scroll viewport above the note,
-into the card background. The dock has a continuous opaque background. Review
-artifact previews use the same fade at their dock boundary.
-Review adds Skip to that row and keeps dictation; its Open ticket
-sits in Review's top bar. An empty Send back note focuses the field. Approval captures the displayed note
-for that exact server and proposal. Notes retain the existing durable draft keys.
-Approve opens a standard grouped Form sheet. Review at lists only the stages
-after the waiting one. Reviewer uses the same checkmark rows. No further review appears
-when the Ticket allows review to end, as on the web. When the next
-stage is Done, Approve takes one tap. The approver
-in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
-Review and the Ticket page (`DecisionSheets.swift`). Both offer User and the
-Ticket’s direct Manager or Chief. The card still names the current reviewer
-even if that reviewer no longer qualifies. Approval shows progress during
-the local save and the Outbox handles delivery. The Reviewer sheet waits for the
-existing PATCH route. Both sheets show failures inline.
-It never enters the Outbox and has no operation receipt. The approval limit of a
-Ticket with no proposal waiting changes in its own sheet. Approve and Send back retain protected operations and
-saved-work recovery. Proposal text, approved steps, and Ticket titles have no phone
-edit controls.
+The [Ticket page](Panels/Features/Ticket/README.md) and [Review](Review.md) share the proposal text, reviewer, note and decisions.
+A proposal stays read-only. Only a completed stage offers Edit.
+Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
+Files from a proposal keep its decision controls.
+
+The server supplies the effect of each review choice for each entry point.
+Reviewer alone changes who decides. A change to the current gate leaves the proposal open.
+Approve with a later gate advances one stage. A final approval takes one tap.
+The same native form shows settings without a proposal. Settings use the online Ticket edit route.
 
 ## Build and run headless
 
@@ -934,9 +921,8 @@ remaining deployment status decoding does not require interruption fields.
 
 ## Ticket disclosure and conversation input spacing
 
-Ticket Steps starts collapsed, with the total count visible in the same 50-point
-row as Artifacts. The list opens inline; individual step links keep their reading
-pages. Both disclosures use the existing plain toggle without an extra animation.
+Ticket shows every result in workflow order. The current stage opens first.
+The reader can open or close each stage independently.
 
 Speech updates trim leading and trailing whitespace from the recognized text and
 the existing draft before joining them. Internal line breaks remain. The multiline
@@ -944,19 +930,8 @@ input uses its intrinsic height, within the five-line limit. The conversation
 card relies on the system bottom safe area rather than adding another 12-point gap;
 the latest line sits above it on the owning page.
 
-Verification for this change: generic iOS Simulator build with four jobs, six
-conversation host tests and six system/synchronization host tests. The added speech
-test covers the previously untested trailing-newline draft path using the existing
-host model, without a connected host. Locked PanelsLaneA fixture captures compare
-the bottom spacing and show collapsed Steps. They do not exercise microphone
-recognition, keyboard transitions, or live-server behavior.
-
-Detail pages use the native navigation bar. The system back button and left-edge
-swipe work, including cancelling partway through; ordinary horizontal content drags
-keep their own behavior. Paired marks stage
-ownership, separately from a conversation waiting for an answer. Its current field
-is shown for reading rather than as a required answer form. Worker
-rows give Paired the same attention emphasis as desktop.
+Detail pages use the native navigation bar. The system back button and left-edge swipe work.
+Paired describes stage ownership. A request for an answer has its own status.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits
@@ -1057,6 +1032,12 @@ title and recap, before authored content. Pages omit empty authored documents,
 including their section spacing. Tickets stay in one fixed place and old authored
 Tickets blocks do not render.
 
+Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
+A file link opens the in-app viewer. Back returns to the source, and the viewer retains
+the source conversation or Review controls. Global Settings uses the Chief conversation.
+Titles, controls and compact previews show only the link label. The app keeps the original
+text for edits, answers and Share delivery. Commands and code stay literal.
+
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
 Tables keep their headers and rows in one horizontal scroll with aligned columns.
@@ -1126,8 +1107,7 @@ as a read-only note. The confirmation submits that displayed snapshot. It never
 adds an undisplayed draft or reads a replacement note after the tap. This adds no
 note editor or separate chat send.
 
-Send back preserves whitespace, line breaks, and Unicode. A whitespace-only note
-still cannot be sent. The outbox clears a note draft only after an applied receipt,
+Send back preserves whitespace, line breaks, and Unicode. Without a file, a note must contain more than spaces. The outbox clears a note draft only after an applied receipt,
 and only when its text and saved timestamp still match the captured draft. Waiting
 and refused decisions retain drafts. Newer edits survive an older
 receipt, including edits that restore the same text.

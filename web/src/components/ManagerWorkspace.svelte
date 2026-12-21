@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
@@ -140,7 +141,7 @@
           <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={head.settled ? "Settled" : null}
             machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} recapArrives={bodyComesLate}
             recap={whole && workspace.data ? {text:workspace.data.recap, updatedAt:workspace.data.recap_updated_at, requestedAt:workspace.data.recap_requested_at} : undefined}>
-            {#snippet title()}{head.title}{/snippet}
+            {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
           </div>
       {/if}
@@ -180,7 +181,7 @@
         bind:selectedPastConversationId
         label="Manager"
         title={workspace.data?.title ?? null}
-        composerPlaceholder={workspace.data?.title ? `Message ${workspace.data.title}…` : "Message this manager…"}
+        composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
         startValues={startValues.data ?? null}
         senderLabel="owner"

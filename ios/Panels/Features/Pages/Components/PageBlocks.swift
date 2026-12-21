@@ -95,7 +95,7 @@ private struct PageBlock: View {
                 HStack(spacing: 20) {
                     ForEach(views, id: \.id) { view in
                         VStack(spacing: 4) {
-                            Button(view["label"].text) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
+                            Button(InlineMarkdown.label(view["label"].text)) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
                                 .panelsScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                                 .accessibilityAddTraits(current?.id == view.id ? .isSelected : [])
                             Rectangle().fill(current?.id == view.id ? PanelsTheme.muted : .clear).frame(height: 1)
@@ -122,7 +122,7 @@ private struct PageTable: View {
         return indexed.sorted { a, b in
             let left = a.1.array.indices.contains(sortColumn) ? a.1.array[sortColumn].text : ""
             let right = b.1.array.indices.contains(sortColumn) ? b.1.array[sortColumn].text : ""
-            let result = left.compare(right, options: [.numeric, .caseInsensitive])
+            let result = InlineMarkdown.label(left).compare(InlineMarkdown.label(right), options: [.numeric, .caseInsensitive])
             if result == .orderedSame { return a.0 < b.0 }
             return ascending ? result == .orderedAscending : result == .orderedDescending
         }
@@ -144,7 +144,7 @@ private struct PageTable: View {
                         ForEach(Array(block["columns"].array.enumerated()), id: \.offset) { index, column in
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
-                                Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + column.text)
+                                Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + InlineMarkdown.label(column.text))
                             }.fixedSize().font(.caption).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }
@@ -181,8 +181,8 @@ private struct PageTable: View {
     }
 }
 
-/// One page text field, shown as plain text.
+/// Inline text keeps the typography of each page component.
 struct PageReadText: View {
     let value: String
-    var body: some View { Text(value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+    var body: some View { InlineProse(value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
 }

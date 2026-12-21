@@ -111,7 +111,7 @@ import UniformTypeIdentifiers
         let ticket = try APIClient.decoder().decode(TicketDetail.self, from: data)
         let manager = Principal(kind: "manager", id: try XCTUnwrap(ticket.managerId))
         XCTAssertEqual(ticket.holders, [owner, manager])
-        XCTAssertEqual(ticket.holderLabel(manager), ticket.managerTitle)
+        XCTAssertEqual(ticket.reviewerRole(manager), "Manager")
 
         var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         record["manager"] = ["kind": "chief", "id": "chief"]
@@ -120,7 +120,7 @@ import UniformTypeIdentifiers
         record["ceiling_holder"] = ["kind": "manager", "id": manager.id]
         let moved = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: record))
         XCTAssertEqual(moved.holders, [owner, chief])
-        XCTAssertEqual(moved.holderLabel(moved.ceilingHolder), "Manager · \(manager.id)")
+        XCTAssertEqual(moved.reviewerRole, "Manager")
     }
 
     func testScopeChoiceAndReviewerOnlyChangeReadBackWithoutApprovingProposal() async throws {
@@ -161,6 +161,8 @@ import UniformTypeIdentifiers
         XCTAssertEqual(handedOff.proposalID, proposal.proposalID + 1)
         XCTAssertEqual(handedOff.body, proposal.body)
         decision.acceptScopeRead(reviewerOnly)
+        let transferred = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: handedOff) + ":guidance"
+        XCTAssertEqual(LocalStore.shared.draft(server: guidance.server, id: transferred), decision.revisionDraft)
         XCTAssertTrue(decision.changed)
         XCTAssertFalse(decision.ready)
         XCTAssertFalse(decision.resolved)
@@ -348,6 +350,21 @@ import UniformTypeIdentifiers
 
     /// Risk: a refused decision's card comes back without the note and pictures the owner
     /// wrote, as when its proposal no longer waits and the card is rebuilt from the refusal.
+    func testSendBackAcceptsAFileAloneButRejectsAnEmptyRequest() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let empty = await decision.sendBack(api: api, message: " ")
+        XCTAssertFalse(empty)
+        let attached = await decision.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertTrue(attached)
+        let saved = await decision.sendBack(api: api, message: "")
+        XCTAssertTrue(saved)
+        await settle(api)
+        let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
+        let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(command.decision, "send_back")
+        XCTAssertEqual(command.attachments?.map(\.fileName), ["map.txt"])
+    }
+
     func testRefusedDecisionBringsBackItsNoteAndAttachments() async throws {
         let (decision, api, item) = try await setupDecision()
         let proposal = try XCTUnwrap(decision.proposal)

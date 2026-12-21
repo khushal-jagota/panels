@@ -148,13 +148,13 @@ struct ShareSheetView: View {
     @ViewBuilder private func card(_ item: ShareItem) -> some View {
         switch item.kind {
         case .text where item.error == nil:
-            Text(item.text ?? "").font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
+            Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
         case .link where item.error == nil:
             let host = Self.host(item.text)
-            row(title: item.title ?? host, detail: item.title == nil ? nil : host, failed: false) {
+            row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
                 if let icon = item.icon { Image(decorative: icon, scale: 1).resizable().scaledToFit().frame(width: 28, height: 28) }
                 else { Text(host.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.tertiary) }
             }
@@ -191,7 +191,7 @@ struct ShareSheetView: View {
             destination("The Boss", .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
-                destination(manager.title, .manager(manager))
+                destination(InlineMarkdown.label(manager.title), .manager(manager))
             }
         }
         .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))

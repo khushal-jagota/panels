@@ -44,6 +44,7 @@ struct NavigationTicket: Sendable {
     let awaitingAgentApproval: Bool
     let assigned: Bool
     let agentState: String?
+    var stageDisplay: ViewTicketValue.StageDisplay? = nil
     let gatingField: String?
     let recap: String
     let recapPreview: String
@@ -131,7 +132,7 @@ struct NavigationPresentation: Sendable {
                 activityAt: row.updatedAt, conversationId: row.conversationId, signal: NavigationSignal(facts),
                 awaitingReply: facts?.messageForOwner, awaitingAnswer: facts?.awaitingAnswer,
                 awaitingApproval: row.awaitingApproval ?? false, awaitingAgentApproval: row.awaitingAgentApproval ?? false, assigned: row.assigned ?? false,
-                agentState: row.agentState,
+                agentState: row.agentState, stageDisplay: row.stageDisplay,
                 gatingField: row.gatingField,
                 recap: row.recap, recapPreview: row.recapPreview, manager: manager, managerId: parent, managerTitle: parentRow?.title,
                 projectId: row.projectId, project: project)

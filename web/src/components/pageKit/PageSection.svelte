@@ -12,7 +12,7 @@
   <header class="section-header">
     <div class="section-heading">
       <div class="section-title" role="heading" aria-level="2"><PageText blockId={block.id} field="title" value={block.title} label="Section title" update={(current, raw) => current.type === "section" ? {...current, title: raw} : current} /></div>
-      {#if block.summary}<div class="section-summary"><PageText blockId={block.id} field="summary" value={block.summary} label="Section summary" multiline update={(current, raw) => current.type === "section" ? {...current, summary: raw} : current} /></div>{/if}
+      {#if block.summary}<div class="section-summary"><PageText links blockId={block.id} field="summary" value={block.summary} label="Section summary" multiline update={(current, raw) => current.type === "section" ? {...current, summary: raw} : current} /></div>{/if}
     </div>
   </header>
   {#if block.views}

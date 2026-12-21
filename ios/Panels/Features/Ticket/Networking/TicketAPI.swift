@@ -23,6 +23,11 @@ extension APIClient {
                                   body: Body(ceiling: ceiling, ceiling_holder: holder))
     }
 
+    func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {
+        let change = ["field_values": [field: value], "replaced_field_values": [field: original]]
+        _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
+    }
+
     func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
         struct Body: Encodable { let target: Principal }
         let data = try await ticketWrite("/api/recap-requests", method: "POST",

@@ -319,6 +319,7 @@ extension PanelsTheme {
 }
 
 extension PanelsTheme.Web {
+    static let reviewerPressed = Color(hex: 0x1f46e0)
     static let raised = Color(dark: 0x242424, light: 0xfefaf5)
     static let recessed = Color(dark: 0x0e0e0e, light: 0xf1e4d4)
     static let rail = Color(dark: 0x1b1b1b, light: 0xf3e7d8)

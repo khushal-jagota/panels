@@ -1,3 +1,4 @@
+import type { ReviewChoices } from "../../../../server/tickets/logic/review_choices.ts";
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
@@ -61,7 +62,7 @@ export interface WorkerTypeManifestField {
   label: string;
 }
 
-export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string | null> {
+export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   id: string;
   title: string;
   worker_type: string | null;

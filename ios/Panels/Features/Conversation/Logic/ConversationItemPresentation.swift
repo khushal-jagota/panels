@@ -25,6 +25,8 @@ struct ConversationItemLine: Equatable {
     var preview: String? = nil
     /// The preview is the exact thing acted on (a command, a path), set in mono.
     var previewLiteral = false
+    var displayLabel: String { InlineMarkdown.label(label) }
+    var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     /// How it ended, after the preview ("2 matches", "Failed"), in system ink.
     var ended: String? = nil
 }
@@ -70,7 +72,7 @@ enum ConversationItemPresentation {
 
     /// A message as one plain line: Markdown marks and line breaks dropped.
     static func oneLine(_ text: String) -> String {
-        text.replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
+        InlineMarkdown.label(text).replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(\*\*|__)(.+?)\1"#, with: "$2", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)

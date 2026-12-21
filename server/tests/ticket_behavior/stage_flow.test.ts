@@ -52,6 +52,12 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
     ticket_status: 'awaiting_approval',
     needs: 'agent_approval',
     pending_proposal: { field: 'what_changes', body: 'What changes.' },
+    review_choices: [
+      { stage: 'needs_what_changes', scope: false, approve: false },
+      { stage: 'needs_implementation', scope: true, approve: true },
+      { stage: 'needs_consequences', scope: true, approve: true },
+      { stage: 'done', scope: true, approve: true },
+    ],
   });
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);

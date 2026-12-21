@@ -1,3 +1,8 @@
+import {
+  currentStageLabel,
+  currentStageMark,
+  stageMarkerStatus,
+} from '../../tickets/logic/status_presentation.ts';
 /** Bounded closures over the shared navigation projection. */
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
@@ -126,17 +131,26 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       const row = project({ kind: item[0], id: item[1], value: raw } as NavigationRecord, !full);
       // A Ticket goes out with what the server decides about it, from the conversation record
       // this same read sends beside it.
-      if (item[0] === 'ticket')
-        Object.assign(
-          row.value,
-          ticket_presentation(
-            raw,
-            raw.conversation_id
-              ? (record(sql, ['conversation', raw.conversation_id])?.attention?.current ?? null)
-              : null,
-            parentManagerSettled(sql, raw),
-          ),
+      if (item[0] === 'ticket') {
+        const presentation = ticket_presentation(
+          raw,
+          raw.conversation_id
+            ? (record(sql, ['conversation', raw.conversation_id])?.attention?.current ?? null)
+            : null,
+          parentManagerSettled(sql, raw),
         );
+        Object.assign(row.value, presentation, {
+          stage_display: {
+            label: currentStageLabel(presentation, raw.is_backlogged),
+            mark: currentStageMark(
+              stageMarkerStatus(presentation.group, raw.ticket_status),
+              !!raw.gating_field &&
+                raw.proposal_field === raw.gating_field &&
+                presentation.group !== 'blocked',
+            ),
+          },
+        });
+      }
       found.set(encoded, row);
       keys.set(encoded, item);
       if (['ticket', 'manager', 'chief'].includes(item[0])) {

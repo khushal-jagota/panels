@@ -5,60 +5,30 @@ struct TicketPresentation {
     let manifest: TicketWorkerType
     /// The live navigation view's Ticket, which carries the server's group. The Ticket read does not.
     var live: NavigationTicket? = nil
-    private var group: String? { live?.group ?? ticket.group }
-    private var agentState: String? { live?.agentState ?? ticket.agentState }
-
     var currentStage: TicketWorkerType.Stage? { manifest.stages.first { $0.id == ticket.stage } }
     var terminal: Bool { currentStage?.isTerminal == true }
-    var working: Bool { ticket.conversationSignal?.working == true }
     var currentField: String? { currentStage?.gatingField }
-    var heading: String {
-        if terminal { return "Done" }
-        let label = manifest.fields.first { $0.id == currentField }?.label ?? currentStage?.label ?? ticket.stage
-        // The server's group decides the heading, as on the web Ticket page.
-        let prefix: String
-        switch group {
-        case "awaiting_approval": prefix = "Needs User review at"
-        case "status_awaiting_approval": prefix = "Needs Manager review at"
-        case "awaiting_answer": prefix = "Needs User answer at"
-        case "backlog": prefix = "Backlogged at"
-        case "blocked": prefix = "Blocked on"
-        case "errored": prefix = "Error working on"
-        case "assigned": prefix = "Paired on"
-        default:
-            if ticket.stage == "needs_brief" { prefix = "Waiting for" }
-            else if agentState == "setting_up" { prefix = "Setting up" }
-            else if agentState == "working" { prefix = "Currently working on" }
-            else if group == "agent" || currentField == "consequences" { prefix = "At" }
-            else { prefix = "Waiting at" }
-        }
-        return prefix == "Setting up" ? prefix : "\(prefix) \(label)"
-    }
+    var display: ViewTicketValue.StageDisplay? { live?.stage == ticket.stage ? live?.stageDisplay : nil }
+
     func isComplete(_ field: String) -> Bool {
         guard let current = manifest.stages.firstIndex(where: { $0.id == ticket.stage }),
               let gate = manifest.stages.firstIndex(where: { $0.gatingField == field }) else { return false }
         return current > gate
     }
-    var completedCount: Int { manifest.fields.filter { isComplete($0.id) }.count }
     var finalApproval: Bool { ReviewWorkerManifest(workflow: manifest).isFinalApproval(at: ticket.stage) }
-    var ceilingOptions: [TicketWorkerType.Stage] {
-        let start = manifest.stages.firstIndex { $0.id == ticket.stage } ?? 0
-        return Array(manifest.stages.dropFirst(start)).filter { manifest.ceilingRange?.contains($0.id) == true }
-    }
     var ceilingLabel: String {
         manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
     }
-    func holderLabel(_ holder: Principal) -> String { ticket.holderLabel(holder) }
-    var holders: [Principal] { ticket.holders }
 }
 
 extension TicketDetail {
-    func holderLabel(_ holder: Principal) -> String {
-        switch holder.kind {
-        case "owner": return "User"
-        case "chief": return "The Boss"
-        case "manager": return holder.id == managerId ? (managerTitle ?? "Manager") : "Manager · \(holder.id)"
-        default: return "Worker · \(holder.id)"
+    var reviewerRole: String { reviewerRole(ceilingHolder) }
+    func reviewerRole(_ principal: Principal) -> String {
+        switch principal.kind {
+        case "owner": "User"
+        case "chief": "The Boss"
+        case "manager": "Manager"
+        default: "Worker"
         }
     }
     var holders: [Principal] {

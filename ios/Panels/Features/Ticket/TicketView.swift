@@ -20,8 +20,7 @@ struct TicketView: View {
     @State private var scopeOpen = false
     @State private var actionsOpen = false
     @State private var deleted = false
-    @State private var stepsOpen = false
-    @State private var configurationOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var decision = TicketDecisionState()
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
@@ -39,9 +38,20 @@ struct TicketView: View {
                 if let detail {
                     masthead(detail)
                     if let presentation {
-                        stageCard(presentation)
-                        steps(presentation)
+                        VStack(spacing: 4) {
+                            ForEach(presentation.manifest.fields) { field in
+                                TicketStepRow(field: field, presentation: presentation, decision: decision,
+                                              openReview: { scopeOpen = true }, refresh: { await load(); await store.refresh() })
+                            }
+                        }
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: detail.pendingProposal?.body)
+                        .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
+                            await load(); await store.refresh()
+                        })
                         artifactRow
+                    } else if error != nil || detail.workerType == nil {
+                        LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     // The row that opened the page already names it; the rest arrives together.
@@ -53,16 +63,10 @@ struct TicketView: View {
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
                 .frame(maxWidth: .infinity)
         }
-        .modifier(DecisionScrollViewport(enabled: detail?.pendingProposal != nil))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let presentation, let proposal = detail?.pendingProposal, proposal.field == presentation.currentField {
-                TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
-            }
-        }
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await loadArtifacts() }
         .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
@@ -95,10 +99,7 @@ struct TicketView: View {
                     refresh: { await load(); await store.refresh() })
             }
         }
-        .sheet(isPresented: $configurationOpen) {
-            if let detail { TicketWorkerSetup(ticket: detail) { await load() } }
-        }
-        .modifier(ProseLinkNavigation(conversationOwner: .ticket(ticketID)))
+        .modifier(ProseLinkNavigation(dock: .conversation(.ticket(ticketID))))
     }
 
     private var ticketMenu: some View {
@@ -117,9 +118,9 @@ struct TicketView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
-                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.title).multilineTextAlignment(.leading) }
+                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(InlineMarkdown.label(blocker.title)).multilineTextAlignment(.leading) }
                             .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                            .systemCopyText(blocker.title)
+                            .systemCopyText(InlineMarkdown.label(blocker.title))
                     }
                 }
             }
@@ -132,93 +133,27 @@ struct TicketView: View {
     /// The masthead's first lines, which the opening row already knows.
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
         // The owner's 20-point avatar leads its name, which opens its page, as on the web.
-        Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
-            HStack(spacing: 6) {
-                FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                Text(managerTitle ?? "The Boss").lineLimit(1)
+        HStack(spacing: 8) {
+            Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
+                HStack(spacing: 6) {
+                    FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
+                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .foregroundStyle(PanelsTheme.Web.tertiary)
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
+            .accessibilityIdentifier("ticket-owner")
+            if let label = manifest?.label {
+                Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
             }
         }
-        .buttonStyle(.plain)
-        .panelsScaledFont(size: PanelsTheme.Web.smallSize)
-        .foregroundStyle(PanelsTheme.Web.tertiary)
-        .accessibilityLabel("Open \(managerTitle ?? "The Boss")")
-        .accessibilityIdentifier("ticket-owner")
-        PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+        PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
             color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("ticket-title")
         TicketMachineLabel(locale: locale, machineId: machineId, selectable: true)
-    }
-
-    @ViewBuilder private func stageCard(_ presentation: TicketPresentation) -> some View {
-        if let proposal = detail?.pendingProposal, proposal.field == presentation.currentField {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                TicketProposalCard(presentation: presentation, proposal: proposal, decision: decision) { await load(); await store.refresh() }
-                    .id("\(proposal.field):\(proposal.proposalID)")
-                workerSetup(presentation)
-            }
-        } else {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                Text(presentation.terminal ? "Done" : presentation.currentStage?.label ?? presentation.heading)
-                    .panelsScaledFont(size: 15, weight: .semibold)
-                    .foregroundStyle(PanelsTheme.Web.strong)
-                    .accessibilityAddTraits(.isHeader).textSelection(.enabled)
-                if !presentation.terminal {
-                    Button { scopeOpen = true } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                            Text(presentation.ticket.ceiling == "done" ? "**No further review**" : "Review at **\(presentation.ceilingLabel)** · Reviewer **\(presentation.holderLabel(presentation.ticket.ceilingHolder))**")
-                                .multilineTextAlignment(.leading)
-                            Image(systemName: "chevron.down").font(PanelsTheme.TypeScale.caption)
-                        }.panelsScaledFont(size: PanelsTheme.Web.bodySize)
-                            .foregroundStyle(PanelsTheme.Web.secondary)
-                            .frame(minHeight: 44, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                        .systemCopyText(presentation.ticket.ceiling == "done" ? "No further review" : "Review at \(presentation.ceilingLabel) · Reviewer \(presentation.holderLabel(presentation.ticket.ceilingHolder))")
-                }
-            if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "user", let field = presentation.currentField,
-               presentation.ticket.pendingProposal?.field != field {
-                TicketExpandableText(text: presentation.ticket.fieldValues[field] ?? "", emptyText: "Not written yet.")
-            }
-            workerSetup(presentation)
-        }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PanelsTheme.lift.opacity(0.045), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
-        }
-    }
-
-    @ViewBuilder private func workerSetup(_ presentation: TicketPresentation) -> some View {
-        if !presentation.terminal, presentation.ticket.employeeConfigurationEditable {
-            let modelAndEffort = [presentation.ticket.employeeLaunchModel,
-                presentation.ticket.employeeLaunchReasoningEffort?.capitalized].compactMap { $0 }.joined(separator: " ")
-            let configurationText = [store.backendLabel(presentation.ticket.employeeBackend), modelAndEffort]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            Button { configurationOpen = true } label: {
-                Text(configurationText)
-                    .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
-            }.buttonStyle(.plain)
-                .systemCopyText(configurationText)
-        }
-    }
-
-    private func steps(_ presentation: TicketPresentation) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
-            Button { stepsOpen.toggle() } label: {
-                HStack {
-                    Text("Steps").fontWeight(.semibold)
-                    Spacer()
-                    Text("\(presentation.completedCount) of \(presentation.manifest.fields.count) done").foregroundStyle(PanelsTheme.Web.tertiary)
-                }.panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                    .foregroundStyle(PanelsTheme.Web.secondary).frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel("Steps")
-                .accessibilityValue("\(presentation.manifest.fields.count) steps, \(stepsOpen ? "expanded" : "collapsed")")
-            if stepsOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(presentation.manifest.fields) { field in TicketStepRow(field: field, presentation: presentation) }
-                }
-            }
-            Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
-        }
     }
 
     @ViewBuilder private var artifactRow: some View {

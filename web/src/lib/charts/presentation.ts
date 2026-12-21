@@ -1,3 +1,4 @@
+import { linkLabels } from '../markdownLinks';
 import type { ChartBlock, ChartSeries, MeasureValue, HeadlineStatus, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../pageKit/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
@@ -184,7 +185,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     for (const series of selected.series) for (const point of series.points) {
       const datum = points.get(point.key) ?? {
         key: point.key,
-        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: point.label, axisLabel: point.label }),
+        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: linkLabels(point.label), axisLabel: linkLabels(point.label) }),
         values: { ...empty },
       };
       datum.values[series.key] = categoryNumber(point.actual);
@@ -231,7 +232,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
   } else {
     const points = new Map<string, LineChartDatum>();
     selected.forEach((series, index) => series.points.forEach(p => {
-      const d = points.get(p.label) ?? { key: p.label, label: p.axis ?? p.label, axisLabel: p.axis ?? p.label, values: {} };
+      const d = points.get(p.label) ?? { key: p.label, label: linkLabels(p.axis ?? p.label), axisLabel: linkLabels(p.axis ?? p.label), values: {} };
       d.values[seriesKey(series, index)] = p.value ?? undefined;
       points.set(p.label, d);
     }));
@@ -284,7 +285,7 @@ export function compositionTotal(data: LineChartDatum[], reading: LineChartDatum
 
 /** Whole-percent summaries preserve the total and put the largest category first. */
 export function allocationSummary(series: ChartSeries[], reading: LineChartDatum | undefined, summary?: CategoryChartSummary): string {
-  const values = series.map((item, index) => ({ name: item.name, index, value: reading?.values[seriesKey(item, index)] }));
+  const values = series.map((item, index) => ({ name: linkLabels(item.name), index, value: reading?.values[seriesKey(item, index)] }));
   if (values.some(item => item.value === undefined)) return summary ? 'Some category readings are unavailable' : 'Current reading unavailable';
   const total = summary ? categoryNumber(summary.actual) : values.reduce((sum, item) => sum + item.value!, 0);
   if (total === undefined) return 'Current reading unavailable';

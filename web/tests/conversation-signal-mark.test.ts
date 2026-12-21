@@ -36,17 +36,18 @@ describe("shared conversation signal consumers", () => {
     const signal = { working: true, message_for_owner: true };
     const worker = render(WorkerRow, { props: {
       ticket: {
-        id:"worker", title:"Worker", stage:"needs_implementation", ticket_status:"agent", group:"agent",
+        id:"worker", title:"[Worker](/files/profile.md)", stage:"needs_implementation", ticket_status:"agent", group:"agent",
         awaiting_reply:false, awaiting_answer:false, awaiting_approval:false, awaiting_agent_approval:false,
         assigned:false, agent_state:"working", conversation_signal:signal, conversation_id:"worker-mixed-exact"
       }
     } }).body;
     const manager = render(WorkspaceRailCard, { props: { card: {
-      id: "item-mixed", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "Manager", signal, conversationId: "manager-mixed-exact",
+      id: "item-mixed", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "[Manager](/files/profile.md)", signal, conversationId: "manager-mixed-exact",
       selected: false, selectedTicketId: null, groups: [], onSelect: () => {},
       onTicket: () => {}, onSettle: () => {}, onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
     } } }).body;
     for (const [html, id] of [[worker, "worker-mixed-exact"], [manager, "manager-mixed-exact"]]) {
+      expect(html).not.toContain("/files/profile.md");
       expect(html).toContain(`data-conversation-id="${id}"`);
       expect(html).toContain('data-conversation-signal="message"');
       expect(html).toContain('aria-label="Unread message"');

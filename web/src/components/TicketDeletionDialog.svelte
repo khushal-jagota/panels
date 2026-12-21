@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
@@ -109,7 +110,7 @@
   {#if view.kind === "pending"}
     <h2 id={heading} role="status">{view.label}</h2>
   {:else}
-    <h2 id={heading}>{view.kind === "confirm" ? `Delete “${view.preview.title}”?` :
+    <h2 id={heading}>{view.kind === "confirm" ? `Delete “${linkLabels(view.preview.title)}”?` :
       view.kind === "unknown" ? "Deletion status unknown" : "Ticket not deleted"}</h2>
     <div id={heading + "-detail"}>
       {#if view.kind === "confirm"}
@@ -117,7 +118,7 @@
         {#if view.changed}<p class="warning">The Ticket changed. Check the details again.</p>{/if}
         <p>{preview.stop_required ? "Regular Staff will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any unpushed work. This action is permanent.</p>
         {#if preview.blocks.length}
-          <p class="warning">This removes a block on {preview.blocks.map(block => `“${block.title}”`).join(", ")}. Work can start if all other checks pass.</p>
+          <p class="warning">This removes a block on {preview.blocks.map(block => `“${linkLabels(block.title)}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}
       {:else if view.kind === "unknown"}
         <p>Regular Staff lost the connection before it could check the result. Check again after reconnection.</p>

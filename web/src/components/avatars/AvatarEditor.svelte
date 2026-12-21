@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /**
    * The avatar editor (Felt 2): a popover under the title on a wide screen, a centred dialog on
    * a narrow or short one. Every choice is a draft that every avatar on screen shows at once.
@@ -215,7 +216,7 @@
 <div bind:this={pop} class="avatar-editor" popover="manual" role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
   onscroll={measureEditorHero} data-avatar-editor>
   <div class="avatar-editor-head">
-    <h2 class="avatar-editor-name" title={name}>{name}</h2>
+    <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
     <div class="avatar-editor-tools">
       <button type="button" class="avatar-editor-tool" aria-label="Shuffle avatar" title="Shuffle avatar" onclick={shuffle}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h2.5c5.5 0 7 12 12 12H21m-4-4 4 4-4 4M3 18h2.5c2.4 0 3.6-2 4.6-4m3.7-5C15 7 16 6 18 6h3m-4-4 4 4-4 4"/></svg>
