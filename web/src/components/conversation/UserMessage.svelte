@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ConversationLens } from '../../lib/conversation/lens';
   import MessagePieces from './MessagePieces.svelte';
   import MessageActions from './MessageActions.svelte';
   import TranscriptStatusRow from './TranscriptStatusRow.svelte';
@@ -18,7 +19,8 @@
   import { recordedContentCanBeResent, RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
-  let { presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
+  let { lens, presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
+    lens: ConversationLens;
     presentationRowKey?: string | null;
     row?: PromptRow | null;
     local?: SentMessage | null;
@@ -32,7 +34,7 @@
   // The record names the person as the sender when it was them: that is their bubble, under any label.
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
   // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
-  // ("Message received · from <name>"). Both show their text below the label.
+  // ("Message received · from <name>").
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
@@ -228,7 +230,7 @@
   {#if fromPanels}
     <ConversationItem icon="panels" label="Regular Staff system" note={panelsMessageWords} data-conversation-message-from="panels"/>
   {:else if label !== null}
-    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
+    <AgentMessageItem {lens} direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
       failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>

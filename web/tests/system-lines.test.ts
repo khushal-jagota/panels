@@ -20,7 +20,7 @@ vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>(
 type PromptRow = Extract<TranscriptRow, { kind: "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" }>;
 const words = [{ piece: "text" as const, text: "Are you still on this?" }];
 const base = { key: "e1", sequence: 1, createdAt: 1, content: words, senderLabel: "owner", senderMessageId: null };
-const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { row, conversationId: "c", ownSenderLabel } }).body;
+const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { lens: "team", row, conversationId: "c", ownSenderLabel } }).body;
 const rateLimited = "stream disconnected before completion: rate limit reached for gpt-6.1-sol (resets in 41m)";
 
 describe("what a status says", () => {
@@ -108,7 +108,7 @@ describe("a message's system lines", () => {
   it("a message the offline machine turned away offers one Try again, the rest in its menu", () => {
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
-    const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
+    const html = render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(html).not.toContain("is-failed");
     expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The machine is offline/);
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
@@ -190,7 +190,7 @@ describe("the gaps between rows", () => {
   // The server's turn is the one boundary of a piece of work. A message between agents inside
   // a turn is one item row among its others; a new turn, or the person's own message, is set apart.
   it("keeps one turn's rows together and sets apart only the person's messages, the room under a message, and a new turn", () => {
-    const { gaps } = rhythms([
+    const { html, gaps } = rhythms([
       row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
       turn(1, "e7"), row("e2", 2, "turn:e1", sent("Where are you?")), row("e3", 3, "turn:e1", sent("Where are you?")),
       row("e4", 4, "turn:e1", fromAgent("In review.")), row("e5", 5, "turn:e1", sent("And you?")),
@@ -198,6 +198,9 @@ describe("the gaps between rows", () => {
       // Another agent's message opens the next turn: the gap stands above it, and it stays with its turn.
       row("e8", 8, null, fromAgent("Is the build green?")), turn(8, "e9"), row("e9", 9, "turn:e8", said("It is green.")),
     ], { rest: {} } as Partial<ConversationViewStatus>);
+    // Full keeps all three sent and both received rows, with each body closed.
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(5);
+    expect(html).not.toMatch(/Where are you|In review|And you|Is the build green/);
     // Each turn's "Worked for" line stands after the turn's last row.
     expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "e6:block", "e7:break", "turn:e1:turn", "e8:turn", "e9:block", "turn:e8:turn"]);
   });

@@ -36,7 +36,7 @@
   {#if prompt?.kind === 'prompt' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
   {:else if prompt?.kind === 'prompt_refused' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "refused", reason: workerStepRefusal(prompt.reason), detail: prompt.sentence }}/>
   {:else if prompt?.kind === 'prompt_uncertain' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "uncertain" }}/>
-  {:else if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
+  {:else if prompt || local}{#key presentationAttempt}<UserMessage lens={reader.lens} presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
 </SkeletonRegion>
 <style>
   /* A message that did not load says so in the quiet note voice, where the message would be. */

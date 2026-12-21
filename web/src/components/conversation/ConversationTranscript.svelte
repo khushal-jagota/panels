@@ -155,7 +155,7 @@
     {@const item = slot.item}
     {#if slot.local !== null}
       <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm="turn">
-      <UserMessage presentationRowKey={item?.key ?? null} row={item?.kind === 'row' && isPromptRow(item.row) ? item.row : null} local={slot.local} {conversationId} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
+      <UserMessage {lens} presentationRowKey={item?.key ?? null} row={item?.kind === 'row' && isPromptRow(item.row) ? item.row : null} local={slot.local} {conversationId} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
       </ViewItem>
     {:else if item !== null}
     {#if item.kind === "turn"}
@@ -178,7 +178,7 @@
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
     {:else if isPromptRow(item.row)}
-      <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
+      <UserMessage {lens} presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
       <SystemLine mark="dot" data-conversation-row="agent_turn_started">{item.row.reason}</SystemLine>
     {:else if item.row.kind === "background_task_started" || item.row.kind === "background_task_ended"}
@@ -189,7 +189,7 @@
         label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
         data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? (taskGone ? "gone" : "running")}/>
     {:else if item.row.kind === "message_to_agent"}
-      <MessageSentItem row={item.row} {conversationId}/>
+      <MessageSentItem {lens} row={item.row} {conversationId}/>
     {:else if item.row.kind === "agent_message"}
       <!-- A message written to the person is never narration, whenever in its turn it came. -->
       {@const isNarration = lens === "full" && !item.row.toOwner && (narration ?? true)}
