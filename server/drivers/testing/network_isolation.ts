@@ -26,13 +26,60 @@ import {
 
 const TESTING_DIR = dirname(fileURLToPath(import.meta.url));
 const BOOTSTRAP_PATH = `${TESTING_DIR}/network_isolation_bootstrap.ts`;
+const BOUNDARY_PATH = `${TESTING_DIR}/network_isolation_boundary.ts`;
 /** Where the synthetic agent lives; callers pass it as the payload. */
 export const PROBE_PATH = `${TESTING_DIR}/network_isolation_probe.ts`;
 
-/** Read-only system paths the sandbox needs to run Node. Everything else is absent. */
-const SYSTEM_PATHS = ['/usr', '/etc', '/lib', '/lib64', '/bin', '/sbin'] as const;
+/** The exact source files the sandbox runs. Only these are visible, not the rest of this folder. */
+const SANDBOX_FILES = [BOOTSTRAP_PATH, BOUNDARY_PATH, PROBE_PATH] as const;
 
-/** The bubblewrap command that confines the sandbox and runs the bootstrap. */
+/** Read-only system paths the sandbox needs to run Node and `ip`. Everything else is absent. */
+const SYSTEM_PATHS = ['/usr', '/lib', '/lib64', '/bin', '/sbin'] as const;
+
+/**
+ * The individual `/etc` files the dynamic loader and `ip` need. The rest of `/etc` — host
+ * configuration, credentials, and anything an agent might read — stays absent. Each is bound only
+ * where it exists.
+ */
+const ETC_RUNTIME_FILES = [
+  '/etc/ld.so.cache',
+  '/etc/ld.so.conf',
+  '/etc/ld.so.conf.d',
+  '/etc/alternatives',
+  '/etc/nsswitch.conf',
+  '/etc/passwd',
+  '/etc/group',
+  '/etc/localtime',
+  '/etc/iproute2',
+] as const;
+
+/** A disposable home and a private supervision root, both created fresh inside the tmpfs. */
+const SANDBOX_HOME = '/home/agent';
+const SUPERVISION_ROOT = '/run/panels';
+
+/**
+ * Trusted tool paths for the outer spawns. `--clearenv` only cleans the environment inside the
+ * sandbox, so the bubblewrap launcher itself runs with this minimal explicit environment, and
+ * `bwrap` is resolved from a trusted absolute path, never from the host PATH.
+ */
+const TRUSTED_PATH = '/usr/bin:/bin';
+const OUTER_ENV: Readonly<Record<string, string>> = { PATH: TRUSTED_PATH };
+const BWRAP_CANDIDATES = ['/usr/bin/bwrap', '/bin/bwrap'] as const;
+
+function trusted_bwrap(): string {
+  for (const candidate of BWRAP_CANDIDATES) if (existsSync(candidate)) return candidate;
+  return BWRAP_CANDIDATES[0];
+}
+
+/**
+ * The bubblewrap command that confines the sandbox and runs the bootstrap.
+ *
+ * The network namespace is the socket-family boundary: with `--unshare-net` the only interface is
+ * loopback with no route off it, so no socket of any family (INET, INET6, PACKET, NETLINK) can
+ * reach beyond this host. NETLINK answers only for this namespace, which `read_boundary` verifies
+ * by reading exactly `lo` and empty route tables through `ip`. This gives the equivalent
+ * confinement of an explicit socket-family restriction without a seccomp filter.
+ */
 export function sandbox_argv(request_base64: string): { command: string; args: string[] } {
   const args: string[] = [
     '--unshare-user',
@@ -46,10 +93,10 @@ export function sandbox_argv(request_base64: string): { command: string; args: s
     '--clearenv',
     '--setenv',
     'PATH',
-    '/usr/bin:/bin',
+    TRUSTED_PATH,
     '--setenv',
     'HOME',
-    '/home/agent',
+    SANDBOX_HOME,
     '--setenv',
     'TMPDIR',
     '/tmp',
@@ -65,15 +112,21 @@ export function sandbox_argv(request_base64: string): { command: string; args: s
     '/home',
     '--tmpfs',
     '/var',
+    // The advertised disposable home and private supervision root, created inside the tmpfs.
+    '--dir',
+    SANDBOX_HOME,
+    '--dir',
+    SUPERVISION_ROOT,
     '--chdir',
-    '/tmp',
+    SANDBOX_HOME,
   ];
   for (const path of SYSTEM_PATHS) if (existsSync(path)) args.push('--ro-bind', path, path);
-  // Expose only this directory, at its real path, so the bootstrap and the probe resolve while the
-  // rest of every host home stays hidden under the /home tmpfs.
-  args.push('--ro-bind', TESTING_DIR, TESTING_DIR);
+  for (const file of ETC_RUNTIME_FILES) if (existsSync(file)) args.push('--ro-bind', file, file);
+  // Bind only the exact source files the sandbox runs, each at its real path, so imports resolve
+  // while the rest of this folder and every host home stay hidden under the tmpfs.
+  for (const file of SANDBOX_FILES) args.push('--ro-bind', file, file);
   args.push(process.execPath, BOOTSTRAP_PATH, request_base64);
-  return { command: 'bwrap', args };
+  return { command: trusted_bwrap(), args };
 }
 
 /** Whether this host can build the sandbox, using the same binds the real run uses. */
@@ -90,11 +143,15 @@ export function sandbox_available(): boolean {
     '--clearenv',
     '--setenv',
     'PATH',
-    '/usr/bin:/bin',
+    TRUSTED_PATH,
   ];
   for (const path of SYSTEM_PATHS) if (existsSync(path)) probe.push('--ro-bind', path, path);
+  for (const file of ETC_RUNTIME_FILES) if (existsSync(file)) probe.push('--ro-bind', file, file);
   probe.push(process.execPath, '-e', 'process.exit(0)');
-  return spawnSync('bwrap', probe, { timeout: 8000, stdio: 'ignore' }).status === 0;
+  return (
+    spawnSync(trusted_bwrap(), probe, { timeout: 8000, stdio: 'ignore', env: OUTER_ENV }).status ===
+    0
+  );
 }
 
 /** Read the bootstrap's single outcome line out of its standard output. */
@@ -139,7 +196,7 @@ export async function run_in_loopback_namespace(
   const { command, args } = sandbox_argv(encoded);
   const owner = new ChildProcesses();
   let closed = false;
-  const child = owner.spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = owner.spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: OUTER_ENV });
   const timer = AbortSignal.timeout(timeout_ms);
   try {
     let stdout = '';

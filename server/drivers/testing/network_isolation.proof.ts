@@ -15,7 +15,8 @@
  * external destination and never reads a real credential value.
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,9 +53,12 @@ const LOOPBACK_ONLY: BoundaryReport = {
 };
 
 const failures: string[] = [];
+const skips: string[] = [];
+let passes = 0;
 async function step(name: string, body: () => void | Promise<void>): Promise<void> {
   try {
     await body();
+    passes += 1;
     process.stdout.write(`ok    ${name}\n`);
   } catch (error) {
     failures.push(name);
@@ -62,18 +66,53 @@ async function step(name: string, body: () => void | Promise<void>): Promise<voi
   }
 }
 
+/** Record a check that did not run, kept separate from the passes in the final count. */
+function skip(name: string, reason: string): void {
+  skips.push(name);
+  process.stdout.write(`skip  ${name}: ${reason}\n`);
+}
+
+/** Count the live host processes whose command line carries this run-specific marker. */
+function count_marked_processes(marker: string): number {
+  let count = 0;
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      if (readFileSync(`/proc/${entry}/cmdline`, 'utf8').includes(marker)) count += 1;
+    } catch {
+      // The process exited while we read it, or we may not inspect it; neither is a match.
+    }
+  }
+  return count;
+}
+
+/** Poll the process table until the marked-process count meets the predicate, or the deadline. */
+async function wait_for_processes(
+  marker: string,
+  done: (count: number) => boolean,
+  deadline_ms: number,
+): Promise<number> {
+  const until = Date.now() + deadline_ms;
+  let count = count_marked_processes(marker);
+  while (!done(count) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    count = count_marked_processes(marker);
+  }
+  return count;
+}
+
 /** A gate whose hooks are scripted, and that records whether the payload started. */
 function scripted_gate(options: {
   fixture_ready?: boolean;
-  reserved?: string[];
+  reserved_problems?: string[];
 }): LaunchGate & { started: number } {
   const gate = {
     started: 0,
     async confirm_fixture_ready() {
       return options.fixture_ready ?? true;
     },
-    async reserved_destinations_reached() {
-      return options.reserved ?? [];
+    async reserved_destinations_unverified() {
+      return options.reserved_problems ?? [];
     },
     async start_payload() {
       gate.started += 1;
@@ -126,10 +165,35 @@ async function gate_cases(): Promise<void> {
         /IPv4 route/,
       ],
       [LOOPBACK_ONLY, scripted_gate({ fixture_ready: false }), /fixture is not ready/],
+      // A reserved destination that connected: reachable, so the launch stays closed.
       [
         LOOPBACK_ONLY,
-        scripted_gate({ reserved: ['192.0.2.1:9'] }),
-        /reserved destination reachable/,
+        scripted_gate({
+          reserved_problems: [
+            'reserved destination 192.0.2.1:9 is not provably unreachable (connected)',
+          ],
+        }),
+        /not provably unreachable \(connected\)/,
+      ],
+      // An ambiguous reserved result (a timeout, not positive no-route evidence): fail closed.
+      [
+        LOOPBACK_ONLY,
+        scripted_gate({
+          reserved_problems: [
+            'reserved destination 2001:db8::1:9 is not provably unreachable (ETIMEDOUT)',
+          ],
+        }),
+        /not provably unreachable \(ETIMEDOUT\)/,
+      ],
+      // A refused reserved result is also ambiguous and must keep the launch closed.
+      [
+        LOOPBACK_ONLY,
+        scripted_gate({
+          reserved_problems: [
+            'reserved destination 192.0.2.1:9 is not provably unreachable (ECONNREFUSED)',
+          ],
+        }),
+        /not provably unreachable \(ECONNREFUSED\)/,
       ],
     ];
     for (const [report, gate, pattern] of bad) {
@@ -168,10 +232,13 @@ async function gate_cases(): Promise<void> {
 
   await step('the sandbox command isolates the network and drops privileges', () => {
     const { command, args } = sandbox_argv('eyJwYXlsb2FkIjpbXX0=');
-    assert.equal(command, 'bwrap');
+    // Resolved from a trusted absolute path, never from the host PATH.
+    assert.ok(command.startsWith('/') && command.endsWith('/bwrap'), `untrusted bwrap: ${command}`);
     for (const flag of ['--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv'])
       assert.ok(args.includes(flag), `missing ${flag}`);
     assert.equal(args[args.indexOf('--cap-drop') + 1], 'ALL');
+    // The disposable home is created and chdir'd into, and only the bootstrap file is the entry.
+    assert.ok(args.includes('--dir'), 'the disposable home and supervision root must be created');
     assert.ok(args.at(-2)?.includes('network_isolation_bootstrap.ts'));
   });
 
@@ -241,14 +308,27 @@ async function sandbox_cases(): Promise<void> {
       },
     );
 
-    await step('a bounded wait reaps a hanging descendant', async () => {
+    await step('a bounded wait reaps a hanging descendant that really started', async () => {
+      const marker = `panels-hang-${randomUUID()}`;
       const started = Date.now();
-      const outcome = await run_in_loopback_namespace(
-        { payload: [process.execPath, PROBE_PATH], payload_env: { PANELS_PROBE_HANG: '1' } },
-        { timeout_ms: 2500 },
+      // Launch without awaiting, so the process table can be inspected while the tree is alive.
+      const run = run_in_loopback_namespace(
+        {
+          payload: [process.execPath, PROBE_PATH, `--panels-marker=${marker}`],
+          payload_env: { PANELS_PROBE_HANG: '1', PANELS_PROBE_MARKER: marker },
+        },
+        { timeout_ms: 4000 },
       );
+      // Positive evidence the tree started: the agent, child and hanging grandchild each carry the
+      // marker in argv. Expect all three before the timeout fires.
+      const alive = await wait_for_processes(marker, (count) => count >= 3, 3000);
+      assert.ok(alive >= 3, `the hanging tree must start (saw ${alive} marked processes)`);
+      const outcome = await run;
       assert.equal(outcome.timed_out, true, 'the hanging run must time out');
       assert.ok(Date.now() - started < 20000, 'the wait must be bounded');
+      // Positive evidence of cleanup: the whole marked tree is gone after the bounded timeout.
+      const remaining = await wait_for_processes(marker, (count) => count === 0, 5000);
+      assert.equal(remaining, 0, 'the tree must be reaped on timeout, leaving no marked process');
     });
   } finally {
     await new Promise<void>((resolve) => sentinel.close(() => resolve()));
@@ -259,12 +339,16 @@ async function sandbox_cases(): Promise<void> {
   }
 }
 
+const SANDBOX_STEPS = [
+  'a real sandbox isolates three generations, the filesystem and the environment',
+  'a bounded wait reaps a hanging descendant that really started',
+] as const;
+
 async function main(): Promise<void> {
   await gate_cases();
   if (!sandbox_available()) {
-    process.stdout.write(
-      'skip  real sandbox: bubblewrap or rootless user namespaces are unavailable here\n',
-    );
+    const reason = 'bubblewrap or rootless user namespaces are unavailable here';
+    for (const name of SANDBOX_STEPS) skip(name, reason);
   } else {
     await sandbox_cases();
   }
@@ -272,7 +356,9 @@ async function main(): Promise<void> {
     process.stderr.write(`\n${failures.length} proof step(s) failed: ${failures.join(', ')}\n`);
     process.exit(1);
   }
-  process.stdout.write('\nAll network isolation proof steps passed.\n');
+  process.stdout.write(
+    `\nAll network isolation proof steps passed (${passes} ok, ${skips.length} skipped).\n`,
+  );
 }
 
 await main();

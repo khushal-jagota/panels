@@ -28,8 +28,12 @@ async function boundary_checks(): Promise<Record<string, string>> {
 }
 
 function run_descendant(role: Role): Promise<unknown> {
+  // Carry the run-specific marker in argv (not only the environment) so the proof's host-side
+  // process check can see this exact generation in /proc and confirm it was reaped on timeout.
+  const marker = process.env.PANELS_PROBE_MARKER;
+  const argv = marker ? [SELF, `--panels-marker=${marker}`] : [SELF];
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SELF], {
+    const child = spawn(process.execPath, argv, {
       stdio: ['ignore', 'pipe', 'inherit'],
       env: { ...process.env, PANELS_PROBE_ROLE: role },
     });

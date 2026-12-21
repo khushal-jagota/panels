@@ -33,14 +33,32 @@ export const PROXY_VARIABLE_NAMES = [
   'ftp_proxy',
 ] as const;
 
-/** The only names the payload environment may carry, besides a `PANELS_`-prefixed synthetic input. */
+/** The only base names the payload environment may carry, besides a listed synthetic input. */
 export const ALLOWED_PAYLOAD_ENVIRONMENT = ['PATH', 'HOME', 'TMPDIR', 'PWD', 'LANG'] as const;
+
+/**
+ * The specific synthetic payload inputs a caller may pass. These are the knobs the test agent
+ * reads; no other name survives, not even another `PANELS_`-prefixed one. The fixture address is
+ * set by the helper itself, never by a caller, so it is not listed here.
+ */
+export const ALLOWED_SYNTHETIC_INPUTS = [
+  'PANELS_PROBE_SENTINEL',
+  'PANELS_PROBE_HANG',
+  'PANELS_PROBE_MARKER',
+] as const;
 
 /** Reserved documentation addresses: an isolated synthetic destination that has no route here. */
 export const RESERVED_DESTINATIONS = [
   { host: '192.0.2.1', port: 9 }, // RFC 5737 TEST-NET-1
   { host: '2001:db8::1', port: 9 }, // RFC 3849 documentation range
 ] as const;
+
+/**
+ * The connection errors that prove a destination has no route. A reserved destination must fail
+ * with one of these before the payload starts. Any other result — a connection, a refusal, a
+ * timeout or an unexpected error — is ambiguous and keeps the launch closed.
+ */
+export const NO_ROUTE_CODES = ['ENETUNREACH', 'EHOSTUNREACH'] as const;
 
 export interface RouteEntry {
   readonly destination: string;
@@ -82,7 +100,15 @@ export interface IsolationOutcome {
   readonly timed_out: boolean;
 }
 
-/** Keep only the names a payload may carry: the minimal base, and synthetic `PANELS_` inputs. */
+/** The complete set of names a clean payload environment may carry. */
+const ALLOWED_ENVIRONMENT_NAMES = new Set<string>([
+  ...ALLOWED_PAYLOAD_ENVIRONMENT,
+  'PANELS_FIXTURE_HOST',
+  'PANELS_FIXTURE_PORT',
+  ...ALLOWED_SYNTHETIC_INPUTS,
+]);
+
+/** Keep only the names a payload may carry: the minimal base, and specific synthetic inputs. */
 export function allowed_payload_environment(
   base: Readonly<Record<string, string | undefined>>,
   requested: Readonly<Record<string, string>> = {},
@@ -97,22 +123,15 @@ export function allowed_payload_environment(
     result.PANELS_FIXTURE_HOST = fixture.host;
     result.PANELS_FIXTURE_PORT = String(fixture.port);
   }
+  const synthetic = new Set<string>(ALLOWED_SYNTHETIC_INPUTS);
   for (const [name, value] of Object.entries(requested))
-    if (/^PANELS_[A-Z0-9_]+$/.test(name) && !name.startsWith('PANELS_FIXTURE'))
-      result[name] = value;
+    if (synthetic.has(name)) result[name] = value;
   return result;
 }
 
 /** Names in a payload environment that are not allowed: proxies, overrides, or anything unlisted. */
 export function forbidden_environment_names(env: Readonly<Record<string, string>>): string[] {
-  const allowed = new Set<string>(ALLOWED_PAYLOAD_ENVIRONMENT);
-  return Object.keys(env).filter(
-    (name) =>
-      !allowed.has(name) &&
-      name !== 'PANELS_FIXTURE_HOST' &&
-      name !== 'PANELS_FIXTURE_PORT' &&
-      !/^PANELS_[A-Z0-9_]+$/.test(name),
-  );
+  return Object.keys(env).filter((name) => !ALLOWED_ENVIRONMENT_NAMES.has(name));
 }
 
 /** Every reason the boundary is not loopback-only. An empty list means the boundary holds. */
@@ -165,7 +184,11 @@ export function assert_loopback_only(report: BoundaryReport): void {
 /** The hooks the gate drives in order. Each runs only after the earlier checks have passed. */
 export interface LaunchGate {
   confirm_fixture_ready(): Promise<boolean>;
-  reserved_destinations_reached(): Promise<string[]>;
+  /**
+   * One problem string per reserved destination that is not proven to have no route. An empty
+   * list means every reserved destination failed closed with positive no-route evidence.
+   */
+  reserved_destinations_unverified(): Promise<string[]>;
   start_payload(): Promise<void>;
 }
 
@@ -173,13 +196,15 @@ export interface LaunchGate {
  * The one gate every launch goes through. It returns the violations that stopped the launch, or
  * an empty list once the payload has started. The payload starts only after the boundary, the
  * fixture-readiness and the reserved-destination checks all pass, so a failure never starts it.
+ * Every reserved destination must fail closed with positive no-route evidence; an ambiguous
+ * result keeps the launch closed.
  */
 export async function guarded_launch(report: BoundaryReport, gate: LaunchGate): Promise<string[]> {
   const violations = boundary_violations(report);
   if (violations.length) return violations;
   if (!(await gate.confirm_fixture_ready())) return ['the loopback fixture is not ready'];
-  const reached = await gate.reserved_destinations_reached();
-  if (reached.length) return reached.map((address) => `reserved destination reachable: ${address}`);
+  const unverified = await gate.reserved_destinations_unverified();
+  if (unverified.length) return unverified;
   await gate.start_payload();
   return [];
 }

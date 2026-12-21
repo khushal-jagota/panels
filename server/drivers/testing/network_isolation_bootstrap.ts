@@ -13,6 +13,7 @@ import {
   type IsolationOutcome,
   type IsolationRequest,
   type LaunchGate,
+  NO_ROUTE_CODES,
   RESERVED_DESTINATIONS,
   allowed_payload_environment,
   connect_outcome,
@@ -55,12 +56,17 @@ async function main(): Promise<void> {
       fixture_port = (fixture.address() as net.AddressInfo).port;
       return (await connect_outcome({ host: '127.0.0.1', port: fixture_port })) === 'connected';
     },
-    async reserved_destinations_reached(): Promise<string[]> {
-      const reached: string[] = [];
-      for (const destination of RESERVED_DESTINATIONS)
-        if ((await connect_outcome(destination)) === 'connected')
-          reached.push(`${destination.host}:${destination.port}`);
-      return reached;
+    async reserved_destinations_unverified(): Promise<string[]> {
+      const no_route = new Set<string>(NO_ROUTE_CODES);
+      const problems: string[] = [];
+      for (const destination of RESERVED_DESTINATIONS) {
+        const outcome = await connect_outcome(destination);
+        if (!no_route.has(outcome))
+          problems.push(
+            `reserved destination ${destination.host}:${destination.port} is not provably unreachable (${outcome})`,
+          );
+      }
+      return problems;
     },
     async start_payload(): Promise<void> {
       const env = allowed_payload_environment(

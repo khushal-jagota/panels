@@ -104,17 +104,29 @@ The command runs the normal server in test mode with an empty environment apart 
 
 A local adapter check must reach nothing beyond loopback. A pointed environment variable cannot ensure that: Panels strips it from the agent environment, and an agent can route to its own hosted provider from its saved login. So the test-only helper `server/drivers/testing/network_isolation.ts` denies the network itself. It runs the private loopback fixture, the agent and every descendant inside one bubblewrap sandbox — the same `bwrap` sandbox the demo uses (`ops/panels-demo`) — with user, network, pid, ipc and uts namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment and every capability dropped. It verifies the boundary before it starts the fixture or the agent, and it refuses to launch when the boundary does not hold. The pid namespace and `--die-with-parent` reap every descendant when the sandbox ends.
 
-The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed and `PANELS_`-prefixed synthetic names, and no reachable sentinel socket. Host homes and host sockets are absent because only the needed system paths and this one directory are mounted. Loopback stays usable, so the fixture works.
+The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed base names and specific listed synthetic inputs, and no reachable sentinel socket. Each reserved documentation address must fail closed with positive no-route evidence (`ENETUNREACH` or `EHOSTUNREACH`) before the agent starts; a connection, a refusal or a timeout keeps the launch closed. Host homes and host sockets are absent because the sandbox mounts only the needed system paths, a curated set of individual `/etc` runtime files, and the exact source files it runs — not the rest of `/etc` or this whole folder. The network namespace is the socket-family boundary: with no route off loopback, no socket family can leave the host, which gives the equivalent confinement of an explicit socket-family filter. Loopback stays usable, so the fixture works. The outer `bwrap` launcher runs with a minimal explicit environment and a trusted absolute `bwrap` path, because `--clearenv` cleans only the environment inside the sandbox.
 
-Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs a synthetic agent, child and grandchild. A caller runs a real check the same way the proof does:
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs a synthetic agent, child and grandchild. It prints each skipped check on its own `skip` line, separate from the `ok` passes, and ends with the pass and skip counts. A caller runs a real check the same way the proof does, with a payload path that is actually mounted inside the sandbox:
 
 ```ts
-import { run_in_loopback_namespace } from './network_isolation.ts';
-const outcome = await run_in_loopback_namespace({ payload: [agentExecutable, ...agentArgs] });
-// outcome.refused is true, with outcome.violations, when the boundary did not hold.
+import { run_in_loopback_namespace, PROBE_PATH } from './network_isolation.ts';
+import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
+
+try {
+  // PROBE_PATH is bound into the sandbox. A caller's own agent script must likewise be a mounted path.
+  const outcome = await run_in_loopback_namespace({ payload: [process.execPath, PROBE_PATH] });
+  if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
+  if (outcome.payload_exit !== 0) throw new Error(`the agent exited with ${outcome.payload_exit}`);
+  // outcome.boundary holds the verified loopback-only evidence the agent ran behind.
+} catch (error) {
+  if (error instanceof NetworkBoundaryNotIsolated) {
+    // Isolation did not hold, so the agent never started. error.violations lists each reason.
+  }
+  throw error;
+}
 ```
 
-The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
+The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip for each sandbox check and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the whole tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
 
 ## Ticket scratch
 
