@@ -21,7 +21,7 @@
   {:else if section === "agents"}<AgentSettings {detail} />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
-  {:else if section === "devices"}<DeviceSettings />
+  {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings />
   {:else if section === "backends"}<BackendSettings />
   {:else}<DiagnosticsSettings />{/if}

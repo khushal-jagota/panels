@@ -38,14 +38,22 @@ export function backendStatus(
 
 const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
 
-/** A Devices row: its title, and the line under it. Times are Unix seconds. */
+/** A Devices row: its title and the line under it (last use and kind), and the device page's
+ *  Added and Last used. Times are Unix seconds. */
 export function deviceText(
   device: { kind: keyof typeof KIND_LABELS; name: string | null; added_at: number; last_used_at: number; this_device: boolean },
   now: Date = new Date()
-): { title: string; description: string } {
+): { title: string; kind: string; description: string; added: string; lastUsed: string } {
   const kind = KIND_LABELS[device.kind];
-  const used = device.this_device ? "This device" : `Last used ${whenUsed(new Date(device.last_used_at * 1000), now)}`;
-  return { title: device.name ?? kind, description: `${used} · ${kind} · Added ${dayLabel(new Date(device.added_at * 1000), now)}` };
+  const lastUsed = device.this_device ? "Now, on this device" : whenUsed(new Date(device.last_used_at * 1000), now);
+  const used = device.this_device ? "This device" : `Last used ${lastUsed}`;
+  return {
+    title: device.name ?? kind,
+    kind,
+    description: `${used} · ${kind}`,
+    added: dayLabel(new Date(device.added_at * 1000), now),
+    lastUsed: lastUsed.charAt(0).toUpperCase() + lastUsed.slice(1),
+  };
 }
 
 function dayLabel(date: Date, now: Date): string {
