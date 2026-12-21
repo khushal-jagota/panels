@@ -74,13 +74,19 @@ struct ReviewArtifactDock: ViewModifier {
                     }
                 }
             }
-            ReviewProposalDock(isActive: scenePhase == .active && !store.contentCovered, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
-                               sheet: $sheet, busyAction: $busyAction, onSkip: { skip(item, session: session) },
+            ReviewDock {
+                Button("Skip") { skip(item, session: session) }
+                    .accessibilityIdentifier("review.skip")
+                    .disabled(busyAction != nil || decision.busy)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                ReviewProposalDock(isActive: scenePhase == .active && !store.contentCovered, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
+                               sheet: $sheet, busyAction: $busyAction,
                                onHold: {
                                    guard session.presents(item, at: presentation ?? -1) else { return }
                                    held = item; session.resolve(item)
                                },
                                onResolve: { resolve(item, session: session, afterExit: $0) })
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-import { isAgentOwnedStatus } from "../../../server/tickets/logic/status_presentation";
+import { currentStageMark } from "../../../server/tickets/logic/status_presentation";
 // The per-Worker-type lifecycle: a derived, memoized view over one served manifest.
 // This is frontend behavior derived from the served worker_types manifest.
 // The retired ui.ts lifecycle constants/functions live here as Lifecycle-first-arg
@@ -210,13 +210,7 @@ export function ticketStageVisualStateFor(
   if (fieldIsPassedFor(lc, fieldName, ticketStage)) return "completed";
 
   if (gatingFieldFor(lc, ticketStage) === fieldName) {
-    if (isAgentOwnedStatus(ticketStatus)) return "current-running";
-    if (ticketStatus === "errored") return "errored";
-    if (ticketStatus === "assigned") return "current-assigned";
-    if (fieldHasProposal || ticketStatus === "awaiting_approval") {
-      return "current-awaiting-approval";
-    }
-    return "current-waiting";
+    return currentStageMark(ticketStatus,fieldHasProposal);
   }
 
   return "upcoming";

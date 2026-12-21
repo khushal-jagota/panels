@@ -185,3 +185,51 @@ export function decide_ticket_presentation(
     agent_state,
   };
 }
+
+/** The stage header on both clients uses the live group and the Ticket's saved status. */
+export function currentStageLabel(
+  facts: Pick<TicketPresentation, 'group' | 'agent_state'>,
+  backlogged: boolean,
+): string {
+  if (backlogged) return 'Backlogged';
+  switch (facts.group) {
+    case 'awaiting_approval':
+      return USER_REVIEW;
+    case 'status_awaiting_approval':
+      return MANAGER_REVIEW;
+    case 'awaiting_answer':
+      return USER_ANSWER;
+    case 'blocked':
+      return 'Blocked';
+    case 'errored':
+      return 'Errored';
+    case 'assigned':
+      return 'Paired';
+  }
+  if (facts.agent_state === 'setting_up') return 'Setting up';
+  return facts.agent_state === 'working' ? 'Working' : 'Waiting';
+}
+
+export function stageMarkerStatus(group: TicketGroup, status: string) {
+  switch (group) {
+    case 'awaiting_approval':
+    case 'status_awaiting_approval':
+      return 'awaiting_approval';
+    case 'assigned':
+      return 'assigned';
+    case 'errored':
+      return 'errored';
+    case 'agent':
+      return 'agent_owned';
+    default:
+      return status;
+  }
+}
+
+export function currentStageMark(status: string | null | undefined, proposal: boolean) {
+  if (isAgentOwnedStatus(status)) return 'current-running';
+  if (status === 'errored') return 'errored';
+  if (status === 'assigned') return 'current-assigned';
+  if (proposal || status === 'awaiting_approval') return 'current-awaiting-approval';
+  return 'current-waiting';
+}

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -14,6 +15,35 @@ struct DecisionGuidance: Sendable, Equatable {
 
     static func draftIdentity(ticketID: String, proposal: TicketProposal) -> String {
         "review:\(ticketID):\(proposal.field):\(proposal.createdAt):\(proposal.proposalID)"
+    }
+
+    /// Reviewer can approve even with the note closed. Read the same saved voice
+    /// state that the open composer restores, including interrupted recordings.
+    @MainActor static func voicePending(store: LocalStore, server: String, draftID: String) -> Bool {
+        let work = try? store.outgoing.summaries(server: server, draftID: draftID)
+        return work?.contains { $0.kind == "voice" && $0.state != "sent" } ?? true
+    }
+
+    /// A handoff changes the decision number even when this phone was away.
+    /// Index the last draft by the exact proposal content. Only unsent words can
+    /// follow it. Outbox work and captured approvals stay on the original number.
+    @MainActor static func restoreNote(server: String, ticketID: String, proposal: TicketProposal, discard: Bool = false) -> String {
+        let store = LocalStore.shared
+        let prefix = "review:\(ticketID):\(proposal.field):\(proposal.createdAt):"
+        let content = Data("\(proposal.proposedBy)\u{0}\(proposal.body)".utf8)
+        let source = prefix + Data(SHA256.hash(data: content)).base64EncodedString()
+        let key = draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance"
+        let prior = store.draft(server: server, id: source).flatMap(Int.init)
+        let exact = store.draft(server: server, id: key)
+        guard (prior ?? -1) < proposal.proposalID else { return exact ?? "" }
+        store.saveDraft(String(proposal.proposalID), server: server, id: source)
+        guard exact == nil, !discard, let prior else { return exact ?? "" }
+        let previous = prefix + "\(prior):guidance"
+        guard let text = store.draft(server: server, id: previous), !text.isEmpty,
+              let work = try? store.outgoing.summaries(server: server, draftID: previous),
+              work.isEmpty else { return "" }
+        store.saveDraft(text, server: server, id: key)
+        return text
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
@@ -76,10 +106,11 @@ struct ReviewCardExit: Equatable {
     }
     private func restoreDrafts(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, discard: Bool = false) {
         let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal)
-        guard draftIdentity != id || discard else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard draftIdentity != id || draftServer != server || discard else { return }
         restoringDrafts = true
-        draftServer = LocalStore.server(api.baseURL); draftIdentity = id
-        revisionDraft = LocalStore.shared.draft(server: draftServer!, id: id + ":guidance") ?? ""
+        draftServer = server; draftIdentity = id
+        revisionDraft = DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: proposal, discard: discard)
         noteAttachments.restore(owner: .ticket(ticket.id), api: api, draftID: id + ":guidance", recoverConversationID: false)
         restoringDrafts = false
     }
@@ -186,6 +217,10 @@ struct ReviewCardExit: Equatable {
     }
 
     func acceptScopeRead(_ current: TicketDetail) {
+        if let existing = proposal, let incoming = current.pendingProposal, let server = draftServer,
+           current.id == ticket?.id, existing.sameContent(as: incoming) {
+            _ = DecisionGuidance.restoreNote(server: server, ticketID: current.id, proposal: incoming)
+        }
         guard let existing = proposal, let incoming = current.pendingProposal, Self.matches(existing, incoming) else {
             changed = true
             error = "The proposal changed. Refresh Review before a decision. Your note is kept."
@@ -249,8 +284,12 @@ struct ReviewCardExit: Equatable {
     }
 
     func sendBack(api: APIClient, message: String) async -> Bool {
-        guard ready, canReturn, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let ticket else { return false }
-        guard let proposal, let attachments = await preparedAttachments(), ready else { return false }
+        guard ready, canReturn, let ticket, let proposal else { return false }
+        busy = true
+        defer { busy = false }
+        guard let attachments = await preparedAttachments(), !changed, !resolved,
+              self.proposal.map({ Self.matches($0, proposal) }) == true,
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .sendBack,
             ticketID: ticket.id, proposal: proposal, guidance: message, draftID: revisionDraftID,
             ticketTitle: ticket.title, proposalFieldLabel: manifest?.fields.first { $0.id == proposal.field }?.label ?? proposal.field.capitalized)

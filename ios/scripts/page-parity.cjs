@@ -1,8 +1,16 @@
 // Evaluate the production web presentation functions as the independent oracle.
 // Output stays in the caller's scratch directory; no checked-in golden copies.
 const fs = require('fs');
-const ts = require(process.cwd() + '/web/node_modules/typescript');
-const moduleFor = path => { const output=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText; const m={exports:{}}; new Function('exports','module',output)(m.exports,m); return m.exports; };
+// Load the real chart dependencies too, including the shared Markdown link parser.
+const { buildSync } = require(process.cwd() + '/web/node_modules/esbuild');
+function moduleFor(path) {
+  const { outputFiles } = buildSync({
+    entryPoints: [path], bundle: true, platform: 'node', format: 'cjs', write: false,
+  });
+  const m = { exports: {} };
+  new Function('exports', 'module', 'require', outputFiles[0].text)(m.exports, m, require);
+  return m.exports;
+}
 const p=moduleFor('web/src/lib/charts/presentation.ts');
 // The web removed its sample page on 2026-11-04. The native checks keep a copy of its catalogue.
 const catalog=moduleFor('ios/scripts/page-component-examples.ts').pageComponentExamples;

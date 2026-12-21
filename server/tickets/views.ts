@@ -1,3 +1,4 @@
+import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -163,6 +164,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
     send_back: current_send_back(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
+    ...reviewChoices(ticket),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     conversation_history: sql.all<{ conversation_id: string; created_at: number }>(
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',

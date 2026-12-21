@@ -1,16 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Current field values and recaps share separate native text and disclosure controls.
-struct TicketExpandableText: View {
-    let text: String
-    let emptyText: String
-    var body: some View {
-        TicketReadOnlyText(text: text.isEmpty ? emptyText : text, collapsedLines: 8,
-            font: .preferredFont(forTextStyle: .body), color: UIColor(PanelsTheme.muted), lineSpacing: 0)
-    }
-}
-
 struct TicketRecapText: View {
     let text: String
     @ScaledMetric private var size = PanelsTheme.Web.bodySize

@@ -45,10 +45,11 @@ import Observation
         let nextServer = LocalStore.server(api.baseURL)
         let nextIdentity = DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: proposal)
         if server != nextServer || identity != nextIdentity {
+            sheet = nil
             scopeChange = DecisionScopeChange()
             restoring = true
             server = nextServer; identity = nextIdentity
-            guidance = LocalStore.shared.draft(server: nextServer, id: nextIdentity + ":guidance") ?? ""
+            guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal)
             noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance", recoverConversationID: false)
             restoring = false
             busyAction = nil; error = nil; snapshot = nil; preparing = false
@@ -80,7 +81,6 @@ import Observation
 
     func capture(presentation: TicketPresentation, proposal: TicketProposal, api: APIClient) -> Snapshot {
         let server = LocalStore.server(api.baseURL)
-        let identity = DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: proposal)
         let value = Snapshot(presentation: presentation, proposal: proposal, api: api,
             guidance: DecisionGuidance.capture(text: guidance, server: server, ticketID: presentation.ticket.id,
                 proposal: proposal, loadedServer: self.server, loadedIdentity: self.identity))
@@ -123,13 +123,14 @@ import Observation
     }
 
     func sendBack(_ snapshot: Snapshot) async throws {
-        guard let guidance = snapshot.guidance else { return }
+        guard snapshot.proposal.field != "brief", snapshot.presentation.ticket.conversationId != nil else { return }
         try beginDecision(snapshot, action: "back")
         defer { if matches(snapshot) { preparing = false } }
         let attachments = try await preparedAttachments(snapshot)
+        guard snapshot.guidance != nil || !attachments.isEmpty else { busyAction = nil; return }
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .sendBack,
-            ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, guidance: guidance.text,
-            draftID: guidance.draftID,
+            ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, guidance: snapshot.guidance?.text ?? "",
+            draftID: snapshot.identity + ":guidance",
             ticketTitle: snapshot.presentation.ticket.title, proposalFieldLabel: snapshot.label)
         work.decisionConversationID = snapshot.presentation.ticket.conversationId
         work.decisionAttachments = attachments.isEmpty ? nil : attachments
@@ -183,28 +184,26 @@ import Observation
     }
 }
 
-struct TicketProposalCard: View {
+/// Stay subscribed while the stage is closed. The Reviewer key still works there.
+struct TicketDecisionHost: ViewModifier {
     let presentation: TicketPresentation
-    let proposal: TicketProposal
     @Bindable var decision: TicketDecisionState
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
-    private var label: String { presentation.manifest.fields.first { $0.id == proposal.field }?.label ?? proposal.field }
-    private var identity: String { LocalStore.server(store.baseURL) + ":" + DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: proposal) }
 
-    var body: some View {
-        DecisionProposalCard(fieldLabel: label, reviewer: presentation.holderLabel(presentation.ticket.ceilingHolder),
-            text: proposal.body, baseURL: store.baseURL) {
-                guard !decision.pending, decision.busyAction == nil else { return }
-                _ = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
-                decision.sheet = .reviewer
+    func body(content: Content) -> some View {
+        let proposal = presentation.ticket.pendingProposal
+        let identity = proposal.map { DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: $0) } ?? ""
+        content
+            .onChange(of: LocalStore.server(store.baseURL) + identity, initial: true) { _, _ in
+                if let proposal { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
+                else { decision.sheet = nil }
             }
-            .opacity(decision.pending ? 0.4 : 1)
-            .task(id: identity) { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
             .onAppear { decision.reloadNote() }
             // A saved decision that the server refuses later; loading one already refused stays silent.
             .onChange(of: decision.savedDecision?.refused) { old, refused in if old == false && refused == true { Haptics.play(.error) } }
             .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
+                guard let proposal else { return }
                 decision.refresh(presentation: presentation, proposal: proposal)
                 if ["sent", "failed"].contains(decision.savedDecision?.state ?? "") { Task { await refresh() } }
             }
@@ -218,9 +217,11 @@ struct TicketProposalCard: View {
                         store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
                     }
                 },
-                setReviewer: { holder in
-                    guard let snapshot = decision.snapshot else { return }
-                    _ = try await decision.scopeChange.save(api: snapshot.api, ticket: snapshot.presentation.ticket, ceiling: nil, holder: holder)
+                setReviewer: { ceiling, holder in
+                    guard let snapshot = decision.snapshot,
+                          decision.matches(presentation: snapshot.presentation, proposal: snapshot.proposal, api: store.client)
+                    else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
+                    _ = try await decision.scopeChange.save(api: snapshot.api, ticket: snapshot.presentation.ticket, ceiling: ceiling, holder: holder)
                     await refresh()
                 })
     }
@@ -277,5 +278,30 @@ struct TicketDecisionDock: View {
                     }
                 })
         }
+    }
+}
+
+/// Only a link from this proposal can mount its controls under a file.
+struct TicketArtifactDecision: View {
+    let ticketID: String
+    let source: TicketProposal
+    @Environment(AppStore.self) private var store
+    @State private var decision = TicketDecisionState()
+    private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
+
+    var body: some View {
+        Group {
+            if let ticket = resource.value?.detail, let workflow = ticket.workflow,
+               let proposal = ticket.pendingProposal, proposal.sameContent(as: source) {
+                let presentation = TicketPresentation(ticket: ticket, manifest: workflow)
+                ReviewDock {
+                    TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
+                }
+                .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
+                    await resource.refresh(); await store.refresh()
+                })
+            }
+        }
+        .resourceDemand(resource)
     }
 }
