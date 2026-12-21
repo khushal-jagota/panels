@@ -31,12 +31,11 @@ final class FirstConnectionTests: XCTestCase {
         connection.connect(to: home)
         XCTAssertEqual(connection.phase, .connecting(home))
         let deadline = ContinuousClock.now + .seconds(5)
-        var waited = false
         while connection.connectedHome == nil, ContinuousClock.now < deadline {
-            if connection.phase == .waitingForTailscale(home) { waited = true }
-            try await Task.sleep(for: .milliseconds(2))
+            try await Task.sleep(for: .milliseconds(5))
         }
-        XCTAssertTrue(waited, "A home that does not answer shows the Tailscale step")
+        // The step stays on screen until the app opens the home, so it is still the phase here.
+        XCTAssertEqual(connection.phase, .waitingForTailscale(home), "A home that does not answer shows the Tailscale step")
         XCTAssertEqual(connection.connectedHome, home)
         let asked = await replies.asked
         XCTAssertEqual(asked, 3)

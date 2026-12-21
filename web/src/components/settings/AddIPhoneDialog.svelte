@@ -68,7 +68,7 @@
   {:else if view.kind === "code"}
     <div class="code" role="img" aria-label="Code that connects your iPhone">{@html view.svg}</div>
     <p>Open the Camera on your iPhone and point it at this code.</p>
-    <p class="small">No Regular Staff on your iPhone yet? Scan anyway. Then scan this code once more in the app.</p>
+    <p class="small">No Regular Staff on your iPhone yet? Scan anyway, or <a href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">get it on TestFlight</a>. Then scan this code once more in the app.</p>
     {#if sent}<p class="small" role="status">{sent}</p>{/if}
   {:else if view.kind === "no-address"}
     <p>Your iPhone reaches this home through Tailscale. Set up Tailscale Serve on this home first, then come back here.</p>
@@ -93,6 +93,7 @@
   h2 { font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); margin:0; }
   p { color:var(--tone-secondary); margin:var(--space-3) 0 0; }
   .small { font-size:var(--type-small); }
+  .small a { color:inherit; text-underline-offset:.2em; }
   /* The code stays black on white in both appearances, as a camera reads it best. */
   .code { width:200px; margin:var(--space-4) auto 0; padding:var(--space-2); border-radius:var(--radius-md); background:#fff; color:#000; }
   .code :global(svg) { display:block; width:100%; height:auto; }

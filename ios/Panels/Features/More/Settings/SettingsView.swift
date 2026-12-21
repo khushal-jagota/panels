@@ -284,12 +284,10 @@ struct ServerAddressSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address: String
     @State private var error: String?
-    let isFirstLaunch: Bool
     let save: (URL) -> Void
 
-    init(initialAddress: String, isFirstLaunch: Bool = false, save: @escaping (URL) -> Void) {
+    init(initialAddress: String, save: @escaping (URL) -> Void) {
         _address = State(initialValue: initialAddress)
-        self.isFirstLaunch = isFirstLaunch
         self.save = save
     }
     var body: some View {
@@ -302,24 +300,18 @@ struct ServerAddressSheet: View {
                     if let error { MoreSelectableText(error, color: PanelsTheme.error) }
                 } header: {
                     MoreSelectableText("HTTPS Address", style: .footnote, color: Color(uiColor: .secondaryLabel))
-                } footer: {
-                    if isFirstLaunch {
-                        MoreSelectableText("Enter your Regular Staff server's Tailscale Serve address. Connect this device to the same tailnet.", style: .footnote, color: Color(uiColor: .secondaryLabel))
-                    }
                 }.listRowBackground(PanelsTheme.raised)
-            }.panelsNavigationTitle(isFirstLaunch ? "Connect to Regular Staff" : "Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
+            }.panelsNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).panelsScreen()
                 .toolbar {
-                    if !isFirstLaunch {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(isFirstLaunch ? "Continue" : "Save") {
+                        Button("Save") {
                             guard let url = SettingsServerAddress.validated(address) else {
                                 error = "Enter an HTTPS server address without a path."; Haptics.play(.error); return
                             }
                             save(url)
                             Haptics.play(.success)
-                            if !isFirstLaunch { dismiss() }
+                            dismiss()
                         }
                     }
                 }
