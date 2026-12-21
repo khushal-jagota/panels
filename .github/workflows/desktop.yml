@@ -24,7 +24,38 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  measure-update:
+    name: Time two published Mac releases
+    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18771/'
+    runs-on: macos-15
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify the four published packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tests/e2e/desktop/time_release.py prepare
+      - name: Time the installed update with a local catalog
+        run: |
+          set -eu
+          npm ci --prefix tests/e2e
+          python3 -u tests/e2e/desktop/time_release.py measure
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-update-clock
+          path: ${{ runner.temp }}/speed/evidence
+          retention-days: 3
   app-checks:
+    if: github.event_name != 'workflow_dispatch' || inputs.private_feed_url != 'http://127.0.0.1:18771/'
     name: Desktop app checks (Linux, Node 22)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -86,7 +117,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.private_feed_url != 'http://127.0.0.1:18771/')
     runs-on: macos-15
     # Apple's notary service can take long for a team's first submissions.
     timeout-minutes: 120
