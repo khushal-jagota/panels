@@ -270,7 +270,7 @@ A choice of backend, model and reasoning effort is always whole, and one functio
 
 Claude tool refusals appear as a "Safety check blocked" row in Focus and Full. The row opens to the reason when Claude supplies one.
 
-The model picker warns that some agents can use the machine account’s permissions without a prompt. Regular Staff can show only the requests an agent sends.
+Some agents can use the machine account’s permissions without a prompt. Regular Staff can show only the requests an agent sends.
 
 For ACP requests, Regular Staff shows the requested access and the file paths or command the agent supplied. If the access or target is missing, Regular Staff explains the gap and offers only the agent’s denial choices. Only Dangerous mode can choose an allow choice that is held back this way. Plan bypass and persistent access have separate labels. Only an ordinary one-time approval can use the 1 key. If the agent offers no answers, stop the turn to cancel the request.
 
