@@ -101,7 +101,7 @@ it('cancels collapse immediately and restores opacity from before its completed 
   expect(style.opacity).toBe('0');
   const collapsing = collapseConversationRow(node, abort.signal);
   frame(120);
-  // Part way along the move spring.
+  // Part way along the move timing.
   expect(parseFloat(style.height)).toBeGreaterThan(0);
   expect(parseFloat(style.height)).toBeLessThan(100);
   abort.abort();

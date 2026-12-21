@@ -18,9 +18,9 @@ struct ColourSteps {
         let fill = css[3]
         let parts = fill.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
         let hue = parts[2] * .pi / 180
-        // #fbf9f4 and #15120e in OKLab.
-        let paper = (0.98226833, 0.00016466, 0.00694484)
-        let shade = (0.18432014, 0.00240036, 0.00898766)
+        // #fbefe1 and #0b0602 in OKLab.
+        let paper = (0.95779873, 0.00708431, 0.02153179)
+        let shade = (0.12791872, 0.00543340, 0.01659575)
         func mix(_ weight: Double, with base: (Double, Double, Double)) -> String {
             let l = parts[0] * weight + base.0 * (1 - weight)
             let a = parts[1] * cos(hue) * weight + base.1 * (1 - weight)

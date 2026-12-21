@@ -13,6 +13,14 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let employeeConfigurationEditable: Bool
     let stage: String
     let ticketStatus: String
+    struct DecisionFeedback: Codable, Sendable {
+        let status: String
+        let decision: String?
+        let fieldLabel: String?
+        let decidedBy: Principal?
+        let decidedByLabel: String?
+    }
+    var unresolvedDecisionFeedback: [DecisionFeedback]? = nil
     var workerErrorReason: String? = nil
     let isBacklogged: Bool
     let blocked: Bool

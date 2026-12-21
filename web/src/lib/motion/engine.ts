@@ -1,18 +1,18 @@
-/** Panels' motion engine: every move runs on a spring from `springs.ts`, owned here.
+/** Panels' motion engine: every move runs on a timing from `timings.ts`, owned here.
  *
  * A caller says where an element should be (`move(node, { y: 0, opacity: 1 }, "move")`) and
  * never how long or on which curve. The engine keeps, for every element, each moving value as a
- * spring that it can solve exactly at any instant. A new `move` on an element that is still
- * moving starts from where the element is and how fast it is going, so a move can turn around
- * halfway without a jump or a sudden stop.
+ * plain timed curve that it can read at any instant. A new `move` on an element that is still
+ * moving starts from where the element is, on a fresh curve, so a move can turn around halfway
+ * without a jump and never swings past its target.
  *
  * The motion itself is handed to the browser as Web Animations keyframes sampled at 120 a second.
  * Transform and opacity then run on the compositor, at the display's own rate, even while the
- * page is busy. Height and width run on the main thread, as any layout change must. */
-import { SPRINGS, cssSpring, settleTime, springState, type Spring, type SpringName } from "./springs";
+ * page is busy. Height, width and margin run on the main thread, as any layout change must. */
+import { TIMINGS, cssTiming, ease, type TimingName } from "./timings";
 
-/** x and y move in px, scale is a factor, opacity 0..1, height and width in px. */
-export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width", number>>;
+/** x and y move in px, scale is a factor, opacity 0..1, height, width and marginLeft in px. */
+export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width" | "marginLeft", number>>;
 type Property = keyof MotionValues;
 
 export type MoveOptions = {
@@ -27,15 +27,19 @@ export type MoveOptions = {
   pseudoElement?: string;
 };
 
-type Channel = { from: number; v0: number; target: number; start: number; delay: number; spring: Spring; end: number; hold: boolean };
-type Track = { channels: Map<Property, Channel>; animation: Animation | null; waiting: (() => void)[] };
+/** One moving value: from `from` at `start` (after `delay`) to `target` over `duration` ms. */
+type Channel = { from: number; target: number; start: number; delay: number; duration: number; end: number; hold: boolean };
+/** `movingSince` is when the element began to move from rest, until it rests again. */
+type Track = { channels: Map<Property, Channel>; animation: Animation | null; waiting: (() => void)[]; movingSince: number | null };
 
 const tracks = new WeakMap<Element, Map<string, Track>>();
 const REST: Record<string, number> = { x: 0, y: 0, scale: 1, opacity: 1 };
 const FRAME_MS = 1000 / 120;
 
-function epsilon(property: Property): number {
-  return property === "opacity" || property === "scale" ? 0.002 : 0.2;
+/** Where a layout value stands now, for a move that starts from rest with no `from`. */
+function measured(node: Element, key: Property): number {
+  if (key === "marginLeft") return parseFloat(getComputedStyle(node).marginLeft) || 0;
+  return key === "height" ? node.getBoundingClientRect().height : node.getBoundingClientRect().width;
 }
 
 /** The time every sample is taken at: the frame the browser is drawing. */
@@ -48,13 +52,13 @@ function reduced(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function sample(channel: Channel, at: number): { value: number; velocity: number } {
-  const t = (at - channel.start - channel.delay) / 1000;
-  if (t < 0) return { value: channel.from, velocity: 0 };
-  if (at >= channel.end) return { value: channel.target, velocity: 0 };
-  const { d, v } = springState(channel.spring, channel.from - channel.target, channel.v0, t);
-  return { value: channel.target + d, velocity: v };
+function sample(channel: Channel, at: number): number {
+  if (at >= channel.end) return channel.target;
+  const t = (at - channel.start - channel.delay) / channel.duration;
+  if (t <= 0) return channel.from;
+  return channel.from + (channel.target - channel.from) * ease(t);
 }
+
 
 function keyframe(values: Map<Property, number>): Keyframe {
   const frame: Keyframe = {};
@@ -65,6 +69,7 @@ function keyframe(values: Map<Property, number>): Keyframe {
   if (values.has("opacity")) frame.opacity = String(values.get("opacity"));
   if (values.has("height")) frame.height = `${values.get("height")}px`;
   if (values.has("width")) frame.width = `${values.get("width")}px`;
+  if (values.has("marginLeft")) frame.marginLeft = `${values.get("marginLeft")}px`;
   return frame;
 }
 
@@ -72,7 +77,7 @@ function track(node: Element, pseudoElement = ""): Track {
   let byPseudo = tracks.get(node);
   if (!byPseudo) tracks.set(node, (byPseudo = new Map()));
   let found = byPseudo.get(pseudoElement);
-  if (!found) byPseudo.set(pseudoElement, (found = { channels: new Map(), animation: null, waiting: [] }));
+  if (!found) byPseudo.set(pseudoElement, (found = { channels: new Map(), animation: null, waiting: [], movingSince: null }));
   return found;
 }
 
@@ -87,16 +92,17 @@ function play(node: Element, pseudoElement: string, current: Track): number {
   const frames: Keyframe[] = [];
   for (let i = 0; i < count; i += 1) {
     const at = start + (duration * i) / (count - 1);
-    frames.push(keyframe(new Map([...current.channels].map(([property, channel]) => [property, sample(channel, at).value]))));
+    frames.push(keyframe(new Map([...current.channels].map(([property, channel]) => [property, sample(channel, at)]))));
   }
   const animation = node.animate(frames, { duration, fill: "forwards", pseudoElement: pseudoElement || undefined });
   current.animation = animation;
   // A move that continues one in flight keeps the clock, so it carries on from the very instant
   // the last one left off. A move from rest starts on the next frame the browser draws, so its
-  // first frame shows where it begins however long this frame takes, and the springs start then.
-  const continuing = [...current.channels.values()].some((channel) => sample(channel, start).velocity !== 0);
+  // first frame shows where it begins however long this frame takes, and the curves start then.
+  const continuing = current.movingSince !== null && start > current.movingSince;
   if (continuing) animation.startTime = start;
-  else animation.ready?.then(() => {
+  else current.movingSince = start;
+  if (!continuing) animation.ready?.then(() => {
     const shift = Number(animation.startTime) - start;
     if (current.animation !== animation || !(shift > 0)) return;
     for (const channel of current.channels.values()) {
@@ -118,6 +124,7 @@ function rest(node: Element, pseudoElement: string, current: Track): void {
   }
   current.animation?.cancel();
   current.animation = null;
+  current.movingSince = null;
   if (current.channels.size > 0) {
     const frame = keyframe(new Map([...current.channels].map(([property, channel]) => [property, channel.target])));
     current.animation = node.animate([frame, frame], { duration: 1, fill: "forwards", pseudoElement: pseudoElement || undefined });
@@ -129,50 +136,45 @@ function rest(node: Element, pseudoElement: string, current: Track): void {
   for (const done of waiting) done();
 }
 
-/** Move `node` to `to` on the named spring, from wherever it is now and at whatever speed.
+/** Move `node` to `to` on the named timing, from wherever it is now.
  *  Returns how long until it rests (ms) and a promise for that moment. */
-export function move(node: Element, to: MotionValues, springName: SpringName, options: MoveOptions = {}): { duration: number; finished: Promise<void> } {
+export function move(node: Element, to: MotionValues, timingName: TimingName, options: MoveOptions = {}): { duration: number; finished: Promise<void> } {
   const pseudoElement = options.pseudoElement ?? "";
   const current = track(node, pseudoElement);
   const at = now();
-  const spring = SPRINGS[springName];
+  const duration = reduced() ? 0 : TIMINGS[timingName].duration * 1000;
   for (const [key, target] of Object.entries(to) as [Property, number][]) {
     const existing = current.channels.get(key);
-    const moving = existing ? sample(existing, at) : null;
     const given = options.from?.[key];
+    // The same target again keeps the move it is on, so a repeated call does not restart it.
+    if (existing && given === undefined && existing.target === target) {
+      existing.hold = options.hold ?? false;
+      continue;
+    }
     let value: number;
     if (given !== undefined) value = given;
-    else if (moving) value = moving.value;
+    else if (existing) value = sample(existing, at);
     else if (key in REST) value = REST[key];
-    else if (pseudoElement === "") value = key === "height" ? node.getBoundingClientRect().height : node.getBoundingClientRect().width;
+    else if (pseudoElement === "") value = measured(node, key);
     else value = target;
-    const velocity = moving?.velocity ?? 0;
     const delay = options.delay ?? 0;
-    const settle = reduced() ? 0 : settleTime(spring, value - target, velocity, epsilon(key));
-    current.channels.set(key, { from: value, v0: velocity, target, start: at, delay, spring, end: at + delay + settle * 1000, hold: options.hold ?? false });
+    // A value already on its target needs no time. Otherwise it takes the timing's full time.
+    const time = value === target ? 0 : duration;
+    current.channels.set(key, { from: value, target, start: at, delay, duration: time, end: at + delay + time, hold: options.hold ?? false });
   }
   const finished = new Promise<void>((resolve) => current.waiting.push(resolve));
   if (reduced()) {
     rest(node, pseudoElement, current);
     return { duration: 0, finished };
   }
-  const duration = play(node, pseudoElement, current);
-  return { duration, finished };
+  return { duration: play(node, pseudoElement, current), finished };
 }
 
-/** Stop drawing the node's motion but keep its springs, so a layout can be measured without it.
- *  The next `move` continues from the same place and speed. Call it in the same task. */
+/** Stop drawing the node's motion but keep its values, so a layout can be measured without it.
+ *  The next `move` continues from the same place. Call it in the same task. */
 export function hold(node: Element): void {
   const current = tracks.get(node)?.get("");
   if (!current) return;
-  const at = now();
-  for (const channel of current.channels.values()) {
-    const { value, velocity } = sample(channel, at);
-    channel.from = value;
-    channel.v0 = velocity;
-    channel.start = at;
-    channel.delay = 0;
-  }
   current.animation?.cancel();
   current.animation = null;
 }
@@ -180,7 +182,7 @@ export function hold(node: Element): void {
 /** Where the node's moving value stands now, or its resting value when it is still. */
 export function valueNow(node: Element, property: Property): number {
   const channel = tracks.get(node)?.get("")?.channels.get(property);
-  return channel ? sample(channel, now()).value : REST[property] ?? 0;
+  return channel ? sample(channel, now()) : REST[property] ?? 0;
 }
 
 /** Whether the node has a move in flight or held. */
@@ -188,7 +190,7 @@ export function isMoving(node: Element, pseudoElement = ""): boolean {
   return (tracks.get(node)?.get(pseudoElement)?.channels.size ?? 0) > 0;
 }
 
-/** Drop every spring on the node at once and give it back to its CSS. */
+/** Drop every move on the node at once and give it back to its CSS. */
 export function release(node: Element): void {
   const byPseudo = tracks.get(node);
   if (!byPseudo) return;
@@ -198,10 +200,10 @@ export function release(node: Element): void {
   }
 }
 
-/** A change of colour (or any value CSS can blend) on a named spring, from rest. Colour needs no
- *  speed to keep: a new change starts from the colour on screen. */
-export function blend(node: Element, frames: Keyframe[], springName: SpringName): Animation | null {
+/** A change of colour (or any value CSS can blend) on a named timing, from rest. A new change
+ *  starts from the colour on screen. */
+export function blend(node: Element, frames: Keyframe[], timingName: TimingName): Animation | null {
   if (reduced() || typeof node.animate !== "function") return null;
-  const { easing, milliseconds } = cssSpring(SPRINGS[springName]);
+  const { easing, milliseconds } = cssTiming(timingName);
   return node.animate(frames, { duration: milliseconds, easing });
 }

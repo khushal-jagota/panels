@@ -38,6 +38,10 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
     }
 
+    func restartWorker(_ id: String) async throws {
+        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
+    }
+
     private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body) async throws -> Data {
         var request = try self.request(try url(path))
         request.httpMethod = method

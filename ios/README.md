@@ -469,9 +469,9 @@ motion, or physical haptic behavior is claimed as verified.
 ## Motion
 
 The iPhone app, Share extension and Live Activity share the four springs in
-[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). SwiftUI takes the duration
-and bounce from [the web definitions](../web/src/lib/motion/springs.ts).
-The [motion test](../web/tests/motion.test.ts) checks both copies of each pair.
+[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). The web and desktop apps
+no longer use springs: they use plain timed curves in
+[timings.ts](../web/src/lib/motion/timings.ts). No test ties the iPhone values to the web.
 UIKit takes its physical parameters from the same SwiftUI springs.
 
 Small changes use state. Content, charts, the composer and Review cards use move.
@@ -710,6 +710,12 @@ Focus includes messages between agents in both directions, blocked safety checks
 background tasks and subagents. Each task keeps one row through completion.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
+A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.
+If it has no decisions, its brief gives the failure context. Copy error retains
+the technical detail. Try again and the Ticket card's Restart and retry both
+restart the Worker while the Ticket reports an error. The card names the decision
+and warns about a possible duplicate only when delivery is uncertain.
+
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Every item that is not a message is one 32-point row, drawn as the web draws it: a
 16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished

@@ -126,6 +126,17 @@ enum ConversationItemPresentation {
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
+    /// The technical detail remains available through Copy error.
+    static func stepFailure(_ body: ConversationBody) -> String {
+        if body.kind == "prompt_uncertain" { return "Not confirmed · The connection dropped while it was sent" }
+        let reason = switch body.reason {
+        case "backend_did_not_start": "The Worker did not start"
+        case "model_resolution_failed": "The Worker's model is unavailable"
+        default: ConversationDelivery.refusalText(body.reason)
+        }
+        return undeliveredLine("Not delivered · " + reason).words
+    }
+
     /// A decision on a Ticket proposal: "Sent back Wireframe · by User".
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
         let name = switch decision.decidedBy.kind {
@@ -146,12 +157,14 @@ enum ConversationItemPresentation {
         return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
     }
 
-    /// What a lens shows of a Worker step opener: Focus and Team, the decisions the server marks
-    /// for Focus and no brief; Full, every decision and the brief.
-    static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens)
+    /// Failed steps keep all decisions, or their brief when it is the only context.
+    static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens, failed: Bool = false)
         -> (decisions: [ConversationBody.StepDecision], brief: String?) {
         let brief = opener.brief.trimmingCharacters(in: .whitespacesAndNewlines)
-        if lens != .full { return (opener.decisions.filter(\.inFocus), nil) }
+        if lens != .full {
+            if !failed { return (opener.decisions.filter(\.inFocus), nil) }
+            if !opener.decisions.isEmpty { return (opener.decisions, nil) }
+        }
         return (opener.decisions, brief.isEmpty && opener.briefAttachments.isEmpty ? nil : brief)
     }
 

@@ -2,6 +2,19 @@ import XCTest
 @testable import Panels
 
 final class WorkerScreenTests: XCTestCase {
+    func testWorkerErrorNamesTheDeciderAndWarnsOnlyForUncertainDelivery() throws {
+        let feedback = try APIClient.decoder().decode([TicketDetail.DecisionFeedback].self, from: Data(#"""
+        [{"status":"refused","decision":"approve","field_label":"Brief","decided_by":{"kind":"chief","id":"chief"},"decided_by_label":"Chief"}]
+        """#.utf8))
+        let stopped = WorkerErrorPresentation(reason: "could not start (backend_did_not_start)", feedback: feedback, machine: "Home")
+        XCTAssertEqual(stopped.line, "The Worker could not start.")
+        XCTAssertEqual(stopped.explanation, "Home did not start the Worker. The Boss's approval of Brief did not reach it.")
+        XCTAssertFalse(stopped.uncertain)
+        let lost = WorkerErrorPresentation(reason: "delivery uncertain", feedback: feedback, machine: "Home")
+        XCTAssertEqual(lost.line, "The Boss's approval of Brief may not have reached the Worker.")
+        XCTAssertTrue(lost.uncertain)
+    }
+
     private func worker(_ changes: [String: Any] = [:]) throws -> ManagerTicket {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "manager", withExtension: "json", subdirectory: "Fixtures"))

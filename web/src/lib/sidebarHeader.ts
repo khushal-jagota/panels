@@ -1,15 +1,15 @@
 import { isMoving, move, release, type MotionValues } from "./motion/engine";
 
-// Keep one live name, portrait and signal. A new choice retargets each spring in flight.
+// Keep one live name, portrait and signal. A new choice retargets each move in flight.
 export function sidebarHeader(header: HTMLElement, { large, marked, title }: { large: boolean; marked: boolean; title: string }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
   const signal = header.querySelector<HTMLElement>(".signal")!;
   const goals = new Map<HTMLElement, MotionValues>();
 
-  function place(node: HTMLElement, target: MotionValues, instant: boolean, frame = false) {
+  function place(node: HTMLElement, target: MotionValues, instant: boolean) {
     const previous = goals.get(node);
     if (instant || !previous) release(node);
-    else move(node, target, frame ? "frame" : "move", { from: isMoving(node) ? undefined : previous });
+    else move(node, target, "move", { from: isMoving(node) ? undefined : previous });
     goals.set(node, target);
     const { x, y, scale, height } = target;
     if (height !== undefined) node.style.height = height + "px";
@@ -62,7 +62,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     if (large) header.style.setProperty("--art-height", height + "px");
     if (large && marked && !stack) protectTitle(x, (height - textHeight) / 2);
     else header.style.removeProperty("--print-mask");
-    place(header, { height }, instant, width >= 240);
+    place(header, { height }, instant);
     if (portrait) place(portrait, { x: px, y: py, scale: size / 104 }, instant);
     place(signal, { x: available - (large ? 28 : 30), y: stack ? 36 : (height - 24) / 2 }, instant);
     name.toggleAttribute("data-bend", bend && textHeight === 24);

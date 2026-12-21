@@ -11,7 +11,7 @@
   import ServerMoveDialog from "../machines/ServerMoveDialog.svelte";
   import { canMoveServerTo, serverMoveActive, serverMovePhaseText } from "../../lib/machines/logic/serverMove";
   import Button from "../Button.svelte";
-  import { isMoving, move as moveOnSpring } from "../../lib/motion/engine";
+  import { isMoving, move as moveOnTiming } from "../../lib/motion/engine";
   import { arrive, leave, SHEET_AWAY } from "../../lib/motion/presence";
   import ErrorLine from "../ErrorLine.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -74,21 +74,21 @@
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, 1500);
   }
-  /** The scrim fades and its sheet comes from just above, both on the move spring. They leave
+  /** The scrim fades and its sheet comes from just above, both on the move timing. They leave
    *  the same way, so the join steps never just vanish. */
   function scrimArrives(scrim: HTMLElement) {
     const fade = arrive(scrim, { from: { opacity: 0 } });
     return () => {
       const card = scrim.querySelector(".machine-sheet");
-      if (card) moveOnSpring(card, { opacity: 1, y: 0, scale: 1 }, "move", isMoving(card) ? {} : { from: SHEET_AWAY });
+      if (card) moveOnTiming(card, { opacity: 1, y: 0, scale: 1 }, "move", isMoving(card) ? {} : { from: SHEET_AWAY });
       return fade();
     };
   }
   function scrimLeaves(scrim: HTMLElement) {
-    const fade = leave(scrim, { to: { opacity: 0 }, spring: "move" });
+    const fade = leave(scrim, { to: { opacity: 0 }, timing: "move" });
     return () => {
       const card = scrim.querySelector(".machine-sheet");
-      if (card) moveOnSpring(card, SHEET_AWAY, "move", { hold: true });
+      if (card) moveOnTiming(card, SHEET_AWAY, "move", { hold: true });
       return fade();
     };
   }
@@ -281,7 +281,7 @@
   .machine-step { display:grid; gap:var(--space-2); }
   .machine-codebox { position:relative; margin:0; padding:var(--space-3); padding-right:calc(var(--space-7) + var(--space-6)); background:var(--surface-recessed); border-radius:var(--radius-md); font:var(--type-code)/1.6 var(--font-mono); color:var(--tone-primary); white-space:pre-wrap; overflow-wrap:anywhere; }
   .machine-codebox :global(.button) { position:absolute; top:var(--space-2); right:var(--space-2); font-family:var(--font-ui); }
-  .machine-skeleton { animation:machine-skeleton-in var(--skeleton-fade) var(--spring-ease) var(--skeleton-delay) both; }
+  .machine-skeleton { animation:machine-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
   .machine-skeleton-row { display:flex; flex-direction:column; justify-content:center; min-height:52px; }
   .machine-skeleton-description { height:8px; margin-top:var(--space-2); }
   @keyframes machine-skeleton-in { from { opacity:0; } to { opacity:1; } }

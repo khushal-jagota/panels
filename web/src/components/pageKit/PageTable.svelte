@@ -351,7 +351,7 @@
     next.focus();
   }
 
-  /** A sorted row glides from where it stood to its new place on the move spring. Its cells
+  /** A sorted row glides from where it stood to its new place on the move timing. Its cells
    *  move, because a table row cannot. A sort during a glide starts from where each cell is. */
   function rowGlide(node: HTMLTableRowElement, { from, to }: { from: DOMRect; to: DOMRect }) {
     const dy = from.top - to.top;
@@ -531,7 +531,7 @@
     <div class="footer">
       <p class="count" data-active={selectable && selectedCount > 0 ? "" : undefined}>{countLabel}</p>
       {#if selectable && selectedCount > 0}
-        <button type="button" class="clear" data-clear in:arrive={{ from: { opacity: 0 }, spring: "state" }} out:leave={{ to: { opacity: 0 } }} onclick={clearSelection}>Clear</button>
+        <button type="button" class="clear" data-clear in:arrive={{ from: { opacity: 0 }, timing: "state" }} out:leave={{ to: { opacity: 0 } }} onclick={clearSelection}>Clear</button>
       {/if}
     </div>
     {/if}
@@ -689,7 +689,7 @@
     background: var(--text-strong);
     opacity: 0;
     transform: scale(0.6);
-    transition: opacity var(--motion-fast) linear, transform var(--spring-state-duration) var(--spring-ease);
+    transition: opacity var(--motion-fast) linear, transform var(--timing-state-duration) var(--timing-ease);
   }
   .box[data-on] .fill { opacity: 1; transform: scale(1); }
   .glyph {
@@ -779,7 +779,7 @@
     transition:
       opacity var(--motion-base) var(--motion-ease),
       filter var(--motion-base) var(--motion-ease),
-      transform var(--spring-move-duration) var(--spring-ease);
+      transform var(--timing-move-duration) var(--timing-ease);
   }
   th[aria-sort="ascending"] .sort-arrow {
     opacity: 1;

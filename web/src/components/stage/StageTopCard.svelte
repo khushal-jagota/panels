@@ -34,8 +34,10 @@
   /* The card: the list's bubbles' colour, the gap from the window's top and left, as wide as the
      list's bubbles. With the sidebar away it narrows to the sidebar button and its fill goes. */
   .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); overflow:clip;
-    transition:width var(--spring-frame-duration) var(--spring-frame-easing), background-color var(--motion-slow) var(--motion-ease); }
+    transition:width var(--timing-move-duration) var(--timing-ease), background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
+  /* While the sidebar goes or comes, the motion engine moves the card's width (lib/stage/sidebarMotion.ts). */
+  :global([data-sidebar-moving]) .stage-top-card { transition:background-color var(--motion-slow) var(--motion-ease); }
   /* The sidebar button: the glyph alone at rest, a fill under the pointer. Its glyph stands on
      the cards' one text edge, or after the window buttons. */
   .stage-sidebar-button { position:absolute; top:calc((var(--stage-card-height) - var(--window-control-size)) / 2); left:var(--stage-toggle-left); display:grid; place-items:center; width:var(--window-control-size); height:var(--window-control-size); padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; -webkit-app-region:no-drag;

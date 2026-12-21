@@ -74,6 +74,8 @@ export type TranscriptRow =
       sender?: ViewPrincipal | null;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      /** Present when the refused prompt opened a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -86,6 +88,8 @@ export type TranscriptRow =
       /** Who sent it, when the record names them: another agent's message reads as
        *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
+      /** Present when a Worker step's opener may not have arrived. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -261,6 +265,14 @@ export function messageNotDelivered(reason: string): string {
 
 export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
+}
+
+/** Why a Worker step did not reach the Worker, in its plain words. The backend's own words stay
+ *  behind the line, for its hover and Copy error. */
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
+  if (reason === "backend_did_not_start") return "the Worker did not start";
+  if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
+  return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
 }
 
 /** What a message that was taken back before anything received it says about itself. The

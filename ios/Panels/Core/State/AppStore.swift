@@ -11,6 +11,7 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    var restartingWorkers: Set<String> = []
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
     private(set) var homeCompatibility: HomeCompatibility
