@@ -2,7 +2,7 @@
  "page:focus:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -879,7 +879,7 @@
  "page:focus:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "timeline",
@@ -1756,7 +1756,7 @@
  "page:focus:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1784,7 +1784,7 @@
  "page:focus:turn:turn:e35": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1798,7 +1798,7 @@
  "page:focus:turn:turn:e39": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1826,7 +1826,7 @@
  "page:focus:turn:turn:e44": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "turn",
@@ -1840,7 +1840,7 @@
  "page:focus:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
@@ -1915,7 +1915,7 @@
  "page:focus:work_group:work:e40": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "focus",
   "scope": {
    "kind": "work_group",
@@ -2141,7 +2141,7 @@
  "page:team:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "timeline",
@@ -3137,7 +3137,7 @@
  "page:team:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "timeline",
@@ -4133,7 +4133,7 @@
  "page:team:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "turn",
@@ -4161,7 +4161,7 @@
  "page:team:turn:turn:e35": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "turn",
@@ -4175,7 +4175,7 @@
  "page:team:turn:turn:e39": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "turn",
@@ -4203,7 +4203,7 @@
  "page:team:turn:turn:e44": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "turn",
@@ -4217,7 +4217,7 @@
  "page:team:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "work_group",
@@ -4292,7 +4292,7 @@
  "page:team:work_group:work:e40": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "team",
   "scope": {
    "kind": "work_group",
@@ -4518,7 +4518,7 @@
  "page:full:timeline:stopped=false": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -5796,7 +5796,7 @@
  "page:full:timeline:stopped=true": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "timeline",
@@ -7074,7 +7074,7 @@
  "page:full:turn:turn:e1": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -7144,7 +7144,7 @@
  "page:full:turn:turn:e35": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -7158,7 +7158,7 @@
  "page:full:turn:turn:e39": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -7186,7 +7186,7 @@
  "page:full:turn:turn:e44": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "turn",
@@ -7200,7 +7200,7 @@
  "page:full:work_group:work:e4": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "work_group",
@@ -7275,7 +7275,7 @@
  "page:full:work_group:work:e40": {
   "conversation_id": "corpus",
   "protocol_version": 1,
-  "projection_version": 8,
+  "projection_version": 9,
   "lens": "full",
   "scope": {
    "kind": "work_group",

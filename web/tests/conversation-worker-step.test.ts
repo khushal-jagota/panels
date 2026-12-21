@@ -1,58 +1,83 @@
 /** Risk: a Worker step opener draws as one "Message received from loop", Focus shows the
  * Chief's decision or the brief, or Full loses the brief. SSR proves the body reaches the
- * decision lines and that each lens keeps its part; the server test proves the split. */
+ * decision lines and that each lens keeps its part; the server test proves the split.
+ * Risk: a step that did not reach the Worker reads as a failed turn or a raw code, calls the
+ * Boss's decision the reader's note, or warns about a repeat that cannot happen. */
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
+import ProjectedMessage from "../src/components/conversation/view/ProjectedMessage.svelte";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
+import { MAY_RECEIVE_TWICE, workerErrorWords } from "../src/lib/workerError";
+import type { UnresolvedDecisionFeedback } from "../src/lib/ticketWorkspace/contracts";
 
 vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => ({ data: undefined }) }));
 
+const decisions = [
+  { decision: "send_back" as const, field_label: "Wireframe", decided_by: { kind: "owner" as const, id: "owner" }, decided_by_label: "Khushal",
+    note: "Make it one line.", attachments: [], in_focus: true },
+  { decision: "approve" as const, field_label: "Plan", decided_by: { kind: "chief" as const, id: "chief" }, decided_by_label: "Chief",
+    note: null, attachments: [], in_focus: false },
+];
+const opener = { content: [{ piece: "text" as const, text: "Whole opener" }], sender_label: "loop", sender: null,
+  worker_step: { decisions, brief: "Work ticket t_synthetic — the brief.", brief_attachments: [] } };
+
 function draw(lens: "focus" | "full"): string {
-  const row = rowForBody(
-    { key: "e4", source_sequence: 4, created_at: 4 },
-    {
-      kind: "prompt",
-      content: [{ piece: "text", text: "Whole opener" }],
-      sender_label: "loop",
-      sender: null,
-      mode: "queue",
-      sent_at_unix_milliseconds: 4000,
-      worker_step: {
-        decisions: [
-          { decision: "send_back", field_label: "Wireframe", decided_by: { kind: "owner", id: "owner" }, decided_by_label: "Khushal",
-            note: "Make it one line.", attachments: [], in_focus: true },
-          { decision: "approve", field_label: "Plan", decided_by: { kind: "chief", id: "chief" }, decided_by_label: "Chief",
-            note: null, attachments: [], in_focus: false },
-        ],
-        brief: "Work ticket t_synthetic — the brief.",
-        brief_attachments: [],
-      },
-    },
-  );
+  const row = rowForBody({ key: "e4", source_sequence: 4, created_at: 4 }, { ...opener, kind: "prompt", mode: "queue", sent_at_unix_milliseconds: 4000 });
   return render(ConversationTranscript, {
     props: { rows: [], visibleRows: [], lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
   }).body;
 }
 
+/** A refused opener as the live pane draws a message row. */
+function drawRefused(): string {
+  const value = { ...opener, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusal_detail: "backend_did_not_start: link to the home timed out" };
+  const item = { kind: "row", key: "e4", row_kind: "prompt_refused", source_sequence: 4, created_at: 4, body: { kind: "inline", value } };
+  const reader = { lens: "focus", id: "c", restorationAnchor: null };
+  return render(ProjectedMessage, { props: { item, local: null, reader, ownSenderLabel: null } as never }).body;
+}
+
 describe("a Worker step opener", () => {
-  it("shows the owner's decision and its note in Focus, and nothing else", () => {
-    const html = draw("focus");
-    expect(html).toContain("Sent back Wireframe");
-    expect(html).toContain("by User");
+  it("keeps the owner's decision and its note in Focus, and every decision and the folded brief in Full", () => {
+    const focus = draw("focus");
+    expect(focus).toContain("Sent back Wireframe");
+    expect(focus).toContain("by User");
     // The note's words render through the markdown worker, so SSR shows their place.
-    expect(html.match(/data-conversation-step-decision-note/g)).toHaveLength(1);
-    expect(html).not.toContain("Approved Plan");
-    expect(html).not.toContain("Worker brief");
-    expect(html).not.toContain("Message received");
+    expect(focus.match(/data-conversation-step-decision-note/g)).toHaveLength(1);
+    expect(focus).not.toContain("Approved Plan");
+    expect(focus).not.toContain("Worker brief");
+    expect(focus).not.toContain("Message received");
+
+    const full = draw("full");
+    expect(full).toContain("Sent back Wireframe");
+    expect(full).toContain("Approved Plan");
+    expect(full).toContain("by The Boss");
+    expect(full).toContain("Worker brief");
+    expect(full).toContain("Work ticket t_synthetic — the brief.");
   });
 
-  it("shows every decision and the folded brief in Full", () => {
-    const html = draw("full");
-    expect(html).toContain("Sent back Wireframe");
+  it("that did not arrive says so in plain words, in chat and on the Ticket page", () => {
+    // Chat: every decision in Focus, the thread's Not delivered line, no Try again without a Ticket page.
+    const html = drawRefused();
     expect(html).toContain("Approved Plan");
     expect(html).toContain("by The Boss");
-    expect(html).toContain("Worker brief");
-    expect(html).toContain("Work ticket t_synthetic — the brief.");
+    expect(html).toMatch(/Not delivered<span[^>]*>[^<]*<\/span>the Worker did not start/);
+    expect(html).not.toContain(">backend_did_not_start");
+    expect(html).not.toContain("This turn failed");
+    expect(html).not.toContain("Try again");
+
+    // Ticket page: who decided what, never "your note", and the repeat warning only when it may have arrived.
+    const bossApproval = (status: UnresolvedDecisionFeedback["status"]): UnresolvedDecisionFeedback => ({
+      decision_id: "d1", status, message: "Chief approved the Brief proposal.",
+      decision: "approve", field_label: "Brief", decided_by: { kind: "chief", id: "chief" }, decided_by_label: "Chief",
+    });
+    expect(workerErrorWords("could not start (backend_did_not_start)", [bossApproval("refused")], "Mac 1")).toEqual({
+      line: "The Worker could not start.",
+      body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
+      warn: null,
+    });
+    const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
+    expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
+    expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
   });
 });

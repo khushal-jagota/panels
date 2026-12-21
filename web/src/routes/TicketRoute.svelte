@@ -33,7 +33,8 @@
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
-  import DecisionFeedbackDelivery from "../components/DecisionFeedbackDelivery.svelte";
+  import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
+  import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
@@ -84,6 +85,9 @@
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
+  // One restart for the red line and the conversation's "Not delivered" line.
+  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason));
+  provideWorkerRestart(workerRestartAction);
   // What a conversation for this Ticket's worker would start on, asked of the server
   // because the server is what resolves it: the Worker type's launch defaults and
   // whatever this Ticket last ran on, through the same code that will create it.
@@ -375,8 +379,7 @@
               {/each}
             </div>
           {/if}
-          <DecisionFeedbackDelivery ticket={detail} />
-          {#if detail.worker_error_reason}<ErrorLine error={{message: detail.worker_error_reason}} />{/if}
+          <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
           {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
