@@ -204,6 +204,7 @@ it('classifies only the native SDK initialization-timeout discriminator before r
 async function live_child(
   conversation_id: string,
   options: {
+    model?: string;
     vendor_session_cursor?: string | null;
     client?: Partial<ClaudeSdkClient>;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
@@ -251,7 +252,7 @@ async function live_child(
   const start = new ResolvedConversationStart({
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
-    model: 'sample-small',
+    model: options.model ?? 'sample-small',
     reasoning_effort: 'low',
     role_materials: options.worker
       ? {
@@ -312,6 +313,7 @@ async function live_child(
     });
   return {
     child,
+    sdk_options,
     can_use_tool: sdk_options.canUseTool!,
     hooks: sdk_options.hooks!,
     content,
@@ -327,9 +329,20 @@ async function live_child(
 // prompt) runs a turn on a model or effort the session never took.
 it('applies a live effort change and refuses a change only a fresh child can carry', async () => {
   const apply_reasoning_effort = vi.fn(async (_level: string) => {});
-  const { child, content, prompt } = await live_child('live-effort', {
-    client: { apply_reasoning_effort },
+  const { child, content, prompt, sdk_options } = await live_child('live-effort', {
+    model: '',
+    client: {
+      apply_reasoning_effort,
+      get_server_info: async () => ({
+        models: [
+          { value: 'default', resolvedModel: 'sample-small' },
+          { value: 'short', resolvedModel: 'sample-small' },
+        ],
+      }),
+    },
   });
+  expect(sdk_options).not.toHaveProperty('model');
+  expect(child.default_model_ids).toEqual(['sample-small', 'short']);
   await prompt(1, 'high');
   expect(apply_reasoning_effort).toHaveBeenCalledExactlyOnceWith('high');
   await prompt(2, 'high');

@@ -13,7 +13,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { TestClock } from '../core/clock.ts';
+import { configure_conversation_start } from '../runtime/conversation_start.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { create_manager } from '../managers/data.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -57,6 +62,7 @@ import { RememberedCodexLoginRejection } from '../drivers/codex/runtime/login.ts
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
   BackendStateStore,
+  bind_model_source,
   save_machine_model_list,
   write_model_enablement,
 } from '../conversation/backend_state.ts';
@@ -65,7 +71,7 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
 // Inventory #8: the provider reports news while its prompt receipt is still withheld.
 // The real scripted process and real record together prove the provider/core/store boundary.
-test('a Manager starts on the enabled Claude alias and receives role text only once', async () => {
+test('launch checks the Claude alias and the session default before the first prompt', async () => {
   const f = setup({
     behavior: { events: [{ event: { kind: 'TurnEnded', values: { ending: 'completed' } } }] },
   });
@@ -121,6 +127,74 @@ test('a Manager starts on the enabled Claude alias and receives role text only o
   expect(JSON.stringify(prompts[0])).toContain('Role');
   expect(JSON.stringify(prompts[1])).not.toContain('Role');
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toContain('prompt');
+
+  // Fresh homes store no preference. The normal session reply is the first place
+  // a default can be checked, and the same reply must reach the conversation record.
+  const db = f.database;
+  configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
+  const clock = new TestClock('2026-07-04T10:00:00Z');
+  const ticket = create(db);
+  const manager = db.write((tx) => {
+    tx.run('DELETE FROM machine_backend_snapshots');
+    tx.run(
+      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
+    );
+    tx.run(
+      "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
+      [ticket.id],
+    );
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','',NULL)");
+    return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
+  });
+  const probe = vi.fn(async () => {
+    throw new Error('unexpected launch probe');
+  });
+  bind_model_source(db, () => ({ retained: () => null, snapshot: probe }));
+  const start_child = ScriptedChild.prototype.start;
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async function (
+    this: ScriptedChild,
+    start,
+    options,
+  ) {
+    expect(start.model).toBe('');
+    await start_child.call(this, start, options);
+    Object.assign(this, { default_model_ids: ['session-default', 'alias'] });
+  });
+  for (const recipient of [
+    { kind: 'ticket', id: ticket.id },
+    { kind: 'manager', id: manager.id },
+    { kind: 'chief', id: 'chief' },
+  ] as const) {
+    const sent = await send_message(
+      f.core,
+      db,
+      clock,
+      { principal: OWNER, conversationId: null },
+      recipient,
+      'fresh opener',
+    );
+    expect(sent.fate).toBeInstanceOf(PromptDeliveryStarted);
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_conversation(sent.conversation_id!)?.model).toBe('session-default');
+    const { calls } = await f.children.at(-1)!.inspect();
+    expect(calls.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
+  }
+  expect(probe).not.toHaveBeenCalled();
+  db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'disabled-default',
+      model: '',
+      workspace_folder: '/workspace',
+    }),
+  );
+  const write = vi.spyOn(ScriptedChild.prototype, 'write_prompt');
+  expect(
+    await f.core.send('disabled-default', text_message_content('blocked'), {
+      sender_label: 'test',
+    }),
+  ).toMatchObject({ refusal_reason: 'model_resolution_failed' });
+  expect(write).not.toHaveBeenCalled();
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 

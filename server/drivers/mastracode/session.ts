@@ -1,7 +1,7 @@
 /** Run the installed npm package in the supervised child, never in the Panels process. */
 import { createInterface } from 'node:readline';
 import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
-const [entry, resource, model, saved, access] = process.argv.slice(2);
+const [entry, resource, choice, saved, access] = process.argv.slice(2);
 // Dangerous mode: MastraCode's own full access. Otherwise it denies every tool that asks.
 const dangerous_mode = access === 'dangerous_mode';
 function emit(value: object) {
@@ -21,15 +21,13 @@ async function main() {
     initialState: { projectPath: process.cwd(), yolo: dangerous_mode },
   });
   const { controller, session } = boot;
-  const models = (await controller.listAvailableModels())
-    .filter((item: { hasApiKey: boolean }) => item.hasApiKey)
-    .map((item: { id: string }) => item.id);
   if (!resource) {
+    const models = (await controller.listAvailableModels())
+      .filter((item: { hasApiKey: boolean }) => item.hasApiKey)
+      .map((item: { id: string }) => item.id);
     emit([...new Set(models)]);
     return;
   }
-  if (!models.includes(model))
-    throw new Error('Model unavailable. Check your saved MastraCode login and refresh Backends.');
   await controller.setResourceId(session, { resourceId: resource });
   if (saved) {
     const record = await session.thread.getById({ threadId: saved });
@@ -40,7 +38,9 @@ async function main() {
   const thread = session.thread.getId();
   if (!thread || (saved && thread !== saved))
     throw new Error('MastraCode could not select the exact thread.');
-  await session.model.switch(model);
+  if (choice) await session.model.switch(choice);
+  const model = choice || session.model.get();
+  if (!model) throw new Error('Choose a model. MastraCode did not supply a default.');
   // A saved session preference can override initialState and bypass the policy.
   await session.state.set({ yolo: dangerous_mode });
   function check() {

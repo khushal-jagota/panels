@@ -131,7 +131,7 @@ export class AcpSessionConfiguration {
   }
   async start_values(start: ResolvedConversationStart): Promise<void> {
     try {
-      await this.apply_values(start.model, start.reasoning_effort);
+      await this.apply_values(start.model || null, start.reasoning_effort);
     } catch (error) {
       if (!(error instanceof ConfigurationNotApplied) && !(error instanceof NeedsRebind))
         throw error;
