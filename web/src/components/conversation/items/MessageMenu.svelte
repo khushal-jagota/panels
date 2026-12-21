@@ -16,6 +16,7 @@
    *  rows, arrow keys, Escape back to the trigger). */
   import { tick } from "svelte";
   import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import ItemIcon from "./ItemIcon.svelte";
 
@@ -25,6 +26,7 @@
     disabled?: boolean;
   } = $props();
 
+  let point = $state<MenuPoint | null>(null);
   let anchor = $state<HTMLSpanElement>();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
@@ -37,8 +39,9 @@
     return Array.from(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
   }
 
-  async function showMenu(last = false): Promise<void> {
+  async function showMenu(last = false, at: MenuPoint | null = null): Promise<void> {
     if (disabled || actions.length === 0) return;
+    point = at;
     open = true;
     await tick();
     if (open) menuItems().at(last ? -1 : 0)?.focus({ preventScroll: true });
@@ -90,7 +93,7 @@
 {/snippet}
 
 {#if actions.length > 0}
-  <span class="cv-message-menu-anchor" bind:this={anchor}>
+  <span class="cv-message-menu-anchor" bind:this={anchor} {@attach contextMenu("article", (at) => void showMenu(false, at))}>
     <button
       type="button"
       class="cv-message-menu-more"
@@ -117,7 +120,7 @@
         tabindex="-1"
         aria-label={label}
         popover="manual"
-        {@attach floatingPanel(trigger, "bottom-end")}
+        {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "bottom-end")}
         in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
         data-conversation-message-menu
         onkeydown={moveMenuFocus}

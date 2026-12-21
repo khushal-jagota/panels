@@ -379,8 +379,8 @@
     const href = row.getAttribute("href") ?? "";
     const ticketId = row.dataset.ticketId;
     if (ticketId) {
-      const facts = [...rail.chiefGroups, ...rail.items.flatMap((item) => item.groups)].flatMap((group) => group.cards).find((card) => card.id === ticketId);
-      return { kind: "ticket", id: ticketId, href, terminal: facts?.terminal ?? false, machineId: facts?.machine_id, locale: facts?.locale };
+      const { terminal, machineId, locale } = row.dataset;
+      return { kind: "ticket", id: ticketId, href, terminal: terminal === "true", machineId, locale: locale === "vps" || locale === "external" ? locale : undefined };
     }
     if (row.dataset.chiefDestination !== undefined) return { kind: "chief", href };
     const managerId = row.closest<HTMLElement>("[data-manager]")?.dataset.manager;
@@ -390,7 +390,8 @@
   }
   function openRowMenu(event: MouseEvent): void {
     const node = event.target as Element;
-    const row = node.closest<HTMLElement>("a.worker-row, a.item-head, a.settled-title")
+    if (event.defaultPrevented) return;
+    const row = node.closest<HTMLElement>("a[data-ticket-id], a.item-head, a.settled-title")
       ?? node.closest(".identity, .settled-row")?.querySelector<HTMLElement>("a.item-head, a.settled-title");
     if (!row) return;
     event.preventDefault();
@@ -436,12 +437,12 @@
 <TicketDeletionDialog bind:this={deletion} />
 <!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead}>
+<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
-        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
+        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">

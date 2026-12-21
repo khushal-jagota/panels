@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   /** A page's ••• button and its menu. The groups are separated by a line. An open
    *  conversation's options lead the menu as their own group (stageConversation), and the
    *  button is drawn only while the menu has a row.
@@ -11,9 +12,9 @@
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
-  let { groups, buttonOpen = $bindable(false), at = undefined, onclose = undefined }: {
+  let { groups, menuState = $bindable(false), at = undefined, onclose = undefined }: {
     groups: PageMenuEntry[][];
-    buttonOpen?: boolean;
+    menuState?: boolean | MenuPoint;
     /** Where a right-click menu opens, or null while it is closed. */
     at?: { x: number; y: number } | null;
     /** A right-click menu closed. `returnFocus` is true when it closed from the keyboard or a choice. */
@@ -23,9 +24,10 @@
   const pointMenu = $derived(at !== undefined);
   let anchor = $state<HTMLElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
-  const open = $derived(pointMenu ? at != null : buttonOpen);
+  const open = $derived(pointMenu ? at != null : Boolean(menuState));
   /** The pointer's place, as Floating UI measures a trigger. */
-  const point = $derived(at ? { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) } : null);
+  const position = $derived(typeof menuState === "object" ? menuState : at);
+  const point = $derived(position ? pointerAnchor(position) : null);
   /** The field row that is being edited, and what is typed in it. */
   let editing = $state<string | null>(null);
   let draft = $state("");
@@ -38,7 +40,7 @@
     editing = null;
     armed = null;
     if (pointMenu) { onclose?.(focusTrigger); return; }
-    buttonOpen = false;
+    menuState = false;
     if (focusTrigger) anchor?.querySelector("button")?.focus();
   }
 
@@ -98,10 +100,11 @@
 
 {#if shown.length > 0}
 {#if !pointMenu}
-<span class="page-actions" bind:this={anchor}>
+<span class="page-actions" bind:this={anchor}
+  {@attach contextMenu(".board-workspace-right, [data-review-item-type]", (point) => { menuState = point; })}>
   <Button variant="ghost" class="page-actions-trigger" aria-label="Page actions" title="Page actions"
     aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-page-actions
-    onclick={() => open ? close() : (buttonOpen = true)}>
+    onclick={() => open ? close() : (menuState = true)}>
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg>
   </Button>
 </span>
@@ -109,7 +112,7 @@
 {#if open}
   <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : "Page actions"} tabindex="-1" popover="manual"
     bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
-    {@attach floatingPanel(pointMenu ? point : anchor, pointMenu ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
+    {@attach floatingPanel(point ?? anchor, point ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}
       {#if index > 0}<hr />{/if}
       {#each group as entry (entry.id)}

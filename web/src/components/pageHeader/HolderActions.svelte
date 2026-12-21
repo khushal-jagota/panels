@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { type MenuPoint } from "../../lib/contextMenu";
   /** The actions of a Manager or of the Chief: Settle or Reopen for a Manager, then the
    *  machine move. The page header's ••• menu and the sidebar's right-click menu on the row
    *  are both this component, so both menus hold one list. What became of Settle is bound out. */
@@ -11,7 +12,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName } from "../../lib/ticketMachines";
 
-  let { owner, machineId, settled = false, error = $bindable(null), at = undefined, onclose = undefined, buttonOpen = $bindable(false), lead = [] }: {
+  let { owner, machineId, settled = false, error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
     machineId?: string;
     /** Whether the Manager is settled. A settled Manager offers Reopen and no machine move. */
@@ -20,7 +21,7 @@
     /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
-    buttonOpen?: boolean;
+    menuState?: boolean | MenuPoint;
     /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
@@ -50,4 +51,4 @@
 </script>
 
 <WorkMoveDialog bind:this={move} {owner} currentMachineId={machineId} trigger="status" />
-<PageActionsMenu {groups} {at} {onclose} bind:buttonOpen />
+<PageActionsMenu {groups} {at} {onclose} bind:menuState />

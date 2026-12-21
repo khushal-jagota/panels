@@ -54,7 +54,8 @@
       <!-- Focus can remove one Ticket while another with the same mark stays. -->
       <div class="workspace-ticket-bucket" transition:rowSlide|global>
         <WorkerRow {ticket} class="worker-row" active={ticket.id === selectedTicketId}
-          data-ticket-id={ticket.id} data-ticket-group={ticket.group} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
+          data-ticket-id={ticket.id} data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
+          data-ticket-group={ticket.group} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
           href={ticketHref(ticket.id)} draggable="false" onkeydown={spaceOpensRow}
           onclick={(event: MouseEvent) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input(ticket).click(event)) onTicket?.(ticket.id); }}
           onpointerenter={(event: PointerEvent) => { event.stopPropagation(); input(ticket).pointerEnter(event); }} onpointerleave={(event: PointerEvent) => input(ticket).leave(event)} onpointerdown={(event: PointerEvent) => input(ticket).down(event)} onpointermove={(event: PointerEvent) => input(ticket).move(event)} onpointerup={() => input(ticket).end()} onpointercancel={() => input(ticket).cancel()} onfocus={(event: FocusEvent) => input(ticket).focus(event)} onblur={(event: FocusEvent) => input(ticket).leave(event)} />
