@@ -13,7 +13,7 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 
 ## The work
 
-- [Ticket lifecycle](tickets.md) — one bounded piece of work, its stages, proposals, and the ceiling that decides who must look.
+- [Ticket lifecycle](tickets.md) — one bounded piece of work, its stages, proposals, and the Reviewer for each stage.
 - [Worker types](worker-types.md) — the workflows Regular Staff ships, and where each one pulls a person in.
 - [Worker steps](worker-steps.md) — how a ready Ticket receives its next prompt.
 - [Skills](skills.md) — the instructions an agent actually reads, and who may change them.

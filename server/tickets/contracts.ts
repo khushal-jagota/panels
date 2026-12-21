@@ -11,7 +11,10 @@ export class StoredTicketIntegrityError extends PlannerError {
 }
 export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
+/** Keys are the unfinished, nonterminal stages in the saved workflow. */
+export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
+  expected_stage_reviewers?: StageReviewers;
   decision: 'approve' | 'send_back';
   field: string;
   proposal_id: ProposalId;
@@ -117,6 +120,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   recap: string;
   recap_updated_at: number | null;
   recap_stage_changed: boolean;
+  stage_reviewers: StageReviewers;
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
@@ -134,6 +138,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   proposal_id: number;
 }
 export interface TicketEdit {
+  stage_reviewers?: StageReviewers;
+  expected_stage_reviewers?: StageReviewers;
   title?: string;
   deadline?: string | null;
   starting_branch?: string | null;

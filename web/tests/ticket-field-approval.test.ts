@@ -20,10 +20,12 @@ describe('Ticket field approval presentation', () => {
       {method: 'unknown', principal: null, display_label: 'Approval unknown'},
     ];
     const labels = ['Approved by User', 'Approved by The Boss', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
+    const reviewers = ["User", "The Boss", "Manager", "None", "Unknown"];
     approvals.forEach((approval, index) => {
       const html = field(approval);
       expect(html).toContain('aria-expanded="false"');
       expect(html.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0]).toContain(labels[index]);
+      expect(html).toContain('Reviewer ' + reviewers[index]);
       expect(html).not.toContain('Agreed plan');
       expect(html).not.toContain('data-markdown-inline-edit');
       expect(html).not.toContain('Project release');

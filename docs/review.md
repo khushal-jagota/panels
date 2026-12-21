@@ -4,7 +4,7 @@ Review shows everything waiting on the owner, oldest first.
 
 ## What it holds
 
-- **Proposals parked for the owner.** The holder determines where the proposal appears. The owner, Chief and current Manager can decide it. See [Ticket lifecycle](tickets.md).
+- **Needs User review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
 - **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
 

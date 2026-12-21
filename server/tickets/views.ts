@@ -102,6 +102,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     recap: ticket.recap,
     recap_updated_at: ticket.recap_updated_at,
     recap_stage_changed: ticket.recap_stage_changed,
+    stage_reviewers: ticket.stage_reviewers,
     ceiling: ticket.ceiling,
     ceiling_holder: ticket.ceiling_holder,
     ticket_status: ticket.ticket_status,
@@ -119,38 +120,20 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
-export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number): Json {
-  const holder = ticket.ceiling_holder;
-  const recipient =
-    holder.kind === 'chief'
-      ? 'The Boss'
-      : holder.kind === 'manager'
-        ? `Manager ${sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [holder.id])!.title}`
-        : 'User';
-  const stages = ticket.workflow.stages.filter((s) => !s.is_terminal),
-    current = ticket.workflow.stages.findIndex((s) => s.id === ticket.stage),
-    cap = ticket.workflow.stages.findIndex((s) => s.id === ticket.ceiling);
-  const remaining = stages.filter((s) => ticket.workflow.stages.indexOf(s) >= current);
-  const automatic = remaining.filter((s) => ticket.workflow.stages.indexOf(s) < cap),
-    autonomous = automatic.filter((s) => s.ownership_mode === 'worker'),
-    user = automatic.filter((s) => s.ownership_mode === 'user');
-  const review = remaining.find((s) => !automatic.includes(s));
+export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
+  const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
-  if (!review) parts.push('No further review.');
-  parts.push(
-    autonomous.length
-      ? 'Staff owned: ' + autonomous.map((s) => s.label).join(', ') + '.'
-      : 'Staff owned: none before review.',
-  );
-  if (user.length)
-    parts.push(
-      'Paired stages with automatic proposal acceptance: ' +
-        user.map((s) => s.label).join(', ') +
-        '.',
-    );
-  if (review) {
-    parts.push(`Review at ${review.label}. Reviewer ${recipient}.`);
-    if (review.ownership_mode === 'user') parts.push(`${review.label} is a Paired stage.`);
+  if (ticket.ceiling === 'done') parts.push('No further review.');
+  for (const s of stages) {
+    const p = ticket.stage_reviewers[s.id];
+    const label =
+      p?.kind === 'chief'
+        ? 'The Boss'
+        : p?.kind === 'manager'
+          ? `Manager ${ticket.manager_title}`
+          : 'User';
+    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
