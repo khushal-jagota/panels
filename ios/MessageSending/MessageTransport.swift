@@ -238,6 +238,28 @@ extension MessageTransport {
     }
 }
 
+/// Names for the hardware identifiers that Apple reports, such as "iPhone16,1". Apple gives an
+/// app no model name, so this table goes stale with each new phone. An identifier it does not
+/// know is shown as plain "iPhone" or "iPad", never as the identifier itself.
+enum DeviceModelName {
+    static func name(_ identifier: String) -> String {
+        if let known = names[identifier] { return known }
+        return identifier.hasPrefix("iPad") ? "iPad" : "iPhone"
+    }
+
+    private static let names: [String: String] = [
+        "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max",
+        "iPhone12,8": "iPhone SE (2nd generation)",
+        "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12", "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+        "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13", "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,6": "iPhone SE (3rd generation)",
+        "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus", "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+        "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus", "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+        "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone17,5": "iPhone 16e",
+    ]
+}
+
 /// An installation identifier, independent of notification permission and credentials.
 /// The app and its share extension read one id from the keychain group they share, so one
 /// iPhone is one row on the Devices list.
@@ -270,12 +292,13 @@ enum NativeClientIdentity {
         }
     }
 
-    /// What the Devices list calls this phone. Apple gives apps only "iPhone" or "iPad".
+    /// What the Devices list calls this phone, from its hardware identifier.
     static let name: String = {
+        // A simulator reports the Mac's processor here, and names the phone it plays in its environment.
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return DeviceModelName.name(simulated) }
         var system = utsname()
         uname(&system)
-        let machine = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        return machine.hasPrefix("iPad") ? "iPad" : "iPhone"
+        return DeviceModelName.name(withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
     }()
 
     private struct Identity: Encodable {
