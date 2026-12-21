@@ -51,12 +51,12 @@ struct PanelsMarkdown: View {
     @Environment(\.openURL) private var openURL
     @Environment(AppStore.self) private var store
     @State private var selectedFile: ConversationFileLink?
-    @State private var detected: [String: ConversationItem.LinkedMedia] = [:]
+    @State private var detected: [String: ConversationItem.LinkedMedia?] = [:]
 
     private func media(for file: ConversationFileLink) -> ConversationItem.LinkedMedia? {
         // An explicit null means a plain link. Only a missing key needs HEAD.
         if let value = linkedMedia?[file.id] { return value }
-        return detected[file.id]
+        return detected[file.id] ?? nil
     }
     @State private var memo = PanelsMarkdownMemo()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -86,7 +86,7 @@ struct PanelsMarkdown: View {
                 if linkedMedia?[file.id] == nil {
                     Color.clear.task(id: baseURL) {
                         let value = try? await file.metadata(store.client)
-                        if !Task.isCancelled { detected[file.id] = value }
+                        if !Task.isCancelled { detected.updateValue(value, forKey: file.id) }
                     }
                 }
             }
@@ -147,10 +147,9 @@ struct PanelsMarkdown: View {
             }
         }
         ForEach(document.files) { file in
-            if let piece = file.piece(media(for: file)) {
-                ConversationMediaTile(piece: piece, conversationID: file.conversation)
-                    .id(baseURL)
-            }
+            let pending = linkedMedia?[file.id] == nil && detected[file.id] == nil
+            LinkedConversationMedia(file: file, media: media(for: file), pending: pending)
+                .id(baseURL)
         }
         ForEach(document.media) {
             ArtifactInlineMediaPreview(target: $0, chat: chatMedia || textSize == .conversation)
@@ -261,6 +260,30 @@ private struct MarkdownTableLayout: Layout {
                 x += width
             }
             y += height
+        }
+    }
+}
+
+/// Keep the proportions from the first layout for this link. A late HEAD or
+/// a completed row can identify the media without resizing a visible message.
+private struct LinkedConversationMedia: View {
+    let file: ConversationFileLink
+    let media: ConversationItem.LinkedMedia?
+    let pending: Bool
+    @State private var initial: ConversationItem.LinkedMedia?
+
+    init(file: ConversationFileLink, media: ConversationItem.LinkedMedia?, pending: Bool) {
+        self.file = file
+        self.media = media
+        self.pending = pending
+        _initial = State(initialValue: media)
+    }
+
+    var body: some View {
+        if let media, let piece = file.piece(.init(kind: media.kind, width: initial?.width, height: initial?.height)) {
+            ConversationMediaTile(piece: piece, conversationID: file.conversation)
+        } else if pending {
+            ConversationMediaBox { RingSpinner(size: .compact) }
         }
     }
 }
