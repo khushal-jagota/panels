@@ -253,7 +253,7 @@ enum ConversationItemPresentation {
         var detail: String?
         var offersAnotherModel: Bool
     }
-    static func turnFailure(_ errorSummary: String?) -> TurnFailure {
+    static func turnFailure(_ errorSummary: String?, focus: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
@@ -265,6 +265,9 @@ enum ConversationItemPresentation {
             var reason = reason
             if model, let when = rateLimitResets(said ?? "") { reason = "The model's rate limit was reached. It resets \(when)" }
             return TurnFailure(reason: reason, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: model)
+        }
+        if focus, let said, said.range(of: #"(?i)overloaded_error|model (?:was|is) busy"#, options: .regularExpression) != nil {
+            return TurnFailure(reason: "The model was busy", detail: said, offersAnotherModel: false)
         }
         return TurnFailure(reason: "An error", detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
     }
