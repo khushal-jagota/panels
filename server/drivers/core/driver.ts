@@ -59,8 +59,10 @@ export interface DriverModelRules {
   variant(model_id: string): string | null;
   /** The numerical version this driver reads from its own model ids. Empty: none. */
   version(model_id: string): readonly number[];
-  /** Whether a requested model is among the offered ones. Absent: exact match. */
-  is_offered?(requested: string, offered: readonly string[]): boolean;
+  /** Replace a retired saved model when the next child starts. */
+  launch_model?(model_id: string): string;
+  /** Which catalog entry a request selects. Absent: exact match. */
+  offered_model?(requested: string, offered: readonly string[]): string | undefined;
   /** A readable name for a model id its catalog does not label well, or null. Absent: none. */
   readable_name?(model_id: string): string | null;
 }

@@ -36,6 +36,7 @@ import {
   PromptDiscardedEventPayload,
   ModelChangedEventPayload,
 } from '../events.ts';
+import { launch_model } from '../backend_state.ts';
 import { one_prompt_from } from '../logic/held_line.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
@@ -242,8 +243,7 @@ export async function deliver_prompt(
   queued: boolean,
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_memory_note);
-  const first = batch[0];
-  const requested = first.selection_change?.model ?? state.record.model;
+  const requested = batch[0].selection_change?.model ?? state.record.model;
   const refusal =
     requested === null
       ? null
@@ -259,6 +259,17 @@ export async function deliver_prompt(
       record_refusal: true,
     });
   }
+  // Keep the live child. A fresh launch records the replacement in the same receipt as
+  // a normal selection change. A held batch shares its first message's selection.
+  if (requested !== null && (state.child === null || requested !== state.record.model)) {
+    const model = launch_model(state.record.backend_key, requested);
+    if (model !== requested) {
+      const { reasoning_effort } = batch[0].selection_change ?? state.record;
+      const selection_change = { model, reasoning_effort };
+      batch = batch.map((message) => ({ ...message, selection_change }));
+    }
+  }
+  const first = batch[0];
   const recovery_turn_number = reservation.automatic_compaction
     ? undefined
     : reservation.token.turn_number;

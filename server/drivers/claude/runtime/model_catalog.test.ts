@@ -7,6 +7,7 @@ import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk } from './sdk.ts';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { claude_model_catalog_from_init, probe_claude_model_catalog } from './model_catalog.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
+import { claude_models } from '../models.ts';
 import { Deferred } from '../../../core/deferred.ts';
 
 const { query } = vi.hoisted(() => ({
@@ -25,7 +26,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const models = [
+  { value: 'default', resolvedModel: 'claude-sonnet-5-5' },
   { value: 'haiku', resolvedModel: 'claude-haiku-4-5', supportedEffortLevels: ['low'] },
+  { value: 'claude-sonnet-5-5', resolvedModel: 'claude-sonnet-5-5' },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6' },
 ];
 
 it('checks before the query, uses the same explicit path, and closes an input with no prompts', async () => {
@@ -43,6 +47,16 @@ it('checks before the query, uses the same explicit path, and closes an input wi
   const result = await probe_claude_model_catalog('/synthetic/selected-cli');
   expect(calls).toEqual(['version', 'query']);
   expect(result.models[0]?.model_id).toBe('claude-haiku-4-5');
+  // A historical model before the alias must not become its target.
+  expect(result.default_model_id).toBe('claude-sonnet-5-6');
+  const requested = claude_models.launch_model('claude-sonnet-5-5[1m]');
+  expect(requested).toBe('sonnet[1m]');
+  expect(
+    claude_models.offered_model(
+      requested,
+      result.models.map((m) => m.model_id),
+    ),
+  ).toBe('claude-sonnet-5-6');
   expect(close).toHaveBeenCalled();
   const options = vi.mocked(query).mock.calls[0]![0];
   expect(await (options.prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next()).toEqual({
