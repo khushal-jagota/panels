@@ -114,7 +114,8 @@ const thisMac = new ThisMacSetup({
   fetch: (url, init) => fetch(url, init),
   changed: (view) => {
     const contents = mainWindow?.webContents;
-    if (contents && new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST)
+    if (!contents || contents.isDestroyed()) return;
+    if (new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST)
       contents.send(THIS_MAC_SETUP_CHANNEL, view);
   },
 });
@@ -125,6 +126,8 @@ function setUpThisMac(): Promise<ThisMacSetupView> {
   thisMacRun ??= (async () => {
     const view = await thisMac.start();
     if (view.phase !== 'done' || !view.address) return view;
+    if (updateRun.current())
+      return { ...view, phase: 'failed' as const, problem: `Regular Staff runs at ${view.address}. Finish the update, then connect to it.` };
     const result = await switchServer(view.address);
     if (!result.ok) return { ...view, phase: 'failed' as const, problem: result.problem };
     holdNotificationStream(openRoute);

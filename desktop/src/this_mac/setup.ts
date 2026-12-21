@@ -6,9 +6,9 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { access, constants, lstat, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { createReadStream, createWriteStream, lstatSync } from 'node:fs';
+import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { homedir, release as kernelRelease, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -22,6 +22,9 @@ const DEFAULT_SERVICE = 'com.panels.home';
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
 const COMMAND_LINK = join(homedir(), '.local/bin/panels');
 const MAX_REDIRECTS = 5;
+/** macOS 15 is Darwin 24, the oldest system the home release supports. */
+const MINIMUM_DARWIN_MAJOR = 24;
+const LOGIN_SHELL_SECONDS = 10;
 
 export interface ThisMacSetupHost {
   /** The local server address, such as http://127.0.0.1:8767. Its port is the home's port. */
@@ -96,9 +99,13 @@ export class ThisMacSetup {
         this.set({ phase: 'found', address });
         return;
       }
+      if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
+        throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
       // Two machine codes in one account would both claim the agents' account skill links.
-      if (!target.test && existsSync(JOINED_MACHINE_ROOT))
+      if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
+      if (present(target.root))
+        throw new Error(`Regular Staff is already installed at ${target.root}, but it does not answer at ${address}.`);
       this.set({ step: 'download' });
       const release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
       // Node resolves its entry module. Keep the path in its resolved form, as the script does.
@@ -106,25 +113,27 @@ export class ThisMacSetup {
       const zip = join(work, 'mac-home.zip');
       await this.download(release, zip, signal);
       this.set({ step: 'unpack' });
-      const archive = await this.unpackArchive(zip, join(work, 'zip'), signal);
-      await checkDigest(archive, release.archiveSha256);
+      const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), signal);
+      await checkDigest(archive, release.archiveSha256, signal);
       const payload = join(work, 'payload');
       await run('/bin/mkdir', [payload], signal);
       await run('/usr/bin/tar', ['-xzf', archive, '-C', payload], signal);
       const node = join(payload, 'node/bin/node');
       if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
       await access(node, constants.X_OK);
+      const environment = await installerEnvironment(signal);
+      signal.throwIfAborted();
       this.set({ step: 'install' });
       await this.install(node, join(payload, 'server/installation/home_main.ts'), {
         root: target.root,
         service: target.service,
         port: Number(new URL(address).port || 80),
         isolated_providers: target.test,
-        skip_command_link: target.test || existsSync(COMMAND_LINK),
+        skip_command_link: target.test || present(COMMAND_LINK),
         archive,
         archive_sha256: release.archiveSha256,
         revision: release.revision,
-      }, work);
+      }, environment, work);
       this.set({ phase: 'done', address });
     } catch (error) {
       this.set({ phase: 'failed', problem: plainProblem(error, signal) });
@@ -176,21 +185,20 @@ export class ThisMacSetup {
     this.set({ downloaded });
   }
 
-  /** The release ZIP holds exactly one sealed archive. The ZIP goes once the archive is out. */
+  /** The release ZIP holds exactly one sealed archive. Only that member is written, to a fixed name. */
   private async unpackArchive(zip: string, destination: string, signal: AbortSignal): Promise<string> {
-    await run('/usr/bin/ditto', ['-x', '-k', zip, destination], signal);
+    const members = (await output('/usr/bin/unzip', ['-Z1', zip], signal)).split('\n').filter((name) => name.endsWith('.tar.gz'));
+    if (members.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
+    const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
+    const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+    await pipeline(child.stdout, createWriteStream(destination, { flags: 'wx' }), { signal });
+    if (await exited !== 0) throw new Error('The release archive could not be read from its ZIP.');
     await rm(zip);
-    const found = (await readdir(destination, { recursive: true, withFileTypes: true }))
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.tar.gz'));
-    if (found.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
-    return join(found[0]!.parentPath, found[0]!.name);
+    return destination;
   }
 
   /** Run the release's installer with its request on stdin, and show each step it prints. */
-  private install(node: string, entry: string, request: Record<string, unknown>, cwd: string): Promise<void> {
-    const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-      !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_')
-      && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
+  private install(node: string, entry: string, request: Record<string, unknown>, environment: NodeJS.ProcessEnv, cwd: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const child = spawn(node, [entry], { cwd, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
       this.installer = child;
@@ -207,19 +215,59 @@ export class ThisMacSetup {
       child.on('close', (code, killed) => {
         this.installer = null;
         if (code === 0) return resolve();
-        const refusal = errors.split('\n').map((line) => line.trim()).filter(Boolean).at(-1);
-        reject(new Error(refusal ?? `The installer stopped (${killed ?? `exit ${code}`}).`));
+        const lines = errors.split('\n').map((line) => line.trim()).filter(Boolean);
+        const refusal = lines.filter((line) => line.startsWith('Home setup refused: ')).at(-1);
+        reject(new Error(refusal
+          ?? `The installer stopped unexpectedly (${killed ?? `exit ${code}`})${lines[0] ? `: ${lines[0]}` : '.'}`));
       });
       child.stdin.end(JSON.stringify(request));
     });
   }
 }
 
-async function checkDigest(path: string, expected: string): Promise<void> {
+/** True for any entry at the path, a broken link included. */
+function present(path: string): boolean {
+  try { lstatSync(path); return true; } catch { return false; }
+}
+
+/**
+ * The environment the person's terminal has. An app opened from the Dock has launchd's short
+ * PATH, so the installer would miss agent programs that a terminal install finds, such as an
+ * npm global folder or CODEX_HOME set in the shell profile. The login shell supplies them.
+ */
+async function installerEnvironment(signal: AbortSignal): Promise<NodeJS.ProcessEnv> {
+  let base: NodeJS.ProcessEnv = process.env;
+  const shell = process.env.SHELL;
+  if (shell?.startsWith('/')) {
+    try {
+      const listed = await output(shell, ['-l', '-i', '-c', '/usr/bin/env -0'], AbortSignal.any([signal, AbortSignal.timeout(LOGIN_SHELL_SECONDS * 1000)]));
+      const entries = listed.split('\0').map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)]);
+      const found = Object.fromEntries(entries.filter(([name]) => name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)));
+      if (found.PATH) base = found;
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  return Object.fromEntries(Object.entries(base).filter(([name]) =>
+    !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_')
+    && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
+}
+
+async function checkDigest(path: string, expected: string, signal: AbortSignal): Promise<void> {
   const hash = createHash('sha256');
-  await pipeline(createReadStream(path), hash);
+  await pipeline(createReadStream(path), hash, { signal });
   if (hash.digest('hex') !== expected)
     throw new Error('The release checksum differs from its publication. Try again to download it again.');
+}
+
+function output(command: string, args: string[], signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], signal });
+    let text = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => code === 0 ? resolve(text) : reject(new Error(`${command} failed: exit ${code}`)));
+  });
 }
 
 function run(command: string, args: string[], signal: AbortSignal): Promise<void> {

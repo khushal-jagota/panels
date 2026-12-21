@@ -96,6 +96,8 @@
     if (thisMac?.phase === "found" && thisMac.address) {
       address = thisMac.address;
       await connect();
+      // The server that answered may have gone. The next press checks again.
+      if (problem) thisMac = { ...thisMac, phase: "idle" };
       return;
     }
     try { thisMac = await desktopBridge().setUpThisMac(); }

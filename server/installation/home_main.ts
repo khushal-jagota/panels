@@ -30,6 +30,9 @@ export async function home_main(): Promise<number> {
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  // The Mac app reads these lines through a pipe. If the app goes, the install still finishes or rolls back.
+  const ignore_closed_output = () => undefined;
+  process.stdout.on('error', ignore_closed_output);
   try {
     if (process.argv.length !== 2)
       throw new Error('The home installer accepts its request on stdin');
@@ -75,6 +78,7 @@ export async function home_main(): Promise<number> {
     await child_processes.settled();
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
+    process.stdout.removeListener('error', ignore_closed_output);
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

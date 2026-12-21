@@ -48,11 +48,12 @@ First launch uses a step-by-step assistant that asks where the server lives: on 
 On the local path, "No" offers **Set up**. The native side then does what the install command does, with no terminal and no Python:
 
 1. If a server already answers at the local address, it offers to connect to that server instead.
-2. If this macOS account already runs machine code for another home, it stops. Two machine codes in one account would both claim the agents' account skill links.
+2. It stops on a Mac older than macOS 15, when the install folder already exists, and when this macOS account already runs machine code for another home. Two machine codes in one account would both claim the agents' account skill links.
 3. It finds the newest trusted home release on GitHub with the same identity checks as `scripts/panels_install.py`, and downloads `mac-home.zip`. `src/this_mac/release.ts` repeats those checks, because the desktop build cannot import the script or the server.
-4. It checks the archive's SHA256 against the publication and unpacks it.
-5. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It installs into `~/Library/Application Support/PanelsHome` on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line.
-6. When the home answers, the app stores its address and opens the screens.
+4. It takes the one sealed archive out of the ZIP, checks its SHA256 against the publication and unpacks it.
+5. It reads the environment of the person's login shell, so the installer finds agent programs as a terminal install does. An app opened from the Dock has only launchd's short PATH.
+6. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It installs into `~/Library/Application Support/PanelsHome` on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line.
+7. When the home answers, the app stores its address and opens the screens.
 
 The bridge calls `setUpThisMac` and `thisMacSetup` and the `onThisMacSetup` feed answer only `panels://setup`. They report the step (download with its bytes, unpack, install), the installer's latest line, and a refusal in plain words. The home keeps running when the app quits. If the app quits during setup, the installer gets SIGTERM and removes what it made before the app exits. Setup leaves an existing `~/.local/bin/panels` command in place and does not add its own. Tests set `PANELS_THIS_MAC_TEST_ROOT` and `PANELS_THIS_MAC_TEST_SERVICE` to install a disposable home with private provider folders and no command, at the port of `PANELS_LOCAL_SERVER_ADDRESS`.
 
