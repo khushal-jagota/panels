@@ -20,6 +20,7 @@
   import UpdateCover from "./components/UpdateCover.svelte";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
+  import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
@@ -382,6 +383,7 @@
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 <LinkHover />
+<SignInSheetHost />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
 <ShortcutTooltip />

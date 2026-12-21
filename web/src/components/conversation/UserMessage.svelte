@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { requestSignIn } from "../../lib/conversation/signInRequest";
   import type { ConversationLens } from '../../lib/conversation/lens';
   import MessagePieces from './MessagePieces.svelte';
   import MessageActions from './MessageActions.svelte';
@@ -168,6 +169,8 @@
     const list: MessageMenuAction[] = [];
     if (uploadFailed) list.push({ label: "Edit", disabled: busy, onSelect: () => recoverUpload('edit'), attributes: { 'data-conversation-upload-edit': '' } });
     else if (!upload && offersEdit) list.push({ label: "Edit", disabled: busy, onSelect: edit, attributes: { 'data-conversation-edit-unsent': '' } });
+    // Signed out: Sign in leads the line, so sending again waits here.
+    if (undelivered.action === 'sign-in' && primary) list.push({ label: "Try again", disabled: busy, onSelect: () => void primary?.run(), attributes: primary.attributes });
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
@@ -190,7 +193,9 @@
 {#snippet undeliveredLine()}
   {#if undelivered}
     <UndeliveredLine reason={statusReason(undelivered)} detail={undelivered.detail} {menuActions} {busy}
-      primary={primary ? { label: "Try again", busyLabel: "Sending…", title: primary.title, attributes: primary.attributes, run: () => void primary?.run() } : null} />
+      primary={undelivered.action === 'sign-in'
+        ? { label: "Sign in", busyLabel: "Sign in", title: "Sign in on this machine, then send again", attributes: { 'data-conversation-status-sign-in': '' }, run: () => requestSignIn(root) }
+        : primary ? { label: "Try again", busyLabel: "Sending…", title: primary.title, attributes: primary.attributes, run: () => void primary?.run() } : null} />
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}

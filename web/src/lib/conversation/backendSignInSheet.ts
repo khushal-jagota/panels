@@ -11,7 +11,14 @@
 
 import { signInIsPending, signInOutcome } from "./backendSignIn";
 import { BackendSignInSession, type SignInPageState, type SignInPorts } from "./backendSignInSession";
-import type { ConversationBackendKey } from "./wire";
+import {
+  cancelBackendSignIn,
+  readBackendSignIn,
+  signOutBackend,
+  startBackendSignIn,
+  submitBackendSignInReturnUrl,
+  type ConversationBackendKey
+} from "./wire";
 
 export type SheetAction = "sign_in" | "sign_out" | "switch";
 export type SheetMachine = { machineId: string; name: string };
@@ -34,6 +41,23 @@ export type SheetPorts = {
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 };
+
+/** The sheet's requests, addressed to each machine. `reloadCards` re-reads a machine after its
+ *  login changed, for whatever shows that machine's cards. */
+export function createSheetPorts(reloadCards: (machineId: string) => Promise<void>): SheetPorts {
+  return {
+    machine: id => ({
+      start: key => startBackendSignIn(key, id),
+      read: key => readBackendSignIn(key, id),
+      cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, id),
+      submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
+    }),
+    signOut: (key, id) => signOutBackend(key, id),
+    reloadCards,
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
+  };
+}
 
 const AT_REST: SignInPageState = { signIn: null, busy: false, error: null };
 
@@ -99,9 +123,10 @@ export class BackendSignInSheet {
     void this.session?.submitReturnUrl(this.backendKey, text);
   }
 
-  /** The sheet is gone. A sign-in in force on a machine stays there and can be resumed. */
+  /** The sheet is gone. A sign-in still in progress is cancelled: nothing else shows it. */
   leave(): void {
     this.left = true;
+    if (this.session !== null && signInIsPending(this.state.signIn.signIn)) void this.session.cancel(this.backendKey);
     this.session?.leave();
   }
 

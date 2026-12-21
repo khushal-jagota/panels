@@ -7,7 +7,7 @@
 <script lang="ts">
   /* One sheet signs a backend in, out, or in with another account on each ticked machine in
    * turn. Every step names its machine, so a person approving a code knows which machine it
-   * signs in. Closing the sheet leaves a sign-in in force on its machine: the row resumes it. */
+   * signs in. Closing the sheet cancels a sign-in still in progress. */
   import Button from "../Button.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
   import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
@@ -31,12 +31,15 @@
   let progress = $state<SheetState | null>(null);
   let sheet: BackendSignInSheet | null = null;
 
-  export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[]): void {
+  /** `tick` names the machines ticked at first. Without it, every available machine is. */
+  export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
+    tick?: ReadonlySet<string>): void {
     if (dialog.open) return;
     backend = next;
     action = nextAction;
     choices = nextChoices;
-    ticked = Object.fromEntries(nextChoices.map(choice => [choice.machineId, choice.available]));
+    ticked = Object.fromEntries(nextChoices.map(choice =>
+      [choice.machineId, choice.available && (tick === undefined || tick.has(choice.machineId))]));
     progress = null;
     openDialog(dialog, { away: POP_AWAY });
   }
@@ -72,8 +75,10 @@
   <h2 id={heading}>{title}</h2>
   {#if progress === null}
     <p>
-      {action === "sign_out" ? "Regular Staff signs out on each ticked machine." : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn."}
-      {action === "switch" ? "Each machine signs out first. On the sign-in page, choose the account you want." : ""}
+      {action === "sign_out" ? "Signs out on each ticked machine."
+        : action === "switch" ? "Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page."
+        : choices.length === 1 ? `Signs in on ${choices[0]!.name}.`
+        : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn."}
     </p>
     {#if choices.length === 0}
       <p>No machine runs {backend?.label} with a sign-in Regular Staff can drive.</p>
@@ -104,8 +109,8 @@
           <span class="step-line" class:failed={step.status === "failed"}>{stepLine(step)}</span>
           {#if progress.current === index && choice}
             {#if signInIsPending(progress.signIn.signIn)}
-              <BackendSignInBlock label={backend?.label ?? ""} snapshot={choice.snapshot} state={progress.signIn} offerStart={false}
-                onStart={() => {}} onCancel={() => sheet?.cancelSignIn()} onSubmit={text => sheet?.submit(text)} />
+              <BackendSignInBlock label={backend?.label ?? ""} backendKey={choice.snapshot.backend_key} state={progress.signIn}
+                onCancel={() => sheet?.cancelSignIn()} onSubmit={text => sheet?.submit(text)} />
             {:else}
               <span class="step-line" role="status">Starting on {step.name}…</span>
             {/if}
@@ -128,6 +133,7 @@
   p { color:var(--tone-secondary); margin:var(--space-3) 0 0; }
   .machines, .steps { list-style:none; margin:var(--space-3) 0 0; padding:0; display:grid; gap:var(--space-2); }
   .machines label { display:flex; align-items:center; gap:var(--space-2); cursor:pointer; }
+  .machines input { accent-color:var(--tone-strong); width:16px; height:16px; margin:0; }
   .note { font-size:var(--type-small); color:var(--tone-tertiary); }
   .step { display:grid; gap:var(--space-1); padding:var(--space-2) 0; border-top:var(--border-hairline) solid var(--border-color); }
   .step:first-child { border-top:none; }
