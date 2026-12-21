@@ -22,13 +22,6 @@ const item = (id: string, values: Partial<BoardManager> = {}): BoardManager => (
 });
 
 describe("manager rail projection", () => {
-  it("shows only completed minutes on the preview work clock", () => {
-    expect([0, 59, 60, 61, 729, 3600, 4350].map(previewWorkLabel)).toEqual([
-      "Working", "Working", "Working for 1m", "Working for 1m",
-      "Working for 12m", "Working for 1h 0m", "Working for 1h 12m"
-    ]);
-  });
-
   it("keeps active empty and completed managers until explicit Settle", () => {
     const rail = buildWorkspaceRail([], [
       item("empty"), item("complete", { tickets: [card("done", { stage: "done", ticket_status: "empty", group: "done" })] }),
@@ -239,7 +232,12 @@ describe("manager rail projection", () => {
     message=false;expect(matches(false)).toBe(true);
   });
 
-  it("states the stage, approval limit and reviewer for each hover state", () => {
+  it("shows whole work minutes, stage, approval limit and reviewer in the hover preview", () => {
+    expect([0, 59, 60, 61, 729, 3600, 4350].map(previewWorkLabel)).toEqual([
+      "Working", "Working", "Working for 1m", "Working for 1m",
+      "Working for 12m", "Working for 1h 0m", "Working for 1h 12m"
+    ]);
+
     const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
       ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
     const approval = "Approved through Consequences, then the Boss reviews";
