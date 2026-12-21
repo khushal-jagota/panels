@@ -52,6 +52,7 @@ export type PromptDeliveryRefusalReason =
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"
+  | "attachment_not_supported"
   | "no_running_turn_to_steer_into"
   | "backend_cannot_steer"
   | "running_turn_changed_before_steer"
