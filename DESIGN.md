@@ -159,7 +159,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   after the base page, or one reached from another page, only crossfades. The striped count of cards left
   follows the gutter color and its pulse behind the cards, controls and text.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
-  Each visit advances the square through five positions. Portraits cycle independently through active Managers in sidebar order.
+  On each visit, Review picks one of five positions at random. Each position keeps its color and size.
+  Review independently picks a random active Manager’s portrait, or the Chief’s if none are active.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
