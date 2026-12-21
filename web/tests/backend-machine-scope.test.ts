@@ -33,6 +33,8 @@ it("keeps picker versions with their body and consumes explicit discovery once",
   const homeKey = "/api/conversation/backends";
   const ticketKey = homeKey + "?ticket_id=ticket%20two";
   let ticketRevision = "ticket-one";
+  let releaseModels!: () => void;
+  const firstModelList = new Promise<void>(resolve => { releaseModels = resolve; });
   const reads: {ticket: boolean; refresh: boolean}[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "https://panels.test");
@@ -41,6 +43,7 @@ it("keeps picker versions with their body and consumes explicit discovery once",
         ({key, revision: key === homeKey ? "home-one" : ticketRevision}))
     }));
     const ticket = init?.method === "POST";
+    if (ticket) await firstModelList;
     if (ticket) expect(JSON.parse(String(init?.body))).toEqual({ticket_id: "ticket two"});
     reads.push({ticket, refresh: url.searchParams.get("refresh") === "true"});
     expect(url.searchParams.get("versioned")).toBe("true");
@@ -59,7 +62,12 @@ it("keeps picker versions with their body and consumes explicit discovery once",
   const stopTicket = ticket.subscribe(() => {});
   const coordinator = createResourceCoordinator(client);
   try {
-    await Promise.all([home.refetch(), ticket.refetch()]);
+    await home.refetch();
+    const refreshed = coordinator.refresh();
+    // Let the version probe finish while the model response is still pending.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    releaseModels();
+    await refreshed;
     expect(reads.filter(read => read.ticket)).toHaveLength(1);
     expect(home.getCurrentResult().data).toEqual([{backend_key: "home-provider"}]);
     expect(ticket.getCurrentResult().data).toEqual([{backend_key: "ticket-provider"}]);

@@ -12,7 +12,7 @@ export function backendQuery(queryKey: readonly unknown[], ticketId?: string, re
   let refreshNextRead = refresh;
   return queryOptions<ResourceQueryData<BackendSnapshot[]>, Error, BackendSnapshot[]>({
     queryKey,
-    meta: { resourceBody: true, resourceKey: key },
+    meta: { resourceBody: true, resourceKey: key, shareInitialRead: ticketId !== undefined },
     staleTime: Infinity,
     retry: false,
     queryFn: async (context) => {

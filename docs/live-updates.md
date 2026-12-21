@@ -35,7 +35,7 @@ These rules hold for all three channels.
 
 ## How it behaves
 
-The browser combines bursts of changes and shares reads across the visible screen. The conversation pane reads its record on open and reconnect. The live feed supplies new rows. Changes to the queue, turn, asks or machine presence can require details from the record.
+The browser combines bursts of changes and shares reads across the visible screen. If a revision check overlaps the first model request for a Ticket, the browser checks the revision when the choices arrive. A different revision triggers a fresh request. The conversation pane reads its record on open and reconnect. The live feed supplies new rows. Changes to the queue, turn, asks or machine presence can require details from the record.
 
 The server announces machine presence changes. A screen polls only while an update or a move can progress without such a signal. A hidden tab checks revisions when it returns.
 
