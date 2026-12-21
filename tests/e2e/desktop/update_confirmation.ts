@@ -25,6 +25,7 @@ async function checkFrame(page: Page, evidence: string, name: string, reference:
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 32;
     const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
     async function pixels(data: string, shade: boolean) {
       const image = new Image();
       image.src = 'data:image/png;base64,' + data;
@@ -63,6 +64,10 @@ export async function checkDismissals(workspace: Page, evidence: string,
     hold(false);
     const dialog = modal.getByRole('dialog', { name: 'Update Personnel?' });
     await dialog.waitFor();
+    // An open dialog can still have a nearly transparent scrim. Compare the settled colors.
+    await dialog.evaluate(async element => {
+      await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished));
+    });
     await checkFrame(workspace, evidence, action + '-dialog', reference, modal, true);
     assertIdle();
     const closed = modal.waitForEvent('close');

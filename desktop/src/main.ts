@@ -627,7 +627,7 @@ void app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The Mac app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, () => !!modal || updateRun.current());
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
