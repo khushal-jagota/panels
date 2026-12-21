@@ -4,22 +4,19 @@
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
-  import type { NavigationHealth } from "../lib/navigation/owner";
-  import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
+  import { isStep, type SidebarCard } from "../lib/sidebarCards";
+  import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
-  import type { UpdateStatus } from "../lib/updates/contracts";
-  import { machineFailureCard, updateCard, type UpdateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { TIMINGS, timingProgress } from "../lib/motion/timings";
 
-  let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
-    blocked, actionError, version = null, oninstall, onretry }: {
-    connectionState: ConnectionStatus; navigationHealth?: NavigationHealth; showsSavedSession?: boolean;
-    status: UpdateStatus | undefined; presentation: UpdateCardState | null;
-    blocked: boolean; actionError: string | null;
-    /** The Mac app's version, which the Updated card names. Null in a browser. */
-    version?: string | null;
+  let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
+    connectionState: ConnectionStatus;
+    request: SidebarCard | null;
+    attempt?: string;
+    actionError: string | null;
+    ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
   const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
@@ -56,35 +53,23 @@
     if (connectionState === "connected") closeReachDialog();
   });
 
-  // The desktop app opens with the last session's data. Until the server replaces it on
-  // screen, the line says so. A navigation warning, when there is one, says more.
-  const SAVED_SESSION = { state: "saved_session" } as const;
-  type ShownHealth = NavigationHealth | typeof SAVED_SESSION;
-  // One signal at a time. While the card says Panels cannot be reached, or that it is
-  // updating, the line under it says nothing more: a lost connection is the card's to report.
-  const shownHealth = $derived<ShownHealth>(blocked || presentation === "unreachable" || presentation === "offline" ? null
-    : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
-  const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
-  let displayedWord = $state<UpdateCardState | "navigation" | null>(null);
-  let displayedHealth = $state.raw<ShownHealth>(null);
+  let displayed = $state.raw<SidebarCard | null>(null);
   let textOut = $state(false);
-  // The card follows the displayed word, so its text changes with the crossfade.
-  const card = $derived(displayedWord === "machine_failed" ? machineFailureCard(status)
-    : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status, version));
-  const additionalFailure = $derived(
-    (displayedWord === "available" || displayedWord === "mac_available" || displayedWord === "failed") &&
-    connectionState === "connected" && !$releaseState.pageBehindServer ? machineFailureCard(status) : null);
-  /** The whole card is the press. The desktop app refreshes on its own, and its lost
-   * connection opens the connection dialog instead of trying at once. */
-  function press(shown: UpdateCard): (() => void) | null {
-    const action = shown.action;
-    if (!action || (desktop && action.does === "refresh")) return null;
-    switch (action.does) {
+  async function reconnect() {
+    checking = true;
+    try {
+      retryChangeStream();
+      await probeServer();
+    } finally { checking = false; }
+  }
+  function press(card: SidebarCard) {
+    switch (card.statusAction) {
       case "install": return oninstall;
-      case "refresh": return requestReleaseReload;
-      case "reconnect": return desktop && displayedWord === "unreachable" ? () => void openReachDialog() : retryChangeStream;
+      case "refresh": return desktop ? undefined : requestReleaseReload;
+      case "reconnect": return desktop && card.id === "unreachable" ? openReachDialog : reconnect;
       case "retry": return () => onretry("retry");
       case "retry_machines": return () => onretry("retry_machines");
+      default: return card.press;
     }
   }
   let open = $state(false);
@@ -142,15 +127,14 @@
   onDestroy(dropResize);
 
   $effect(() => {
-    const word = statusKey;
-    const health = shownHealth;
+    const next = request;
     let obsolete = false;
     let frame: number | undefined;
     let timer: number | undefined;
-    if (word !== null) {
+    if (next) {
       // A swap between two open occupants owns its own distance. An entrance does not:
       // the row glide already carries it.
-      const replacing = untrack(() => open && displayedWord !== null && (displayedWord !== word || displayedHealth?.state !== health?.state));
+      const replacing = untrack(() => open && displayed && displayed.id !== next.id);
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
       // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
@@ -160,8 +144,7 @@
         // The row can still move during the text fade. Start from its current
         // rendered height, rather than the height from before that fade.
         const handoverHeight = previousHeight !== null && slot ? slot.getBoundingClientRect().height : null;
-        displayedWord = word;
-        displayedHealth = health;
+        displayed = next;
         textOut = false;
         closing = false;
         await tick();
@@ -191,8 +174,7 @@
       open = false;
       closing = true;
       timer = window.setTimeout(() => {
-        displayedWord = null;
-        displayedHealth = null;
+        displayed = null;
         closing = false;
       }, timingProgress("state").duration + timingProgress("move").duration);
     }
@@ -204,44 +186,56 @@
   });
 </script>
 
-<!-- One card per message, the height and gaps of the stage cards. A message with an action is one button. -->
-{#snippet row(shown: UpdateCard, extra: Record<string, string | undefined> = {})}
-  {@const action = press(shown)}
-  {#snippet inside()}
-    <span class="status-label swap" data-out={textOut ? "" : undefined}>
-      {#if shown.mark === "done"}
-        <svg class="status-mark status-mark--done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
-      {:else if shown.mark === "problem"}
-        <svg class="status-mark status-mark--problem" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg>
-      {/if}
-      <span class="status-word">{shown.word}</span>
-      {#if shown.version}<span class="status-version">{shown.version}</span>{/if}
-    </span>
-    {#if action}
-      <svg class="status-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.25 12A7.25 7.25 0 0 1 6.6 16.85" /><path d="M4.75 12A7.25 7.25 0 0 1 17.4 7.15" /><path d="M17.75 3.75v3.6h-3.6" /><path d="M6.25 20.25v-3.6h3.6" /></svg>
-    {/if}
-  {/snippet}
-  {#if action}
-    <button type="button" class="status-card" data-tone={shown.tone} data-status-action={shown.action?.does} {...extra} onclick={action}>{@render inside()}</button>
-  {:else}
-    <div class="status-card" data-tone={shown.tone} {...extra}>{@render inside()}</div>
-  {/if}
-{/snippet}
-
-<div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={status?.attempt?.attempt_id}
+<div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={attempt}
   data-open={open ? "" : undefined} data-closing={closing ? "" : undefined}
-  aria-hidden={statusKey === null ? "true" : undefined}>
-  <div role="status" aria-live="polite" inert={closing ? true : undefined}>
-    {#if displayedWord}
-      {#if additionalFailure}{@render row(additionalFailure)}{/if}
-      {#if card}
-        {@render row(card, { "data-connection-status": "", "data-connection-state": connectionState, "data-status-state": presentation ?? "none" })}
-        {#if actionError && !blocked}<span class="status-error" role="alert">{actionError}</span>{/if}
-      {/if}
-      {#if displayedHealth}
-        {@render row({ word: displayedHealth.state === "saved_session" ? "Showing the last session" : `Navigation ${displayedHealth.state}`, tone: "quiet" },
-          { "data-navigation-health": displayedHealth.state })}
-      {/if}
+  aria-hidden={!request ? "true" : undefined}>
+  <div role="status" aria-live="polite" inert={closing || textOut}>
+    {#if displayed}
+      {@const card = displayed}
+      {@const action = press(card)}
+      {@const phase = checking && card.statusAction === "reconnect" ? "running" : card.phase ?? "rest"}
+      {@const done = phase === "done"}
+      {@const copy = done && card.done ? card.done : card}
+      {@const slim = card.size === "slim"}
+      {#snippet pill()}
+        {#if phase === "running"}
+          <span class="poster-pill"><span class="spin"></span>{card.running}</span>
+        {:else if done && !slim}
+          <span class="poster-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
+        {:else if !done && action}
+          <span class="poster-pill">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d={card.statusAction === "reconnect" ? "M20 11a8 8 0 1 0-2 6M20 5v6h-6" : "M4 12h16m-7-7 7 7-7 7"}/>
+          </svg></span>
+        {/if}
+      {/snippet}
+      <div class="status-card" data-size={card.size} data-phase={phase} data-picture={card.picture}
+        data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
+        data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
+        <button type="button" class="poster" disabled={phase !== "rest" || !action}
+          aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
+          {#if card.picture}
+            {#key card.picture}
+              <span class={slim ? "tile" : "pic"} style:background-image={`url(/assets/poster/${card.picture}.webp)`}></span>
+            {/key}
+          {/if}
+          {#if !slim}
+            <svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          {/if}
+          <span class="swap" data-out={textOut ? "" : undefined}>
+            <span class="title">{copy.title}</span>
+            {#if copy.line && (!slim || done)}<span class="line">{copy.line}</span>{/if}
+            {#if slim}{@render pill()}{/if}
+          </span>
+          {#if !slim}{@render pill()}{/if}
+          {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
+        </button>
+        {#if isStep(card) && !done}
+          <button type="button" class="dismiss" aria-label={`Dismiss ${card.title}`} onclick={() => ondismiss(card)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        {/if}
+      </div>
+      {#if actionError && card.statusAction}<span class="status-error" role="alert">{actionError}</span>{/if}
     {/if}
   </div>
 </div>
@@ -281,20 +275,12 @@
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
   .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--timing-state-duration); }
-  /* The size and rounding of the stage cards, with the Review card's padding. */
   .status-card {
-    display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; height: var(--stage-card-height);
-    padding: 0 13px 0 14px; margin: 0 0 var(--stage-gap); border: 0; border-radius: var(--radius-lg);
-    background-color: var(--surface-rail); color: var(--tone-primary); font: inherit; font-size: var(--type-row); font-weight: 500; line-height: 20px;
-    text-align: left; white-space: nowrap;
+    container-type: inline-size; --color: var(--place-tile-review); --ink: var(--place-tile-review-glyph);
+    position: relative; margin-bottom: var(--stage-gap);
     opacity: 0; transform: translateY(var(--space-1));
     transition: opacity var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), transform var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), background-color var(--timing-move-duration) var(--timing-ease);
   }
-  .status-card[data-tone="update"] { background-color: var(--accent-surface); color: var(--accent-text); }
-  .status-card[data-tone="quiet"] { color: var(--tone-tertiary); font-weight: var(--weight-small); }
-  button.status-card { cursor: pointer; }
-  button.status-card:hover { background-image: var(--interaction-hover); }
-  button.status-card:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
   .status-slot[data-open] .status-card { opacity: 1; transform: none; }
   .status-slot[data-closing] .status-card {
     opacity: 0; transform: translateY(calc(var(--space-1) * -1));
@@ -302,21 +288,89 @@
   }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }
-  .status-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); overflow: hidden; }
-  .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .status-version { flex: none; color: var(--tone-tertiary); font-weight: var(--weight-small); font-variant-numeric: tabular-nums; }
-  .status-card[data-tone="update"] .status-version { color: color-mix(in srgb, var(--accent-text) 55%, transparent); }
-  .status-mark { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-  .status-mark--done { color: var(--accent-done); stroke-width: 1.8; }
-  .status-mark--problem { color: var(--accent-error); stroke-width: 1.6; }
-  /* Drawn like the bottom card's place icons. */
-  .status-glyph { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
-    color: var(--tone-secondary); transition: transform var(--motion-enter) var(--motion-ease); }
-  .status-card[data-tone="update"] .status-glyph { color: var(--accent-bright); }
-  button.status-card:hover .status-glyph { transform: rotate(180deg); }
   .status-error { display: block; margin: calc(var(--space-1) * -1) var(--space-1) var(--stage-gap); color: var(--accent-error); font-size: var(--type-small); white-space: normal; }
+  [data-picture="iphone"] { --color: var(--final-square-1); --ink: var(--poster-phone-ink); }
+  [data-picture="computer"] { --color: var(--place-tile-usage); --ink: var(--poster-computer-ink); }
+  [data-kind="problem"] { --color: var(--final-square-5); --ink: var(--poster-problem-ink); }
+  .poster {
+    position: relative; display: flex; flex-direction: column; align-items: flex-start;
+    width: 100%; height: 150px; padding: 16px; border: 0; border-radius: var(--poster-radius);
+    overflow: hidden; text-align: left; font: inherit; color: var(--poster-ink); opacity: 1;
+    background: color-mix(in oklab, var(--color) 22%, var(--poster-base));
+    transition: background-color var(--timing-state-duration) var(--timing-ease);
+  }
+  .poster:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
+  button:enabled { cursor: pointer; }
+  button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -3px; }
+  .swap { position: relative; width: 146px; }
+  .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .line { display: block; margin-top: 5px; font-size: 12.5px; line-height: 17px; opacity: .62;
+    transition: opacity var(--timing-state-duration) var(--timing-ease); }
+  .poster-pill {
+    position: relative; margin-top: auto; height: 30px; padding: 0 14px; border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 12%); font-size: 13.5px; font-weight: 600; display: flex;
+    align-items: center; gap: 6px; white-space: nowrap;
+    transition: background-color var(--timing-state-duration) var(--timing-ease), color var(--timing-state-duration) var(--timing-ease), transform var(--timing-state-duration) var(--timing-ease);
+  }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .pic {
+    position: absolute; inset: 0 0 0 34px; mask-image: linear-gradient(90deg, transparent, black 45%);
+    background-position: right 70%; background-size: cover; transform-origin: 90% 70%;
+    transition: transform var(--timing-move-duration) var(--timing-ease), filter var(--timing-state-duration) var(--timing-ease), opacity var(--timing-move-duration) var(--timing-ease);
+  }
+  [data-open] .pic { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
+  @keyframes rise { from { transform: translateX(18px) scale(1.04); opacity: 0; } }
+  .big { position: absolute; right: 18px; bottom: 16px; width: 92px; height: 92px; stroke-width: 2.6;
+    color: var(--place-tile-settled-glyph); opacity: 0; transform: scale(.6) rotate(-12deg);
+    transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-state-duration) var(--timing-ease); }
+  [data-phase="done"] .pic { opacity: 0; }
+  [data-phase="done"] .big { opacity: 1; transform: none; }
+  [data-phase="done"] .poster { background: color-mix(in oklab, var(--place-tile-settled) 70%, var(--poster-base)); }
+  [data-kind="problem"] .poster-pill { background: var(--final-square-5); }
+  [data-size="large"] .poster { height: 196px; }
+  [data-size="large"] .swap { width: 180px; }
+  [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
+  [data-size="large"] .line { font-size: 13px; }
+  [data-size="large"] .pic { right: -44px; left: max(34px, 100% - 266px); }
+  [data-phase="running"][data-kind="step"] .pic {
+    mask-image: linear-gradient(90deg, transparent 150px, black 215px), linear-gradient(black 55%, transparent 83%), linear-gradient(90deg, transparent, black 45%);
+    mask-composite: add, intersect;
+  }
+  .poster:disabled .poster-pill { background: none; padding: 0; }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
+  .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
+  @keyframes progress { to { transform: translateX(150%); } }
+  .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: rgb(0 0 0 / 30%); color: var(--poster-ink); }
+  .dismiss svg { width: 12px; height: 12px; stroke-width: 2.4; }
+  [data-size="slim"] .poster { height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
+  [data-kind="notice"] .poster { padding-inline: 14px; color: var(--tone-secondary); }
+  [data-size="slim"] .dismiss { background: rgb(var(--lift-rgb) / 9%); color: var(--tone-secondary); }
+  .tile { flex: none; width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; transition: transform var(--timing-move-duration) var(--timing-ease); }
+  [data-size="slim"] .swap { width: auto; min-width: 0; flex: 1; }
+  [data-size="slim"] .title { font-size: 15px; line-height: 19px; letter-spacing: -.015em; }
+  [data-size="slim"] .poster-pill { margin-top: 4px; height: auto; padding: 0; background: none; font-size: 12.5px; color: var(--tone-secondary); }
+  [data-size="slim"] .line { margin-top: 2px; font-size: 12px; color: var(--tone-secondary); opacity: 1; }
+  [data-phase="done"] .tile { opacity: .4; }
+  @container (max-width: 260px) {
+    .pic { mask-image: linear-gradient(90deg, transparent 20%, black 85%); }
+    .big { width: 62px; height: 62px; right: 8px; }
+    [data-size="slim"] .poster { gap: 6px; padding-right: 28px; }
+    [data-size="slim"] .title { font-size: 13px; line-height: 15px; }
+    [data-size="slim"] .poster-pill { white-space: normal; font-size: 12px; line-height: 13px; }
+    [data-phase="done"] .poster { padding-right: 8px; }
+    [data-size="slim"] .line { line-height: 13px; }
+  }
+  @media (hover: hover) {
+    .poster:enabled:hover .line { opacity: .82; }
+    .poster:enabled:hover .poster-pill { transform: translateX(3px); }
+    [data-size="medium"] .poster:enabled:hover .poster-pill { background: var(--ink); color: var(--poster-hover); }
+    .poster:enabled:hover .pic { transform: scale(1.05); filter: brightness(1.18) saturate(1.1); }
+    [data-size="slim"] .poster:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
+    .poster:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .status-slot, .status-card, .swap, .status-glyph { transition-duration: 0ms; transition-delay: 0ms; }
-    button.status-card:hover .status-glyph { transform: none; }
+    .status-slot, .status-slot * { transition: none !important; animation: none !important; }
+    .track::before { animation: none; }
   }
 </style>
