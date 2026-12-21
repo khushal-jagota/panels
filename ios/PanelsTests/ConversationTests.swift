@@ -720,6 +720,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).label },
                        ["Sent back Plan", "Approved Wireframe"])
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by User", "by The Boss"])
+        let failed = ConversationItemPresentation.workerStep(try opener(.full), lens: .focus, failed: true)
+        XCTAssertEqual(failed.decisions, full.decisions, "A refusal must retain even The Boss’s approval without a note")
+        XCTAssertNil(failed.brief)
         XCTAssertNil(full.decisions.last?.note)
         XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
         XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")

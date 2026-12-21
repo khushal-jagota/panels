@@ -879,7 +879,7 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if row.own, let note = row.note { ownMessageNote(row, note: note) }
+            if let note = row.note, row.own || row.body?.workerStep != nil { messageNote(row, note: note) }
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
@@ -1183,23 +1183,30 @@ struct ConversationCamera: UIViewControllerRepresentable {
 }
 
 extension ConversationThread {
-    /// What became of the person's message, under its bubble. One that did not go out says
-    /// "Not delivered · <reason>", offers Try again, and keeps the rest in "…".
-    @ViewBuilder func ownMessageNote(_ row: ConversationRow, note: String) -> some View {
-        let line = ConversationItemPresentation.undeliveredLine(note)
+    /// A failed step restarts the Worker. Only personal messages use the local outbox.
+    @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
+        let step = row.body?.workerStep != nil
+        let line: (failed: Bool, words: String) = if step, let body = row.body {
+            (true, ConversationItemPresentation.stepFailure(body))
+        } else {
+            ConversationItemPresentation.undeliveredLine(note)
+        }
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
+            if !step { Spacer(minLength: 0) }
             // The dot is part of the words, so it stays beside them when they wrap.
             Group {
                 if line.failed {
                     Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
                 } else { Text(line.words) }
             }
-            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(line.words)
             if line.failed, !readOnly {
-                if let id = row.retryID {
+                if step, case .ticket(let id) = owner {
+                    WorkerRestartButton(ticketID: id, label: "Try again")
+                        .foregroundStyle(PanelsTheme.Item.action)
+                } else if let id = row.retryID {
                     Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
                         .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
                         .disabled(model.sending || model.preparingPhoto)
@@ -1209,7 +1216,7 @@ extension ConversationThread {
                     if let id = row.editableID {
                         Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
                     }
-                    if ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
                         Button("Choose another model") { choosingModel = true }
                     }
                     Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }

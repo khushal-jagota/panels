@@ -111,7 +111,7 @@ struct TicketView: View {
             mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
             if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
             if let reason = detail.workerErrorReason {
-                Text(reason).textSelection(.enabled).foregroundStyle(.red)
+                WorkerErrorCard(ticket: detail, reason: reason).id(reason)
             }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
@@ -161,7 +161,7 @@ struct TicketView: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                 Text(presentation.terminal ? "Done" : presentation.currentStage?.label ?? presentation.heading)
                     .panelsScaledFont(size: 15, weight: .semibold)
-                    .foregroundStyle(presentation.ticket.agentState == "errored" ? PanelsTheme.Web.error : PanelsTheme.Web.strong)
+                    .foregroundStyle(PanelsTheme.Web.strong)
                     .accessibilityAddTraits(.isHeader).textSelection(.enabled)
                 if !presentation.terminal {
                     Button { scopeOpen = true } label: {
@@ -245,5 +245,70 @@ struct TicketView: View {
             guard client.baseURL == store.baseURL else { return }
             artifacts = result; artifactError = nil
         } catch { if !Task.isCancelled { artifactError = ServerReadFailure.note(error) } }
+    }
+}
+
+private struct WorkerErrorCard: View {
+    let ticket: TicketDetail
+    let reason: String
+    @Environment(AppStore.self) private var store
+    @State private var expanded = false
+
+    var body: some View {
+        let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
+            machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text(words.line).multilineTextAlignment(.leading)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+                }.frame(minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.error)
+                .accessibilityIdentifier("ticket-worker-error")
+            if expanded {
+                Text(words.explanation)
+                if words.uncertain {
+                    Text("Restart and retry sends it again, so the Worker may receive it twice.")
+                }
+                HStack {
+                    Button("Cancel") { expanded = false }
+                    Spacer()
+                    WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(expanded ? 16 : 0)
+        .background(PanelsTheme.lift.opacity(expanded ? 0.045 : 0), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+    }
+}
+
+struct WorkerRestartButton: View {
+    let ticketID: String
+    let label: String
+    @Environment(AppStore.self) private var store
+    @State private var failure: String?
+    private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
+
+    var body: some View {
+        if resource.value?.detail.workerErrorReason != nil {
+            let busy = store.restartingWorkers.contains(ticketID)
+            Button(busy ? "Restarting…" : label) { Task { await restart() } }
+                .disabled(busy)
+                .accessibilityIdentifier("worker-restart")
+                .alert("Could not restart the Worker", isPresented: Binding(
+                    get: { failure != nil }, set: { if !$0 { failure = nil } }
+                )) { Button("OK") {} } message: { Text(failure ?? "") }
+        }
+    }
+
+    private func restart() async {
+        guard store.restartingWorkers.insert(ticketID).inserted else { return }
+        defer { store.restartingWorkers.remove(ticketID) }
+        do {
+            try await store.client.restartWorker(ticketID)
+            await resource.refresh()
+            await store.refresh()
+        } catch { failure = error.localizedDescription }
     }
 }
