@@ -329,6 +329,8 @@ struct ServerConnectionBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.subheadline)
+        // The banner sits above every page, so the largest sizes would push the page away.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 12).padding(.bottom, 8)

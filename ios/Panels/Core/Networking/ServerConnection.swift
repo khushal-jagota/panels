@@ -109,7 +109,14 @@ enum TailscaleTunnel {
     @ObservationIgnored private let now: () -> TimeInterval
     @ObservationIgnored private let tunnelUp: () -> Bool
     /// The outbox's network path, which the shell passes in while the app is in the foreground.
-    var networkAvailable = true
+    /// Failures without a network say nothing about the home, so a change starts afresh.
+    var networkAvailable = true {
+        didSet {
+            guard networkAvailable != oldValue else { return }
+            deadlineTask?.cancel(); deadlineTask = nil
+            evidence = ServerConnectionEvidence(); tunnelMissing = false
+        }
+    }
 
     /// No network wins at once. The other reasons wait for the sustained-failure rule.
     var loss: ServerConnectionLoss? {

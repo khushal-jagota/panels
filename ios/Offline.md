@@ -52,6 +52,8 @@ three attempts and at least 45 foreground seconds from the first attempt. Existi
 request timeouts can extend that wait. Background time does not establish an outage.
 HTTP responses, including errors, and live heartbeats clear it. TLS and decode errors
 retain their ordinary handling. Every failure looks at the phone's addresses again.
+A change in the network path starts the count afresh, because failures without a
+network say nothing about the home.
 
 Under a banner the person keeps reading and writing. Saved Review cards, artifacts,
 drafts and queued work stay, and reads earn credit as usual. Continue offline on the

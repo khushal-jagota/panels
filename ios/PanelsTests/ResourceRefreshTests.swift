@@ -74,18 +74,27 @@ import XCTest
         let connection = try outage(tailnet)
         XCTAssertEqual(connection.loss, .tailscaleOff)
         XCTAssertTrue(connection.isCovered)
-        connection.networkAvailable = false
-        XCTAssertEqual(connection.loss, .offline, "No network wins over a missing tunnel")
-        XCTAssertFalse(connection.isCovered)
-        connection.networkAvailable = true
         connection.continueOffline()
         XCTAssertEqual(connection.loss, .tailscaleOff)
         XCTAssertFalse(connection.isCovered, "Continue offline puts the Tailscale screen away")
         tunnel = true
         connection.failed(URLError(.timedOut), attempt: try XCTUnwrap(connection.attempt(server: tailnet)))
         XCTAssertEqual(connection.loss, .homeUnreachable, "With the tunnel back, the home itself does not answer")
-        connection.answered(try XCTUnwrap(connection.attempt(server: tailnet)))
-        XCTAssertNil(connection.loss)
+        connection.networkAvailable = false
+        XCTAssertEqual(connection.loss, .offline, "No network wins over the home's outage")
+        XCTAssertFalse(connection.isCovered)
+        connection.networkAvailable = true
+        XCTAssertNil(connection.loss, "A returning network starts afresh")
+        tunnel = false
+        let again = try outage(tailnet)
+        XCTAssertEqual(again.loss, .tailscaleOff)
+        again.networkAvailable = false
+        XCTAssertEqual(again.loss, .offline, "No network wins over a missing tunnel")
+        XCTAssertFalse(again.isCovered)
+        again.answered(try XCTUnwrap(again.attempt(server: tailnet)))
+        XCTAssertEqual(again.loss, .offline)
+        again.networkAvailable = true
+        XCTAssertNil(again.loss)
 
         tunnel = false
         XCTAssertEqual(try outage(URL(string: "http://127.0.0.1:8080")!).loss, .homeUnreachable,
@@ -93,6 +102,18 @@ import XCTest
         let quiet = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
         quiet.networkAvailable = false
         XCTAssertEqual(quiet.loss, .offline, "No network shows at once, without the failure rule")
+        // Failures while the phone has no network say nothing about the home.
+        let train = URL(string: "http://127.0.0.1:8080")!
+        let away = ServerConnection(server: train, now: { time }, tunnelUp: { tunnel })
+        away.begin()
+        away.networkAvailable = false
+        time = 0
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        time = 8
+        away.failed(URLError(.notConnectedToInternet), attempt: try XCTUnwrap(away.attempt(server: train)))
+        XCTAssertEqual(away.loss, .offline)
+        away.networkAvailable = true
+        XCTAssertNil(away.loss, "A returning network reads as back online, not as a home that does not answer")
     }
 
     /// A healthy response or heartbeat must defeat older failures, and an old
