@@ -200,6 +200,17 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
   await assertSameDocument(page);
   await captureSuccess(page, 'live-socket-recovered.png');
   await test.step('the recovered sidebar takes over a late machine after reload', () => checkMachineRetry(page));
+  await page.evaluate(() => { location.hash = '#/settings/notifications'; });
+  await expect(page).toHaveTitle(/Regular Staff/);
+  await page.getByText(/Regular Staff/).first().waitFor({state: 'visible'});
+  await page.evaluate(() => document.fonts.ready);
+  await captureSuccess(page, 'regular-staff-web.png');
+  const site = await context.newPage();
+  await site.goto(new URL('../../site/index.html', import.meta.url).href);
+  await expect(site).toHaveTitle(/Regular Staff/);
+  await site.evaluate(() => document.fonts.ready);
+  await site.screenshot({path: process.env.PANELS_UI_PROOF_DIR + '/regular-staff-site.png', animations:'disabled'});
+
 });
 
 // Use the same live connection and sidebar. Only the update responses are fictional.
