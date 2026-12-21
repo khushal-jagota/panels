@@ -27,7 +27,6 @@ import {
   type BoundaryReport,
   type LaunchGate,
   NetworkBoundaryNotIsolated,
-  REAL_ADAPTER_ISOLATION_READY,
   allowed_payload_environment,
   assert_loopback_only,
   boundary_violations,
@@ -268,14 +267,6 @@ async function gate_cases(): Promise<void> {
   await step('a timed-out bootstrap is read as no outcome', () => {
     assert.throws(() => interpret_outcome(null, 'warning only\n'), /no outcome/);
   });
-
-  await step('this proof is synthetic-only, not a real-adapter readiness claim', () => {
-    assert.equal(
-      REAL_ADAPTER_ISOLATION_READY,
-      false,
-      'the real adapter must stay disabled until an address-family restriction is enforced',
-    );
-  });
 }
 
 /** State precisely what the sandbox enforces, what this proof tested, and what is not available. */
@@ -311,7 +302,6 @@ async function sandbox_cases(): Promise<void> {
       'a real sandbox isolates three generations, the filesystem and the environment',
       async () => {
         const outcome = await run_in_loopback_namespace({
-          payload: [process.execPath, PROBE_PATH],
           payload_env: {
             PANELS_PROBE_SENTINEL: 'inert-ok',
             SECRET_TOKEN: 'inert',
@@ -372,11 +362,9 @@ async function sandbox_cases(): Promise<void> {
       const marker = `panels-hang-${randomUUID()}`;
       const started = Date.now();
       // Launch without awaiting, so the process table can be inspected while the tree is alive.
+      // The argv marker is added internally by the bootstrap from the synthetic PANELS_PROBE_MARKER.
       const run = run_in_loopback_namespace(
-        {
-          payload: [process.execPath, PROBE_PATH, `--panels-marker=${marker}`],
-          payload_env: { PANELS_PROBE_HANG: '1', PANELS_PROBE_MARKER: marker },
-        },
+        { payload_env: { PANELS_PROBE_HANG: '1', PANELS_PROBE_MARKER: marker } },
         { timeout_ms: 4000 },
       );
       // Positive evidence the tree started: the agent, child and hanging grandchild each carry the
@@ -390,6 +378,37 @@ async function sandbox_cases(): Promise<void> {
       const remaining = await wait_for_processes(marker, (count) => count === 0, 5000);
       assert.equal(remaining, 0, 'the tree must be reaped on timeout, leaving no marked process');
     });
+
+    await step('the launch point refuses an arbitrary command and nothing starts', async () => {
+      // An arbitrary command, tagged with a harmless alternate synthetic marker, must be refused by
+      // the actual entry point before anything runs — not merely flagged by a boolean.
+      const marker = `panels-escape-${randomUUID()}`;
+      let threw: unknown = null;
+      try {
+        await run_in_loopback_namespace({
+          payload: [process.execPath, PROBE_PATH, '--escape-attempt'],
+          payload_env: { PANELS_PROBE_MARKER: marker },
+        });
+      } catch (error) {
+        threw = error;
+      }
+      assert.ok(
+        threw instanceof NetworkBoundaryNotIsolated,
+        'an arbitrary command must be refused at the launch point',
+      );
+      assert.ok(
+        (threw as NetworkBoundaryNotIsolated).violations.some((item) =>
+          /restricted to the bundled synthetic probe/.test(item),
+        ),
+        'the refusal must name the synthetic-probe restriction',
+      );
+      // Nothing started: no process ever carried the marker.
+      assert.equal(
+        await wait_for_processes(marker, (count) => count > 0, 500),
+        0,
+        'the refused command must not start any process',
+      );
+    });
   } finally {
     await new Promise<void>((resolve) => sentinel.close(() => resolve()));
     delete process.env.SECRET_TOKEN;
@@ -402,6 +421,7 @@ async function sandbox_cases(): Promise<void> {
 const SANDBOX_STEPS = [
   'a real sandbox isolates three generations, the filesystem and the environment',
   'a bounded wait reaps a hanging descendant that really started',
+  'the launch point refuses an arbitrary command and nothing starts',
 ] as const;
 
 async function main(): Promise<void> {

@@ -106,23 +106,23 @@ A local adapter check must reach nothing beyond loopback. A pointed environment 
 
 The verified boundary is: only the `lo` interface (read through `ip`, and a failed read is a refusal, not a pass), no non-loopback route for IPv4 or IPv6, `CAP_NET_ADMIN` dropped, a minimal environment with only allowed base names and specific listed synthetic inputs, and every sentinel proven absent. Each reserved documentation address must fail closed with positive no-route evidence (`ENETUNREACH` or `EHOSTUNREACH`) before the agent starts; a connection, a refusal or a timeout keeps the launch closed. A sentinel socket is proven absent by its missing pathname (`ENOENT`), with no connection attempted; a present pathname, a timeout or an unexpected error fails closed. Host homes and host sockets are absent because the sandbox mounts only the needed system paths, a curated set of individual `/etc` runtime files, and the exact source files it runs — not the rest of `/etc` or this whole folder. The agent's supervision root (`PLAN_WORKER_PROCESS_ROOT`) is set internally to a private, writable directory inside the sandbox tmpfs (`/run/panels`), and a caller cannot override it. Loopback stays usable, so the fixture works. The outer `bwrap` launcher runs with a minimal explicit environment and a trusted absolute `bwrap` path, because `--clearenv` cleans only the environment inside the sandbox.
 
-What is enforced, tested and not available, precisely: the confinement is the network namespace, which gives the sandboxed payload and its descendants only a loopback interface with no route off it, so no socket can reach beyond this host; the mount namespace hides host homes and sockets; all capabilities are dropped. The proof tests this with synthetic IPv4 and IPv6 connects that fail with no-route errors, a private sentinel socket that is absent, and a private writable supervision root — no real remote destination and no real credential. What is **not** available is an explicit per-socket-family filter: a seccomp program would be a bespoke low-level sandbox, which is out of scope, and route and interface reads do not exercise every family. So this helper runs synthetic payloads only and is **not** certified to run a real adapter (`REAL_ADAPTER_ISOLATION_READY` is `false`). Running a real adapter needs an enforced address-family restriction through a supported mechanism, or verified equivalent host confinement, before it is enabled.
+This is a synthetic verification tool, not a real-adapter runner. The launch is constrained to the bundled synthetic probe: the probe's argv is built internally, and a request that asks for any other command or argument is refused at the launch point before anything runs. What is enforced, tested and not available, precisely: the confinement is the network namespace, which gives the sandboxed payload and its descendants only a loopback interface with no route off it; the mount namespace hides host homes and sockets; all capabilities are dropped. The proof covers exactly this traffic: loopback connections to the private fixture succeed, and synthetic IPv4 and IPv6 connects to reserved documentation addresses fail with no-route errors; the private sentinel socket is absent and the supervision root is private and writable — no real remote destination and no real credential. What is **not** available is an explicit per-socket-family filter: a seccomp program would be a bespoke low-level sandbox, which is out of scope, and route and interface reads do not exercise every socket family. So the helper runs the synthetic probe only and is **not** certified to run a real adapter (`REAL_ADAPTER_ISOLATION_READY` is `false`). Running a real adapter needs an enforced address-family restriction through a supported mechanism, or verified equivalent host confinement, before it is enabled.
 
-Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs a synthetic agent, child and grandchild. It prints each skipped check on its own `skip` line, separate from the `ok` passes, and ends with the pass and skip counts. A caller runs a real check the same way the proof does, with a payload path that is actually mounted inside the sandbox:
+Run the standalone proof directly: `node server/drivers/testing/network_isolation.proof.ts`. It proves the gate with synthetic inputs and, where the sandbox is available, runs the synthetic probe as a three-generation tree. It prints each skipped check on its own `skip` line, separate from the `ok` passes, ends with the pass and skip counts, and prints the enforced/tested/unavailable assurance summary. A caller invokes the synthetic check without naming a command — the probe argv is internal — and reads the outcome:
 
 ```ts
-import { run_in_loopback_namespace, PROBE_PATH } from './network_isolation.ts';
+import { run_in_loopback_namespace } from './network_isolation.ts';
 import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
 
 try {
-  // PROBE_PATH is bound into the sandbox. A caller's own agent script must likewise be a mounted path.
-  const outcome = await run_in_loopback_namespace({ payload: [process.execPath, PROBE_PATH] });
+  // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
+  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
   if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
-  if (outcome.payload_exit !== 0) throw new Error(`the agent exited with ${outcome.payload_exit}`);
-  // outcome.boundary holds the verified loopback-only evidence the agent ran behind.
+  if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
+  // outcome.boundary holds the verified loopback-only evidence the probe ran behind.
 } catch (error) {
   if (error instanceof NetworkBoundaryNotIsolated) {
-    // Isolation did not hold, so the agent never started. error.violations lists each reason.
+    // Isolation did not hold, so the probe never started. error.violations lists each reason.
   }
   throw error;
 }

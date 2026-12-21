@@ -100,13 +100,17 @@ export interface BoundaryReport {
 }
 
 export interface IsolationRequest {
-  /** The agent to run inside the sandbox, as an argv of sandbox paths. */
-  readonly payload: readonly string[];
-  /** Synthetic inputs for the payload. Only `PANELS_`-prefixed names survive. */
+  /**
+   * A guard field only; the executed argv is built internally for the bundled synthetic probe.
+   * A caller must omit this or set it to exactly the bundled probe. Any other command or argument
+   * is refused at the launch point before anything runs, because this is a synthetic-only tool.
+   */
+  readonly payload?: readonly string[];
+  /** Synthetic inputs for the probe. Only the specific listed names survive. */
   readonly payload_env?: Readonly<Record<string, string>>;
-  /** Sentinel socket paths that must be unreachable, to prove the filesystem confinement. */
+  /** Sentinel socket paths that must be proven absent, to prove the filesystem confinement. */
   readonly sentinel_sockets?: readonly string[];
-  /** Start the private loopback fixture and pass its address to the payload. Default true. */
+  /** Start the private loopback fixture and pass its address to the probe. Default true. */
   readonly start_loopback_fixture?: boolean;
 }
 
