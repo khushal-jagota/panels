@@ -121,7 +121,6 @@
     .cv-system-line { font-size: var(--cv-type-prose); line-height: var(--cv-leading-prose); }
     .cv-system-line-row { align-items: center; }
     .cv-system-line-mark, .cv-system-line-spinner { width: 13px; height: 13px; }
-    .cv-system-line-spinner { animation-duration: .9s; }
   }
   .c2-status[data-conversation-row="turn_ended"] {
     align-items: center;
@@ -149,7 +148,7 @@
     top: 100%;
     width: 100%;
     grid-template-rows: 1fr;
-    transition: opacity 110ms, visibility 0s linear 110ms;
+    transition: opacity var(--motion-focus-exit), visibility 0s linear var(--motion-focus-exit);
   }
   .c2-failed.is-open .c2-failed-details {
     position: static;
