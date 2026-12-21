@@ -106,7 +106,10 @@ async function read_metadata(path: string): Promise<unknown> {
     return undefined;
   }
 }
-export async function is_verified_snapshot(candidate: string): Promise<boolean> {
+export async function is_verified_snapshot(
+  candidate: string,
+  expected_sha256?: string,
+): Promise<boolean> {
   const metadataPath = join(candidate, 'metadata.json');
   const databasePath = join(candidate, 'database.sqlite');
   if (
@@ -123,6 +126,7 @@ export async function is_verified_snapshot(candidate: string): Promise<boolean> 
     !object(metadata) ||
     metadata.format !== SNAPSHOT_FORMAT ||
     metadata.verified !== true ||
+    (expected_sha256 !== undefined && metadata.sha256 !== expected_sha256) ||
     metadata.sha256 !== (await sha256_file(databasePath))
   )
     return false;

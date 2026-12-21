@@ -293,12 +293,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'environment backup-current',
-    'Back up the database and files even when the installed app files changed.',
+    'Back up an installed home now. By default use data/planner.db and data/backups beside the app.',
     [
-      option('source_db', '--source-db <FILE>', readable_path('file', true), { required: true }),
-      option('backup_dir', '--backup-dir <DIRECTORY>', readable_path('directory', false), {
-        required: true,
-      }),
+      option('source_db', '--source-db <FILE>', readable_path('file', true)),
+      option('backup_dir', '--backup-dir <DIRECTORY>', readable_path('directory', false)),
       option('current_app', '--current-app <DIRECTORY>', readable_path('directory', true), {
         required: true,
       }),

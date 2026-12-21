@@ -23,7 +23,10 @@ const durable_facts_sql = (conversations: string) =>
   '(SELECT MAX(sequence) FROM conversation_events e WHERE ' +
   "e.conversation_id=c.conversation_id AND e.kind='message_to_owner') AS latest_owner_message," +
   "(SELECT CASE WHEN e.kind='turn_ended' THEN json_extract(e.payload,'$.ending') " +
-  'ELSE NULL END FROM conversation_events e WHERE e.conversation_id=c.conversation_id ' +
+  // A reverse walk of the primary key reads every intervening tool event at startup.
+  // This partial index contains only prompts and turn endings, including the ending value.
+  'ELSE NULL END FROM conversation_events e INDEXED BY conversation_event_boundary ' +
+  'WHERE e.conversation_id=c.conversation_id ' +
   "AND e.kind IN ('prompt','turn_ended') AND e.sequence>COALESCE(" +
   '(SELECT through_sequence FROM conversation_error_acknowledgements a WHERE ' +
   'a.conversation_id=c.conversation_id),0) ORDER BY e.sequence DESC LIMIT 1) AS latest_turn_ending,' +

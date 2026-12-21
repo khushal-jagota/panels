@@ -1,6 +1,6 @@
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
-import { remove_staged_copies } from '../backup/capture.ts';
+import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
 /** The server launches the installer at once. The installer owns the stop and the replacement. */
 import { with_installer_lock } from '../write_admission.ts';
 import { release_path, selected_release } from './installer/selection.ts';
@@ -156,6 +156,7 @@ export class UpdateService {
   private running = false;
   private incarnation = 0;
   private prefetching: Promise<void> | null = null;
+  private snapshot: Promise<string | null> = Promise.resolve(null);
   private advancing: Promise<void> | null = null;
   private readonly work = new Set<Promise<void>>();
   private stopping: Promise<void> | undefined;
@@ -274,6 +275,7 @@ export class UpdateService {
         if (this.active(incarnation)) {
           this.discovery = 'check_unavailable';
           this.ready = null;
+          this.prepare_snapshot(null);
           this.options.changes.emit();
         }
         throw error;
@@ -329,6 +331,7 @@ export class UpdateService {
     }
     if (release === null || release.manifest.app_sha === this.current_app_sha) {
       this.ready = null;
+      this.prepare_snapshot(null);
       this.discovery = 'up_to_date';
       this.options.changes.emit();
       return;
@@ -337,11 +340,15 @@ export class UpdateService {
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
     const staged = await this.options.staging.stage(provider, release, this.options.current_root);
     if (!this.active(incarnation)) return;
-    // Admission only. The install decides on the backup when it starts.
-    await this.options.installer.node_schema_steps_pending(this.options.database, staged);
+    // The press repeats the decision against the then-current database.
+    const steps = await this.options.installer.node_schema_steps_pending(
+      this.options.database,
+      staged,
+    );
     if (!this.active(incarnation)) return;
     this.discovery = 'up_to_date';
     this.ready = release;
+    this.prepare_snapshot(this.database_change(steps) ? release : null);
     this.options.changes.emit();
     try {
       await this.options.machine_updates.prepare(release);
@@ -349,6 +356,44 @@ export class UpdateService {
       if (this.active(incarnation))
         console.warn('Machine archive preparation did not complete', error);
     }
+  }
+  private database_change(pending_steps: boolean): boolean {
+    // Older homes enroll their missing local machine on the candidate's first start.
+    // That stores a credential even if no schema revision changes.
+    return pending_steps || !this.options.runtime.database.read(has_home_credential);
+  }
+  /** One offer owns one temporary image. Serialize replacement, shutdown and the
+   * press with the actual child completion. Never touch an installer's copy. */
+  private prepare_snapshot(release: PublishedUpdate | null): void {
+    if (release && this.advancing) return;
+    const { database, backup_directory, installer } = this.options;
+    const task = this.snapshot
+      .then(async (previous) => {
+        if (previous) await rm(previous, { recursive: true, force: true });
+        if (!release || !this.running || this.ready !== release) return null;
+        const admission = this.options.write_admission;
+        if (admission?.writes_admitted === false || this.advancing) return null;
+        const attempt = this.attempts.read();
+        if (
+          attempt &&
+          (!SETTLED_ATTEMPT_STATES.has(attempt.state) ||
+            (admission?.path && admission.installer_active(attempt.attempt_id)))
+        )
+          return null;
+        await remove_staged_copies(backup_directory);
+        await require_snapshot_space(database, backup_directory, undefined, true);
+        return installer.stage_snapshot(database, backup_directory);
+      })
+      .catch((error: unknown) => {
+        // The press still requires a successful copy and a full check of the stopped database.
+        console.warn('Could not prepare an advance update snapshot', error);
+        return null;
+      });
+    this.snapshot = task;
+    const flight = task.then(() => {
+      this.work.delete(flight);
+    });
+    this.work.add(flight);
   }
   status(): UpdateStatus {
     this.refresh_available();
@@ -429,6 +474,11 @@ export class UpdateService {
     this.options.runtime.assert_database_owned();
     const now = this.record_now();
     const machines = this.options.machine_updates.machine_states(release);
+    // Writes can reopen before the installer finishes the late snapshot check.
+    // Keep its journal intact, even if this release needs no snapshot.
+    const admission = this.options.write_admission;
+    if (pending && admission?.path && admission.installer_active(pending.attempt_id))
+      throw new UpdateConflict('The previous installer is still active. Try again in a minute.');
     const attempt = this.attempts.create({
       attempt_id: randomUUID().replaceAll('-', ''),
       from_sha: this.current_app_sha ?? '',
@@ -529,6 +579,7 @@ export class UpdateService {
     this.incarnation++;
     if (this.observer !== null) clearInterval(this.observer);
     this.observer = null;
+    this.prepare_snapshot(null);
     this.shutdown_settlement = Promise.allSettled([...this.work]).then(() => {});
     this.prefetching = this.advancing = null;
     this.stopping = observe_shutdown(
@@ -620,32 +671,35 @@ export class UpdateService {
         staged,
       );
       if (!this.active(incarnation)) return;
-      // Pending steps need a snapshot. A Mac home takes one on every trial.
-      // The home copies and fully checks it here, while it still serves. After the stop the
-      // installer only catches the copy up to the quiet database.
-      const snapshot_required =
-        steps_pending ||
-        this.options.installer.requires_snapshot === true ||
-        !this.options.runtime.database.read(has_home_credential);
+      const snapshot_required = this.database_change(steps_pending);
+      // Take ownership before waiting. A superseding offer cannot remove this copy.
+      const started = performance.now();
       if (snapshot_required) {
-        // The previous installer checks its snapshot after its home serves again. Its unit
-        // and its lock must be free before another installer can launch.
-        const previous_installer_done = await with_installer_lock(
-          dirname(this.options.database),
-          null,
-          async () => true,
-        );
-        if (!previous_installer_done.acquired) {
-          this.fail(
-            attempt_id,
-            states('preparing'),
-            'The previous update is still checking its snapshot, so nothing changed. Try again in a minute.',
-          );
-          return;
-        }
-        await remove_staged_copies(this.options.backup_directory);
+        const prepared = this.snapshot;
+        this.snapshot = Promise.resolve(null);
+        staged_snapshot = await prepared;
+      } else this.prepare_snapshot(null);
+      if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
+      if (
+        staged_snapshot &&
+        (this.ready?.archive_sha256 !== attempt.release.archive_sha256 ||
+          !(await is_staged_copy(staged_snapshot, this.options.backup_directory)) ||
+          !lstatSync(join(staged_snapshot, 'database.sqlite'), { throwIfNoEntry: false })?.isFile())
+      ) {
+        await rm(staged_snapshot, { recursive: true, force: true });
+        staged_snapshot = null;
+      }
+      if (snapshot_required) {
+        if (!staged_snapshot) await remove_staged_copies(this.options.backup_directory);
         try {
-          await require_snapshot_space(this.options.database, this.options.backup_directory);
+          try {
+            await require_snapshot_space(this.options.database, this.options.backup_directory);
+          } catch (error) {
+            if (!(error instanceof SnapshotSpaceShortage) || !staged_snapshot) throw error;
+            await rm(staged_snapshot, { recursive: true, force: true });
+            staged_snapshot = null;
+            await require_snapshot_space(this.options.database, this.options.backup_directory);
+          }
         } catch (error) {
           if (!this.active(incarnation)) return;
           this.fail(
@@ -659,9 +713,8 @@ export class UpdateService {
           return;
         }
         if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
-        const started = performance.now();
         try {
-          staged_snapshot = await this.options.installer.stage_snapshot(
+          staged_snapshot ??= await this.options.installer.stage_snapshot(
             this.options.database,
             this.options.backup_directory,
           );

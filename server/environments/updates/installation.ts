@@ -31,7 +31,6 @@ export function create_installer_operations(inputs: {
   const environment = Object.freeze({ ...inputs.environment });
   const prepared = new Map<string, readonly string[]>();
   return {
-    ...(inputs.darwin_home ? { requires_snapshot: true } : {}),
     ...create_migration_status(),
     async stage_snapshot(database, backup_directory) {
       for (const path of [inputs.application_root, database, backup_directory])

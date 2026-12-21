@@ -39,8 +39,8 @@ export interface EnvironmentCommandArguments {
     readonly deployed_revision: string;
   };
   'backup-current': {
-    readonly source_db: string;
-    readonly backup_dir: string;
+    readonly source_db?: string;
+    readonly backup_dir?: string;
     readonly current_app: string;
   };
   restore: {

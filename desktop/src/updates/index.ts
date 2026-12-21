@@ -87,7 +87,7 @@ export function startShellUpdates(
     return candidate;
   }
 
-  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void): Promise<boolean> {
+  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void, requireMachineResume = false): Promise<boolean> {
     if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
@@ -96,6 +96,7 @@ export function startShellUpdates(
       // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
       if (!candidate || stopped || (confirmedRun && !runActive())) return false;
+      if (requireMachineResume && !candidate.resumesMachines) return false;
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       await prepareNativeInstall(candidate);
@@ -178,7 +179,7 @@ export function startShellUpdates(
         throw error;
       }
     },
-    installForUpdate: (requiredBridge, beforeInstall) => install(true, true, requiredBridge, beforeInstall),
+    installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
     interceptQuit: () => {
       if (quittingForInstall) return false;
       if (installing) return true;
