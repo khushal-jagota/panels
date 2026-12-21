@@ -4,6 +4,19 @@ import UIKit
 /// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
 extension PanelsTheme {
     static let surface = Color(dark: 0x151515, light: 0xfaf9f6)
+    /// Focus mirrors the conversation tokens without changing Full's surfaces.
+    enum Focus {
+        static let bubbleOwn = Color(hex: 0x2a55c9) // --cv-bubble-own
+        static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
+        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x2a55c9) // --cv-queued-ink
+        static let bubble = Color(dark: 0x242424, light: 0xedeae2) // --cv-bubble
+        static let codeSurface = Color(dark: 0x1a1a1a, light: 0xe3dfd5) // --cv-code-surface
+        static let radius: CGFloat = 18
+        static let spinnerTrack = Color(dark: Color(hex: 0x4a4a4a), light: Color(hex: 0x282014).opacity(0.18))
+        static let pictureWidth: CGFloat = 220
+        static let width: CGFloat = 0.76
+        static let itemWidth: CGFloat = 0.88
+    }
     static let composer = Color(dark: 0x151515, light: 0xffffff)
     static let bubble = Color(dark: 0x1c1c1c, light: 0xedeae2)
     static let progressTrack = Color(dark: 0x1c1c1c, light: 0xd5d1c6)

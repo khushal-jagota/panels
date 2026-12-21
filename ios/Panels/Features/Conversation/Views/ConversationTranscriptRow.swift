@@ -58,7 +58,7 @@ struct ConversationTranscriptRow: View {
             let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
                                               settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
             let head = clock.head
-            let folded = model.lens != .full && item.settled == true && (item.foldedMessageCount ?? 0) > 0
+            let folded = model.lens == .team && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
                     // The one place to open what this turn said before its answer.
@@ -142,7 +142,7 @@ struct ConversationTranscriptRow: View {
             let shown = toolOutput(presented)
             // A running subagent with nothing to show yet stays closed.
             let opens = !(presented.subagent && presented.running && (shown ?? "").isEmpty) && (shown?.isEmpty == false || presented.previewInFull != nil || row.body?.cappedDetailSequence != nil || row.item?.body?.reference != nil)
-            ConversationItemRow(line: line, turning: !activityUnknown, nested: nested, opens: opens, open: $open,
+            ConversationItemRow(line: line, focusBubble: model.lens == .focus && presented.subagent, turning: !activityUnknown, nested: nested, opens: opens, open: $open,
                                 copyText: shown.map { text in { wholeDetail ?? text } }) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
@@ -217,7 +217,7 @@ struct ConversationTranscriptRow: View {
             case "background_task_started", "background_task_ended":
                 let gone = body.kind == "background_task_started" && body.taskStatus == nil && model.status != nil
                     && !(model.status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
-                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone), turning: !activityUnknown)
+                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone), focusBubble: model.lens == .focus, turning: !activityUnknown)
                     .accessibilityIdentifier("conversation-background-task")
             case "safety_check_refused":
                 itemWithWords(ConversationItemPresentation.safetyCheck(body), words: body.reason)
@@ -277,17 +277,23 @@ struct ConversationTranscriptRow: View {
     /// "This turn failed · <reason>" in the failure's red. The line opens onto the backend's
     /// own words, and Choose another model stands under it when that is the next step.
     @ViewBuilder private func turnFailed(_ body: ConversationBody) -> some View {
-        let failure = ConversationItemPresentation.turnFailure(body.errorSummary)
-        VStack(alignment: .leading, spacing: 4) {
-            let words = HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).frame(width: PanelsTheme.Item.slot)
+        let focus = model.lens == .focus
+        let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus)
+        VStack(alignment: focus ? .center : .leading, spacing: 4) {
+            let words = HStack(alignment: .firstTextBaseline, spacing: focus ? 6 : 8) {
+                Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).frame(width: focus ? 6 : PanelsTheme.Item.slot)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                Text("This turn failed · " + failure.reason).foregroundStyle(PanelsTheme.Item.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("This turn failed · " + failure.reason)
+                    .multilineTextAlignment(focus ? .center : .leading)
+                    .frame(maxWidth: focus ? nil : .infinity, alignment: .leading)
+                if focus && failure.detail != nil {
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(open ? 180 : 0))
+                }
             }
-            .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+            .foregroundStyle(focus ? PanelsTheme.Item.failure : PanelsTheme.Item.danger)
+            .panelsScaledFont(size: focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
             if let detail = failure.detail {
-                ConversationFailedCard(open: $open, detail: detail) { words }
+                ConversationFailedCard(open: $open, detail: detail, focus: focus) { words }
             } else {
                 words.accessibilityElement(children: .combine)
             }
@@ -298,6 +304,8 @@ struct ConversationTranscriptRow: View {
                     .accessibilityIdentifier("conversation-choose-model")
             }
         }
+        .frame(maxWidth: focus ? .infinity : nil)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-turn-failed")
     }
 
@@ -318,6 +326,8 @@ struct ConversationTranscriptRow: View {
         } else if let body = row.body, body.isPrompt, !row.own {
             let line = ConversationItemPresentation.messageReceived(body, name: agentName(body.sender, label: body.senderLabel))
             agentMessage(line, body: body, failure: line.ended == nil ? nil : row.note, principal: body.sender)
+        } else if model.lens == .focus {
+            focusMessage
         } else {
             plainMessage
         }
@@ -413,6 +423,41 @@ struct ConversationTranscriptRow: View {
         }
     }
 
+    @ViewBuilder private var focusMessage: some View {
+        let failed = row.note.map { ConversationItemPresentation.undeliveredLine($0).failed } ?? false
+        let deferred = row.item.map { $0.body?.reference != nil && model.expandedBodies[$0.key] == nil } ?? false
+        VStack(alignment: row.own ? .trailing : .leading, spacing: 3) {
+            if row.own {
+                ForEach(Array(row.pieces.filter { $0.piece != "text" }.enumerated()), id: \.offset) { index, piece in
+                    FocusWidth {
+                        media(piece, index: index)
+                            .frame(maxWidth: piece.isImage ? PanelsTheme.Focus.pictureWidth : .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+                    }
+                }
+                if row.pieces.isEmpty {
+                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { _, piece in
+                        ConversationAttachmentTile(piece: piece, preparing: row.retryID != nil && row.retryID == model.preparingOutgoingID,
+                                                   focusPicture: true)
+                    }
+                }
+            }
+            if !row.own || !row.text.isEmpty || deferred {
+                FocusBubble(own: row.own, failed: failed) {
+                    if row.own && !deferred { markdown(row.text) }
+                    else { pieces }
+                }
+            }
+            if let key = row.item?.key, let error = model.bodyErrors[key] {
+                Text(error).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
+            }
+            if !row.own, let note = answerNote ?? row.note {
+                Text(note).font(.footnote).foregroundStyle(PanelsTheme.Item.system)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
+    }
+
     @ViewBuilder private var plainMessage: some View {
         VStack(alignment: .leading, spacing: 8) {
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
@@ -448,7 +493,7 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(piece: piece, conversationID: model.conversationID,
@@ -461,14 +506,25 @@ private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
     let detail: String
+    var focus: Bool
     @ViewBuilder var words: () -> Words
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { open.toggle() } label: { words().frame(minHeight: 32).contentShape(Rectangle()) }
+        VStack(alignment: focus ? .center : .leading, spacing: focus ? 8 : 0) {
+            Button {
+                if focus { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { open.toggle() } }
+                else { open.toggle() }
+            } label: { words().frame(minHeight: focus ? 24 : 32).contentShape(Rectangle()) }
                 .buttonStyle(ConversationItemPressStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
-            if open {
+            if open && focus {
+                PanelsSelectableText(detail, font: .monospacedSystemFont(ofSize: 12, weight: .regular), color: UIColor(PanelsTheme.Item.system), lineSpacing: 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(PanelsTheme.Focus.codeSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .transition(.opacity)
+            } else if open {
                 ConversationItemOutput(text: detail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .conversationDetailCard()
@@ -477,7 +533,7 @@ private struct ConversationFailedCard<Words: View>: View {
         }
         .padding(.horizontal, 8)
         .overlay(alignment: .topTrailing) {
-            if open { ConversationCopyButton(text: detail) }
+            if open && !focus { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
         .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
@@ -539,7 +595,18 @@ struct ConversationTurnClock: View {
                                               activityUnknown: activityUnknown, waitingFor: waitingFor)
     }
     var body: some View {
-        if live, !activityUnknown, waitingFor == nil {
+        if model.lens == .focus && live && !activityUnknown && waitingFor == nil {
+            FocusBubble(clock: true) {
+                HStack(spacing: 8) {
+                    RingSpinner(size: .focus, color: PanelsTheme.Item.action).accessibilityHidden(true)
+                    ConversationElapsedLabel(prefix: "Working for", startedAt: work?.startedAtUnixMilliseconds ?? startedAt)
+                        .font(.subheadline).foregroundStyle(PanelsTheme.Item.system)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } else if model.lens == .focus && !live {
+            Text(head.words).font(.caption).foregroundStyle(PanelsTheme.Item.system)
+                .frame(maxWidth: .infinity, alignment: .center)
+        } else if live, !activityUnknown, waitingFor == nil {
             // Counts from the moment the prompt landed.
             ConversationElapsedLine(startedAt: startedAt)
         } else {
@@ -578,7 +645,7 @@ private struct ConversationTicketRow: View {
         let deleted = listed == nil && read == .deleted
         let current: String? = if let listed { listed } else if case .title(let title) = read { title } else { nil }
         ConversationItemRow(line: ConversationItemPresentation.ticketCreated(deleted ? createdTitle : current ?? createdTitle, deleted: deleted),
-                            link: deleted ? nil : AppRoute.ticket(ticketID))
+                            focusBubble: model.lens == .focus, link: deleted ? nil : AppRoute.ticket(ticketID))
             .accessibilityIdentifier("conversation-ticket-created")
             .task(id: ticketID) {
                 // The recorded title names the Ticket until the read answers.

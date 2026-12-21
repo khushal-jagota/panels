@@ -2031,7 +2031,7 @@ import UniformTypeIdentifiers
 
     // The old projection discarded every bodyless head and had no scoped reads.
     // These cases cover the wire-to-display boundary in the existing Foundation host.
-    func testStepsAndWorkNotesStayInFullWhenEarlierMessagesOpenInFocus() async throws {
+    func testFocusKeepsBothRepliesBeforeTimeAndTeamCanOpenEarlierMessages() async throws {
         let fixture = Self.structuredProjection()
         let service = ConversationStub(fate: "started")
         await service.setSnapshot(Self.snapshot(fixture.timeline))
@@ -2039,6 +2039,16 @@ import UniformTypeIdentifiers
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn + fixture.calls, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let model = ConversationModel(); model.conversationID = "conv_1"
+        await model.refresh(using: service, transcript: true)
+        let layout = model.threadLayout
+        XCTAssertEqual(layout.shown.map(\.id), ["earlier", "latest", "turn"])
+        XCTAssertEqual(layout.textInset(for: try XCTUnwrap(layout.shown.first { $0.id == "latest" })), 3)
+        XCTAssertEqual(layout.gapAbove["turn"], 16)
+
+        var team = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(Self.snapshot(fixture.timeline).utf8)) as? [String: Any])
+        team["supported_lenses"] = ["focus", "team", "full"]
+        await service.setSnapshot(String(decoding: try JSONSerialization.data(withJSONObject: team), as: UTF8.self))
+        model.lens = .team
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.map(\.id), ["turn", "latest"])
         let head = try XCTUnwrap(model.items.first { $0.key == "turn" })

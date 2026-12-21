@@ -7,6 +7,9 @@ struct ConversationThreadLayout {
     private(set) var steps: [String: [ConversationRow]] = [:]
     private(set) var gapAbove: [String: CGFloat] = [:]
 
+    /// The clock and the final reply share a bubble during the handoff.
+    private(set) var bubbleTurn: [String: String] = [:]
+
     static let dividerHeight: CGFloat = 16
     static let contentSpacing: CGFloat = 6
 
@@ -27,7 +30,11 @@ struct ConversationThreadLayout {
     /// `openedTurns` maps each turn's opening sequence to the turn, from every item held,
     /// including a turn whose head is not drawn: the server places a turn at the row that opens
     /// it, and that row belongs to it.
-    init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:]) {
+    init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:], backgroundKey: String? = nil) {
+        if lens == .focus {
+            focus(rows, backgroundKey: backgroundKey)
+            return
+        }
         var groups: [String: String] = [:]
         for row in rows where row.presentation == .workGroup { if let key = row.item?.key { groups[key] = row.id } }
         for row in rows {
@@ -53,6 +60,47 @@ struct ConversationThreadLayout {
             gapAbove[row.id] = gap
             previous = beat
             previousTurn = turn
+        }
+    }
+
+    /// A turn arrives at its opening sequence. Focus puts its time after its last
+    /// message, without moving the messages themselves or changing read coverage.
+    private mutating func focus(_ rows: [ConversationRow], backgroundKey: String?) {
+        var last: [String: Int] = [:]
+        var failed = Set<String>()
+        var replies: [String: String] = [:]
+        for (index, row) in rows.enumerated() {
+            guard let key = row.item?.turnKey else { continue }
+            last[key] = index
+            if row.body?.kind == "agent_message" { replies[key] = row.id }
+            if row.isTurnFailure { failed.insert(key) }
+        }
+        var endings: [Int: ConversationRow] = [:]
+        var active: [ConversationRow] = []
+        for (index, row) in rows.enumerated() where row.presentation == .turn {
+            guard let item = row.item, !failed.contains(item.key) else { continue }
+            if item.settled != true || item.key == backgroundKey {
+                active.append(row)
+                bubbleTurn[row.id] = item.key
+            } else {
+                if let reply = replies[item.key] { bubbleTurn[reply] = item.key }
+                endings[max(index, last[item.key] ?? index)] = row
+            }
+        }
+        for (index, row) in rows.enumerated() {
+            if row.presentation != .turn { shown.append(row) }
+            if let end = endings[index] { shown.append(end) }
+        }
+        shown += active
+
+        var previous: ConversationRow?
+        for row in shown {
+            let centered = row.isTurnFailure || (row.presentation == .turn && bubbleTurn[row.id] == nil)
+            if let prior = previous {
+                gapAbove[row.id] = centered || prior.isTurnFailure || (prior.presentation == .turn && bubbleTurn[prior.id] == nil)
+                    ? 16 : (prior.own == row.own ? 3 : 12)
+            } else { gapAbove[row.id] = 0 }
+            previous = row
         }
     }
 
@@ -83,4 +131,8 @@ struct ConversationThreadLayout {
                     "permission_ask", "user_input", "agent_turn_started", "proposal_filed", "proposal_decided"].contains(kind) ? .work : .other
         }
     }
+}
+
+extension ConversationRow {
+    var isTurnFailure: Bool { body?.kind == "turn_ended" && body?.ending == "failed" }
 }
