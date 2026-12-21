@@ -512,7 +512,7 @@ struct ConversationTranscriptRow: View {
     }
 }
 
-/// A failed turn opens a detail card below the line.
+/// A failed turn expands in place to include the backend’s words.
 private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
@@ -533,16 +533,15 @@ private struct ConversationFailedCard<Words: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(PanelsTheme.Focus.codeSurface, in: RoundedRectangle(cornerRadius: 12))
                     .transition(.opacity)
             } else if open {
                 ConversationItemOutput(text: detail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .conversationDetailCard()
                     .transition(.opacity)
             }
         }
         .padding(.horizontal, 8)
+        .background(open ? PanelsTheme.Item.well : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
         .overlay(alignment: .topTrailing) {
             if open && !focus { ConversationCopyButton(text: detail) }
         }

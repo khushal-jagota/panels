@@ -110,7 +110,7 @@ struct FocusItemBubble: View {
             }
             .font(.subheadline).foregroundStyle(PanelsTheme.strong)
             .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
-            .background(PanelsTheme.Focus.bubble, in: RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+            .contentShape(Rectangle())
         }
     }
 }
@@ -138,6 +138,7 @@ struct FocusMeasurements: PreferenceKey {
     static func reduce(value: inout FocusThreadFrame, nextValue: () -> FocusThreadFrame) {
         let next = nextValue()
         value.viewport = next.viewport ?? value.viewport
+        value.overflows = value.overflows || next.overflows
         value.measured.merge(next.measured) { _, new in new }
     }
 }
@@ -165,8 +166,9 @@ struct FocusThreadMotion: ViewModifier {
             .background {
                 if !ids.isEmpty {
                     GeometryReader { proxy in
+                        let viewport = proxy.bounds(of: .scrollView)?.height
                         Color.clear.preference(key: FocusMeasurements.self, value: .init(
-                            viewport: proxy.bounds(of: .scrollView)?.height))
+                            viewport: viewport, overflows: viewport.map { proxy.size.height > $0 } ?? false))
                     }
                 }
             }
