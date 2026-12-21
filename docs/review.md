@@ -16,11 +16,17 @@ The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Ticket
 
 ## How it works
 
-One server read supplies the queue to all devices and the command line. The navigation index identifies what waits and when. The server applies the owner's skips and counts new and skipped cards. It follows the ordinary revision check, so every open screen moves when anything that Review shows is written. Actions use the ordinary writers: decisions use the decide command, replies use Send Message, read marks update the conversation, and answers use the conversation's own answer routes. Each action clears only what that card showed. A card takes one snapshot of its messages when it comes on screen. A message that arrives while it is open is not on it: Mark read, a reply and Skip leave that message new, also from the bar under a file, and it comes back as a card of its own. The owner selects what Review shows. Open Review for the final page. Select Review new or Review skipped to start a pass. Skip or finish a card to move to the next one. The card on screen stays that card until the person acts or it leaves the queue. The next card is the oldest one still waiting at that moment, and that choice stays when the queue refreshes. The final page stays until the owner starts a pass: new work raises its count and offers Review new. A message that arrives while a reply to its conversation goes is new work, and it waits in the queue.
+One server read supplies the queue to all devices and the command line. The navigation index identifies what waits and when. The server applies the owner's skips and counts new and skipped cards. The usual revision check keeps each screen current.
+
+Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the oldest card left in that pass. The summary stays until the owner starts another pass.
+
+In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
+
+Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. A card takes one snapshot of its messages when it appears. Later messages stay new after Mark read, a reply or Skip, even from the bar under a file.
 
 In one browser tab, Review, workspace pages, and file previews share the text in each [composer](conversations.md#one-composer). A reply belongs to a Ticket, Manager, or Chief. Each proposal and each question has its own draft. Skip and reload keep the text. A successful send or decision clears only the submitted text. A refusal or an uncertain result keeps it.
 
-Approve and Send it back both take the note and its files. The controls stay below an open artifact. Replies, notes, and typed answers accept the same files, including videos. Text entry never chooses a proposal decision. Both decisions name the displayed proposal id, so a replacement proposal cannot receive the old decision. Skipping a card puts it on the owner's skipped list, which every device shares. See [Skipped cards](#skipped-cards).
+The controls stay below an open artifact. Replies, notes, and typed answers accept the same files, including videos. Text entry never chooses a proposal decision. See [Skipped cards](#skipped-cards).
 
 Approve and Send back submit the complete note with the exact visible proposal. The successful decision saves one attributed instruction for the Worker. A stale proposal fails without a success message. Retries keep the same decision identity and cannot duplicate the decision or its instruction.
 

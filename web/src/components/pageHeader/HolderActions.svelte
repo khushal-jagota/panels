@@ -11,7 +11,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { machineName } from "../../lib/ticketMachines";
 
-  let { owner, machineId, settled = false, error = $bindable(null), at = undefined, onclose = undefined, lead = [] }: {
+  let { owner, machineId, settled = false, error = $bindable(null), at = undefined, onclose = undefined, buttonOpen = $bindable(false), lead = [] }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
     machineId?: string;
     /** Whether the Manager is settled. A settled Manager offers Reopen and no machine move. */
@@ -20,7 +20,8 @@
     /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
-    /** Rows that only the right-click menu has, put first. */
+    buttonOpen?: boolean;
+    /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
 
@@ -49,4 +50,4 @@
 </script>
 
 <WorkMoveDialog bind:this={move} {owner} currentMachineId={machineId} trigger="status" />
-<PageActionsMenu {groups} {at} {onclose} />
+<PageActionsMenu {groups} {at} {onclose} bind:buttonOpen />
