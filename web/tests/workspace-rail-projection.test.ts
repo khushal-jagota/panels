@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
 import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
-import { buildWorkspaceRail, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
+import { buildWorkspaceRail, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
 import { SPRINGS } from "../src/lib/motion/springs";
@@ -232,7 +232,12 @@ describe("manager rail projection", () => {
     message=false;expect(matches(false)).toBe(true);
   });
 
-  it("states the stage, approval limit and reviewer for each hover state", () => {
+  it("shows whole work minutes, stage, approval limit and reviewer in the hover preview", () => {
+    expect([0, 59, 60, 61, 729, 3600, 4350].map(previewWorkLabel)).toEqual([
+      "Working", "Working", "Working for 1m", "Working for 1m",
+      "Working for 12m", "Working for 1h 0m", "Working for 1h 12m"
+    ]);
+
     const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
       ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
     const approval = "Approved through Consequences, then the Boss reviews";

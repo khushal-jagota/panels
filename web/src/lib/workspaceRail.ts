@@ -7,6 +7,7 @@ import {
   type WorkItemAttentionFacts,
   type WorkItemTicketFacts
 } from "./workItemPresentation";
+import { formatDuration } from "./conversation/transcript";
 import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 
 
@@ -103,6 +104,11 @@ export function refreshWorkspaceRailSignals(current: WorkspaceRail, next: Worksp
   });
   return {...current, chiefGroups: refreshGroups(current.chiefGroups),
     items: refreshItems(current.items), settledItems: refreshItems(current.settledItems)};
+}
+
+export function previewWorkLabel(seconds: number | null): string {
+  if (seconds === null || seconds < 60) return "Working";
+  return `Working for ${formatDuration(Math.floor(seconds / 60) * 60)}`;
 }
 
 /** State the stage and approval scope using the Ticket's saved workflow. */
