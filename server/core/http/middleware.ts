@@ -170,7 +170,7 @@ export function installMiddleware(
         reply.code(410).send({
           error: {
             code: DEVICE_REMOVED_CODE,
-            message: 'This device was removed from Panels.',
+            message: 'This device was removed from your Regular Staff.',
             detail: {},
           },
         });

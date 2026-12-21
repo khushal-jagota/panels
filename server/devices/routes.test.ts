@@ -1,5 +1,5 @@
 /** Distinct risk: a removed app keeps working, is recorded again, or another kind of client can be
- * removed. No test covers the Devices routes or the refusal. Reuse the schema seed, the real
+ * removed, or an app that was not removed is refused. No test covers the Devices routes or the refusal. Reuse the schema seed, the real
  * middleware and Fastify injection, with no listener. */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,12 +80,20 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
   expect(refused.json().error.code).toBe('device_removed');
+  // Only that exact row is refused: the same id in another kind still works, and a header
+  // whose id cannot be read is a plain validation error, never a removal.
+  expect((await call(identity('browser', 'fern-phone'))).statusCode).toBe(200);
+  for (const unreadable of ['{', JSON.stringify({ kind: 'ios', version: '1' })]) {
+    const answer = await call(unreadable);
+    expect(answer.statusCode).toBe(400);
+    expect(answer.json().error.code).toBe('validation');
+  }
   expect(
     (await call(mac))
       .json()
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
-  ).toEqual(['birch-tab', 'oak-mac']);
+  ).toEqual(['birch-tab', 'fern-phone', 'oak-mac']);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>
