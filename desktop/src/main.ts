@@ -34,7 +34,7 @@ import {
 } from './app_scheme';
 import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
-import { holdNotificationStream } from './notifications';
+import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
@@ -329,6 +329,19 @@ function returnFromUpdate(updated = false): void {
 }
 
 /** A click on a notification opens its link in the screens, and brings the window forward. */
+/** The home refused this Mac as removed, to a page or to the notification stream. Ask it
+ *  again from here, then erase and show the start, also with no window open. */
+async function eraseIfRemoved(): Promise<boolean> {
+  const address = serverAddress();
+  if (!address || !(await homeRemovedThisMac(address))) return false;
+  await eraseThisMac();
+  holdNotificationStream(openRoute);
+  updateRun.stop();
+  shellUpdates?.serverChanged();
+  openWindow(`${ADDRESS_PAGE_URL}#removed`);
+  return true;
+}
+
 async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
   if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
@@ -527,14 +540,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
     if (!fromAppOrAddressPage(event)) return false;
-    const address = serverAddress();
-    if (!address || !(await homeRemovedThisMac(address))) return false;
-    await eraseThisMac();
-    holdNotificationStream(openRoute);
-    updateRun.stop();
-    shellUpdates?.serverChanged();
-    openWindow(`${ADDRESS_PAGE_URL}#removed`);
-    return true;
+    return eraseIfRemoved();
   });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
@@ -682,6 +688,7 @@ void app.whenReady().then(async () => {
   }, SCREEN_CHECK_INTERVAL_MS);
   checkConfirmedUpdate();
   screenInterval.unref();
+  onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.
   handleWindowActivation(app, () => mainWindow, () => {
