@@ -4,13 +4,14 @@ import UIKit
 
 /// Short prose inherits its surrounding font, spacing and line limits.
 struct InlineProse: View {
+    @Environment(\.markdownLinkInk) private var linkInk
     @Environment(AppStore.self) private var store
     let source: String
 
     init(_ source: String) { self.source = source }
 
     var body: some View {
-        Text(InlineMarkdown.render(source, baseURL: store.baseURL))
+        Text(InlineMarkdown.render(source, baseURL: store.baseURL)).tint(linkInk)
     }
 }
 
@@ -86,6 +87,7 @@ struct PanelsMarkdown: View {
                 VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : 8) { content(document) }
             }
         }
+        .environment(\.markdownLinkInk, focus?.ink ?? PanelsTheme.accent)
         .environment(\.openURL, OpenURLAction { url in
             if let link = ConversationFileLink(url, baseURL: baseURL, label: ""),
                let file = document.files.first(where: { $0.id == link.id }) {
@@ -171,7 +173,6 @@ struct PanelsMarkdown: View {
 
     private func text(_ value: AttributedString?, pointSize: CGFloat, weight: UIFont.Weight = .regular, color: Color, lineSpacing: CGFloat = 0) -> some View {
         PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : 2 * scale)
-            .environment(\.markdownLinkInk, focus?.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -324,10 +325,6 @@ private struct LinkedConversationMedia: View {
                 if run.inlinePresentationIntent?.contains(.code) == true {
                     value[run.range].uiKit.font = .monospacedSystemFont(ofSize: codeSize, weight: .regular)
                     value[run.range].backgroundColor = focus?.well ?? PanelsTheme.Web.code
-                }
-                if run.link != nil {
-                    value[run.range].foregroundColor = focus?.ink ?? PanelsTheme.Web.strong
-                    value[run.range].underlineStyle = .single
                 }
             }
             return value

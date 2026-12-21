@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Panels
 
 final class ArtifactLogicTests: XCTestCase {
@@ -8,6 +9,9 @@ final class ArtifactLogicTests: XCTestCase {
         let path = "/files/managers/m_demo/artifacts/setup.html"
         let value = InlineMarkdown.render("See [Setup and devices](\(path)).", baseURL: base)
         XCTAssertEqual(String(value.characters), "See Setup and devices.")
+        for run in value.runs {
+            XCTAssertEqual(run.swiftUI.underlineStyle, run.link == nil ? nil : .single)
+        }
         let url = try XCTUnwrap(value.runs.compactMap(\.link).first)
         XCTAssertEqual(url.absoluteString, base.absoluteString + path)
         let dock = ArtifactDock.reviewProposal(itemID: "proposal")
