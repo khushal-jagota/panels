@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
   import type { ComponentProps, Snippet } from "svelte";
   import "./pageKit/pageList.css";
@@ -61,9 +62,9 @@
       <button type="button" class="page-line page-heading step disclosure-row" class:current aria-expanded={open}
         aria-controls={bodyId} onclick={() => open = !open}>
         <span class="page-slot"><StageMark state={stageState} /></span>
-        <span class="page-name">{fieldLabelFor(lifecycle, name)}</span>
+        <span class="page-name">{linkLabels(fieldLabelFor(lifecycle, name))}</span>
         {#if !proposal && (approvalLabel || runLabel)}
-          <span class="page-meta">{approvalLabel || runLabel}</span>
+          <span class="page-meta">{linkLabels(approvalLabel || runLabel || "")}</span>
         {/if}
       </button>
       {#if proposal && card}{@render card.stepHeader.approver()}{/if}

@@ -62,7 +62,7 @@ test('APNs payload retains its original reply category and omits both fields wit
     recipient_id: 't_original',
   };
   const intent = {
-    title: 'Wren',
+    title: preview.notification_label(`[Wren](/files/${'x'.repeat(200)})`),
     body: 'Ready',
     route: '/#/workspace/t_original',
     tag: 'panels-ticket-t_original',

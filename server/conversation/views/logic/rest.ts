@@ -1,9 +1,10 @@
+import { markdown_text } from '../../../core/markdown_text.ts';
 /** Pure compact rest-line facts, without presentation labels. */
 import type { ConversationEventPayload } from '../../events.ts';
 import { message_content_text } from '../../message_content.ts';
 import { OWNER_MESSAGE_PREVIEW_CHARACTERS, REST_EXCERPT_CHARACTERS } from '../configuration.ts';
 export function excerpt(text: string): string {
-  const first = text.split('\n', 1)[0]!.trim();
+  const first = markdown_text(text.split('\n', 1)[0]!, true).trim();
   const characters = Array.from(first);
   if (characters.length <= REST_EXCERPT_CHARACTERS) {
     return first;
@@ -16,7 +17,7 @@ export function excerpt(text: string): string {
   );
 }
 export function owner_message_preview(text: string): string | null {
-  const trimmed = text.trim();
+  const trimmed = markdown_text(text, true).trim();
   if (!trimmed) {
     return null;
   }
@@ -34,11 +35,11 @@ export function owner_message_preview(text: string): string | null {
 export function event_has_rest_text(payload: ConversationEventPayload): boolean {
   switch (payload.kind) {
     case 'agent_turn_started':
-      return Boolean(excerpt(payload.reason));
+      return Boolean(payload.reason.split('\n', 1)[0]!.trim());
     case 'prompt':
     case 'agent_message':
     case 'message_to_owner':
-      return Boolean(excerpt(message_content_text(payload.content)));
+      return Boolean(message_content_text(payload.content).split('\n', 1)[0]!.trim());
     case 'turn_ended':
       return payload.ending !== 'completed';
     case 'prompt_delivery_refused':

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import { getContext, untrack } from 'svelte';
   import type { ChecklistItem } from '../../lib/pageKit/contracts';
   import { deadlineColor, deadlineTone, pageDateText } from '../../lib/pageKit/presentation';
@@ -125,11 +126,11 @@
         <span class="date-face" aria-hidden="true">
           {#if item.deadline}{pageDateText(item.deadline)}{:else}<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="11.5" rx="2"/><path d="M6.5 3.5v3M13.5 3.5v3M3.5 9h13"/></svg>{/if}
         </span>
-        <input bind:this={input} type="date" aria-label={`Deadline for ${item.label}`} aria-describedby={`${uid}-status${error ? ` ${uid}-error` : ''}`} aria-invalid={Boolean(error)} value={value} disabled={disabled || pending} readonly={failed} oninput={event => change(event.currentTarget)} onkeydown={keydown}/>
+        <input bind:this={input} type="date" aria-label={`Deadline for ${linkLabels(item.label)}`} aria-describedby={`${uid}-status${error ? ` ${uid}-error` : ''}`} aria-invalid={Boolean(error)} value={value} disabled={disabled || pending} readonly={failed} oninput={event => change(event.currentTarget)} onkeydown={keydown}/>
         {#if editing && (value || draft?.error) && !failed}
           <!-- Pressing Clear keeps focus in the date field, so the field does not collapse and move Clear
              from under the pointer before release (the left-aligned field shifts; its click would miss). -->
-          <button class="clear" type="button" aria-label={`Clear deadline for ${item.label}`} disabled={disabled || pending} onmousedown={event => event.preventDefault()} onclick={clear}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 6 6M11 5l-6 6"/></svg></button>
+          <button class="clear" type="button" aria-label={`Clear deadline for ${linkLabels(item.label)}`} disabled={disabled || pending} onmousedown={event => event.preventDefault()} onclick={clear}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 5 6 6M11 5l-6 6"/></svg></button>
         {/if}
       {:else}
         <time datetime={item.deadline ?? undefined} aria-describedby={`${uid}-status`}>{pageDateText(item.deadline)}</time>

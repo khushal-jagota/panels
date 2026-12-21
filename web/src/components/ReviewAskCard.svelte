@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "./LinkedText.svelte";
+  import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
@@ -223,7 +225,7 @@
   {#if !embedded}
     <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
     <div class="review-page-head">
-      <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+      <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
       {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
       <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
     </div>
@@ -233,18 +235,18 @@
       <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`} class:ask--alone={!embedded}>
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2><span class="ask-sep" aria-hidden="true">·</span><span>From {from}</span></div>
         {#if permission}
-          <p class="ask-lead">{permission.title}</p>
+          <p class="ask-lead"><LinkedText text={permission.title} /></p>
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
           <div class="ask-actions">
             {#each permission.options as option (option.option_id)}
-              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{option.label}</Button>
+              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
             {/each}
           </div>
         {:else if userInput}
           {#each userInput.questions as question, step (question.question_id)}
             <div class="ask-question" data-review-ask-question={question.question_id}>
-              {#if question.header}<div class="ask-header">{question.header}</div>{/if}
-              <p class="ask-lead">{question.question}</p>
+              {#if question.header}<div class="ask-header">{linkLabels(question.header)}</div>{/if}
+              <p class="ask-lead"><LinkedText text={question.question} /></p>
               {#if question.options.length}
                 <div class="ask-choices" role="group" aria-label="Answers">
                   {#each question.options as option, index (option.label)}
@@ -252,7 +254,7 @@
                       aria-pressed={(draft.selected[question.question_id] ?? []).includes(option.label)}
                       disabled={busy || !available}
                       onclick={() => { editAnswer(toggleUserInputChoice(draft, question, option.label), step); }}>
-                      <span class="ask-choice-text"><span>{option.label}</span>{#if option.description}<span class="ask-choice-description">{option.description}</span>{/if}</span>
+                      <span class="ask-choice-text"><span>{linkLabels(option.label)}</span>{#if option.description}<span class="ask-choice-description">{linkLabels(option.description)}</span>{/if}</span>
                       <span class="ask-number" aria-hidden="true">{index + 1}</span>
                     </button>
                   {/each}
@@ -296,7 +298,7 @@
       <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
            request, and the card leaves when the queue no longer holds it. -->
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${item.title}`} />
+        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
       </div>
     {:else if error}
       <ErrorLine {error} />

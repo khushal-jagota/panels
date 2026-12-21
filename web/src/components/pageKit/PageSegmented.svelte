@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import { onMount } from "svelte";
   import type { Snippet } from "svelte";
   import type { Block, SegmentedView } from "../../lib/pageKit";
@@ -111,7 +112,7 @@
         {#each views as item, index (item.id)}
           <button class="tab" type="button" role="tab" id={`${id}-tab-${index}`}
             aria-selected={item.id === current?.id} aria-controls={`${id}-panel`}
-            tabindex={item.id === current?.id ? 0 : -1} onclick={() => select(index)}>{item.label}</button>
+            tabindex={item.id === current?.id ? 0 : -1} onclick={() => select(index)}>{linkLabels(item.label)}</button>
         {/each}
         <span class="ink nomove" bind:this={ink} aria-hidden="true"></span>
       </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "../../LinkedText.svelte";
+  import { linkLabels } from "../../../lib/markdownLinks";
   /** One conversation item: a row that reads as one sentence, icon · label · preview, and,
    *  when it has more to say, the card it opens into.
    *
@@ -100,8 +102,8 @@
   {:else}
     <ItemRing {turning} />
   {/if}
-  <span class="cv-item-label">{label}</span>
-  {#if preview}<span class="cv-item-preview" class:is-literal={previewLiteral} title={previewTitle ?? preview} data-conversation-item-preview>{preview}</span>{/if}
+  <span class="cv-item-label">{linkLabels(label)}</span>
+  {#if preview}<span class="cv-item-preview" class:is-literal={previewLiteral} title={previewLiteral ? previewTitle ?? preview : linkLabels(previewTitle ?? preview)} data-conversation-item-preview>{previewLiteral ? preview : linkLabels(preview)}</span>{/if}
   {#if ended}<span class="cv-item-ended" data-conversation-item-ended>{ended}</span>{/if}
 {/snippet}
 
@@ -115,7 +117,7 @@
   {/if}
   {#if note}
     <ConversationNote>
-      {#if typeof note === "string"}<div class="cv-note-text">{note}</div>{:else}{@render note()}{/if}
+      {#if typeof note === "string"}<div class="cv-note-text"><LinkedText text={note} /></div>{:else}{@render note()}{/if}
     </ConversationNote>
   {/if}
   {#if opens}
