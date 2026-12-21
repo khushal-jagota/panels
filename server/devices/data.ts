@@ -60,4 +60,11 @@ export function remove_device(
       [now, device.kind, device.device_id],
     ).changes > 0;
   if (!removed) throw new PlannerError('not_found', 'That device is not on the Devices list.');
+  // Its notifications stop now. Queued deliveries and Live Activities go with their token.
+  if (device.kind === 'ios')
+    tx.run('DELETE FROM notification_apns_devices WHERE client_device_id=?', [device.device_id]);
+  if (device.kind === 'browser')
+    tx.run('DELETE FROM notification_push_subscriptions WHERE client_device_id=?', [
+      device.device_id,
+    ]);
 }
