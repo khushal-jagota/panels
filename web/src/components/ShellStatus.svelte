@@ -293,6 +293,7 @@
   [data-picture="computer"] { --color: var(--place-tile-usage); --ink: var(--poster-computer-ink); }
   [data-kind="problem"] { --color: var(--final-square-5); --ink: var(--poster-problem-ink); }
   .poster {
+    --copy-width: 146px;
     position: relative; display: flex; flex-direction: column; align-items: flex-start;
     width: 100%; height: 150px; padding: 16px; border: 0; border-radius: var(--poster-radius);
     overflow: hidden; text-align: left; font: inherit; color: var(--poster-ink); opacity: 1;
@@ -302,8 +303,8 @@
   .poster:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
   button:enabled { cursor: pointer; }
   button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -3px; }
-  .swap { position: relative; width: 146px; }
-  .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .swap { position: relative; width: var(--copy-width); }
+  .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
   .line { display: block; margin-top: 5px; font-size: 12.5px; line-height: 17px; opacity: .62;
     transition: opacity var(--timing-state-duration) var(--timing-ease); }
   .poster-pill {
@@ -327,23 +328,21 @@
   [data-phase="done"] .big { opacity: 1; transform: none; }
   [data-phase="done"] .poster { background: color-mix(in oklab, var(--place-tile-settled) 70%, var(--poster-base)); }
   [data-kind="problem"] .poster-pill { background: var(--final-square-5); }
-  [data-size="large"] .poster { height: 196px; }
-  [data-size="large"] .swap { width: 180px; }
+  [data-size="large"] .poster { height: 196px; --copy-width: 180px; }
   [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
   [data-size="large"] .line { font-size: 13px; }
   [data-size="large"] .pic { right: -44px; left: max(34px, 100% - 266px); }
-  [data-phase="running"][data-kind="step"] .pic {
-    mask-image: linear-gradient(90deg, transparent 150px, black 215px), linear-gradient(black 55%, transparent 83%), linear-gradient(90deg, transparent, black 45%);
-    mask-composite: add, intersect;
+  [data-phase="running"] .poster-pill {
+    max-width: var(--copy-width); white-space: normal; text-wrap: balance; line-height: 15px;
   }
   .poster:disabled .poster-pill { background: none; padding: 0; }
-  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
   .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
   @keyframes progress { to { transform: translateX(150%); } }
   .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: rgb(0 0 0 / 30%); color: var(--poster-ink); }
   .dismiss svg { width: 12px; height: 12px; stroke-width: 2.4; }
-  [data-size="slim"] .poster { height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
+  [data-size="slim"] .poster { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); color: var(--tone-strong); }
   [data-kind="notice"] .poster { padding-inline: 14px; color: var(--tone-secondary); }
   [data-size="slim"] .dismiss { background: rgb(var(--lift-rgb) / 9%); color: var(--tone-secondary); }
   .tile { flex: none; width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; transition: transform var(--timing-move-duration) var(--timing-ease); }
