@@ -53,7 +53,7 @@ function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescrip
     ? `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`
     : file.kind === "manager-file"
       ? `Manager “${names.manager(file.managerId) ?? file.managerId}”`
-      : "the Chief’s home";
+      : "the Boss’s home";
   const kind = KIND_NAMES[resolved.kind];
   return {
     what: resolved.label,
@@ -78,11 +78,11 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (destination.workspace?.openFile) return fileDescription(destination.workspace.openFile, names);
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
-  if (selection?.kind === "chief") return screen("Chief of Staff");
+  if (selection?.kind === "chief") return screen("The Boss");
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
   if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
-  return screen("Panels");
+  return screen("Personnel");
 }
 
 /** What a link is and where a press takes it, or null for a link the pop-up says nothing
@@ -105,7 +105,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
       }
     }
     if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenDescription(url.hash, names);
-    return { what: "Panels", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
+    return { what: "Personnel", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
   }
   if (url.protocol === "http:" || url.protocol === "https:") {
     return {

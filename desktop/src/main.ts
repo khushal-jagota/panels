@@ -54,6 +54,12 @@ import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
+// Menus and the About panel say Personnel. The data folder keeps the Panels name, so an updated
+// app keeps its server address and saved screens.
+const panelsUserData = app.getPath('userData');
+app.setName('Personnel');
+app.setPath('userData', panelsUserData);
+
 // Tests give each run its own data folder, so runs share no stored address or window place.
 if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
 
@@ -101,7 +107,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
   const window = new BrowserWindow({
     ...bounds,
-    title: 'Panels',
+    title: 'Personnel',
     // The page colour (`--surface-1`) of the system's theme, so the window does not flash
     // another colour on load. A choice of Light or Dark in Settings takes over at first paint.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faf9f6',
@@ -191,7 +197,7 @@ async function openUpdatePage(): Promise<void> {
     updateBackdrop = null;
     void dialog.showMessageBox({
       type: 'warning',
-      message: 'Panels could not save the current screen for the update. Try again.',
+      message: 'Personnel could not save the current screen for the update. Try again.',
     });
     return;
   }
@@ -268,8 +274,8 @@ async function offerProtectionRetry(): Promise<boolean> {
   try {
     ({ response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Panels could not save your edits for the update.',
-      detail: 'Your work stays open. The Mac app updates after Panels saves it.',
+      message: 'Personnel could not save your edits for the update.',
+      detail: 'Your work stays open. The Mac app updates after Personnel saves it.',
       buttons: ['Try Again', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -399,7 +405,7 @@ function answerPermissionRequests(): void {
 /** The click had no result the person could see, so say why. */
 function refuseLink(window: BrowserWindow, link: string, reason: string): void {
   if (window.isDestroyed()) return;
-  void dialog.showMessageBox(window, { type: 'info', message: 'Panels could not open this link.', detail: `${link}\n\n${reason}` });
+  void dialog.showMessageBox(window, { type: 'info', message: 'Personnel could not open this link.', detail: `${link}\n\n${reason}` });
 }
 
 // Setup actions answer only the setup origin. Recovery retry has its own origin below.

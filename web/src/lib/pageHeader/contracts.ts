@@ -5,6 +5,7 @@ export type PageMenuEntry = {
   /** Shown beside the label, in the quiet tone. */
   value?: string;
   disabled?: boolean;
+  destructive?: boolean;
 } & (
   | {
     run: () => void;

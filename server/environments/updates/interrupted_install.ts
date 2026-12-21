@@ -114,7 +114,7 @@ export async function recover_interrupted_install(
       record.record(
         'failed',
         'failed',
-        'The installer stopped before it committed the update. Panels retained the previous version.',
+        'The installer stopped before it committed the update. Personnel retained the previous version.',
       );
       release_update_marker(data_directory, attempt.attempt_id);
       return 'none';
@@ -157,7 +157,7 @@ export async function recover_interrupted_install(
     record.record(
       'failed',
       'failed',
-      `The update stopped before the new version could start, so Panels went back to ${attempt.backup === null ? 'the previous version' : 'the previous version and its data'}.`,
+      `The update stopped before the new version could start, so Personnel went back to ${attempt.backup === null ? 'the previous version' : 'the previous version and its data'}.`,
     );
     release_update_marker(data_directory, attempt.attempt_id);
     return 'rolled_back';

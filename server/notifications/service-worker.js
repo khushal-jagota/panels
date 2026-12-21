@@ -24,8 +24,8 @@ function notificationPayload(event) {
     // A malformed remote payload receives a generic, safe notification.
   }
   return {
-    title: "Panels",
-    body: "Panels has an update.",
+    title: "Personnel",
+    body: "Personnel has an update.",
     route: FALLBACK_ROUTE,
     tag: "panels-update"
   };

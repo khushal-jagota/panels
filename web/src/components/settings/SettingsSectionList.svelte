@@ -18,7 +18,7 @@
     {/each}
   {/each}
   <a class="settings-sections-item settings-iphone-link" href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">
-    Panels for iPhone
+    Personnel for iPhone
   </a>
 </nav>
 

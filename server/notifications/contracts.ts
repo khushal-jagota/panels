@@ -50,7 +50,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'stall_alarm',
     label: 'Stalled work',
-    description: 'Panels work stopped moving and needs a look.',
+    description: 'Personnel work stopped moving and needs a look.',
     default_enabled: true,
   },
   {
@@ -76,7 +76,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   },
   {
     key: 'chief_of_staff',
-    label: 'Chief of Staff',
+    label: 'The Boss',
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],
   },
@@ -88,7 +88,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   },
   {
     key: 'panels',
-    label: 'Panels',
+    label: 'Personnel',
     principal_kind: null,
     notification_type_ids: ['stall_alarm', 'backup_failed'],
   },

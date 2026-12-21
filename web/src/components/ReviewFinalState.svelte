@@ -26,7 +26,7 @@
 </script>
 
 <ReviewTopLine>
-  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>{/snippet}
+  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open the Boss</Button>{/snippet}
 </ReviewTopLine>
 <div bind:this={element} class="review-final" data-review-empty data-review-final-count={blank ? 'pending' : count ?? 'unknown'}>
   <div class="review-final-hero">
@@ -49,7 +49,7 @@
   </div>
   <div class="review-final-dock column">
     {#if runningWorkerCount !== null && runningWorkerCount > 0}
-      <p class="review-final-working">{runningWorkerCount} {runningWorkerCount === 1 ? 'agent' : 'agents'} working</p>
+      <p class="review-final-working">{runningWorkerCount} {runningWorkerCount === 1 ? 'person' : 'persons'} working</p>
     {/if}
     <ReviewChiefMessage onBusy={value => messageBusy = value} />
   </div>

@@ -20,10 +20,10 @@ import type { AlarmTransport } from '../../stalls/cli.ts';
 
 export const BACKUP_ALARM_PUSH_TAG = 'panels-backup-failed';
 export const BACKUP_ALARM_TEXT =
-  'A backup of the Panels database failed its integrity check, so no new snapshot was kept. ' +
+  'A backup of the Personnel database failed its integrity check, so no new snapshot was kept. ' +
   'Earlier snapshots are unchanged. Check the database before the next update.';
 export const BACKUP_ALARM_INTENT: NotificationIntent = {
-  title: 'Panels: backup failed',
+  title: 'Personnel: backup failed',
   body: BACKUP_ALARM_TEXT,
   route: NOTIFICATION_DESTINATIONS.exact.home,
   tag: BACKUP_ALARM_PUSH_TAG,
@@ -32,12 +32,12 @@ export const BACKUP_ALARM_INTENT: NotificationIntent = {
 /** After an update the home serves on the stepped database, so the owner must act. */
 export function update_snapshot_alarm_text(restore_point: string | null): string {
   return (
-    'An update finished, but the snapshot it took of the Panels database then failed its ' +
+    'An update finished, but the snapshot it took of the Personnel database then failed its ' +
     'integrity check. The live database may be damaged. ' +
     (restore_point === null
       ? 'No earlier verified snapshot remains to restore. '
       : `The restore point is now the previous verified snapshot, ${restore_point}. `) +
-    'Next: run the nightly backup command now. If its check fails too, stop Panels' +
+    'Next: run the nightly backup command now. If its check fails too, stop Personnel' +
     (restore_point === null ? ' and ask for help.' : ` and restore ${restore_point}`) +
     (restore_point === null
       ? ''

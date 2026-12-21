@@ -147,6 +147,13 @@ export interface TicketEdit {
   ceiling?: string;
   ceiling_holder?: Principal;
 }
+export interface TicketDeletionPreview {
+  title: string;
+  manager_id: string | null;
+  blocks: { id: string; title: string }[];
+  stop_required: boolean;
+  confirmation: string;
+}
 export interface TicketDeletion {
   ticket_id: string;
   title: string;

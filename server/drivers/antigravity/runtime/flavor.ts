@@ -19,7 +19,7 @@ import {
 } from './background_work.ts';
 
 export const ANTIGRAVITY_SIGN_IN_REQUIRED =
-  'Antigravity is not signed in. Sign in to Antigravity from Panels.';
+  'Antigravity is not signed in. Sign in to Antigravity from Personnel.';
 /** ACP's auth_required: a signed-out agy answers `session/new` with it. */
 const AUTH_REQUIRED_CODE = -32000;
 

@@ -99,7 +99,7 @@ struct ReviewView: View {
     private var barRoute: (title: String, route: AppRoute, identifier: String)? {
         guard savedWork.key?.server == server else { return nil }
         guard let item = shown else {
-            return (session.loaded || session.unavailable) ? ("Open Chief", .chief, "review.openChief") : nil
+            return (session.loaded || session.unavailable) ? ("Open the Boss", .chief, "review.openChief") : nil
         }
         if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }

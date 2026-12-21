@@ -29,3 +29,18 @@ struct TicketRecapDelivery: Codable, Sendable {
     let fate: String
     let refusalReason: String?
 }
+
+struct TicketDeletionPreview: Decodable, Sendable {
+    struct Block: Decodable, Sendable { let title: String }
+    let title: String
+    let blocks: [Block]
+    let stopRequired: Bool
+    let confirmation: String
+}
+
+enum TicketDeletion: Sendable {
+    case confirm(TicketDeletionPreview, changed: Bool)
+    case refused(String)
+    case unknown
+    case deleted
+}

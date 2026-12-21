@@ -128,7 +128,7 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
           noteUpdateRefusal(refusal);
           break;
         }
-        addRecovery({ id: entry.id, label: 'Review your action', value: 'Panels could not finish this action. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Review your action', value: 'Personnel could not finish this action. Check the result before another attempt.\n' + describe(entry) });
       } catch {
         addRecovery({ id: entry.id, label: 'Check your action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
       }

@@ -53,7 +53,7 @@ extension TicketDetail {
     func holderLabel(_ holder: Principal) -> String {
         switch holder.kind {
         case "owner": return "User"
-        case "chief": return "Chief"
+        case "chief": return "The Boss"
         case "manager": return holder.id == managerId ? "Manager" : "Manager · \(holder.id)"
         default: return "Worker · \(holder.id)"
         }

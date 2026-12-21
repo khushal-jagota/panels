@@ -375,7 +375,7 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await expect(chief.locator('.chat-att')).toHaveCount(0);
   // The empty Review page does not keep a delivered message or its "Sent" status.
   await expect(chief.locator('[data-review-outgoing]').filter({ hasText: chiefText })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Open Chief' })).toHaveAttribute('href', '#/workspace/chief-of-staff');
+  await expect(page.getByRole('link', { name: 'Open the Boss' })).toHaveAttribute('href', '#/workspace/chief-of-staff');
   await page.close();
   console.log(`Review reply attachment placements: ${((performance.now() - started) / 1000).toFixed(2)}s, one existing signal host`);
 });

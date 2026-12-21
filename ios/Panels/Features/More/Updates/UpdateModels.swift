@@ -86,14 +86,14 @@ struct PanelsUpdateStatus: Decodable, Sendable {
 
         // Older servers supply status and actions but have no copy for these views.
         static let legacy = Self(
-            confirm: .init(title: "Update Panels?", lead: "Panels restarts and can't be used until it's back.",
+            confirm: .init(title: "Update Personnel?", lead: "Personnel restarts and can't be used until it's back.",
                            interruption: "Running agents stop, then pick up again.", cancel: "Cancel", action: "Update"),
-            updating: .init(title: "Updating Panels.", lead: "It reopens by itself."),
-            late: .init(title: "Updating Panels.", lead: "Taking longer than usual."),
-            failed: .init(title: "Not updated.", restored: "Panels is back as it was.",
+            updating: .init(title: "Updating Personnel.", lead: "It reopens by itself."),
+            late: .init(title: "Updating Personnel.", lead: "Taking longer than usual."),
+            failed: .init(title: "Not updated.", restored: "Personnel is back as it was.",
                           retry: "Try again", continue: "Continue", card: "Update didn't install", row: "Didn't install"),
-            current: "Panels is up to date",
-            phone: .init(update: "Update Panels", behind: "Update this app in TestFlight first.", testflight: "Open TestFlight"))
+            current: "Personnel is up to date",
+            phone: .init(update: "Update Personnel", behind: "Update this app in TestFlight first.", testflight: "Open TestFlight"))
     }
     var title: String { card?.title ?? "Server updates" }
     var needsAttention: Bool { card?.tone == "wrong" }

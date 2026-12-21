@@ -116,7 +116,7 @@
           </SettingsSection>
           <SettingsWorkflowSection workerType={settings.worker_type} {name} />
           <SettingsSection>
-            <SettingsRow label="Generated specialist skill" description="Read-only. Panels builds it from the workflow.">
+            <SettingsRow label="Generated specialist skill" description="Read-only. Personnel builds it from the workflow.">
               {#snippet control()}
                 <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
               {/snippet}

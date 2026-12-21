@@ -461,7 +461,7 @@ export class MachineUpdateController {
         );
         const detail =
           receipt?.signing_requirement_changed === true
-            ? 'The Mac app’s signing identity changed. macOS may ask you to allow Files and Folders access for Panels again when a Worker uses a protected folder.'
+            ? 'The Mac app’s signing identity changed. macOS may ask you to allow Files and Folders access for Personnel again when a Worker uses a protected folder.'
             : null;
         if (await this.report(session, target, 'current', detail)) {
           this.current_report = target.request_id;
@@ -516,7 +516,7 @@ export class MachineUpdateController {
           session,
           target,
           'waiting',
-          'The download was interrupted. Panels will retry.',
+          'The download was interrupted. Personnel will retry.',
         );
         return;
       }

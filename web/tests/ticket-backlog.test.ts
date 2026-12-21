@@ -4,20 +4,20 @@ import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCle
 
 const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
   { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null },
-  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, recheckCleanup: () => {} }
+  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, recheckCleanup: () => {}, deleteTicket: () => {} }
 ).map(group => group.map(entry => entry.value === undefined ? entry.label : `${entry.label} (${entry.value})`));
 
 describe("the Ticket's menu", () => {
   it("offers deferral or resume with the move, the branch and the cleanup check", () => {
     expect(labels(false, false)).toEqual([
       ["Backlog ticket", "Move machine… (VPS 1)", "Starting branch (Project default)"],
-      ["Recheck Worker cleanup"]
+      ["Recheck Worker cleanup"], ["Delete ticket…"]
     ]);
     expect(labels(false, true)[0][0]).toBe("Resume ticket");
   });
 
   it("keeps only what a done or cancelled Ticket can still do, and its starting branch", () => {
-    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck Worker cleanup"]]);
+    expect(labels(true, true)).toEqual([["Starting branch (Project default)"], ["Recheck Worker cleanup"], ["Delete ticket…"]]);
   });
 });
 

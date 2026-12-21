@@ -38,7 +38,7 @@ struct AgentActionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetForm(title: target.kind == "chief" ? "Chief of Staff" : "Manager", action: action) {
+        SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action) {
             Section {
                 row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
                 if let settled {

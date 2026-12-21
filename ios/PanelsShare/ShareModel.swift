@@ -52,7 +52,7 @@ import Observation
     var destinationName: String {
         switch destination {
         case .choose: ""
-        case .chief: "Chief"
+        case .chief: "The Boss"
         case .manager(let manager): manager.title
         }
     }
@@ -109,7 +109,7 @@ import Observation
         } catch let error as APIError where error.isUpdateRequired {
             managersNote = error.message
         } catch {
-            if managers.isEmpty { managersNote = "Managers did not load. You can still send to the Chief." }
+            if managers.isEmpty { managersNote = "Managers did not load. You can still send to the Boss." }
         }
     }
 

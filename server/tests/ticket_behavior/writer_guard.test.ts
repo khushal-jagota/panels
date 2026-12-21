@@ -37,6 +37,7 @@ const DATA_READS = new Set([
   'blocker_summary',
   'current_send_back',
   'decision_notes',
+  'deletion_blocks',
   'employee_configuration_editable',
   'employee_launch_configuration',
   'expected_open_attempt',

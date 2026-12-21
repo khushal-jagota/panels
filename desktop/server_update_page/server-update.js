@@ -108,7 +108,7 @@ async function press(button) {
       const failure = await response.json().catch(() => ({}));
       throw new Error(typeof failure.detail === 'string' ? failure.detail : `The server answered ${response.status}.`);
     }
-    render('Updating the server…', { note: 'Panels opens by itself when the server is back.', updating: true });
+    render('Updating the server…', { note: 'Personnel opens by itself when the server is back.', updating: true });
   } catch (error) {
     const problem = document.createElement('p');
     problem.className = 'problem';

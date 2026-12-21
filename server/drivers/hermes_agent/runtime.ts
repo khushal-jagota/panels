@@ -58,12 +58,12 @@ export async function check_resume(id: string, environment: Readonly<NodeJS.Proc
   );
   if (!session)
     throw new SessionLoadFailed(
-      'Panels could not verify the saved Hermes session. No message was sent.',
+      'Personnel could not verify the saved Hermes session. No message was sent.',
     );
   // An ordinary branch also has a parent. Only compression retires the original this way.
   if (session.end_reason === 'compression')
     throw new SessionLoadFailed(
-      'Hermes moved this conversation to a new session during compression. Panels cannot safely resume it. No message was sent.',
+      'Hermes moved this conversation to a new session during compression. Personnel cannot safely resume it. No message was sent.',
     );
 }
 

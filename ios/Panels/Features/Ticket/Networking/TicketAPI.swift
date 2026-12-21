@@ -64,3 +64,73 @@ enum TicketResources {
         ResourceRegistration(key: "/api/worker-types/\(type)/manifest")
     }
 }
+
+extension APIClient {
+    enum DeletionRead { case initial, changed, check }
+
+    func previewDeletion(_ id: String, reason: DeletionRead = .initial) async -> TicketDeletion {
+        do {
+            let request = try request(url("/api/tickets/\(id)/deletion"))
+            let data = try await deletionResponse(request)
+            let preview = try Self.decoder().decode(TicketDeletionPreview.self, from: data)
+            if reason == .check {
+                return .refused("The Ticket still exists. No second delete request was sent.")
+            }
+            return .confirm(preview, changed: reason == .changed)
+        } catch {
+            if (error as? DeletionFailure)?.missing(id) == true { return .deleted }
+            if reason == .check { return .unknown }
+            if let failure = error as? DeletionFailure { return .refused(failure.message) }
+            if let error = error as? APIError { return .refused(error.message) }
+            if reason == .changed {
+                return .refused("Personnel could not check the changed Ticket. No second delete request was sent.")
+            }
+            return .refused("Check your connection and try again. No delete request was sent.")
+        }
+    }
+
+    func deleteTicket(_ id: String, confirmed preview: TicketDeletionPreview) async -> TicketDeletion {
+        struct Receipt: Decodable { let ok: Bool; let ticketId: String }
+        var query = [URLQueryItem(name: "confirmation", value: preview.confirmation)]
+        if preview.stopRequired { query.append(URLQueryItem(name: "force", value: "true")) }
+        do {
+            var request = try request(url("/api/tickets/\(id)", query: query))
+            request.httpMethod = "DELETE"
+            request.timeoutInterval = 60
+            let data = try await deletionResponse(request)
+            let receipt = try Self.decoder().decode(Receipt.self, from: data)
+            if receipt.ok && receipt.ticketId == id { return .deleted }
+        } catch let failure as DeletionFailure {
+            if failure.missing(id) { return .deleted }
+            if failure.code == "already_running" || failure.code == "revision_conflict" {
+                return await previewDeletion(id, reason: .changed)
+            }
+            return .refused(failure.message)
+        } catch let error as APIError where error.isUpdateRequired {
+            return .refused(error.message)
+        } catch {
+            // A lost response can hide a committed deletion. Only read from here.
+        }
+        return await previewDeletion(id, reason: .check)
+    }
+
+    private struct DeletionFailure: Decodable, Error {
+        struct Detail: Decodable { let ticketId: String? }
+        let code: String
+        let message: String
+        let detail: Detail?
+
+        func missing(_ id: String) -> Bool { code == "not_found" && detail?.ticketId == id }
+    }
+
+    private func deletionResponse(_ request: URLRequest) async throws -> Data {
+        struct Envelope: Decodable { let error: DeletionFailure }
+        let (data, response) = try await data(for: request)
+        do { try Self.validate(response, data: data) }
+        catch {
+            if let failure = try? Self.decoder().decode(Envelope.self, from: data) { throw failure.error }
+            throw error
+        }
+        return data
+    }
+}

@@ -92,12 +92,18 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
     && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");
+  // A destructive confirmation belongs to this interaction only. Never hold
+  // a Ticket deletion for later or replay it after an update refusal.
+  const ticketDelete = updateWrite && method === "DELETE" && /^\/api\/tickets\/[^/?]+$/.test(path.split("?")[0]);
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
   const keepable = !path.startsWith("/api/credentials/");
   let retained: string | null = null;
   try {
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
+        if (ticketDelete) return Response.json({ error: {
+          code: "update_in_progress", message: "Wait for the update to finish before you delete this Ticket."
+        } }, { status: 503 });
         if (keepable) retained ??= await retainRefusedWrite(input, init);
         await waitForUpdateWrites(init.signal);
       }
@@ -107,6 +113,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       const refusal = updateWrite ? await updateRefusal(response) : null;
       if (refusal === null) return response;
       noteUpdateRefusal(refusal);
+      if (ticketDelete) return response;
       if (keepable) retained = await retainRefusedWrite(input, init);
       await waitForUpdateWrites(init.signal);
     }

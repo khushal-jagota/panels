@@ -7,6 +7,21 @@ import QuartzCore
 final class SidebarMotionTests: XCTestCase {
     private let width: CGFloat = 342
 
+    // A one-line name needs the fade only when it reaches the illustration. A taller name
+    // needs it even when narrow. A stacked name sits below the illustration.
+    func testSidebarFadeFollowsTheLocalLabelAtBothThresholds() {
+        func fade(width: CGFloat, height: CGFloat, stacked: Bool = false) -> CGRect? {
+            StoryPrint(character: "wizard", colours: [], light: true, scale: 3,
+                       card: CGSize(width: 320, height: 96), stacked: stacked,
+                       label: CGSize(width: width, height: height), leading: 116,
+                       lineHeight: 24, direction: .leftToRight)?.title
+        }
+        XCTAssertNil(fade(width: 123.75, height: 24))
+        XCTAssertEqual(fade(width: 124, height: 24), CGRect(x: 116, y: 36, width: 124, height: 24))
+        XCTAssertEqual(fade(width: 90, height: 24.5), CGRect(x: 116, y: 35.75, width: 90, height: 24.5))
+        XCTAssertNil(fade(width: 200, height: 48, stacked: true))
+    }
+
     func testFlickGoesTheWayTheFingerMovedAndASlowReleaseGoesToTheNearerSide() {
         XCTAssertFalse(SidebarMotion.opens(offset: width * 0.9, velocity: -301, width: width), "A leftward flick closes from nearly open")
         XCTAssertTrue(SidebarMotion.opens(offset: width * 0.1, velocity: 301, width: width), "A rightward flick opens from nearly hidden")

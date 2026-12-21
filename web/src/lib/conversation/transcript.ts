@@ -241,11 +241,11 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   backend_rejected_steer: "the agent did not accept the message during this turn",
   command_cannot_join_running_turn: "a command cannot join a turn that is already running",
   remote_steer_not_delivered: "the machine did not take this steer in time",
-  refused_before_acceptance: "Panels refused this message",
+  refused_before_acceptance: "Personnel refused this message",
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
-  home_restarted_before_acceptance: "Panels restarted before it accepted this message",
+  home_restarted_before_acceptance: "Personnel restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
 

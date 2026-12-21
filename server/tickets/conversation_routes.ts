@@ -1,4 +1,4 @@
-import { require_sources_handed_off } from '../measure_sources/responsibility.ts';
+import { delete_ticket, preview_deletion } from './deletion.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
@@ -140,6 +140,18 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       },
     );
   });
+  app.get<{ Params: { ticket_id: string } }>(
+    '/tickets/:ticket_id/deletion',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return preview_deletion({
+        database: services.database,
+        conversations: services.conversationSystem,
+        principal: services.identity(request).principal,
+        id: request.params.ticket_id,
+      });
+    },
+  );
   app.delete<{
     Params: {
       ticket_id: string;
@@ -164,29 +176,16 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         return;
       }
     }
-    const principal = services.identity(request).principal;
-    const ticket = services.database.read((sql) => {
-      require_sources_handed_off(sql, request.params.ticket_id);
-      return data.read_ticket(sql, request.params.ticket_id);
-    });
-    if (ticket.conversation_id !== null) {
-      if (force)
-        await conversations(services).kill(ticket.conversation_id, {
-          reason: 'ticket_deleted',
-          principal,
-        });
-      else if (await conversations(services).is_running(ticket.conversation_id)) {
-        throw new PlannerError('already_running', 'ticket conversation is still running', {
-          ticket_id: ticket.id,
-        });
-      }
-    }
-    const deleted = services.database.write((tx) =>
-      apply(tx, 'delete', ticket.id, {
-        principal,
-        now: services.clock.nowUnix(),
-        even_while_running: force,
-      }),
+    const deleted = await delete_ticket(
+      {
+        database: services.database,
+        conversations: services.conversationSystem,
+        principal: services.identity(request).principal,
+        id: request.params.ticket_id,
+      },
+      force,
+      query.get('confirmation'),
+      () => services.clock.nowUnix(),
     );
     return { ok: true, ...deleted };
   });

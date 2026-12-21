@@ -144,7 +144,7 @@
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
   function reviewerLabel(value: Principal): string {
-    return value.kind === "owner" ? "User" : value.kind === "chief" ? "Chief" : value.kind === "ticket" ? "Worker" : "Manager";
+    return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
   }
   async function completeScope(change: { ceiling?: string; holder: Principal | null; approval?: boolean }): Promise<void> {
     if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
