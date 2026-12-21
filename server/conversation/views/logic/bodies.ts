@@ -78,25 +78,30 @@ function decision_in_focus(decision: StepDecision): boolean {
     (decision.note !== null || decision.attachment_count > 0)
   );
 }
+/** A Worker step opener as each of its records keeps it: sent, refused or not confirmed. */
+type StepOpenerRecord = Pick<
+  PromptEventPayload,
+  'content' | 'sender' | 'sender_label' | 'step_decisions'
+>;
 /** A prompt that opens or resumes a Ticket's Worker step. */
-export function is_worker_step_opener(payload: PromptEventPayload): boolean {
+export function is_worker_step_opener(payload: StepOpenerRecord): boolean {
   return payload.sender === null && payload.sender_label === WORKER_STEP_SENDER_LABEL;
 }
 /** The opener's words, as one text. */
-function opener_words(payload: PromptEventPayload): string {
+function opener_words(payload: StepOpenerRecord): string {
   return content_pieces(payload.content)
     .flatMap((piece) => (piece.piece === 'text' ? [piece.text] : []))
     .join('');
 }
 /** The words that an opener's decisions take up at the start of its words. */
-function decisions_prefix(payload: PromptEventPayload): string {
+function decisions_prefix(payload: StepOpenerRecord): string {
   return payload.step_decisions.map((decision) => decision.worker_text + '\n\n').join('');
 }
 /**
  * The decisions an opener shows. Its words start with each decision's words and a blank line.
  * An opener whose words do not start that way shows none, and is all brief.
  */
-function shown_decisions(payload: PromptEventPayload): readonly StepDecision[] {
+function shown_decisions(payload: StepOpenerRecord): readonly StepDecision[] {
   return opener_words(payload).startsWith(decisions_prefix(payload)) ? payload.step_decisions : [];
 }
 /** The owner's own message, including one recorded before prompts carried their sender. */
@@ -124,6 +129,8 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return from_owner(payload);
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
+      // A Worker step that did not reach the Worker needs a restart, so Focus shows it.
+      return is_worker_step_opener(payload) || from_owner(payload);
     case 'prompt_discarded':
       return from_owner(payload);
     case 'message_to_owner':
@@ -167,6 +174,7 @@ export function in_team(payload: ConversationEventPayload, subagent = false): bo
       return from_owner(payload) || from_agent(payload);
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
+      return in_focus(payload) || from_agent(payload);
     case 'prompt_discarded':
       return from_owner(payload) || from_agent(payload);
     case 'message_to_agent':
@@ -194,7 +202,7 @@ export function opens_focus_turn(payload: ConversationEventPayload | undefined):
  * decisions, in order, by each one's count. An opener recorded before decisions were recorded
  * is all brief, with all its files.
  */
-function worker_step_opener(source: PromptEventPayload): ViewWorkerStepOpener {
+function worker_step_opener(source: StepOpenerRecord): ViewWorkerStepOpener {
   const shown = shown_decisions(source);
   const words = opener_words(source);
   const files = content_pieces(source.content).filter((piece) => piece.piece !== 'text');
@@ -273,11 +281,19 @@ export function row_body(
         sender: source.sender,
         reason: source.refusal_reason,
         refusal_detail: source.refusal_detail,
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_uncertain':
+      return {
+        kind: 'prompt_uncertain',
+        content: content_pieces(source.content),
+        sender_label: source.sender_label,
+        sender: source.sender,
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
+      };
     case 'prompt_discarded':
       return {
-        kind: source.kind === 'prompt_delivery_uncertain' ? 'prompt_uncertain' : 'prompt_discarded',
+        kind: 'prompt_discarded',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
         sender: source.sender,

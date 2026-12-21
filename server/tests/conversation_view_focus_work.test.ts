@@ -921,15 +921,36 @@ test('decisions split from their Worker brief, keep through storage, and every t
       },
     });
   });
-  // A steer whose delivery is uncertain is sent again later from its stored record. The
-  // record must keep the opener's decisions, or the resent opener shows as a plain brief.
-  const values = { ...opener([decision(owner, 'Make it one line.')]), mode: 'steer' };
-  for (const kind of ['prompt', 'prompt_delivery_uncertain'] as const) {
+  // A steer whose delivery is uncertain is sent again later from its stored record, and a
+  // refused opener still shows who decided what. Both records must keep the decisions.
+  const values = {
+    ...opener([decision(owner, 'Make it one line.')]),
+    mode: 'steer',
+    refusal_reason: 'backend_did_not_start',
+  };
+  for (const kind of ['prompt', 'prompt_delivery_uncertain', 'prompt_delivery_refused'] as const) {
     const stored = conversation_event_payload_to_canonical_json(
       conversation_event_payload_from_canonical_json(kind, JSON.stringify(values)),
     );
     expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
   }
+  // A step that did not reach the Worker needs a restart, so Focus shows it, with its
+  // decisions, even when no decision has a note.
+  projected([
+    [
+      'prompt_delivery_refused',
+      { ...opener([decision(chief, null)]), refusal_reason: 'backend_did_not_start' },
+    ],
+    ['prompt_delivery_uncertain', opener([decision(chief, null)])],
+  ]).read((sql) => {
+    const rows = read_page(sql, 'c', 'focus').items.flatMap((item) =>
+      item.kind === 'row' && item.body.kind === 'inline' ? [item.body.value] : [],
+    );
+    expect(rows).toMatchObject([
+      { kind: 'prompt_refused', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
+      { kind: 'prompt_uncertain', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
+    ]);
+  });
   every_drawn_row_has_its_turn_line();
 });
 

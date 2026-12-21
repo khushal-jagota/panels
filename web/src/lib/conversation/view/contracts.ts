@@ -1,7 +1,7 @@
 // Maintained by hand. It mirrors server/conversation/views/contracts.ts.
 import type { ConversationActivity } from "../../../../../server/conversation/activity.ts";
 export const VIEW_PROTOCOL_VERSION = 1;
-export const VIEW_PROJECTION_VERSION = 8;
+export const VIEW_PROJECTION_VERSION = 9;
 
 /** How much of a conversation to read. Team is Focus with the messages between agents and the
  *  proposals and decisions that this agent made. */
@@ -117,6 +117,8 @@ export interface RefusedPromptRowBody {
   sender: ViewPrincipal | null;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Present when the refused prompt opened a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
 }
 
 export interface UndeliveredPromptRowBody {
@@ -124,6 +126,8 @@ export interface UndeliveredPromptRowBody {
   content: Array<ViewMessagePiece>;
   sender_label: string;
   sender: ViewPrincipal | null;
+  /** Present when a prompt that may not have arrived opened a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
 }
 
 export interface AgentMessageRowBody {

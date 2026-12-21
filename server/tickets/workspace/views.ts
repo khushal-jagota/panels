@@ -9,6 +9,34 @@ import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
 import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
 import * as step_attempts from '../data/step_attempts.ts';
+import { actor_name } from '../../agent_identity/data.ts';
+import type { Principal } from '../../core/contracts.ts';
+import type { Ticket } from '../contracts.ts';
+
+/** Who decided what in a stuck note, so the Ticket page names the decider, not the reader. */
+function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
+  const row = sql.get<{ command_json: string; actor_kind: Principal['kind']; actor_id: string }>(
+    'SELECT command_json,actor_kind,actor_id FROM api_operations WHERE operation_id=? AND ticket_id=?',
+    [operation_id, ticket.id],
+  );
+  if (row === undefined)
+    return { decision: null, field_label: null, decided_by: null, decided_by_label: null };
+  const command = JSON.parse(row.command_json) as {
+    decision?: 'approve' | 'send_back';
+    field?: string;
+  };
+  const decided_by = { kind: row.actor_kind, id: row.actor_id } as Principal;
+  return {
+    decision: command.decision ?? null,
+    field_label:
+      command.field === undefined
+        ? null
+        : (ticket.workflow.fields.find((field) => field.id === command.field)?.label ??
+          command.field),
+    decided_by,
+    decided_by_label: actor_name(sql, decided_by),
+  };
+}
 
 export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);
@@ -42,7 +70,9 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
-    unresolved_decision_feedback: step_attempts.unresolved_notes(sql, ticket_id),
+    unresolved_decision_feedback: step_attempts
+      .unresolved_notes(sql, ticket_id)
+      .map((note) => ({ ...note, ...decision_of(sql, ticket, note.decision_id) })),
   } as unknown as WorkspaceTicket;
 }
 export function field_revision(sql: ReadSql, ticket_id: string, field: string): string {

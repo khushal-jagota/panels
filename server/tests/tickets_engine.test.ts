@@ -506,7 +506,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
 });
 
 // Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note
-// must produce a matching workspace body and version without a Ticket edit.
+// must produce a matching workspace body and version without a Ticket edit, naming its decider.
 test('a late opener outcome changes only its own attempt and versions unresolved feedback', () => {
   const db = fixture();
   const ticket = create(db);
@@ -552,7 +552,14 @@ test('a late opener outcome changes only its own attempt and versions unresolved
   const unresolved = capture();
   expect(unresolved.revision).not.toEqual(before.revision);
   expect(unresolved.body.unresolved_decision_feedback).toEqual([
-    expect.objectContaining({ status: 'uncertain', message: expect.any(String) }),
+    // The page names who made the stuck decision, so it never calls it the reader's note.
+    expect.objectContaining({
+      status: 'uncertain',
+      message: expect.any(String),
+      decision: 'approve',
+      field_label: 'Brief',
+      decided_by: { kind: 'owner', id: 'owner' },
+    }),
   ]);
   db.write((tx) =>
     tx.run(
