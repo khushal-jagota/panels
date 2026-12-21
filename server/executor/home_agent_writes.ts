@@ -182,6 +182,18 @@ export function write_ticket_mutation(
   if (!is_json_object(args.body))
     throw new PlannerError('validation', 'ticket mutation needs a body');
   const body = { ...args.body };
+  for (const key of ['stage_reviewers', 'expected_stage_reviewers']) {
+    const plan = body[key];
+    if (is_json_object(plan))
+      body[key] = Object.fromEntries(
+        Object.entries(plan).map(([stage, p]) => [
+          stage,
+          is_json_object(p) && p.kind === 'manager' && typeof p.id === 'string'
+            ? { ...p, id: current_manager_id(tx, p.id) }
+            : p,
+        ]),
+      );
+  }
   for (const key of ['manager', 'ceiling_holder']) {
     const target = body[key];
     if (is_json_object(target) && target.kind === 'manager' && typeof target.id === 'string')

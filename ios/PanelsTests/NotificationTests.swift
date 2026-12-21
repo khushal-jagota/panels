@@ -280,7 +280,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(requests.count, 1, file: file, line: line)
         guard let notice = requests.first else { return }
         XCTAssertEqual(notice.content.title, "Reply not sent", file: file, line: line)
-        XCTAssertEqual(notice.content.body, "Your reply was not sent. Open Personnel to reply.", file: file, line: line)
+        XCTAssertEqual(notice.content.body, "Your reply was not sent. Open Regular Staff to reply.", file: file, line: line)
         XCTAssertNil(notice.trigger, "The failure notice must appear immediately", file: file, line: line)
         XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.serverURL, selectedServer, file: file, line: line)
         XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, .review(ticketID: nil), file: file, line: line)

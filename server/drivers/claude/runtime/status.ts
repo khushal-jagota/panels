@@ -8,7 +8,6 @@ import type { ClaudeModelCatalogSource } from './contracts.ts';
 import type { DriverStatus } from '../../core/status.ts';
 import { claude_driver } from '../driver.ts';
 import { claude_manifest } from '../manifest.ts';
-import { claude_models } from '../models.ts';
 import { claude_catalog_reader, read_claude_identity } from './status_readers.ts';
 
 export interface ClaudeAuthPaths {
@@ -98,7 +97,6 @@ export function create_claude_status(sources: {
         {
           driver_kind: claude_driver.driver_kind,
           manifest: claude_manifest,
-          models: claude_models,
           read_identity: read_claude_identity,
           read_catalog,
         },

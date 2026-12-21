@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   /** A fold whose openness the reader owns.
    *
    * `defaultOpen` is a default and not a setting: it says how this fold opens before
@@ -91,7 +92,7 @@
     {#if summary}
       {@render summary()}
     {:else}
-      <span class="disclosure-title">{title}</span>
+      <span class="disclosure-title">{linkLabels(title ?? "")}</span>
     {/if}
     {#if chevron === "trailing"}
       <span class="disclosure-chev" aria-hidden="true"></span>

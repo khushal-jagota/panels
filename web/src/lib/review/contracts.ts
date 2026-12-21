@@ -7,6 +7,7 @@ export type DecisionCommand = {
   field: string;
   proposal_id: number;
   message?: string | null;
+  expected_stage_reviewers?: Record<string,Principal|null>;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
   /** Pictures and files sent with the note, as the conversation composer sends them. */

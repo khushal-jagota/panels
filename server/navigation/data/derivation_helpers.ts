@@ -1,3 +1,4 @@
+import { markdown_text } from '../../core/markdown_text.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { is_complete_attention } from '../../conversation/publication/attention_shape.ts';
 import type {
@@ -30,7 +31,7 @@ export function hasColumn(sql: ReadSql, table: string, column: string): boolean 
   return !!sql.get('SELECT 1 FROM pragma_table_info(?) WHERE name=?', [table, column]);
 }
 export function recapPreview(recap: string): string {
-  const compact = recap.trim().split(/\s+/u).join(' ');
+  const compact = markdown_text(recap, true).trim().split(/\s+/u).join(' ');
   const points = [...compact];
   return points.length <= RECAP_PREVIEW_CHARACTERS
     ? compact

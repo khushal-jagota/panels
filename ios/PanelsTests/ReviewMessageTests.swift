@@ -94,12 +94,15 @@ import XCTest
         XCTAssertTrue(shownSaved)
         XCTAssertEqual(shown.acceptedReplyThrough, 66)
         try await waitForReply(shown, state: .sent, api: api)
+        shown.composer.draft = "Next reply"
         shown.clearAcceptedDraft()
+        XCTAssertEqual(shown.composer.draft, "Next reply", "A late card exit must preserve the next draft")
 
         let unseen = ReviewMessageDecision()
         await unseen.load(item: card, api: api)
         XCTAssertFalse(unseen.accepted, "A reply through 66 cannot close a card through 67")
         XCTAssertNil(unseen.presentedThrough)
+        XCTAssertEqual(unseen.composer.draft, "Next reply")
         stub.refuse = true
         unseen.composer.draft = "Reply from an artifact"
         let saved = await unseen.send()?.value ?? false
@@ -303,6 +306,8 @@ import XCTest
         XCTAssertTrue(retried)
         try await waitForReply(decision, state: .sent, api: api)
         XCTAssertEqual(decision.attempt?.id, original.id)
+        decision.clearAcceptedDraft()
+        XCTAssertEqual(decision.composer.draft, "Edited after it gave up")
         XCTAssertEqual(decision.attempt?.state, .sent)
         let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original.id, original.id])

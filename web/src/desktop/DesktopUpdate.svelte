@@ -31,7 +31,7 @@
         await confirmation.open(native.withServer ? native.status ?? undefined : undefined);
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Personnel could not open the update.";
+      error = cause instanceof Error ? cause.message : "Regular Staff could not open the update.";
       if (!native) native = { phase: "unavailable", status: null };
     }
   }
@@ -54,7 +54,7 @@
       }
       await action("open");
     } catch {
-      error = "Personnel could not open the update. Try again.";
+      error = "Regular Staff could not open the update. Try again.";
       native = { phase: "unavailable", status: null };
     }
     if (restored || error) {

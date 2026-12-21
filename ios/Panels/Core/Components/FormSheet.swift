@@ -74,12 +74,12 @@ struct CheckRow: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(label)
+                Text(InlineMarkdown.label(label))
                 Spacer()
                 if busy { ProgressView() }
                 else if selected { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }
             }.contentShape(Rectangle())
         }.foregroundStyle(.primary)
-            .accessibilityAddTraits(selected ? .isSelected : []).systemCopyText(label)
+            .accessibilityAddTraits(selected ? .isSelected : []).systemCopyText(InlineMarkdown.label(label))
     }
 }

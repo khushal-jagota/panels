@@ -483,6 +483,15 @@ test('approve respects the review assignment, refuses me, and send-back sends it
     expect(missing.exit_code).toBe(1);
     expect(missing.stderr).toContain('--holder owner or --holder si_me');
     expect(request.mock.lastCall?.[1]).toBe('GET');
+    // No further review has no new assignee, even on a Manager's Ticket.
+    request
+      .mockResolvedValueOnce(detail('brief'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
+    expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'done'], chief)).exit_code).toBe(
+      0,
+    );
+    expect(post()[3]?.json_body).toMatchObject({ next_ceiling: 'done' });
     for (const [caller, supervisor] of [
       [manager, assigned],
       [chief, { kind: 'chief', id: 'chief' }],
@@ -594,7 +603,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
         exit_code: 1,
         stdout: '',
         stderr:
-          'error: The Panels server is older than this command. It is being updated. Run the command again in a few minutes.\n',
+          'error: The Regular Staff server is older than this command. It is being updated. Run the command again in a few minutes.\n',
       });
       const machine = await run([...argv, '--json'], SERVER);
       expect(machine.stdout).toBe('');
@@ -717,7 +726,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -733,7 +742,7 @@ test('manager create and configure send complete launch choices and reject parti
           project_id: 'project_vylo',
           goal: '',
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -741,7 +750,7 @@ test('manager create and configure send complete launch choices and reject parti
 
     request.mockResolvedValueOnce({
       employee_backend: 'codex',
-      employee_launch_model: 'gpt-6-luna',
+      employee_launch_model: 'sample-secondary',
       employee_launch_reasoning_effort: 'high',
     });
     const configured = await run(
@@ -752,7 +761,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -765,7 +774,7 @@ test('manager create and configure send complete launch choices and reject parti
       {
         json_body: {
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -781,7 +790,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--project-id',
         'project_vylo',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
       ],
       [
         'manager',

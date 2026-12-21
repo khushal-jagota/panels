@@ -1,4 +1,5 @@
 /** Model choices come from the selected CLI's startup handshake, without a prompt. */
+import { model_name } from '../../../conversation/logic/model_name.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -19,63 +20,56 @@ export interface ClaudeModelCatalog {
   readonly default_model_id: string | null;
 }
 
-export function versioned_display_name(resolved_model_id: string): string {
-  const large_context = resolved_model_id.endsWith('[1m]');
-  const identifier = large_context ? resolved_model_id.slice(0, -4) : resolved_model_id;
-  const parts = identifier.split('-');
-  if (parts[0] !== 'claude' || parts.length < 2) return resolved_model_id;
-  const raw_family = parts[1]!;
-  const family = raw_family.charAt(0).toUpperCase() + raw_family.slice(1).toLowerCase();
-  const version_parts = parts.slice(2).filter((part) => !/^\d{8}$/.test(part));
-  if (!version_parts.every((part) => /^\d+$/.test(part))) return resolved_model_id;
-  const shown = version_parts.length === 0 ? family : `${family} ${version_parts.join('.')}`;
-  return large_context ? `${shown} (1M)` : shown;
-}
-
 export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalog {
   if (!object(info) || !Array.isArray(info.models)) {
     throw new ClaudeModelCatalogUnavailable(
       "this claude's startup handshake does not report models",
     );
   }
+  const catalog = session_models(info.models);
+  if (!catalog.models.length)
+    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
+  return catalog;
+}
+
+/** Read the already open session. A missing menu must not break a conversation. */
+export function session_models(entries: readonly unknown[]): ClaudeModelCatalog {
   const models: ClaudeModel[] = [];
-  const efforts_in_listed_order: string[] = [];
-  let default_resolves_to: string | null = null;
-  for (const entry of info.models) {
-    if (!object(entry)) continue;
-    const value = entry.value;
-    const resolved = entry.resolvedModel;
-    if (typeof value !== 'string' || typeof resolved !== 'string') continue;
+  const efforts = new Set<string>();
+  let default_model_id: string | null = null;
+  for (const entry of entries) {
+    if (!object(entry) || typeof entry.value !== 'string') continue;
+    const value = entry.value.trim();
+    if (!value) continue;
+    const target = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : '';
     if (value === 'default') {
-      default_resolves_to = resolved;
+      default_model_id = target || null;
       continue;
     }
-    const raw_efforts = entry.supportedEffortLevels;
-    const efforts = Array.isArray(raw_efforts)
-      ? raw_efforts.filter((effort): effort is string => typeof effort === 'string')
+    const resolved = target || value;
+    const levels = Array.isArray(entry.supportedEffortLevels)
+      ? entry.supportedEffortLevels.filter((level): level is string => typeof level === 'string')
       : [];
-    for (const effort of efforts) {
-      if (!efforts_in_listed_order.includes(effort)) efforts_in_listed_order.push(effort);
-    }
-    if (models.some((model) => model.model_id === resolved)) continue;
+    for (const level of levels) efforts.add(level);
+    // Several releases can have the same short label. Claude includes the
+    // versioned title before the separator in its own description.
+    const short = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+    const title =
+      typeof entry.description === 'string' ? entry.description.split(' · ')[0]!.trim() : '';
+    const name =
+      short && title.startsWith(short + ' ') && /^[0-9]/.test(title.slice(short.length + 1))
+        ? title
+        : model_name(resolved, short);
+    const context = value.match(/\[([^\]]+)\]$/)?.[1]?.toUpperCase();
     models.push({
-      model_id: resolved,
+      model_id: value,
       display_name:
-        typeof entry.displayName === 'string' && entry.displayName
-          ? entry.displayName
-          : versioned_display_name(resolved),
+        context && !name.toUpperCase().includes(context) ? name + ' (' + context + ')' : name,
       resolved_model_id: resolved,
-      reasoning_effort_options: efforts,
+      reasoning_effort_options: levels,
     });
   }
-  if (models.length === 0)
-    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
-  return {
-    models,
-    reasoning_effort_options: efforts_in_listed_order,
-    default_model_id:
-      models.find((model) => model.resolved_model_id === default_resolves_to)?.model_id ?? null,
-  };
+  return { models, reasoning_effort_options: [...efforts], default_model_id };
 }
 
 export async function probe_claude_model_catalog(

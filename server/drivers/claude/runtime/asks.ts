@@ -73,7 +73,7 @@ export class ClaudeAsks {
           turn.token,
           new B.UserInputFailed({
             request_id: ask_id,
-            detail: 'Claude sent a malformed question request, so Personnel refused it.',
+            detail: 'Claude sent a malformed question request, so Regular Staff refused it.',
           }),
         );
         return {

@@ -7,7 +7,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -133,7 +133,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -361,7 +361,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -569,7 +569,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -867,7 +867,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -975,7 +975,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1223,7 +1223,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1359,7 +1359,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1525,7 +1525,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1761,7 +1761,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2002,7 +2002,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2123,7 +2123,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2249,7 +2249,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2404,7 +2404,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2564,7 +2564,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2661,7 +2661,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2997,7 +2997,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3123,7 +3123,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3254,7 +3254,7 @@
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3415,7 +3415,7 @@
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 8,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",

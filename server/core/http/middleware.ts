@@ -206,7 +206,8 @@ export function installMiddleware(
           .send({
             error: {
               code: 'desktop_update_required',
-              message: 'Update the Personnel desktop app: quit it with Cmd+Q, then open it again.',
+              message:
+                'Update the Regular Staff desktop app: quit it with Cmd+Q, then open it again.',
               details: CLIENT_COMPATIBILITY.desktop_shell,
             },
           });
@@ -285,7 +286,7 @@ export function installMiddleware(
           .send({
             error: {
               code: 'ios_update_required',
-              message: 'Update Personnel from TestFlight',
+              message: 'Update Regular Staff from TestFlight',
               details: { minimum_build: CLIENT_COMPATIBILITY.ios.minimum_build },
             },
           });

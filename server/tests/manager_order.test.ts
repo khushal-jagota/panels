@@ -32,7 +32,7 @@ test('one committed Manager order survives reopen and owns the navigation window
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-6.1-sol',NULL)");
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
   });
   const create = (title: string) =>
     database.write((tx) => create_manager(tx, { title, project_id: 'project_vylo', clock })).id;

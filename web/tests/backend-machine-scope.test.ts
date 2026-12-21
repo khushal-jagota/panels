@@ -33,6 +33,8 @@ it("keeps picker versions with their body and consumes explicit discovery once",
   const homeKey = "/api/conversation/backends";
   const ticketKey = homeKey + "?ticket_id=ticket%20two";
   let ticketRevision = "ticket-one";
+  let releaseModels!: () => void;
+  const firstModelList = new Promise<void>(resolve => { releaseModels = resolve; });
   const reads: {ticket: boolean; refresh: boolean}[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "https://panels.test");
@@ -41,6 +43,7 @@ it("keeps picker versions with their body and consumes explicit discovery once",
         ({key, revision: key === homeKey ? "home-one" : ticketRevision}))
     }));
     const ticket = init?.method === "POST";
+    if (ticket) await firstModelList;
     if (ticket) expect(JSON.parse(String(init?.body))).toEqual({ticket_id: "ticket two"});
     reads.push({ticket, refresh: url.searchParams.get("refresh") === "true"});
     expect(url.searchParams.get("versioned")).toBe("true");
@@ -48,14 +51,24 @@ it("keeps picker versions with their body and consumes explicit discovery once",
       revision: ticket ? ticketRevision : "home-one",
       body: {backends: [{backend_key: ticket ? "ticket-provider" : "home-provider"}]}}));
   }));
-  const options = queries.ticketBackends("ticket two");
+  const choices = (refresh = false) => queries.ticketBackends("ticket two", "machine two", undefined, null, refresh);
+  const options = choices();
   const home = new QueryObserver(client, queries.backends());
   const ticket = new QueryObserver(client, options);
   const stopHome = home.subscribe(() => {});
+  // The preview closes before the composer subscribes. Its pending read must survive that gap.
+  const closePreview = new QueryObserver(client, choices()).subscribe(() => {});
+  closePreview();
   const stopTicket = ticket.subscribe(() => {});
   const coordinator = createResourceCoordinator(client);
   try {
-    await Promise.all([home.refetch(), ticket.refetch()]);
+    await home.refetch();
+    const refreshed = coordinator.refresh();
+    // Let the version probe finish while the model response is still pending.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    releaseModels();
+    await refreshed;
+    expect(reads.filter(read => read.ticket)).toHaveLength(1);
     expect(home.getCurrentResult().data).toEqual([{backend_key: "home-provider"}]);
     expect(ticket.getCurrentResult().data).toEqual([{backend_key: "ticket-provider"}]);
     expect(client.getQueryData(options.queryKey)).toMatchObject({
@@ -68,7 +81,7 @@ it("keeps picker versions with their body and consumes explicit discovery once",
     await coordinator.refresh();
     expect(reads).toEqual([{ticket: true, refresh: false}]);
     reads.length = 0;
-    await client.fetchQuery({...queries.ticketBackends("ticket two", [], true), staleTime: 0});
+    await client.fetchQuery({...choices(true), staleTime: 0});
     await client.invalidateQueries({queryKey: options.queryKey});
     expect(reads).toEqual([{ticket: true, refresh: true}, {ticket: true, refresh: false}]);
     await coordinator.refresh();

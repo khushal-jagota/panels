@@ -49,9 +49,9 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
 ];
 /** The backend a conversation starts on when nothing chooses one. */
 export const DEFAULT_BACKEND_INSTANCE_ID = default_instance_id_for_driver(codex_driver.driver_kind);
-/** The default backend, with a model and effort it can run. */
+/** Empty means no saved preference in the non-null settings columns. Resolve on the target machine. */
 export const DEFAULT_LAUNCH = {
   employee_backend: DEFAULT_BACKEND_INSTANCE_ID,
-  employee_launch_model: 'gpt-6.1-sol',
-  employee_launch_reasoning_effort: 'medium',
+  employee_launch_model: '',
+  employee_launch_reasoning_effort: null,
 } as const;

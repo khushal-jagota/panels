@@ -22,6 +22,8 @@ export type VideoUploadAdapter = {
   cancel(uploadId: string): Promise<void>;
 };
 export type PendingVideo = {
+  /** Stable when a composer reuses numeric ids or a file name. */
+  fileKey?: string;
   id: number;
   fileName: string;
   byteCount: number;
@@ -46,11 +48,8 @@ export type ComposerSendContext = {
   queueWhilePending?: boolean;
   messageId: string;
   sentAtUnixMilliseconds?: number;
-  attachmentNames?: readonly string[];
   expectedConversationId: string | null;
   destination?: UploadDestination;
-  /** The send waits in the ledger for its files or an earlier send, and goes in order. */
-  wait?: boolean;
   /** Files still on their way, sent as upload pieces once they are ready. */
   uploads?: PendingVideo[];
   /** The composer state the send came from, so Edit can put it back. */

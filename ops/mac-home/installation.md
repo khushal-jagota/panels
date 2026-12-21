@@ -5,10 +5,10 @@ The server holds the record. Machine code runs as a separate service on the same
 The installer connects the two through the local executor link, without a credential prompt. The Mac home runs in your graphical login session.
 Logout stops the Mac home. Sleep makes it unreachable. Linux uses a systemd user service.
 Linux setup requires user lingering so that the home and its backup stay available after logout.
-Personnel requires Tailscale for supported use from other devices and for extra machines.
+Regular Staff requires Tailscale for supported use from other devices and for extra machines.
 A release home runs the TypeScript server and supports updates and rollback.
 The home supplies native previews, metrics, maintenance, and stall alarms.
-One Personnel instance can own the account skills in one OS account.
+One Regular Staff instance can own the account skills in one OS account.
 Use a separate OS account for another instance, including an executor with a different record.
 A disposable test home can share an account with `--isolated-providers --skip-command-link`, a separate root, service prefix, and port.
 Use only its private provider folders. Use its absolute `ROOT/app/bin/panels` command.
@@ -157,11 +157,11 @@ Run the printed command on the other machine. The same command supports Linux x8
 See the [Linux installation notes](../linux-executor/installation.md) or [Apple Silicon installation notes](../mac-executor/typescript-installation.md).
 The new machine signs in to its own providers, as in step 1.
 
-## Personnel for iPhone
+## Regular Staff for iPhone
 
-[Join the Personnel beta on TestFlight](https://testflight.apple.com/join/xggptFBx) on your iPhone. The native app requires iOS 18 or later.
+[Join the Regular Staff beta on TestFlight](https://testflight.apple.com/join/xggptFBx) on your iPhone. The native app requires iOS 18 or later.
 
-Set up [remote access](#4-reach-the-home-from-a-different-device) for your Personnel home first. Sign in to Tailscale on your iPhone with the allowed login. In Personnel, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
+Set up [remote access](#4-reach-the-home-from-a-different-device) for your Regular Staff home first. Sign in to Tailscale on your iPhone with the allowed login. In Regular Staff, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
 
 ## Stop, restart, and backup
 

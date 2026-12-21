@@ -1,3 +1,4 @@
+import { linkLabels } from '../../markdownLinks';
 /** Adapted from the approved sheet's indicator components (ProgressCard, TimeBudgetCard, AllocationCard).
  * Example menus and sample state are replaced by the canonical chart contract.
  */
@@ -110,7 +111,7 @@ export function AllocationCard({ block, data, series, range, activeKey = null }:
   const circumference = 2 * Math.PI * 80;
   let offset = 0;
   return <div className="ring-layout allocation-layout">
-    <div className="ring-chart" role="img" aria-label={entries.map(({ item, key }) => `${item.name}: ${format(reading?.values[key])}`).join(', ')}>
+    <div className="ring-chart" role="img" aria-label={entries.map(({ item, key }) => `${linkLabels(item.name)}: ${format(reading?.values[key])}`).join(', ')}>
       <svg viewBox="0 0 200 200" aria-hidden="true" onPointerLeave={event => { if (event.pointerType === 'mouse') setInspection(current => current?.source === 'mouse' ? null : current); }}>{entries.map(({ item, key, color }, index) => {
         const amount = reading?.values[key], fraction = total && amount !== undefined ? amount / total : 0;
         const start = offset; offset += fraction;
@@ -123,7 +124,7 @@ export function AllocationCard({ block, data, series, range, activeKey = null }:
               onPointerDown={event => { pointerOrigin.current = { type: event.pointerType, target: event.currentTarget }; }} onClick={() => { if (pointerOrigin.current !== null && pointerOrigin.current.type !== 'mouse') setInspection({ source: 'touch-segment', key }); }} />}
         </g>;
       })}</svg>
-      <div className="ring-center">{activeValue === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={activeValue} prefix={percentage ? undefined : block.format?.prefix} suffix={percentage ? '%' : readingSuffix(block)} decimals={percentage ? (activeEntry ? 1 : 0) : block.format?.decimals ?? 0} />}<span>{activeEntry?.item.name ?? (percentage ? 'Total' : block.total_label ?? 'Total')}</span></div>
+      <div className="ring-center">{activeValue === undefined ? <span className="missing-value">—</span> : <AnimatedCounter value={activeValue} prefix={percentage ? undefined : block.format?.prefix} suffix={percentage ? '%' : readingSuffix(block)} decimals={percentage ? (activeEntry ? 1 : 0) : block.format?.decimals ?? 0} />}<span>{linkLabels(activeEntry?.item.name ?? (percentage ? 'Total' : block.total_label ?? 'Total'))}</span></div>
     </div>
     <div className="allocation-legend" data-active={active ?? undefined}>{entries.map(({ item, key, color }) => <motion.button key={key} type="button" data-selected={active === key}
       onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(key); }}
@@ -142,8 +143,8 @@ export function AllocationCard({ block, data, series, range, activeKey = null }:
         if (origin?.target === event.currentTarget && origin.type !== 'mouse') setInspection(current => current?.key === key ? null : { source: 'touch-legend', key });
       }}
       animate={{ opacity: active === null || active === key ? 1 : .5 }} transition={transition}
-      aria-label={`${item.name}, ${format(reading?.values[key])}${!percentage && total && reading?.values[key] !== undefined ? `, ${Math.round(reading.values[key]! / total * 100)} percent` : ''}`}>
-      <i style={{ background: color }} /><span>{item.name}</span><strong>{format(reading?.values[key])}</strong>
+      aria-label={`${linkLabels(item.name)}, ${format(reading?.values[key])}${!percentage && total && reading?.values[key] !== undefined ? `, ${Math.round(reading.values[key]! / total * 100)} percent` : ''}`}>
+      <i style={{ background: color }} /><span>{linkLabels(item.name)}</span><strong>{format(reading?.values[key])}</strong>
     </motion.button>)}</div>
   </div>;
 }

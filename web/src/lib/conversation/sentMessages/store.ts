@@ -12,6 +12,8 @@ import {
 import { hydrateAttachmentFile } from "../videoUploads/updateHandoff";
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { MessagePiece, PromptDeliveryMode, SentMessagePiece } from "../wire";
+import { randomClientId } from "../../clientIdentity";
+import { completeMessage, messageUploads, type MessagePart } from "./parts";
 import type { SentMessage, SentMessageFate } from "./fate";
 import type { RunSelection } from "../composer";
 
@@ -92,10 +94,9 @@ function serializable(value: unknown): unknown {
 
 /** One message as it is saved: live upload handles become their saved fields. */
 function saved(message: SentMessage): unknown {
-  const { composerAttempt, uploads, ...rest } = message;
+  const { composerAttempt, ...rest } = completeMessage(message);
   return serializable({
     ...rest,
-    ...(uploads ? { uploads } : {}),
     ...(composerAttempt ? { composerAttempt: { ...composerAttempt,
       draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingVideos: undefined } } } : {})
   });
@@ -110,29 +111,38 @@ async function write(key: string, messages: readonly SentMessage[]): Promise<boo
   const sessionKey = LEDGER_PREFIX + key;
   const previous = pointerFrom(readSession(sessionKey));
   if (messages.length === 0) {
-    try { window.sessionStorage.removeItem(sessionKey); } catch { return true; }
+    try { window.sessionStorage.removeItem(sessionKey); } catch { return false; }
     if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
     return true;
   }
   const value = messages.map(saved);
   if (carriesFiles(messages)) {
-    const storeKey = previous?.store_key ?? `${key}:${messages[0]!.messageId}`;
+    const storeKey = key + ":" + randomClientId();
     try {
       await fileStore.write(storeKey, value);
       const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: messages.map(reservationOf) };
       window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
-      return true;
-    } catch { return false; }
+    } catch {
+      await fileStore.remove(storeKey).catch(() => undefined);
+      return false;
+    }
+    if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
+    return true;
   }
   try { window.sessionStorage.setItem(sessionKey, JSON.stringify(value)); }
-  catch { return true; } // Words and pictures are saved where storage allows. A refusal keeps the live state.
+  catch { return false; }
   if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
   return true;
 }
 
 /** Save a ledger. Writes for one key run in order, and the answer says whether it held. */
-export function saveSentMessages(key: string, messages: readonly SentMessage[]): Promise<boolean> {
-  const next = (tails.get(key) ?? Promise.resolve(true)).then(() => write(key, messages));
+export function saveSentMessages(key: string, messages: readonly SentMessage[] | (() => readonly SentMessage[]),
+  onSaved?: () => void): Promise<boolean> {
+  const next = (tails.get(key) ?? Promise.resolve(true)).then(async () => {
+    const saved = await write(key, typeof messages === "function" ? messages() : messages);
+    if (saved) onSaved?.();
+    return saved;
+  });
   tails.set(key, next);
   return next.finally(() => { if (tails.get(key) === next) tails.delete(key); });
 }
@@ -162,14 +172,22 @@ export const KEPT_NOTE = "This message was kept in the browser. Try again or edi
 export function recalled(message: SentMessage): SentMessage {
   // A file still on its way comes back with the bytes this tab kept, when it kept them. The
   // ledger starts it again, or lets its message step out when the bytes are gone.
-  const uploads = message.uploads?.map(upload => hydrateAttachmentFile({ ...upload,
-    phase: upload.phase === "ready" ? "ready" : "interrupted",
-    error: upload.phase === "ready" ? undefined : "Select the file again, then press Send." }));
-  const composerAttempt = message.composerAttempt && uploads
-    ? { ...message.composerAttempt, draftBeforeSend: { ...message.composerAttempt.draftBeforeSend, pendingVideos: uploads } }
-    : message.composerAttempt;
+  const complete = completeMessage(message);
   const fate: SentMessageFate = message.fate.kind === "sending" ? { kind: "checking" } : message.fate;
-  return { ...message, restored: true, fate, ...(uploads ? { uploads } : {}), ...(composerAttempt ? { composerAttempt } : {}) };
+  const content = complete.content.map(part => {
+    const upload = part.transfer;
+    if (!upload) return part;
+    // A repeat uses the exact submitted token, even when the update handoff is validating a draft.
+    if (fate.kind !== "waiting" && upload.phase === "ready" && upload.uploadId) return part;
+    return { ...part, transfer: hydrateAttachmentFile({ ...upload,
+      phase: upload.phase === "ready" ? "ready" : "interrupted",
+      error: upload.phase === "ready" ? undefined : "Select the file again, then press Send." }) };
+  });
+  const result = { ...complete, content, restored: true, fate };
+  const attempt = message.composerAttempt;
+  if (attempt) result.composerAttempt = { ...attempt, draftBeforeSend: { ...attempt.draftBeforeSend,
+    pendingVideos: messageUploads(result) } };
+  return result;
 }
 
 // --- reading a saved message back ------------------------------------------------------------
@@ -200,7 +218,12 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
   const fate = fateFrom(held.fate);
   if (typeof held.messageId !== "string" || held.messageId === "" || fate === null) return null;
   if (!Array.isArray(held.content)) return null;
-  const content = held.content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; });
+  const content = held.content.flatMap((part): MessagePart[] => {
+    if (part?.piece === "attachment_upload" && part.transfer?.destination && typeof part.transfer.fileName === "string")
+      return [part];
+    const read = sentMessagePieceFrom(part);
+    return read ? [{ ...read, ...(part.stored?.stored_file_id ? { stored: part.stored } : {}) }] : [];
+  });
   if (content.length !== held.content.length) return null;
   if (typeof held.senderLabel !== "string" || typeof held.sentAtUnixMilliseconds !== "number") return null;
   const mode = held.mode === "run_when_free" ? "queue" : held.mode;
@@ -215,8 +238,6 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
     ...(request ? { request } : {}),
     ...(typeof held.displayMessageId === "string" ? { displayMessageId: held.displayMessageId } : {}),
     ...(typeof held.sentFrom === "string" ? { sentFrom: held.sentFrom } : {}),
-    ...(Array.isArray(held.attachmentNames) && held.attachmentNames.every(name => typeof name === "string")
-      ? { attachmentNames: held.attachmentNames as string[] } : {}),
     ...(held.queueWhilePending === true ? { queueWhilePending: true } : {}),
     ...runSelectionEntry(held),
     ...(Array.isArray(held.uploads) ? { uploads: held.uploads as PendingAttachment[] } : {}),

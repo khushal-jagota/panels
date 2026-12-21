@@ -12,7 +12,7 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** Route-owned start/send/reset phases. No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
@@ -244,7 +244,7 @@ export function worker_resolve(
   });
   if (pick !== null)
     database.read((sql) =>
-      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
+      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id, 'launch'),
     );
   return values;
 }
@@ -260,7 +260,7 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id, 'launch');
   return values;
 }
 /** The Chief's saved choice. */
@@ -314,8 +314,18 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
-function start_request(id: string, values: ConversationStartValues): ConversationStartRequest {
-  return new ConversationStartRequest({ conversation_id: id, ...values });
+function start_request(
+  database: Database,
+  id: string,
+  values: ConversationStartValues,
+): ConversationStartRequest {
+  const model =
+    values.model ||
+    database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
+  database.read((sql) =>
+    require_usable_model(sql, values.backend_key, model, values.machine_id, 'launch'),
+  );
+  return new ConversationStartRequest({ conversation_id: id, ...values, model });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
@@ -328,7 +338,7 @@ export async function start_ticket_conversation(
     now: number;
   },
 ): Promise<LinkedConversation> {
-  const request = start_request(options.conversation_id, values);
+  const request = start_request(database, options.conversation_id, values);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
@@ -624,10 +634,8 @@ export async function start_agent_conversation(
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
-  await observe_conversation_operation(
-    () => system.start_conversation(start_request(options.conversation_id, values)),
-    options.signal,
-  );
+  const request = start_request(database, options.conversation_id, values);
+  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
       tx.run(

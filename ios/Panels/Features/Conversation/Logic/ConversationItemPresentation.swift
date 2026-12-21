@@ -25,6 +25,8 @@ struct ConversationItemLine: Equatable {
     var preview: String? = nil
     /// The preview is the exact thing acted on (a command, a path), set in mono.
     var previewLiteral = false
+    var displayLabel: String { InlineMarkdown.label(label) }
+    var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     /// How it ended, after the preview ("2 matches", "Failed"), in system ink.
     var ended: String? = nil
 }
@@ -70,7 +72,7 @@ enum ConversationItemPresentation {
 
     /// A message as one plain line: Markdown marks and line breaks dropped.
     static func oneLine(_ text: String) -> String {
-        text.replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
+        InlineMarkdown.label(text).replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(\*\*|__)(.+?)\1"#, with: "$2", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
@@ -126,6 +128,17 @@ enum ConversationItemPresentation {
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
+    /// The technical detail remains available through Copy error.
+    static func stepFailure(_ body: ConversationBody) -> String {
+        if body.kind == "prompt_uncertain" { return "Not confirmed · The connection dropped while it was sent" }
+        let reason = switch body.reason {
+        case "backend_did_not_start": "The Worker did not start"
+        case "model_resolution_failed": "The Worker's model is unavailable"
+        default: ConversationDelivery.refusalText(body.reason)
+        }
+        return undeliveredLine("Not delivered · " + reason).words
+    }
+
     /// A decision on a Ticket proposal: "Sent back Wireframe · by User".
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
         let name = switch decision.decidedBy.kind {
@@ -146,12 +159,14 @@ enum ConversationItemPresentation {
         return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
     }
 
-    /// What a lens shows of a Worker step opener: Focus and Team, the decisions the server marks
-    /// for Focus and no brief; Full, every decision and the brief.
-    static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens)
+    /// Failed steps keep all decisions, or their brief when it is the only context.
+    static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens, failed: Bool = false)
         -> (decisions: [ConversationBody.StepDecision], brief: String?) {
         let brief = opener.brief.trimmingCharacters(in: .whitespacesAndNewlines)
-        if lens != .full { return (opener.decisions.filter(\.inFocus), nil) }
+        if lens != .full {
+            if !failed { return (opener.decisions.filter(\.inFocus), nil) }
+            if !opener.decisions.isEmpty { return (opener.decisions, nil) }
+        }
         return (opener.decisions, brief.isEmpty && opener.briefAttachments.isEmpty ? nil : brief)
     }
 
@@ -161,7 +176,7 @@ enum ConversationItemPresentation {
     }
 
     static func panelsMessage() -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Personnel system")
+        ConversationItemLine(mark: .icon(.panels), label: "Regular Staff system")
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {

@@ -7,31 +7,36 @@ const session_capabilities = {
   sessions: { supportsModelSwitchInSession: false },
   turns: { supportsActiveSteering: true, wakesOnBackgroundCompletion: true },
 };
-const current: BackendSelection = { model: 'haiku', reasoning_effort: 'low' };
+const current: BackendSelection = { model: 'sample-small', reasoning_effort: 'low' };
 it.each<[string, BackendSelection, BackendSelection, string]>([
-  ['a model change', current, { model: 'opus', reasoning_effort: 'low' }, 'restart_session'],
+  [
+    'a model change',
+    current,
+    { model: 'sample-large', reasoning_effort: 'low' },
+    'restart_session',
+  ],
   [
     'an effort change to a live level',
     current,
-    { model: 'haiku', reasoning_effort: 'high' },
+    { model: 'sample-small', reasoning_effort: 'high' },
     'apply_on_next_turn',
   ],
   [
     'an effort change to null',
     current,
-    { model: 'haiku', reasoning_effort: null },
+    { model: 'sample-small', reasoning_effort: null },
     'restart_session',
   ],
   [
     'an effort change to a non-live level',
     current,
-    { model: 'haiku', reasoning_effort: 'minimal' },
+    { model: 'sample-small', reasoning_effort: 'minimal' },
     'restart_session',
   ],
   [
     'no change',
-    { model: 'haiku', reasoning_effort: null },
-    { model: 'haiku', reasoning_effort: null },
+    { model: 'sample-small', reasoning_effort: null },
+    { model: 'sample-small', reasoning_effort: null },
     'apply_on_next_turn',
   ],
 ])('plans %s', (_case, from, target, type) => {

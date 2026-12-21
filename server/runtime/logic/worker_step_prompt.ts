@@ -1,7 +1,6 @@
 /** Exact ordered text that Panels supplies for one explicit worker step. */
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
-import { proposal_reviewer } from '../../tickets/logic/rules/review.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
@@ -40,20 +39,14 @@ export function compose_worker_step_prompt(
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
   const ownership = stage_ownership_mode(ticket.stage, options);
   const owner_label = stage_owner_label(ownership);
-  const waits_for_review =
-    proposal_reviewer({
-      stage: ticket.stage,
-      ceiling: ticket.ceiling,
-      holder: ticket.ceiling_holder,
-      workflow: options.worker_type_definition,
-    }) !== null;
+  const waits_for_review = ticket.stage_reviewers[ticket.stage] !== null;
   let instruction =
     field === 'consequences' && ownership !== 'user'
       ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
         'complete the authorized Consequences work and submit its verified report. ' +
         (waits_for_review
           ? 'The Reviewer decides on the Consequences report. '
-          : 'The Consequences report settles below the ceiling. ') +
+          : 'Panels accepts the Consequences report automatically. ') +
         'Preserve actual blockers and required human work. ' +
         'Do not repeat completed side effects. ' +
         `Stage owner: ${owner_label}.`
@@ -65,11 +58,16 @@ export function compose_worker_step_prompt(
           (field === 'consequences'
             ? waits_for_review
               ? 'Once the required human work is complete, the Reviewer decides on the Consequences report. '
-              : 'Once the required human work is complete, the Consequences report settles below the ceiling. '
-            : 'Once filed, the answer settles below the ceiling and waits for approval at or beyond it. ') +
+              : 'Once the required human work is complete, Panels accepts the Consequences report automatically. '
+            : waits_for_review
+              ? 'The Reviewer decides on the proposal. '
+              : 'Panels accepts the proposal automatically after the discussion. ') +
           `Stage owner: ${owner_label}.`
         : `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
-          `take the next step and propose the '${field}' field for approval. ` +
+          `take the next step and propose the '${field}' field. ` +
+          (waits_for_review
+            ? 'The Reviewer decides on the proposal. '
+            : 'Panels accepts the proposal automatically. ') +
           `Stage owner: ${owner_label}.`;
   if (options.resume_reason != null)
     instruction =

@@ -153,7 +153,7 @@ try {
   });
   await page.goto(base + '/#/workspace/chief-of-staff');
   const shell = page.locator('[data-shell-status]').filter({ visible: true });
-  const update = shell.getByRole('button', { name: 'Update Panels', exact: true });
+  const update = shell.getByRole('button', { name: 'Update Regular Staff', exact: true });
   const confirm = page.locator('[data-update-confirm]');
   await update.click({ timeout: 30_000 });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();

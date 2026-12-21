@@ -62,7 +62,7 @@ import UIKit
             self.reduceMotion = reduceMotion
             self.shown = shown
             if shown { presentIfNeeded() }
-            else if fadeOut { fadeAway() }
+            else if fadeOut, let window = coverWindow { animate(window, to: 0) }
             else if fade == nil || reduceMotion || updateRequired { hide() }
         }
 
@@ -88,7 +88,7 @@ import UIKit
                         self.fade = nil
                         window.alpha = 1
                     } else {
-                        fade.isReversed = window.alpha == 0
+                        animate(window, to: 1)
                     }
                 }
                 hosting.rootView = root
@@ -114,21 +114,17 @@ import UIKit
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
 
-        private func fadeAway() {
-            guard let window = coverWindow else { return }
-            if let fade {
-                fade.isReversed = window.alpha == 1
-            } else {
-                animate(window, to: 0)
-            }
-        }
-
         private func animate(_ window: UIWindow, to alpha: CGFloat) {
-            let animator = PanelsSpring.colour.animator()
+            if let fade {
+                guard window.alpha != alpha else { return }
+                fade.stopAnimation(false)
+                fade.finishAnimation(at: .current)
+            }
+            let animator = PanelsTiming.colour.animator()
             fade = animator
             animator.addAnimations { window.alpha = alpha }
-            animator.addCompletion { [weak self] _ in
-                guard let self, self.coverWindow === window else { return }
+            animator.addCompletion { [weak self] position in
+                guard position == .end, let self, self.coverWindow === window else { return }
                 self.fade = nil
                 if !self.shown { self.hide() }
             }
@@ -236,7 +232,7 @@ private struct ServerUnreachableView: View {
     var body: some View {
         ContentUnavailableView {
             Label {
-                MoreUnavailableText(text: "Personnel can’t reach the server.")
+                MoreUnavailableText(text: "Regular Staff can’t reach the server.")
             } icon: { Image(systemName: "network.slash") }
         } description: {
             MoreUnavailableText(text: "Check that Tailscale is connected.", secondary: true)

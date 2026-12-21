@@ -2,7 +2,14 @@ import CoreGraphics
 
 /// Where each row stands in the thread (ProjectedTranscript.svelte's rhythm): the gap above
 /// it, and which rows are a run's steps, drawn inside that run's card rather than on their own.
-struct ConversationThreadLayout {
+/// The model creates a new layout for each projection. Pass that same immutable
+/// collection to ForEach so a status refresh does not compare every row body.
+final class ConversationThreadLayout: RandomAccessCollection {
+    var startIndex: Int { shown.startIndex }
+    var endIndex: Int { shown.endIndex }
+    subscript(index: Int) -> ConversationRow { shown[index] }
+
+    private(set) var replySources: Set<String> = []
     private(set) var shown: [ConversationRow] = []
     private(set) var steps: [String: [ConversationRow]] = [:]
     private(set) var gapAbove: [String: CGFloat] = [:]
@@ -33,6 +40,12 @@ struct ConversationThreadLayout {
     init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:], backgroundKey: String? = nil) {
         if lens == .focus {
             focus(rows, backgroundKey: backgroundKey)
+            for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {
+                let sources = row.pieces.isEmpty ? [row.text] : row.pieces.compactMap(\.text)
+                for text in sources where !text.isEmpty {
+                    replySources.insert(text)
+                }
+            }
             return
         }
         var groups: [String: String] = [:]
@@ -65,7 +78,7 @@ struct ConversationThreadLayout {
 
     /// A turn arrives at its opening sequence. Focus puts its time after its last
     /// message, without moving the messages themselves or changing read coverage.
-    private mutating func focus(_ rows: [ConversationRow], backgroundKey: String?) {
+    private func focus(_ rows: [ConversationRow], backgroundKey: String?) {
         var last: [String: Int] = [:]
         var failed = Set<String>()
         var replies: [String: String] = [:]
@@ -84,7 +97,7 @@ struct ConversationThreadLayout {
                 bubbleTurn[row.id] = item.key
             } else {
                 if let reply = replies[item.key] { bubbleTurn[reply] = item.key }
-                endings[max(index, last[item.key] ?? index)] = row
+                endings[Swift.max(index, last[item.key] ?? index)] = row
             }
         }
         for (index, row) in rows.enumerated() {
@@ -135,4 +148,65 @@ struct ConversationThreadLayout {
 
 extension ConversationRow {
     var isTurnFailure: Bool { body?.kind == "turn_ended" && body?.ending == "failed" }
+}
+
+/// One layout pass in Focus. The list can measure more rows at any time.
+/// Only a change to the transcript or a tap can move its bubbles.
+struct FocusThreadFrame: Equatable {
+    struct Row: Equatable {
+        let own: Bool
+        let text: String
+        let note: String?
+        let settled: Bool?
+        let height: CGFloat
+        let gap: CGFloat
+
+        init(_ row: ConversationRow, height: CGFloat, gap: CGFloat = 0) {
+            own = row.own
+            text = row.text
+            note = row.note
+            settled = row.item?.settled
+            self.height = height
+            self.gap = gap
+        }
+    }
+
+    struct Tap: Equatable {
+        let id: String
+        let sequence: Int
+    }
+
+    /// All rows establish identity, even while the lazy list measures only a few.
+    var ids: [String] = []
+    var measured: [String: Row] = [:]
+    var viewport: CGFloat?
+    var tap: Tap?
+
+    func shift(from old: Self) -> CGFloat {
+        guard let first = ids.first, first == old.ids.first else { return 0 }
+        var change: CGFloat = 0
+        var sent = false
+        for (id, row) in measured {
+            if let prior = old.measured[id] {
+                if row.text != prior.text || row.note != prior.note || row.settled != prior.settled
+                    || (tap != old.tap && tap?.id == id) {
+                    change += row.height - prior.height
+                } else {
+                    // A send before a live clock can change its gap without changing the clock.
+                    change += row.gap - prior.gap
+                }
+            } else if !old.ids.contains(id) {
+                change += row.height
+                sent = sent || row.own
+            }
+        }
+        for (id, row) in old.measured where measured[id] == nil && !ids.contains(id) {
+            change -= row.height
+        }
+        // A send also collapses the composer. The thread already gained that space.
+        if sent, let viewport, let before = old.viewport {
+            change -= viewport - before
+        }
+        return change
+    }
 }

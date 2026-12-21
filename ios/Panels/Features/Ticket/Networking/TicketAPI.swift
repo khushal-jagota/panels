@@ -16,11 +16,17 @@ extension APIClient {
                                   method: "POST", body: Body(expected_record_sha256: ticket.recordSha256))
     }
 
-    /// A reviewer-only change deliberately omits ceiling, as on the web.
-    func setTicketApprovalLimit(_ id: String, ceiling: String?, holder: Principal) async throws {
-        struct Body: Encodable { let ceiling: String?; let ceiling_holder: Principal }
-        _ = try await ticketWrite("/api/tickets/\(id)", method: "PATCH",
-                                  body: Body(ceiling: ceiling, ceiling_holder: holder))
+    func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?) async throws {
+        guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
+            throw APIError(status: 0, message: "Refresh the Ticket to load its review plan.")
+        }
+        let body = ["stage_reviewers": [stage: reviewer], "expected_stage_reviewers": plan]
+        _ = try await ticketWrite("/api/tickets/\(ticket.id)", method: "PATCH", body: body)
+    }
+
+    func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {
+        let change = ["field_values": [field: value], "replaced_field_values": [field: original]]
+        _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
     func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
@@ -36,6 +42,10 @@ extension APIClient {
         body["employee_launch_model"] = .some(model)
         body["employee_launch_reasoning_effort"] = .some(effort)
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
+    }
+
+    func restartWorker(_ id: String) async throws {
+        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
     }
 
     private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body) async throws -> Data {
@@ -83,7 +93,7 @@ extension APIClient {
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
             if let error = error as? APIError { return .refused(error.message) }
             if reason == .changed {
-                return .refused("Personnel could not check the changed Ticket. No second delete request was sent.")
+                return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
             }
             return .refused("Check your connection and try again. No delete request was sent.")
         }

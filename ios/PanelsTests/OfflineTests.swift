@@ -6,6 +6,20 @@ import XCTest
 @testable import Panels
 
 @MainActor final class OfflineTests: XCTestCase {
+    func testCachedVioletAvatarAndSharePortraitUsePurple() throws {
+        let data = Data("""
+        {"avatar":{"character":"wizard","eyes":"joy"},"colour":"colour-7",
+         "avatar_default":{"character":"diver","eyes":"round"},"colour_default":"colour-7"}
+        """.utf8)
+        let entry = try APIClient.decoder().decode(AvatarEntry.self, from: data)
+        let portrait = try JSONDecoder().decode(AvatarLook.self, from: data)
+        XCTAssertEqual(entry.colour, "colour-13")
+        XCTAssertEqual(entry.colourDefault, "colour-13")
+        XCTAssertEqual(entry.avatarDefault, Avatar(character: "diver", eyes: "round"))
+        XCTAssertEqual(portrait, AvatarLook(avatar: Avatar(character: "wizard", eyes: "joy"), colour: "colour-13"))
+        XCTAssertEqual(entry.look, portrait)
+    }
+
     func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -394,7 +408,7 @@ import XCTest
         payload["pending_proposal"] = NSNull()
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
-        XCTAssertEqual(presentation.heading, "Done")
+        XCTAssertNil(presentation.currentField)
         XCTAssertTrue(presentation.terminal)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
@@ -891,9 +905,20 @@ import XCTest
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         return PendingWork(id: id, created: .now, kind: kind, ticketID: detail.id, proposal: proposal,
-            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
+            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation",
+                nextHolder: .init(kind: "owner", id: "owner"), expectedStageReviewers: detail.stageReviewers) : nil,
             guidance: guidance ?? (kind == .sendBack ? "Keep these exact words" : nil))
     }
+    func testUnreceivedLegacyShortcutCannotReplaceANewerPlan() async throws {
+        let outbox = Outbox(store: store)
+        var original = try decision("legacy-shortcut")
+        original.approval?.expectedStageReviewers = nil
+        try outbox.enqueue(original, api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: original.id)?.state, .failed)
+        XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+    }
+
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
         var outbox = Outbox(store: store)
         var original = try decision("committed", guidance: "  Exact approval note 🪶  ")
@@ -1229,6 +1254,7 @@ import XCTest
         OfflineProtocol.state.offline = true
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "audio")?.state, .waiting)
+        XCTAssertTrue(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertTrue(outbox.transcriptionsInFlight.isEmpty, "A dropped request leaves the recording saved, not transcribing")
 
         OfflineProtocol.state.offline = false
@@ -1241,6 +1267,7 @@ import XCTest
         gate.signal()
         await drain.value
         XCTAssertTrue(online.transcriptionsInFlight.isEmpty)
+        XCTAssertFalse(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertEqual(online.work(server, id: "audio")?.state, .sent)
     }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -12,11 +13,10 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionRunLabel, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
-  import { holderLabelFor } from "../lib/ceilingHolder";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -28,12 +28,13 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
   import BriefConfiguration from "../components/BriefConfiguration.svelte";
-  import CeilingPicker from "../components/CeilingPicker.svelte";
+  import StageReviewer from "../components/StageReviewer.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
-  import DecisionFeedbackDelivery from "../components/DecisionFeedbackDelivery.svelte";
+  import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
+  import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
@@ -84,6 +85,9 @@
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
+  // One restart for the red line and the conversation's "Not delivered" line.
+  const workerRestartAction = new WorkerRestart(() => stableId, () => Boolean(healthyTicket?.worker_error_reason));
+  provideWorkerRestart(workerRestartAction);
   // What a conversation for this Ticket's worker would start on, asked of the server
   // because the server is what resolves it: the Worker type's launch defaults and
   // whatever this Ticket last ran on, through the same code that will create it.
@@ -140,10 +144,6 @@
         }
       : null
   );
-
-  function pageHolderLabel(holder: import("../lib/types").Principal | null): string {
-    return holderLabelFor(ticketManager, holder);
-  }
 
   let headerError = $state<unknown>(null);
 
@@ -303,7 +303,7 @@
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
           <p class="worker-eyebrow">Broken Ticket</p>
-          <h1 class="ticket-title">{brokenTicket.title}</h1>
+          <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
@@ -363,20 +363,19 @@
               <span class="ticket-blocker-heading">Blocked by</span>
               {#each detail.blocker_summary.blocked_by as blocker}
                 <span class="ticket-blocker-chip" data-blocker-chip={blocker.ticket_id}>
-                  <a class="ticket-blocker-link" href={blocker.href}>{blocker.title}</a>
+                  <a class="ticket-blocker-link" href={blocker.href}>{linkLabels(blocker.title)}</a>
                   <button
                     type="button"
                     class="ticket-blocker-remove"
                     data-remove-blocker={blocker.ticket_id}
-                    aria-label={`Remove blocker ${blocker.title}`}
+                    aria-label={`Remove blocker ${linkLabels(blocker.title)}`}
                     onclick={() => void removeBlocker(blocker.ticket_id)}
                   >×</button>
                 </span>
               {/each}
             </div>
           {/if}
-          <DecisionFeedbackDelivery ticket={detail} />
-          {#if detail.worker_error_reason}<ErrorLine error={{message: detail.worker_error_reason}} />{/if}
+          <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
           {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
@@ -390,14 +389,11 @@
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
+              {#snippet reviewer()}
+                <StageReviewer stage={lc.gatedStage[name]} stageLabel={lc.fieldLabel[name]} {detail}
+                  pending={current && !!detail.pending_proposal} save={updateScope} />
+              {/snippet}
               {#snippet work()}
-                {#if detail.stage !== "needs_brief"}
-                  <div class="worker-ceiling-line" data-leash>
-                    <CeilingPicker document newStage={detail.stage} lifecycle={lc} ceiling={detail.ceiling} holder={detail.ceiling_holder}
-                      holderLabel={pageHolderLabel} manager={ticketManager} below onComplete={(change) => void updateScope(change.ceiling === undefined
-                        ? { ceiling_holder:change.holder } : { ceiling:change.ceiling, ceiling_holder:change.holder }).catch(() => undefined)} />
-                  </div>
-                {/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
@@ -409,7 +405,7 @@
                   canReturn: Boolean(detail.conversation_id), briefDetail: detail, onScope: updateScope,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
-                runLabel={current ? ticketSectionRunLabel(section,currentView) : null}
+                {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
                 onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
             {/each}
           </div>
@@ -436,7 +432,7 @@
       {#snippet proposalBar()}
         {#if section && pageProposal}
           {#key pageProposalKey}
-            <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
+            <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
               onScope={updateScope}
@@ -498,16 +494,5 @@
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
   .ticket-steps { margin-top:var(--space-6); }
-  .worker-ceiling-line { display:flow-root; padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
-  .worker-ceiling-line :global(.document), .worker-ceiling-line :global(.listbox-picker) { display:flow-root; }
-  .worker-ceiling-line :global([data-scope-ceiling]) {
-    font:var(--weight-body) var(--type-body)/var(--cv-leading-ui) var(--font-ui); color:var(--tone-secondary);
-    padding:var(--space-2) var(--space-3); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
-    border:0; border-radius:var(--radius-md); background:transparent; box-shadow:none; text-align:left;
-  }
-  @supports (text-box:trim-both cap alphabetic) {
-    .worker-ceiling-line :global([data-scope-ceiling]) { text-box:trim-both cap alphabetic; padding-block:var(--cv-s4); margin-block:calc(-1 * var(--cv-s4)); }
-  }
-  .worker-ceiling-line :global([data-scope-ceiling]:hover) { background-image:var(--interaction-hover); }
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
 </style>

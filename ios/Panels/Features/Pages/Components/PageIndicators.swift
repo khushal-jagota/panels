@@ -22,14 +22,14 @@ private struct GaugeBand: Equatable { let from: Double; let tone: String; let la
     private(set) var animating = false
     private(set) var filled = false
     private(set) var liveBand: GaugeBand?
-    @ObservationIgnored private var sweep = PageSpringValue(0)
-    @ObservationIgnored private var count = PageSpringValue(0)
-    @ObservationIgnored private var digitsWidth: PageSpringValue?
+    @ObservationIgnored private var sweep = PageMotionValue(0)
+    @ObservationIgnored private var count = PageMotionValue(0)
+    @ObservationIgnored private var digitsWidth: PageMotionValue?
     @ObservationIgnored var bands: [GaugeBand] = []
     @ObservationIgnored private var revealed = false
     @ObservationIgnored private var toneFrom: Color?
     @ObservationIgnored private var toneTo: Color?
-    @ObservationIgnored private var toneMix = PageSpringValue(1, spring: .state)
+    @ObservationIgnored private var toneMix = PageMotionValue(1, timing: .state)
     func tone(_ next: Color, reduce: Bool) {
         guard next != toneTo else { return }
         let time = PageLineMotion.now()
@@ -56,7 +56,7 @@ private struct GaugeBand: Equatable { let from: Double; let tone: String; let la
     }
     func width(_ target: CGFloat, reduce: Bool) -> Void {
         let time = PageLineMotion.now()
-        guard var current = digitsWidth, !reduce else { digitsWidth = PageSpringValue(target); return }
+        guard var current = digitsWidth, !reduce else { digitsWidth = PageMotionValue(target); return }
         if current.target != target { current.animate(to: target, at: time); digitsWidth = current; if !animating { animating = true } }
     }
     func frame(at time: Double, value: Double) -> (sweep: Double, count: Double, width: CGFloat?) {
@@ -139,14 +139,14 @@ struct PageGauge: View {
                             if !bands.isEmpty {
                                 ZStack {
                                     let label = motion.filled ? shownBand?.label ?? "" : ""
-                                    Text(label).textSelection(.enabled).id(label)
+                                    Text(InlineMarkdown.label(label)).textSelection(.enabled).id(label)
                                         .transition(.asymmetric(
-                                            insertion: .modifier(active: PageSwapState(y: reduceMotion ? 0 : 0.3 * 11 * direction, blur: reduceMotion ? 0 : 4, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1)).animation(reduceMotion ? nil : PanelsSpring.state.animation),
-                                            removal: .modifier(active: PageSwapState(y: reduceMotion ? 0 : -0.3 * 11 * direction, blur: reduceMotion ? 0 : 2, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1)).animation(reduceMotion ? nil : PanelsSpring.state.animation)))
+                                            insertion: .modifier(active: PageSwapState(y: reduceMotion ? 0 : 0.3 * 11 * direction, blur: reduceMotion ? 0 : 4, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1)).animation(reduceMotion ? nil : PanelsTiming.state.animation),
+                                            removal: .modifier(active: PageSwapState(y: reduceMotion ? 0 : -0.3 * 11 * direction, blur: reduceMotion ? 0 : 2, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1)).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
                                 }
                                 .font(.system(size: 11, weight: .medium)).foregroundStyle(text)
                                 .frame(minWidth: 100, minHeight: 15.4)
-                                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: text)
+                                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: text)
                             }
                         }.frame(width: geometry.size.width, height: geometry.size.width)
                     }
@@ -160,7 +160,7 @@ struct PageGauge: View {
             .overlay(alignment: .topTrailing) {
                 if inspecting {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(block["title"].text).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted)
+                        Text(InlineMarkdown.label(block["title"].text)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted)
                         Text("Current  " + PageChartPresentation.format(block, headline.value, trim: true)).textSelection(.enabled).font(.system(size: 13))
                         if let target = headline.target { Text("Target  " + PageChartPresentation.format(block, target, trim: true)).textSelection(.enabled).font(.system(size: 13)) }
                     }.padding(.vertical, 10).padding(.horizontal, 12).background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14)).allowsHitTesting(false)
@@ -168,7 +168,7 @@ struct PageGauge: View {
                 }
             }
             .background { if inspecting { PageInspectionDismissal { inspecting = false } } }
-            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: inspecting)
+            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: inspecting)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -201,9 +201,9 @@ struct PageProgressMeter: View {
                 RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.PageKit.meter)
                 RoundedRectangle(cornerRadius: 4).fill(!block["binding"].isNull && headline.comparison == nil ? PanelsTheme.muted : PageChartPresentation.tone(block, headline: headline) == "good" ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartPrimary)
                     .frame(width: geo.size.width * fraction)
-                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: fraction)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: fraction)
             }.frame(height: 8)
-            HStack { Text("0").textSelection(.enabled); Spacer(); Text(block["scale_label"].string ?? PageChartPresentation.format(block, headline.target)).textSelection(.enabled) }
+            HStack { Text("0").textSelection(.enabled); Spacer(); Text(InlineMarkdown.label(block["scale_label"].string ?? PageChartPresentation.format(block, headline.target))).textSelection(.enabled) }
                 .font(.system(size: 11)).foregroundStyle(PanelsTheme.PageKit.faint)
         }.accessibilityElement(children: .ignore).accessibilityLabel("\(PageChartPresentation.format(block, headline.value)) of \(PageChartPresentation.format(block, headline.target))")
     }
@@ -259,11 +259,11 @@ struct PageRing: View {
                     Circle().trim(from: min(1, start), to: min(1, start + max(0, fraction(index))))
                         .stroke(active == index && block.kind == "allocation" ? PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, active: true) : entries[index].2, style: .init(lineWidth: active == index ? PanelsTheme.PageKit.activeRingWidth : PanelsTheme.PageKit.ringWidth, lineCap: .butt))
                         .rotationEffect(.degrees(-90)).opacity(active == nil || active == index ? 1 : 0.5)
-                        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: fraction(index))
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: fraction(index))
                 }
                 VStack(spacing: 5) {
                     PageCounter(block: displayBlock, value: display, size: 32).allowsHitTesting(false).minimumScaleFactor(0.6).lineLimit(1)
-                    Text(active.flatMap { entries.indices.contains($0) ? entries[$0].0 : nil } ?? (block.kind == "time-budget" ? "Spent" : block["total_label"].string ?? "Total")).textSelection(.enabled)
+                    Text(InlineMarkdown.label(active.flatMap { entries.indices.contains($0) ? entries[$0].0 : nil } ?? (block.kind == "time-budget" ? "Spent" : block["total_label"].string ?? "Total"))).textSelection(.enabled)
                         .font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
                         .transaction { $0.animation = nil } // The web swaps this label at once.
                 }
@@ -283,14 +283,14 @@ struct PageRing: View {
                     Button { inspect(index) } label: {
                         HStack(spacing: 8) {
                             RoundedRectangle(cornerRadius: 2).fill(entries[index].2).frame(width: 6, height: 6)
-                            Text(entries[index].0); Spacer()
+                            Text(InlineMarkdown.label(entries[index].0)); Spacer()
                             Text(legendValue(index)).monospacedDigit()
                         }.font(.footnote).foregroundStyle(PanelsTheme.muted).frame(minHeight: 32)
                             .opacity(active == nil || active == index ? 1 : 0.5)
                     }.buttonStyle(.plain).systemCopyText(entries[index].0 + " " + legendValue(index)).accessibilityAddTraits(active == index ? .isSelected : [])
                 }
             }.frame(maxWidth: .infinity)
-        }.animation(reduceMotion ? nil : PanelsSpring.move.animation, value: active)
+        }.animation(reduceMotion ? nil : PanelsTiming.move.animation, value: active)
             .background { if active != nil { PageInspectionDismissal { active = nil } } }
     }
     private func legendValue(_ index: Int) -> String {
@@ -300,7 +300,7 @@ struct PageRing: View {
         }
         return PageChartPresentation.format(block, entries[index].1, trim: true)
     }
-    private func inspect(_ index: Int) { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { active = active == index ? nil : index } }
+    private func inspect(_ index: Int) { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { active = active == index ? nil : index } }
 }
 
 private struct PageTick: Shape {
@@ -318,12 +318,12 @@ struct PageCompletion: View {
                     RoundedRectangle(cornerRadius: 8).stroke(done ? PanelsTheme.success : PanelsTheme.faint, lineWidth: 1.5)
                     PageTick().trim(from: 0, to: done ? 1 : 0).stroke(PanelsTheme.success, style: .init(lineWidth: 2, lineCap: .round)).opacity(done ? 1 : 0)
                     Text("–").textSelection(.enabled).foregroundStyle(PanelsTheme.faint).opacity(done ? 0 : 1)
-                }.frame(width: 32, height: 32).animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done)
+                }.frame(width: 32, height: 32).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
                 ZStack(alignment: .leading) {
                     Text(done ? "Done" : "Not done").textSelection(.enabled).id(done).panelsScaledFont(size: PanelsTheme.PageKit.completionReading, relativeTo: .largeTitle, weight: .medium)
                         .transition(.asymmetric(insertion: .modifier(active: PageSwapState(y: reduceMotion ? 0 : 8, blur: reduceMotion ? 0 : 2, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1)),
                                                 removal: .modifier(active: PageSwapState(y: reduceMotion ? 0 : -8, blur: reduceMotion ? 0 : 2, opacity: 0), identity: PageSwapState(y: 0, blur: 0, opacity: 1))))
-                }.animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done)
+                }.animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
             }
             HStack(spacing: 8) {
                 Circle().frame(width: 6, height: 6)

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import PageIcon from "./PageIcon.svelte";
@@ -30,8 +31,8 @@
 <div class="list-card card-row" class:open {...rest}>
   <button type="button" class="page-line disclosure-row" aria-expanded={open} aria-controls={bodyId} onclick={toggle}>
     <PageIcon name={icon === "folder" && open ? "folderOpen" : icon} />
-    <span class="page-name">{name}</span>
-    {#if meta}<span class="page-meta">{meta}</span>{/if}
+    <span class="page-name">{linkLabels(name)}</span>
+    {#if meta}<span class="page-meta">{linkLabels(meta)}</span>{/if}
   </button>
   <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open, onclosed: () => { mounted = false; } }}>
     <div>{#if mounted}<div class="card-body">{@render children()}</div>{/if}</div>

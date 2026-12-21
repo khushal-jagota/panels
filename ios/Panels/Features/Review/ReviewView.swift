@@ -32,8 +32,8 @@ struct ReviewView: View {
     var body: some View {
         ScreenTextEntryScope { textEntry in
             VStack(spacing: 0) {
-                topBar(textEntry)
-                content
+                if shown == nil { topBar(textEntry) }
+                content(textEntry)
             }
         }
         .sheet(item: $actionItem) { item in
@@ -62,10 +62,10 @@ struct ReviewView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(_ textEntry: ScreenTextEntryContext) -> some View {
         if savedWork.key?.server != server { Color.clear }
         else if let item = shown {
-            ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight)
+            ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight) { skip, locked in topBar(textEntry, skip: skip, locked: locked) }
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
@@ -104,17 +104,24 @@ struct ReviewView: View {
 
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
     /// on the summary, Chief.
-    @ViewBuilder private func topBar(_ textEntry: ScreenTextEntryContext) -> some View {
+    @ViewBuilder private func topBar(_ textEntry: ScreenTextEntryContext, skip: (() -> Void)? = nil, locked: Bool = false) -> some View {
         // Shorten both labels on narrow phones. VoiceOver keeps the full titles.
         ViewThatFits(in: .horizontal) {
-            topBarRow(textEntry, short: false)
-            topBarRow(textEntry, short: true)
+            topBarRow(textEntry, short: false, skip: skip, locked: locked)
+            topBarRow(textEntry, short: true, skip: skip, locked: locked)
+            if let skip {
+                compactBar(textEntry, skip: skip, locked: locked, foldOpen: false)
+                compactBar(textEntry, skip: skip, locked: locked, foldOpen: true)
+            }
         }
         .padding(.leading, 72).padding(.trailing, 14)
         .frame(minHeight: 52)
     }
-    @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool) -> some View {
+    @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
+            if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
+                Text(InlineMarkdown.label(row.managerTitle ?? "The Boss")).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
+            }
             Spacer(minLength: 0)
             if let other = passAction {
                 barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.play(.selection); session.startPass(other.pass) }
@@ -128,6 +135,7 @@ struct ReviewView: View {
                 .accessibilityLabel(route.title)
                 .accessibilityIdentifier(route.identifier)
             }
+            if let skip { skipButton(textEntry, skip: skip, locked: locked) }
             if savedWork.key?.server == server, let item = shown {
                 Button {
                     textEntry.endEditing()
@@ -141,6 +149,34 @@ struct ReviewView: View {
             }
         }
     }
+    private func skipButton(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool) -> some View {
+        barButton("Skip") { entry.endEditing(); Haptics.play(.tap); skip() }
+            .accessibilityIdentifier("review.skip").disabled(locked)
+    }
+
+    private func compactBar(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool, foldOpen: Bool) -> some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if !foldOpen, let route = barRoute {
+                barButton("Open") { entry.endEditingBeforeNavigation { openRoute(route.route) } }
+                    .accessibilityIdentifier(route.identifier).accessibilityLabel(route.title)
+            }
+            skipButton(entry, skip: skip, locked: locked)
+            Menu {
+                if let other = passAction {
+                    Button(other.title) { entry.endEditing(); session.startPass(other.pass) }
+                        .accessibilityIdentifier("review.otherPass")
+                }
+                if foldOpen, let route = barRoute {
+                    Button(route.title) { entry.endEditingBeforeNavigation { openRoute(route.route) } }
+                        .accessibilityIdentifier(route.identifier)
+                }
+                Button("Ticket actions") { entry.endEditing(); actionItem = shown }
+            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+            .accessibilityLabel("Ticket actions").accessibilityIdentifier("review.actions")
+        }
+    }
+
     /// "Review skipped (n)" in the new pass, "Review new" in the skipped pass.
     private var passAction: (pass: ReviewPass, title: String, shortTitle: String)? {
         guard savedWork.key?.server == server, shown != nil else { return nil }
@@ -201,17 +237,21 @@ struct ReviewView: View {
 
 /// One card: its title and recap, its kind's content and controls, the swipe that skips
 /// it, its entrance and its exit.
-private struct ReviewCardScreen: View {
+private struct ReviewCardScreen<Bar: View>: View {
     let item: ReviewItem
     let presentation: Int
     let session: ReviewSession
     let savedWork: ReviewSavedWork
     let isActive: Bool
     @Binding var cardHeight: CGFloat
+    let topBar: ((() -> Void)?, Bool) -> Bar
+    @State private var busyAction: String?
     @Environment(AppStore.self) private var store
     @State private var motion = ReviewCardMotion()
 
     var body: some View {
+        let proposal = item.reviewItemType == "proposal"
+        topBar(proposal ? { skip(nil) } : nil, busyAction != nil || motion.leaving || (proposal && session.decisions.decision(for: item).busy))
         switch item.reviewItemType {
         case "message":
             ReviewMessageCard(item: item, isActive: isActive, decision: session.messageDecisions.decision(for: item, savedWork: savedWork),
@@ -224,7 +264,7 @@ private struct ReviewCardScreen: View {
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
                                cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
-                               onResolve: { resolve($0) })
+                               onResolve: { resolve($0) }, busyAction: $busyAction)
         }
     }
 
@@ -263,7 +303,7 @@ private struct ReviewCardScreen: View {
 
     func leave(swipeWidth: CGFloat?, then action: @escaping () -> Void) {
         guard !leaving else { return }
-        let animation = reduceMotion ? PanelsSpring.state.animation : PanelsSpring.move.animation
+        let animation = reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             leaving = true
             if let swipeWidth, !reduceMotion { drag = -swipeWidth }
@@ -278,6 +318,7 @@ private struct ReviewCardScreen: View {
 struct ReviewCardFrame<Content: View, Dock: View>: View {
     let title: String
     let recap: String?
+    var inline = false
     let motion: ReviewCardMotion
     /// True while an action is under way, so the swipe waits.
     let locked: Bool
@@ -289,6 +330,9 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    // A long proposal at accessibility sizes can leave the decision several screens away.
+    private var pinned: Bool { inline && typeSize.isAccessibilitySize }
     @State private var selectingText = false
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 23
     @ScaledMetric private var recapSize: CGFloat = 14
@@ -297,20 +341,30 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+                    PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
                         color: UIColor(PanelsTheme.Web.strong), tracking: -0.37)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         .modifier(DecisionForegroundFade())
-                    if let recap, !recap.isEmpty {
-                        PanelsSelectableText((try? AttributedString(markdown: recap, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(recap),
+                    if inline, let recap, !recap.isEmpty {
+                        TicketRecapText(text: recap).padding(.top, 8)
+                    } else if let recap, !recap.isEmpty {
+                        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                             font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
-                            .accessibilityLabel("Recap").accessibilityValue(recap)
+                            .accessibilityLabel("Recap").accessibilityValue(InlineMarkdown.label(recap))
                             .modifier(DecisionForegroundFade())
                     }
-                    content.padding(.top, 18)
+                    if inline {
+                        VStack(alignment: .leading, spacing: 14) {
+                            content.modifier(DecisionForegroundFade())
+                            if !pinned { dock }
+                        }
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                            .padding(.top, 18)
+                    } else { content.padding(.top, 18) }
                 }
                 .environment(\.panelsTextSelectionChanged, { selected in
                     selectingText = selected
@@ -334,7 +388,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         if -motion.drag > geometry.size.width * ReviewStyle.swipeFraction, abs(value.translation.width) > abs(value.translation.height) * 1.5 {
                             textEntry?.endEditing()
                             onSkip(geometry.size.width)
-                        } else { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { motion.drag = 0 } }
+                        } else { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
             }
@@ -342,13 +396,19 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(motion.leaving)
-            .modifier(DecisionScrollViewport())
-            .safeAreaInset(edge: .bottom, spacing: 0) { dock.opacity(motion.leaving ? 0 : 1).allowsHitTesting(!motion.leaving) }
+            .clipped()
+            .modifier(DecisionScrollViewport(enabled: !inline || pinned))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Group {
+                    if pinned { ReviewDock { dock } }
+                    else if !inline { dock }
+                }.opacity(motion.leaving ? 0 : 1).allowsHitTesting(!motion.leaving)
+            }
             .panelsRefreshable { [store, refresh] in await store.refresh(); await refresh?() }
         }
         .onAppear {
             motion.reduceMotion = reduceMotion
-            withAnimation(reduceMotion ? PanelsSpring.state.animation : PanelsSpring.move.animation) { motion.visible = true }
+            withAnimation(reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation) { motion.visible = true }
         }
     }
 }

@@ -82,7 +82,7 @@ struct SidebarView: View {
         // replaces another; the box follows with the same motion.
         .onChange(of: cardHeight) { _, height in
             guard drawer != nil else { return }
-            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = height }
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { boxHeight = height }
         }
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
@@ -93,9 +93,10 @@ struct SidebarView: View {
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
                       destination: AppDestination) -> some View {
+        let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
-        return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
+        return SidebarChoice(copy: title, action: { select(destination) }) {
             Text(title)
         }
         .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
@@ -115,7 +116,7 @@ struct SidebarView: View {
             drawer = nil
             closes += 1
             let close = closes
-            withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation, completionCriteria: .logicallyComplete) {
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation, completionCriteria: .logicallyComplete) {
                 boxHeight = 0
             } completion: { if drawer == nil, closes == close { shown = nil } }
         } else {
@@ -123,7 +124,7 @@ struct SidebarView: View {
             // A card still in the box, open or closing, keeps its height until the new card
             // measures itself, so the box heads back to it; a new height then moves it on.
             if shown != nil {
-                withAnimation(reduceMotion ? nil : PanelsSpring.frame.animation) { boxHeight = cardHeight }
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { boxHeight = cardHeight }
             }
             shown = next
         }
@@ -231,20 +232,21 @@ struct SidebarView: View {
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
-        HStack(spacing: 8) {
-            SidebarChoice(copy: manager.title) { select(.manager(manager.id)) } label: {
+        let title = InlineMarkdown.label(manager.title)
+        return HStack(spacing: 8) {
+            SidebarChoice(copy: title) { select(.manager(manager.id)) } label: {
                 HStack {
                     FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
-                    Text(manager.title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ConversationSignalMark(signal: manager.conversationSignal)
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
-                .conversationAccessibility(label: manager.title, signal: manager.conversationSignal)
+                .conversationAccessibility(label: title, signal: manager.conversationSignal)
             // A phone has no hover, so Reopen stays in sight on every row.
             Button("Reopen") { reopen(manager.id) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(manager.title)")
+                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(title)")
         }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)
@@ -626,13 +628,12 @@ private struct SidebarPortraitStyle: ButtonStyle {
 /// A long press opens Copy, and the release after it does not open the page.
 private struct SidebarChoice<Label: View>: View {
     let copy: String
-    var usesNativeHold = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @State private var gate = SidebarChoiceGate()
     var body: some View {
         Button(action: { if gate.opens() { action() } }, label: label)
-            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: usesNativeHold)
+            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: true)
             .environment(\.sidebarChoicePressChanged) { pressed in
                 if pressed { gate.pressBegan() }
                 // The release's action, if any, runs in this turn. The mark goes after it, so a

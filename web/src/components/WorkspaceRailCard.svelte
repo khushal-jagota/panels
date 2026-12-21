@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   const navigation=navigationApplication();
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
@@ -13,7 +14,7 @@
   import { printScene } from "../lib/sidebarScene";
   import { sidebarHeader } from "../lib/sidebarHeader";
   import { fade } from "svelte/transition";
-  import { springProgress } from "../lib/motion/springs";
+  import { timingProgress } from "../lib/motion/timings";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import { colourStep } from "../lib/stage/seams";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
@@ -36,8 +37,8 @@
   let character = $state<AvatarCharacter>();
   const family = $derived(colour ?? "colour-steel");
   function sceneFade(node: HTMLElement) {
-    const spring = springProgress("move");
-    return fade(node, { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : spring.duration, easing: spring.easing });
+    const timing = timingProgress("move");
+    return fade(node, { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : timing.duration, easing: timing.easing });
   }
   const owner = $derived(chief ? { kind: "chief" as const } : { kind: "manager" as const, id });
   let pointed = $state(false);
@@ -65,7 +66,7 @@
       {/if}
       <span class="item-title">
         {#if colour}<FeltAvatar {owner} onPaint={(next) => character = next} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
-        <span class="item-name">{title}</span>
+        <span class="item-name">{linkLabels(title)}</span>
       </span>
       <span class="signal"><ConversationSignalMark {signal} {conversationId} /></span>
     </a>
@@ -80,17 +81,17 @@
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
-  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-bubble-pad); border:0; isolation:isolate; z-index:1; transition:padding-bottom var(--spring-move-duration) var(--spring-ease); }
+  .manager-card { box-sizing:border-box; position:relative; display:flex; flex-direction:column; padding:0 var(--rail-bubble-pad) var(--rail-bubble-pad); border:0; isolation:isolate; z-index:1; transition:padding-bottom var(--timing-move-duration) var(--timing-ease); }
   .manager-card.bare { padding-bottom:0; }
-  .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-bubble-pad); min-height:60px; overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--spring-move-duration) var(--spring-ease); }
+  .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-bubble-pad); min-height:60px; overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--timing-move-duration) var(--timing-ease); }
   .manager-card.bare .identity { margin-bottom:0; border-radius:var(--rail-bubble-radius); }
   .item-head { position:absolute; inset:0; display:block; color:inherit; text-decoration:none; cursor:pointer; -webkit-touch-callout:none; }
   .dye { position:absolute; inset:0; pointer-events:none; }
   .item-head:not(.marked) { left:var(--space-3); }
   .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
-  .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--spring-state-duration) var(--spring-ease)}
+  .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--timing-state-duration) var(--timing-ease)}
   .lit :global(.rail-avatar) {opacity:1}
-  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--spring-state-duration) var(--spring-ease)}
+  .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--timing-state-duration) var(--timing-ease)}
   /* On narrow cards, pass around the portrait before the name moves underneath it. */
   .item-name:global([data-bend]) {
     --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);
@@ -99,9 +100,9 @@
   .lit .item-name {color:var(--rail-tone-title-bright)}
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
   .illustration{display:block;position:absolute;inset:0 0 auto;height:var(--art-height,100%);overflow:hidden;--shadow:var(--stage-ground)}
-  .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--spring-move-duration) var(--spring-ease)}
-  .illustration:after{content:'';position:absolute;inset:0;background-image:var(--grain);background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--spring-move-duration) var(--spring-ease)}
-  .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--spring-move-duration) var(--spring-ease)}
+  .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--timing-move-duration) var(--timing-ease)}
+  .illustration:after{content:'';position:absolute;inset:0;background-image:var(--grain);background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--timing-move-duration) var(--timing-ease)}
+  .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--timing-move-duration) var(--timing-ease)}
   .illustration :global(.plume){transform:translateY(5px)}
   [data-fill]:not([data-fill="0"]) .illustration :global(.drift){transform:translate(-9px,2px)}
   [data-fill]:not([data-fill="0"]) .illustration :global(.plume){transform:none}
@@ -124,7 +125,7 @@
    --cream:var(--scene-cream);
    --coral:var(--scene-coral);
    --aqua:var(--scene-aqua);
-   transition-property:background-color,opacity,--scene-depth,--scene-dusk,--scene-mid,--scene-ink,--scene-gleam,--scene-honey,--scene-cream,--scene-coral,--scene-aqua;transition-timing-function:var(--spring-ease);transition-duration:var(--spring-move-duration);
+   transition-property:background-color,opacity,--scene-depth,--scene-dusk,--scene-mid,--scene-ink,--scene-gleam,--scene-honey,--scene-cream,--scene-coral,--scene-aqua;transition-timing-function:var(--timing-ease);transition-duration:var(--timing-move-duration);
   }
 
   .illustration{

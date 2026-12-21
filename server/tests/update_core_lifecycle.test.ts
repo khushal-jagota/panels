@@ -420,7 +420,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       live: true,
     });
     // The card names the running work, and the press carries no confirmation.
-    expect((await owned.status()).detail).toContain('Personnel resumes it afterwards');
+    expect((await owned.status()).detail).toContain('Regular Staff resumes it afterwards');
     // Risk: a press from another device reaches no Mac app. The route records the device that
     // pressed, and the status carries that confirmation to every Mac app.
     const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };
@@ -491,7 +491,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       }),
     );
     expect(attempt().detail).toBe(
-      'The database snapshot failed its check before Personnel stopped, so nothing changed. The server log has the details.',
+      'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
     );
     expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
       'at async stage_database_copy',

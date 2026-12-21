@@ -296,6 +296,62 @@ import UniformTypeIdentifiers
         }
     }
 
+    func testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply() {
+        func bubble(_ text: String, _ height: CGFloat) -> FocusThreadFrame.Row {
+            .init(ConversationRow(id: text, text: text, own: false, note: nil), height: height)
+        }
+        var frame = FocusThreadFrame(ids: ["history", "question"], measured: ["question": bubble("When?", 40)])
+        XCTAssertEqual(frame.shift(from: .init()), 0)
+        var prior = frame
+        frame.measured["history"] = bubble("Earlier", 318)
+        frame.measured["question"] = bubble("When?", 49)
+        XCTAssertEqual(frame.shift(from: prior), 0)
+
+        prior = frame
+        frame.measured["history"] = bubble("Earlier", 437)
+        frame.ids.append("answer")
+        frame.measured["answer"] = bubble("Today.", 50)
+        XCTAssertEqual(frame.shift(from: prior), 50)
+
+        prior = frame
+        frame.measured.removeValue(forKey: "history")
+        frame.measured["answer"] = bubble("Today at noon.", 74)
+        XCTAssertEqual(frame.shift(from: prior), 24)
+
+        prior = frame
+        frame.tap = .init(id: "answer", sequence: 1)
+        frame.measured["answer"] = bubble("Today at noon.", 60)
+        frame.measured["question"] = bubble("When?", 90)
+        XCTAssertEqual(frame.shift(from: prior), -14)
+        prior = frame
+        frame.measured["answer"] = bubble("Today at noon.", 68)
+        XCTAssertEqual(frame.shift(from: prior), 0)
+    }
+
+    func testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives() {
+        var frame = FocusThreadFrame(ids: ["prior"], viewport: 400)
+        var prior = frame
+        frame.ids.append("sent")
+        frame.measured["sent"] = .init(ConversationRow(id: "sent", text: "Hello", own: true, note: nil), height: 48)
+        frame.viewport = 447
+        XCTAssertEqual(frame.shift(from: prior), 1)
+        prior = frame
+        frame.ids.append("clock")
+        frame.measured["clock"] = .init(ConversationRow(id: "clock", text: "", own: false, note: nil), height: 48, gap: 12)
+        XCTAssertEqual(frame.shift(from: prior), 48)
+
+        // A reply before the clock narrows its gap. A send restores it.
+        let clock = ConversationRow(id: "clock", text: "", own: false, note: nil)
+        frame.ids.insert("reply", at: 2)
+        frame.measured["clock"] = .init(clock, height: 39, gap: 3)
+        prior = frame
+        frame.ids.insert("more", at: 3)
+        frame.measured["more"] = .init(ConversationRow(id: "more", text: "More", own: true, note: nil), height: 68)
+        frame.measured["clock"] = .init(clock, height: 48, gap: 12)
+        frame.viewport = 505
+        XCTAssertEqual(frame.shift(from: prior), 19)
+    }
+
     func testLatestRequiresDistanceAndDoesNotFlickerAtThreshold() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
@@ -720,6 +776,9 @@ import UniformTypeIdentifiers
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).label },
                        ["Sent back Plan", "Approved Wireframe"])
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by User", "by The Boss"])
+        let failed = ConversationItemPresentation.workerStep(try opener(.full), lens: .focus, failed: true)
+        XCTAssertEqual(failed.decisions, full.decisions, "A refusal must retain even The Boss’s approval without a note")
+        XCTAssertNil(failed.brief)
         XCTAssertNil(full.decisions.last?.note)
         XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
         XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
@@ -1339,7 +1398,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.selectedModel, "user-selection")
         let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
-        XCTAssertEqual(model.heldPrompts.first?.note, "Queued · attachments wait for the turn to end")
+        XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
@@ -2435,3 +2494,146 @@ private final class CredentialRequestStub: CredentialRequestServing, @unchecked 
         return try answer(action, save)
     }
 }
+
+#if canImport(UIKit)
+import SwiftUI
+import os
+
+@MainActor final class ConversationPreviewTests: XCTestCase {
+    // The ordinary picture test measures an eager row. A virtual row can
+    // silently clip the final native line if the two text engines disagree.
+    func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
+        let first = "Read the **north** pier report and [map](/map)."
+        let last = "The tide returns at six. 🐚"
+        let source = first + "\n\n" + last
+        let thread = ConversationThreadLayout(rows: [.init(id: "pier", text: source, own: false, note: nil)], lens: .focus)
+        let home = try XCTUnwrap(URL(string: "https://harbor.example"))
+        var layouts = FocusReplyLayouts()
+        var heights: [CGFloat] = []
+        for (width, scale) in [(430.0, 1.0), (340.0, 1.5)] {
+            let request = FocusReplyLayouts.Request(sources: thread.replySources, baseURL: home,
+                                                    conversationID: "harbor", width: width, scale: scale)
+            let result = await layouts.prepare(request, layout: thread)
+            layouts = try XCTUnwrap(result)
+            let slice = try XCTUnwrap(layouts.documents[source]?.measured[0])
+            XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
+            let link = (slice.text.string as NSString).range(of: "map").location
+            let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
+            XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
+            let native = UITextView()
+            native.isScrollEnabled = false
+            native.textContainerInset = .zero
+            native.textContainer.lineFragmentPadding = 0
+            native.attributedText = slice.text
+            let needed = native.sizeThatFits(.init(width: slice.size.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(slice.size.height, ceil(needed.height), accuracy: 1)
+            heights.append(slice.size.height)
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+    }
+
+    func testPicturesKeepRowHeightAcrossLoadFailureAndRebuild() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PreviewProtocol.self]
+        let session = URLSession(configuration: config)
+        let store = AppStore(baseURL: URL(string: "https://preview-test.example")!, session: session)
+        let model = ConversationModel()
+        model.conversationID = "garden"
+        model.lens = .full
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer {
+            window.isHidden = true
+            session.invalidateAndCancel()
+            PreviewProtocol.pending = []
+        }
+        func mount(_ name: String, copies: Int = 1) -> UIHostingController<AnyView> {
+            let link = "[Scene](/files/tickets/t_studio01/artifacts/\(name).png)"
+            let row = ConversationRow(id: name, text: link, own: false, note: nil, pieces: [
+                .init(piece: "text", text: link, fileName: nil),
+                .init(piece: "image", text: nil, fileName: "bean.png", storedFileId: name, width: 640, height: 400)
+            ])
+            let host = UIHostingController(rootView: AnyView(
+                VStack(spacing: 0) {
+                    ForEach(0..<copies, id: \.self) { _ in
+                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false)
+                    }
+                }.environment(store).frame(width: 353)
+            ))
+            // Measure just the rows. A window adds its safe area once, even for two rows.
+            host.safeAreaRegions = []
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            return host
+        }
+        func height(_ host: UIHostingController<AnyView>) -> CGFloat {
+            host.sizeThatFits(in: CGSize(width: 353, height: 2000)).height
+        }
+        func rings(_ view: UIView) -> Int {
+            if view is RingSpinnerUIView { return 1 }
+            return view.subviews.reduce(0) { $0 + rings($1) }
+        }
+        func waitFor(_ condition: () -> Bool) async throws {
+            let end = ContinuousClock.now + .seconds(4)
+            while !condition() {
+                guard ContinuousClock.now < end else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 40)).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 40))
+        }
+        for success in [false, true] {
+            let name = success ? "ready" : "failed"
+            PreviewProtocol.pending = []
+            let host = mount(name)
+            try await waitFor { PreviewProtocol.pending.count == 2 && rings(host.view) == 2 }
+            XCTAssertEqual(Set(PreviewProtocol.pending.compactMap { $0.request.url }).count, 2)
+            let before = height(host)
+            for request in PreviewProtocol.pending { request.answer(success ? png : nil) }
+            try await waitFor { host.view.layoutIfNeeded(); return rings(host.view) == 0 }
+            print("Row height", name, before, height(host))
+            XCTAssertEqual(height(host), before, name)
+            if success {
+                window.rootViewController = nil
+                let rebuilt = mount(name)
+                XCTAssertEqual(height(rebuilt), before)
+                XCTAssertEqual(rings(rebuilt.view), 0)
+                XCTAssertEqual(PreviewProtocol.pending.count, 2)
+                // Eviction forces another read. Two visible copies must share it.
+                window.rootViewController = nil
+                NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+                let pair = mount(name, copies: 2)
+                try await waitFor { PreviewProtocol.pending.count >= 4 && rings(pair.view) == 4 }
+                for request in PreviewProtocol.pending.dropFirst(2) { request.answer(png) }
+                try await waitFor { pair.view.layoutIfNeeded(); return rings(pair.view) == 0 }
+                XCTAssertEqual(PreviewProtocol.pending.count, 4)
+                XCTAssertEqual(height(pair), before * 2, accuracy: 1)
+            }
+            window.rootViewController = nil
+        }
+    }
+}
+
+private final class PreviewProtocol: URLProtocol, @unchecked Sendable {
+    private static let requests = OSAllocatedUnfairLock(initialState: [PreviewProtocol]())
+    static var pending: [PreviewProtocol] {
+        get { requests.withLock { $0 } }
+        set { requests.withLock { $0 = newValue } }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        if request.url!.path.contains("chat-preview") { Self.requests.withLock { $0.append(self) } }
+        else { client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist)) }
+    }
+    func answer(_ data: Data?) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: data == nil ? 404 : 200,
+            httpVersion: nil, headerFields: ["X-Panels-Chat-Preview": "ready"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if let data { client?.urlProtocol(self, didLoad: data) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+#endif

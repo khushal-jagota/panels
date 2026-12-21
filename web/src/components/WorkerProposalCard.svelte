@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import { reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
@@ -137,14 +138,13 @@
   // A refusal names the Ticket and field, so it survives replacement of the reviewed proposal.
   let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
   let newStage = $derived(advanceTargetFor(lifecycle, stage, ""));
-  let nextCeiling = $derived(preferredScopeCeilingFor(lifecycle, newStage));
+  const plan = $derived(briefDetail?.stage_reviewers);
+  const nextCeiling = $derived(plan ? lifecycle.stageOrder.slice(lifecycle.stageOrder.indexOf(stage)+1).find(id=>plan[id]) ?? "done" : preferredScopeCeilingFor(lifecycle,newStage));
+  let originalPlan: TicketDetail["stage_reviewers"];
   let finalApproval = $derived(finalApprovalFor(lifecycle, stage));
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
-  function reviewerLabel(value: Principal): string {
-    return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
-  }
   async function completeScope(change: { ceiling?: string; holder: Principal | null; approval?: boolean }): Promise<void> {
     if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
@@ -163,6 +163,7 @@
           message: text,
           attachments,
           finalApproval,
+          expectedReviewers: originalPlan,
           nextCeiling: change.ceiling,
           nextHolder: change.holder
         }));
@@ -221,15 +222,16 @@
   // it, else the page. Never to Approve.
   function openApproval(button: HTMLElement): void {
     const from = document.activeElement;
+    originalPlan=plan;
     scopePicker?.openApproval(button, from instanceof HTMLElement && revisionSlot?.contains(from) ? from : null);
   }
 
-  // The Ticket keeps the approver beside the stage heading even when its body is closed.
-  export const stepHeader = { approver, picker, get inert() { return disabled || busy || resolved; } };
+  // Keep the approval panel outside the clipped fold.
+  export const stepHeader = { picker, get inert() { return disabled || busy || resolved; } };
 </script>
 
 {#snippet approver()}
-  <div class="approver" class:in-step={step}>
+  <div class="approver">
     <span class="approver-label">Reviewer</span>
     <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
   </div>
@@ -237,7 +239,7 @@
 
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
-    approvalCeiling={nextCeiling} bind:controller={scopePicker}
+    reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
     holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
 {/snippet}
 
@@ -364,26 +366,5 @@
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .worker-proposal.in-step { background:none; padding:0; border:0; }
-  /* On a Ticket page the header is two keys, the stage and its approver, as far apart as the
-     Manager cards (owner, 18 Dec). Each lights only under the pointer. "Reviewer User" is one key
-     at the row's full height: the reviewer button's target covers it. It turns cobalt under the
-     pointer and while the reviewer list is open; the stage key takes the page rows' grey hover. */
-  .approver.in-step { position:relative; flex:none; font:var(--list-meta); gap:var(--cv-s1); padding:0 var(--list-pad) 0 var(--cv-s3); align-items:center;
-    border-radius:var(--cv-r-lg); transition:background-color var(--list-fade); }
-  .in-step .reviewer-chevron { display:none; }
-  .in-step .approver-label { color:var(--cv-system-ink); transition:color var(--list-fade); }
-  .in-step .reviewer { height:auto; font:inherit; color:var(--cv-narration-ink); margin:0; padding:0; border-radius:0; transition:color var(--list-fade); }
-  .in-step .reviewer::after { content:""; position:absolute; inset:0; border-radius:inherit; }
-  .in-step .reviewer:is(:hover, [aria-expanded="true"]) { background:none; }
-  .in-step .reviewer:focus-visible { outline:none; }
-  .approver.in-step:has(.reviewer:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
-  .approver.in-step:has(.reviewer[aria-expanded="true"]) { background:var(--control-approver-fill-hover); }
-  .approver.in-step:has(.reviewer[aria-expanded="true"]) .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
-  .approver.in-step:has(.reviewer[aria-expanded="true"]) .reviewer { color:var(--control-lit-ink); }
-  @media (hover:hover) {
-    .approver.in-step:hover { background:var(--control-approver-fill-hover); }
-    .approver.in-step:hover .approver-label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
-    .approver.in-step:hover .reviewer { color:var(--control-lit-ink); }
-  }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

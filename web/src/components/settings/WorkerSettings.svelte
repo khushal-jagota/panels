@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
+  import LinkedText from "../LinkedText.svelte";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
@@ -87,7 +89,7 @@
           {#each matches as item (item.worker_type)}
             {@const manifest = manifestsByType.get(item.worker_type)}
             <a class="page-line worker" href={settingsHref("workers", item.worker_type)} data-settings-row={`workers:${item.worker_type}`}>
-              <span class="page-name">{item.label}
+              <span class="page-name">{linkLabels(item.label)}
                 <span class="page-meta">
                   <SkeletonRegion shape="inline" loading={!manifest && manifests.isFetching} loadingText="Loading stages…">
                     {#if manifest}{manifest.stages.length} {manifest.stages.length === 1 ? "stage" : "stages"}
@@ -116,14 +118,14 @@
           </SettingsSection>
           <SettingsWorkflowSection workerType={settings.worker_type} {name} />
           <SettingsSection>
-            <SettingsRow label="Generated specialist skill" description="Read-only. Personnel builds it from the workflow.">
+            <SettingsRow label="Generated specialist skill" description="Read-only. Regular Staff builds it from the workflow.">
               {#snippet control()}
                 <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
               {/snippet}
               {#snippet after()}
                 {#if skillOpen}
                   <div class="worker-settings-skill" id="worker-settings-skill" data-worker-skill>
-                    {#if skill.description}<p class="worker-settings-skill-description">{skill.description}</p>{/if}
+                    {#if skill.description}<p class="worker-settings-skill-description"><LinkedText text={skill.description} standalone /></p>{/if}
                     <SettingsMarkdownWell markdown={skill.markdown_body} />
                   </div>
                 {/if}

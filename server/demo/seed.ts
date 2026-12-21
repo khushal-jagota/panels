@@ -41,7 +41,7 @@ export function seedDemo(databasePath: string): void {
         write_skill_source(
           tx,
           skill_name,
-          `---\nname: ${skill_name}\ndescription: Sample skill for the Panels demo.\n---\n\nThis home shows recorded work.\n`,
+          `---\nname: ${skill_name}\ndescription: Sample skill for the Regular Staff demo.\n---\n\nThis home shows recorded work.\n`,
           { now, generated_from_workflow: true },
         );
       }
@@ -95,7 +95,7 @@ export function seedDemo(databasePath: string): void {
     const managerConversation = 'demo-opening-planning';
     const store = new ConversationStore(database, { integer_now: () => now });
     const backend = DEFAULT_LAUNCH.employee_backend;
-    const model = DEFAULT_LAUNCH.employee_launch_model;
+    const model = 'scripted-model';
     function createConversation(conversationID: string) {
       store.create_conversation(
         new ResolvedConversationStart({

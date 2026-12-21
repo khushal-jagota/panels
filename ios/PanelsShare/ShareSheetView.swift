@@ -3,8 +3,8 @@ import SwiftUI
 private typealias Palette = PanelsTheme.Web
 
 private extension PanelsTheme.Web {
-    static let tile = Color(dark: 0x222222, light: 0xf0eee7)
-    static let iconFill = Color(dark: 0x262626, light: 0xebe8e0)
+    static let tile = Color(dark: 0x222222, light: 0xf1e4d4)
+    static let iconFill = Color(dark: 0x262626, light: 0xecdecd)
     // Over a dark scrim on a photo in both appearances.
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
@@ -21,7 +21,7 @@ struct ShareSheetView: View {
                 if model.client == nil { notSetUp } else { sheet }
             }
             .background(Palette.surface.ignoresSafeArea())
-            .navigationTitle("Personnel")
+            .navigationTitle("Regular Staff")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { closeButton } }
         }
@@ -39,7 +39,7 @@ struct ShareSheetView: View {
     private var notSetUp: some View {
         VStack(spacing: 0) {
             Image(systemName: "iphone").font(.system(size: 40)).foregroundStyle(Palette.tertiary)
-            Text("Open Personnel first").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.strong)
+            Text("Open Regular Staff first").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.strong)
                 .padding(.top, 12).padding(.bottom, 6)
             Text("Connect the app to your home once, then share again.").font(.system(size: 15))
                 .foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
@@ -148,13 +148,13 @@ struct ShareSheetView: View {
     @ViewBuilder private func card(_ item: ShareItem) -> some View {
         switch item.kind {
         case .text where item.error == nil:
-            Text(item.text ?? "").font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
+            Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
         case .link where item.error == nil:
             let host = Self.host(item.text)
-            row(title: item.title ?? host, detail: item.title == nil ? nil : host, failed: false) {
+            row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
                 if let icon = item.icon { Image(decorative: icon, scale: 1).resizable().scaledToFit().frame(width: 28, height: 28) }
                 else { Text(host.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.tertiary) }
             }
@@ -191,7 +191,7 @@ struct ShareSheetView: View {
             destination("The Boss", .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
-                destination(manager.title, .manager(manager))
+                destination(InlineMarkdown.label(manager.title), .manager(manager))
             }
         }
         .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))

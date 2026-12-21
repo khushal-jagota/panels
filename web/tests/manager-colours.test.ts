@@ -12,7 +12,8 @@ describe('Manager and chart palettes', () => {
     const css = readFileSync(new URL('../../assets/tokens.css', import.meta.url), 'utf8') as string;
     const tokens = new Map([...css.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map(match => [match[1], match[2]]));
     const token = (name: string) => tokens.get(name) ?? 'missing';
-    expect(MANAGER_COLOURS).toHaveLength(13);
+    expect(MANAGER_COLOURS).toHaveLength(12);
+    expect(MANAGER_COLOURS).not.toContain('colour-7');
     for (const colour of AVATAR_COLOURS) for (const step of ['deep','rest','lit','fill','light'])
       expect(token(`--${colour}-${step}`)).toMatch(/^(oklch\(.+\)|#[0-9a-f]{6})$/);
     // Keep the cross-client palette check on the series order that identifies chart parts.

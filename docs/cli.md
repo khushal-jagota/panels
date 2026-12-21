@@ -1,12 +1,12 @@
 # The command line
 
-`panels` is Panels's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Panels, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
+`panels` is Regular Staff's record, reached over HTTP. The browser is the owner's main surface. The command is how every agent reads and changes Regular Staff, and how an operator runs the host. Every command calls the same routes the browser uses, and `--json` returns the route's own body.
 
 Agents contact each other directly and create Tickets. Workers file proposals and write recaps. The Chief and Managers supervise work and decide proposals. The rest of the tree serves pages and data, owner configuration, and the host.
 
 ## Who is calling
 
-The command name grants nothing. Panels gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
+The command name grants nothing. Regular Staff gives each agent conversation a private launch token in its environment. The CLI sends it automatically, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).
 
 Role and workspace variables, such as `PLAN_ACTOR`, `PLAN_TICKET_ID`, and `PLAN_MANAGER_ID`, are context, not credentials. The CLI uses them to choose the caller's own record and the caller's help.
 
@@ -17,7 +17,7 @@ If an operation has no dedicated command, `panels api METHOD PATH --input-json F
 A command is `panels <thing> <action>`. The things are the things in the product: Ticket, Manager, Review, page. No group is named for a role. Each job has one command.
 
 - **For everyone.** `send-message` addresses the owner, the Chief, a Ticket's Worker, or a Manager through the [conversation](conversations.md) door. It needs exactly one recipient, and it prints the message's ID with the answer: accepted for delivery, or recorded for the owner. An accepted message that waits for an absent machine also names it, for example `accepted for delivery · <id> · Waiting for Build host`. `recap` writes the recap of whoever calls it: a Worker's Ticket, a Manager, or the Chief.
-- **For a Worker.** `ticket show` reads its Ticket and guide. `ticket propose` files the current proposal. For a handoff, `ticket create` requires a [written Brief](tickets.md#how-a-stage-advances) and an explicit `ceiling_holder`. The ceiling must stay at Brief.
+- **For a Worker.** `ticket show` reads its Ticket and guide. `ticket propose` files the current proposal. For a handoff, `ticket create` requires a [written Brief](tickets.md#how-a-stage-advances) and an explicit `ceiling_holder`. The Brief needs review.
 - **For the Chief and Managers, on what is below them.** `review` reads the queue that waits on the owner. `ticket list`, `ticket show`, and `ticket history` read Tickets and what was said. `ticket approve` and `ticket send-back` decide a parked proposal. `ticket create`, `edit`, and `schema` make and correct Tickets. `ticket backlog`, `resume`, `delete`, `block`, `unblock`, and `assign` steer them. `ticket restart-worker` and `recheck-worker-cleanup` repair a stalled Worker. `ticket request-recap` and `manager request-recap` ask for a fresh recap. `manager reset` and `chief reset` start a fresh session and keep files and notes. `manager list`, `show`, `create`, `configure`, `set`, `delete`, and `artifact` keep the Managers. Among agents, only a Chief can use `panels manager settle`. The owner and Chief can publish [previews](previews.md). Use `panels machine move-work <MACHINE_ID> --ticket <id>` to move a Ticket under you. The owner and Chief can also move a Manager, the Chief or all eligible work.
 - **Pages and data.** `page` reads and edits Manager and Chief documents. `measure`, `dataset`, and `measure-source` maintain [project measures](measures.md). `credential` lists and requests [credentials](credentials.md). `attention` reads [historical attention](attention.md). `connection records` lists why live streams closed, by time and device (see [live updates](live-updates.md)). `project` and `machine` read and edit the catalog and the named destinations.
 - **Skills and Worker types.** The server allows only the owner and the Chief to write through [`skill`](skills.md) and [`worker-type`](worker-types.md). Before the Chief changes a skill, even through a preset, the owner must explicitly approve the exact change in chat.
@@ -29,15 +29,17 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Every Ticket carries one need word.** It says what the Ticket waits on, and from whom: the owner to approve, answer, complete a stage, or reply; an agent holder to approve; or working, ready, blocked, errored, backlog, or done. It follows the server's group, except that an unread message can be the next need while work lists mark the row. Backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. Human output shows the waits as `Owner: approve`, `Chief: approve`, or `Manager: approve`. `ticket list --needs` filters on the word. A Manager's counts use the same words and keep backlog and done in their own buckets.
 
+Use `panels machine models MACHINE_ID` to see the enabled models on that machine. Add `--json` for the values that Ticket creation and `restart-worker` accept. See [Conversations](conversations.md).
+
 `ticket list` and `ticket show` report `ticket_status`, `machine_id`, and `blocked` in text and JSON. A blocker pauses approval. `ticket show` names active blockers and still flags an open request for an answer. Use `ticket list --machine-id ID --unblocked` to select Tickets on one machine with an explicit `blocked=false`. Both filters apply before pagination.
 
-**Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. Done Tickets appear in order of completion, newest first. For older Tickets, Panels uses the final approval time if available. Otherwise, it keeps the last update at upgrade as an estimate. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
+**Lists show live work by default and say what they left out.** `ticket list` shows Tickets that are neither backlogged nor done, ordered by need and then by recent activity. Done Tickets appear in order of completion, newest first. For older Tickets, Regular Staff uses the final approval time if available. Otherwise, it keeps the last update at upgrade as an estimate. `--backlog`, `--done`, or `--all` widen it, and its footer counts what it did not show. `manager list` shows active Managers and counts the settled ones it left out. Ticket and Manager lists include each recap and its age.
 
-`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Panels cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
+`panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Regular Staff cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
 
 **Review is one read.** `review` lists one row per [web Review card](review.md), oldest first. The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
-**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, ceiling, holder, and active blockers. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
+**A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, review plan, next review and active blockers. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 
 **Read Ticket history.** `ticket history` shows visible messages oldest first and counts other events. A refused message appears once with “Not delivered” and the reason. Discarded messages say “Not delivered · no longer applicable”. Uncertain messages say “Delivery unconfirmed”. Use `--previous` for the previous conversation or `--json` for all events on the page.
 
@@ -51,7 +53,9 @@ Use `--from owner` to filter by sender role. Dates use UTC. `--since` includes t
 
 Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/events?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
 
-**Decisions pin what was read.** `ticket approve` requires the next ceiling unless approval completes the Ticket. Use `--holder` to name the owner or the [direct supervisor](tickets.md#ceiling-holder-and-assignment). Without it, approval into Consequences keeps the current eligible holder. Otherwise the command uses the caller if eligible or asks for an explicit choice. Only Brief approval accepts `--kickoff-title`. The [approval and rename](tickets.md#how-a-stage-advances) take effect together. `ticket approve --note TEXT` and `ticket send-back --message TEXT` carry instructions with the [Review decision](review.md). The Worker receives them in the next step’s prompt. Approval notes are optional. If you supply a note, include text. Both commands use the proposal ID from their own read or from `--proposal-id` for a proposal the caller inspected earlier.
+**Plan reviews.** `ticket create` accepts a complete `stage_reviewers` plan instead of a ceiling. `ticket edit` changes the named stages. Each stage ID maps to the User, its direct supervisor or `null` for None. `ticket show` includes the plan. Its `ceiling` and `ceiling_holder` summarize the next review for older clients. Done means No further review.
+
+**Decisions pin what was read.** `ticket approve` keeps the plan. The optional `--ceiling` and `--holder` shortcut sets the [next review](tickets.md#reviewers-and-assignment). The legacy `none` ceiling selects the next stage. Use `done` for No further review. Only Brief approval accepts `--kickoff-title`. The approval and rename take effect together. `ticket approve --note TEXT` and `ticket send-back --message TEXT` carry instructions into the next Worker prompt. Both commands use the proposal ID from their own read or from `--proposal-id`.
 
 `ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
@@ -85,7 +89,7 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 
 - One set of writers. The CLI adds no rule of its own, so the browser and the command cannot disagree.
 - The command line shows what the browser shows: the same need word and the same Review.
-- Identity comes from the environment Panels set, not from a flag the caller chooses.
+- Identity comes from the environment Regular Staff set, not from a flag the caller chooses.
 - Old names fail loudly with their replacement instead of living on as aliases.
 
 ## Code
@@ -96,4 +100,4 @@ A Worker's proposal feeds the [proposal resolver](tickets.md#how-a-stage-advance
 - Each domain's `cli/` folder holds its own group, such as `server/credentials/cli/` and `server/measures/cli/`. The routes they call are in each domain's `routes.ts`.
 - `server/skills/staleness.ts`: the skill check, which reads `create_commands`.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-21._

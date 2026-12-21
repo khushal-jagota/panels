@@ -1,5 +1,6 @@
 /** How the thread and the queue tray draw a sent message. They read the ledger and decide
  *  nothing about its fate. */
+import { messageUploads } from "./parts";
 import type { SentMessage } from "./fate";
 
 export const TRANSCRIPT_SEND_ACTIONS = Symbol("transcript-send-actions");
@@ -9,7 +10,7 @@ export type TranscriptSendActions = {
   canSteer(): boolean;
   discard(heldPromptId: string): Promise<unknown> | void;
   promote(heldPromptId: string, mode: "send_now" | "steer"): Promise<unknown> | void;
-  editHeld(heldPromptId: string, words: string): Promise<unknown> | void;
+  editHeld(message: SentMessage): Promise<unknown> | void;
   canEditHeld(): boolean;
   editUpload?(id: string): Promise<unknown> | void;
   retryUpload?(id: string): Promise<unknown> | void;
@@ -28,9 +29,9 @@ export type UploadPresentation = {
 export function uploadPresentation(message: SentMessage): UploadPresentation | null {
   const waiting = message.fate.kind === "waiting";
   const inTab = waiting || (message.fate.kind === "refused" && message.fate.local === true);
-  if (!inTab || (!message.uploads?.length && !message.composerAttempt && !message.sentFrom)) return null;
+  if (!inTab || (!messageUploads(message).length && !message.composerAttempt && !message.sentFrom)) return null;
   const failed = !waiting || (message.fate.kind === "waiting" && !!message.fate.paused);
-  const files = (message.uploads ?? []).map(file => {
+  const files = messageUploads(message).map(file => {
     const dropped = file.phase === "failed" || file.phase === "interrupted";
     return {
       name: file.fileName,

@@ -1,3 +1,4 @@
+import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
@@ -560,6 +561,13 @@ export function createConversationRoutes(
             if (!services.chatPreviews) return preview_missing(reply);
             return services.chatPreviews.send(request, reply, key, path, media_type);
           }
+          if (request.method === 'HEAD' && /^(image|video)\//.test(media_type)) {
+            const size = attachment_size(services.database, conversation_id, stored_file_id);
+            if (size) {
+              reply.header('x-media-width', size.width);
+              reply.header('x-media-height', size.height);
+            }
+          }
           if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
             media_type += '; charset=utf-8';
           reply.header('x-content-type-options', 'nosniff');
@@ -640,7 +648,7 @@ export function createConversationRoutes(
     );
     app.delete<{
       Params: { conversation_id: string; held_prompt_id: string };
-      Querystring: { for?: string };
+      Querystring: { for?: string; operation_id?: string };
     }>('/conversations/:conversation_id/held-prompts/:held_prompt_id', async (request) => {
       const { conversation_id, held_prompt_id } = request.params;
       mutable_conversation(runtime, conversation_id);
@@ -650,6 +658,7 @@ export function createConversationRoutes(
           conversation_id,
           held_prompt_id,
           request.query.for === 'edit',
+          request.query.operation_id,
         ),
       };
     });

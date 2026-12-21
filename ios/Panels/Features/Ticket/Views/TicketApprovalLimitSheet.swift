@@ -1,32 +1,33 @@
 import SwiftUI
 
-/// Changes the approval limit and reviewer of a Ticket with no proposal waiting.
-struct TicketApprovalLimitSheet: View {
-    let presentation: TicketPresentation
-    let save: (String?, Principal) async throws -> Void
+/// Keep the plan that was visible when the sheet opened, even across a refresh.
+struct StageReviewerSheet: View {
+    @State var ticket: TicketDetail
+    let stage: String
+    let save: (TicketDetail, Principal?) async throws -> Void
     @State private var action = SheetAction()
-    @State private var ceiling: String
-    @State private var holder: Principal
     @Environment(\.dismiss) private var dismiss
 
-    init(presentation: TicketPresentation, save: @escaping (String?, Principal) async throws -> Void) {
-        self.presentation = presentation
-        self.save = save
-        _ceiling = State(initialValue: presentation.ticket.ceiling)
-        _holder = State(initialValue: presentation.holders.contains(presentation.ticket.ceilingHolder) ? presentation.ticket.ceilingHolder : Principal(kind: "owner", id: "owner"))
-    }
-
-    private var choices: [CeilingChoice] {
-        presentation.ceilingOptions.map { CeilingChoice(id: $0.id, label: $0.label) }
-    }
-    private var unchanged: Bool { ceiling == presentation.ticket.ceiling && holder == presentation.ticket.ceilingHolder }
+    private var selected: Principal? { ticket.stageReviewers?[stage] ?? nil }
 
     var body: some View {
-        SheetForm(title: "Review", confirmTitle: "Save", canConfirm: !unchanged, action: action, confirm: {
-            let changedCeiling = ceiling == presentation.ticket.ceiling ? nil : ceiling
-            Task { if await action.run({ try await save(changedCeiling, holder) }) { dismiss() } }
-        }) {
-            ApprovalSections(ticket: presentation.ticket, choices: choices, ceiling: $ceiling, holder: $holder)
-        }.presentationDetents([.medium, .large])
+        SheetForm(title: "Reviewer", action: action) {
+            Section {
+                if stage != ticket.stage || ticket.pendingProposal == nil {
+                    CheckRow(label: "None", selected: selected == nil) { choose(nil) }
+                        .accessibilityIdentifier("decision.reviewer.none")
+                }
+                ForEach(ticket.holders, id: \.self) { person in
+                    CheckRow(label: ticket.reviewerRole(person), selected: selected == person) { choose(person) }
+                        .accessibilityIdentifier("decision.reviewer.\(person.kind)")
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func choose(_ reviewer: Principal?) {
+        guard reviewer != selected else { dismiss(); return }
+        action.start({ try await save(ticket, reviewer) }, onSuccess: { dismiss() })
     }
 }

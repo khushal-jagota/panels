@@ -38,7 +38,6 @@ export const copilot_driver: AgentDriver<null> = {
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,
   config: NO_DRIVER_CONFIG,
-  models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: acp_selection_transition,
   async create(input, host) {
     return (await import('./runtime.ts')).create_instance(input, host);

@@ -1,3 +1,4 @@
+import type { ReviewChoices } from "../../../../server/tickets/logic/review_choices.ts";
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
@@ -30,6 +31,11 @@ export interface UnresolvedDecisionFeedback {
   decision_id: string;
   status: "uncertain" | "refused" | "discarded";
   message: string;
+  /** The decision the note carries, or null when its record is gone. */
+  decision: "approve" | "send_back" | null;
+  field_label: string | null;
+  decided_by: Principal | null;
+  decided_by_label: string | null;
 }
 
 export interface WorkflowControlStage {
@@ -56,7 +62,7 @@ export interface WorkerTypeManifestField {
   label: string;
 }
 
-export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string | null> {
+export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   id: string;
   title: string;
   worker_type: string | null;
@@ -70,6 +76,7 @@ export interface ValidWorkspaceTicket extends LaunchConfiguration<string, string
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;
+  stage_reviewers?: Record<string,Principal|null>;
   ceiling: string;
   ceiling_holder: Principal;
   manager: Principal;

@@ -485,7 +485,7 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
-    await expect(page.getByRole('heading', { name: 'Where does Personnel run?' })).toBeVisible({ timeout: WAIT_MS });
+    await expect(page.getByRole('heading', { name: 'Where does Regular Staff run?' })).toBeVisible({ timeout: WAIT_MS });
     await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
@@ -495,7 +495,7 @@ test('setup works offline, and the app keeps an address and window place', async
 
     await page.fill('#address', nothing);
     await page.click('#connect');
-    await expect(page.locator('#problem')).toContainText('No Personnel server answered', { timeout: WAIT_MS });
+    await expect(page.locator('#problem')).toContainText('No Regular Staff server answered', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-address-page.png');
 
     await page.fill('#address', server.base);
@@ -632,7 +632,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     const page = third.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
-    await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Personnel", { timeout: WAIT_MS });
+    await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Regular Staff", { timeout: WAIT_MS });
     // The desktop warning replaces the navigation detail in this state.
     await expect(page.locator('[data-shell-status]:visible [data-out]')).toHaveCount(0);
     await captureSuccess(page, 'desktop-last-session-offline.png');
@@ -641,7 +641,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    await page.getByRole('button', { name: "Can't reach Personnel" }).click();
+    await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();

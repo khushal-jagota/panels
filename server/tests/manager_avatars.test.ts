@@ -22,7 +22,7 @@ const clock = new TestClock(new Date(now * 1000).toISOString());
 test('Manager defaults spread and stay; owner choices and resets reach the one avatar read', async () => {
   const database = fixture();
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-6.1-sol',NULL)"),
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
   );
   const create = (title: string, project_id = 'project_vylo') =>
     database.write((tx) => create_manager(tx, { title, project_id, clock })).id;
@@ -91,7 +91,9 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       ],
     });
 
-    expect(next_manager_colour([...MANAGER_COLOURS, 'colour-1'])).toBe('colour-2');
+    // A saved Violet occupies Purple, so all colours are taken and the least used wins.
+    const used = MANAGER_COLOURS.map((colour) => (colour === 'colour-13' ? 'colour-7' : colour));
+    expect(next_manager_colour([...used, 'colour-1'])).toBe('colour-2');
     const before = revision();
     const updated_at = () =>
       database.read(
@@ -173,6 +175,33 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     await put({ avatar: null, colour: null });
     const f = create('Fern');
     expect((await avatars()).managers.find((row) => row.id === f)?.colour).toBe('colour-3');
+
+    // Old homes can hold Violet as a default, a separate choice, or the Chief's colour.
+    database.write((tx) => {
+      tx.run("UPDATE managers SET colour_default='colour-7' WHERE id=?", [a]);
+      tx.run("UPDATE managers SET colour='colour-7' WHERE id=?", [c]);
+      tx.run("UPDATE chief_settings SET colour='colour-7'");
+    });
+    const saved = await avatars();
+    expect(saved.managers[0]).toMatchObject({
+      id: a,
+      avatar: wizard,
+      colour: 'colour-13',
+      colour_default: 'colour-13',
+    });
+    expect(saved.managers[1]).toMatchObject({
+      id: c,
+      avatar: racer,
+      colour: 'colour-13',
+      colour_default: 'colour-3',
+    });
+    expect(saved.chief).toEqual({ ...chief, colour: 'colour-13' });
+    // Older clients can still submit Violet with a change of character.
+    expect((await put({ avatar: flare, colour: 'colour-7' })).json()).toEqual({
+      ...chief,
+      avatar: flare,
+      colour: 'colour-13',
+    });
   } finally {
     await app.close();
   }

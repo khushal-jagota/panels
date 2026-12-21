@@ -74,7 +74,7 @@ extension APIClient {
     var error: String?
     private(set) var sendError: String?
     var attemptID: String?
-    private var locallySavedReplyID: String?
+    private var locallySavedReply: (id: String, revision: Int?)?
     private var api: APIClient?
     private var item: ReviewItem?
     /// The view facts the loaded run was read for. The view carries no sequence that
@@ -125,7 +125,7 @@ extension APIClient {
     /// a card if it covers the entire unread run, including the latest queue facts.
     var acceptedReplyThrough: Int? {
         guard let attempt, attempt.state != .failed, let bound = attempt.message?.ownerReadThroughSequence else { return nil }
-        if attempt.id == locallySavedReplyID { return bound }
+        if attempt.id == locallySavedReply?.id { return bound }
         let latest = max(through, item?.latestOwnerMessageSequence ?? 0)
         return latest > 0 && bound >= latest ? bound : nil
     }
@@ -222,6 +222,10 @@ extension APIClient {
                 catch is CancellationError { return false }
                 catch { sendError = error.localizedDescription; return false }
             }
+            // A retry of uncertain delivery sends the original, even if the person
+            // already typed a different draft. The card must leave those edits alone.
+            let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
+            let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
             // A resend names the refused row, so the view folds it away.
             var refusedRow: Int?
             if let refused, !retryOriginal {
@@ -236,7 +240,7 @@ extension APIClient {
                     sendError = Outbox.shared.store.saveError ?? "The reply could not be saved."
                     return false
                 }
-                didSaveReply(replacement, server: server, through: through, onSave: onSave)
+                didSaveReply(replacement, revision: revision, server: server, through: through, onSave: onSave)
                 return true
             }
             guard let content else { return false }
@@ -247,14 +251,14 @@ extension APIClient {
             let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message)
             do {
                 try Outbox.shared.enqueue(work, api: api)
-                didSaveReply(messageID, server: server, through: through, onSave: onSave)
+                didSaveReply(messageID, revision: revision, server: server, through: through, onSave: onSave)
                 return true
             } catch { sendError = error.localizedDescription; return false }
         }
     }
-    private func didSaveReply(_ id: String, server: String, through: Int, onSave: (Int) -> Void) {
+    private func didSaveReply(_ id: String, revision: Int?, server: String, through: Int, onSave: (Int) -> Void) {
         attemptID = id
-        locallySavedReplyID = id
+        locallySavedReply = (id, revision)
         refreshSavedWork(server)
         refreshAttempt()
         onSave(through)
@@ -275,6 +279,7 @@ extension APIClient {
         // The card can finish its exit after the same reply comes back refused.
         refreshAttempt()
         guard let attempt, attempt.state != .failed else { return }
+        if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.composerRevision { return }
         composer.draft = ""
         composer.attachments = []
     }

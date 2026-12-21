@@ -4,7 +4,7 @@
  * step while new cards wait. Every other page leaves the ground as it is.
  * One owner moves them: StageSeams.svelte. Callers give intents only, never a timing or a flag:
  * the place's colour (BoardRoute), and what Review shows (reviewSeams.show). The rule: every change
- * of colour or step crossfades on the colour spring (lib/motion), and a Review card that lands
+ * of colour or step crossfades on the colour timing (lib/motion), and a Review card that lands
  * after another card also pulses in its colour. The first paint, and reduced motion, show at once.
  * seamTarget and reviewCardLanded below are that owner's decision. The colours and timings are
  * tokens in assets/tokens.css. */
@@ -44,7 +44,7 @@ export function pulseTiming(element: Element = document.documentElement): PulseT
 }
 
 /** How the one pulse goes: the curve of its out. The pulse is its own beat, not a move, so it
- *  keeps its own curve here rather than a spring. */
+ *  keeps its own curve here rather than a move's timing. */
 export const PULSE_OUT_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 
 /** The one pulse's opacity keyframes: up to full over its in, held, then down over its out. */

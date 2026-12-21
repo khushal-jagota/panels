@@ -1,7 +1,7 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
 import { move, valueNow } from "../motion/engine";
-import { SPRINGS, springProgress } from "../motion/springs";
+import { TIMINGS, timingProgress } from "../motion/timings";
 
 /** The review page's Directional Deck.
  *
@@ -9,8 +9,8 @@ import { SPRINGS, springProgress } from "../motion/springs";
  * new one arrives from the right, including the way back from the final screen. On a phone the
  * artifact is a layer on the vertical axis: it rises to open and drops to close. Wider, it fades.
  *
- * Every move runs on the move spring (lib/motion). A move that starts while another is under way
- * starts from where the card is and how fast it goes, so nothing waits and nothing jumps. The
+ * Every move runs on the move timing (lib/motion). A move that starts while another is under way
+ * starts from where the card is, so nothing waits and nothing jumps. The
  * distances come from `assets/tokens.css`. The one value that is not a token is how long an
  * arrival waits after the exit has begun.
  */
@@ -25,7 +25,7 @@ export const ARRIVAL_DELAY_MS = 60;
 export const FINAL_VIEW = "final";
 
 /** The rest of a card waits this long after a part starts to leave before it closes the gap. */
-const GAP_DELAY_MS = SPRINGS.state.duration * 1000;
+const GAP_DELAY_MS = TIMINGS.state.duration * 1000;
 
 export interface DeckTokens {
   /** How far an item travels. */
@@ -113,8 +113,8 @@ function standing(node: HTMLElement): Stood {
   return { onScreen: node.getBoundingClientRect(), contentTop: node.firstElementChild?.getBoundingClientRect().top ?? null };
 }
 
-/** Pin the item at its layout position. The spring already carries the rest of the
- *  horizontal offset and its velocity into the exit, even halfway through an arrival. */
+/** Pin the item at its layout position. The engine already carries the rest of the
+ *  horizontal offset into the exit, even halfway through an arrival. */
 function itemStanding(node: HTMLElement): Stood {
   const stood = standing(node);
   stood.onScreen.x -= valueNow(node, "x");
@@ -204,7 +204,7 @@ export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionC
   const height = node.offsetHeight;
   const marginTop = parseFloat(style.marginTop) || 0;
   const marginBottom = parseFloat(style.marginBottom) || 0;
-  const { duration, easing } = springProgress("move");
+  const { duration, easing } = timingProgress("move");
   return {
     delay: GAP_DELAY_MS,
     duration,

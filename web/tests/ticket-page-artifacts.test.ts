@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ticketPageArtifactItems } from "../src/lib/artifactStrip";
 import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, resolvePreview } from "../src/lib/filePreview";
+import { chatMediaPreviewHref } from "../src/lib/chatMediaPreview";
 import type { ManagerArtifact } from "../src/lib/types";
 
 it("lists unlinked managed artifacts, folds folders and deduplicates linked targets at every depth", () => {
@@ -33,7 +34,7 @@ it("decodes retained Manager file addresses and emits the same canonical target"
 });
 
 
-it("resolves Markdown siblings and parent links before managed preview classification", () => {
+it("resolves Markdown links and chat previews on the same Panels server", () => {
   const base = "/files/tickets/t_owner/artifacts/notes/consequences.md";
   for (const [href, path, kind] of [
     ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],
@@ -46,6 +47,22 @@ it("resolves Markdown siblings and parent links before managed preview classific
   }
   expect(resolveMarkdownHref("note.md", "/files/tickets/t_other/artifacts/source.md"))
     .toContain("/files/tickets/t_other/artifacts/note.md");
+
+  vi.stubGlobal("window", { location: new URL("panels://app/") });
+  try {
+    const photo = resolveMarkdownHref("raw/sky%20blue.jpg", "/files/chief/notes.md");
+    const chief = targetFromHref(photo);
+    if (chief.kind !== "chief-file") throw new Error("expected a Chief file");
+    expect(targetFromPreviewHref(previewHashHref(chief))).toEqual(chief);
+    expect(chatMediaPreviewHref(photo)).toBe("/files/chat-previews/chief/raw/sky%20blue.jpg");
+    const file = "/api/conversation/conversations/studio/files/f_photo";
+    expect(targetFromHref(file).kind).toBe("conversation-file");
+    expect(chatMediaPreviewHref(file)).toBe(file + "/chat-preview");
+    expect(chatMediaPreviewHref("panels://other" + file)).toBeNull();
+    expect(chatMediaPreviewHref(file + "%2Fextra")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("keeps existing links and anchors unchanged without a relative document destination", () => {

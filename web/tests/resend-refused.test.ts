@@ -23,7 +23,7 @@ const refused: PromptRow = {
   senderMessageId: "m1", reason: "backend_did_not_start", sentence: "the backend did not start"
 };
 const drawWith = (row: PromptRow, context: ResendRecordedMessage | null) => render(UserMessage, {
-  props: { row, conversationId: "c1", ownSenderLabel: "owner" },
+  props: { lens: "full", row, conversationId: "c1", ownSenderLabel: "owner" },
   context: context ? new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, context]]) : undefined
 }).body;
 

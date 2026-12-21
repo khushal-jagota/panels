@@ -7,6 +7,7 @@ import { LIVE_HEARTBEAT_MS } from '../../live_updates/contracts.ts';
 import { ConversationLiveTail } from '../live_tail.ts';
 import { createConversationViewRoutes } from '../views/routes.ts';
 import type { ConversationViewRuntime } from '../views/routes.ts';
+import { ConversationMessageFiles } from './message_files.ts';
 import { ConversationStore } from './data/store.ts';
 import { retained_run_is_unresolved } from './data/lifecycle.ts';
 import type { ConversationStoreOptions, OpenRunTurn } from './contracts.ts';
@@ -57,6 +58,7 @@ export function createConversationRuntime() {
         view_output_directory: join(dirname(config.db_path), 'conversation-view-output'),
       });
       runtime = {
+        message_files: new ConversationMessageFiles(config.db_path),
         database,
         store,
         live_tail,

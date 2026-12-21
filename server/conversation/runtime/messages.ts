@@ -63,8 +63,14 @@ export function discarded_row(
   message: Message,
   suppression_reason: string | null = null,
   withdrawn_for_edit = false,
+  edit_request: string | null = null,
 ) {
-  return new PromptDiscardedEventPayload({ ...message, suppression_reason, withdrawn_for_edit });
+  return new PromptDiscardedEventPayload({
+    ...message,
+    suppression_reason,
+    withdrawn_for_edit,
+    edit_request,
+  });
 }
 export function outcome_fate(payload: ConversationEventPayload): PromptDeliveryFate {
   if (payload instanceof PromptEventPayload) {

@@ -59,7 +59,7 @@ struct ConversationItemRow<Details: View>: View {
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, isOpen && !nested ? 4 : 0)
         .transaction(value: isOpen) { transaction in
-            transaction.animation = reduceMotion ? nil : PanelsSpring.move.animation
+            transaction.animation = reduceMotion ? nil : PanelsTiming.move.animation
             if !isOpen, drawn {
                 transaction.addAnimationCompletion(criteria: .removed) {
                     if !open { drawn = false }
@@ -86,7 +86,7 @@ struct ConversationItemRow<Details: View>: View {
     }
 
     private var spoken: String {
-        [line.status == .running ? "Running" : nil, line.label, line.preview, line.ended].compactMap { $0 }.joined(separator: ", ")
+        [line.status == .running ? "Running" : nil, line.displayLabel, line.displayPreview, line.ended].compactMap { $0 }.joined(separator: ", ")
     }
 
     @ViewBuilder private var sentence: some View {
@@ -105,9 +105,9 @@ struct ConversationItemRow<Details: View>: View {
                 }
             }
             .padding(.top, stacked ? 12 : 0)
-            let label = Text(line.label)
+            let label = Text(line.displayLabel)
                 .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
-            let preview = line.preview.flatMap { $0.isEmpty ? nil : $0 }.map {
+            let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
@@ -198,8 +198,8 @@ struct ConversationItemPressStyle: PrimitiveButtonStyle {
 /// The full conversation's hold for a tap. A button in the thread calls it before it acts, so the
 /// thread stops following its bottom edge and what the tap opens grows below the tapped row.
 /// A link that leaves the thread does not call it.
-@MainActor final class ConversationRowTap {
-    var hold: () -> Void = {}
+@MainActor struct ConversationRowTap {
+    let hold: () -> Void
 }
 
 extension EnvironmentValues {
@@ -274,7 +274,7 @@ struct ConversationStatusLineView<Actions: View>: View {
                 }
                 .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
             }
-            Text(line.words).foregroundStyle(accent ? PanelsTheme.Item.accent : PanelsTheme.Item.system)
+            Text(InlineMarkdown.label(line.words)).foregroundStyle(accent ? PanelsTheme.Item.accent : PanelsTheme.Item.system)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
             actions()

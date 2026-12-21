@@ -12,7 +12,10 @@ test('cleanup waits for a Done Ticket to go idle without moving its finish', () 
   const ticket = create(db);
   const state = () => db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id])[0]!);
   db.write((sql) => {
-    sql.run("UPDATE tickets SET stage='done',done_at=? WHERE id=?", [now, ticket.id]);
+    sql.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL,done_at=? WHERE id=?",
+      [now, ticket.id],
+    );
     sql.run(
       `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,identity_environment_variables)
       VALUES('followup','codex','/','full',?,?)`,

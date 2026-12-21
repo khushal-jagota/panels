@@ -114,7 +114,7 @@ function refused_before_acceptance(
 ): Delivery {
   return { conversation_id, fate: 'refused', refusal_reason, reason };
 }
-const HOME_RESTARTED = 'Personnel restarted before it accepted this message.';
+const HOME_RESTARTED = 'Regular Staff restarted before it accepted this message.';
 /** The cause of a send that failed before custody, from the error that stopped it. */
 function refusal_for_error(conversation_id: string | null, error: unknown): Delivery {
   if (is_shutdown_business_cancellation(error))

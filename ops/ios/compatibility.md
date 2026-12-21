@@ -2,7 +2,7 @@
 
 Before publication, check the oldest supported iOS build against the candidate server. Check native reads, an action, conversation output, reconnect, and an unsupported build. Confirm that unsupported requests cannot execute an action. Confirm that drafts survive an update-required response.
 
-The gate uses `X-Panels-iOS-Build`. Native HTTP requests receive HTTP 426 with `error.code=ios_update_required`. The app presents “Update Panels from TestFlight”. The live socket `/api/live` accepts the handshake and reads the client from its first frame (`hello`). It closes a client below the floor with code 4001 (`update needed`). The build header is not authentication.
+The gate uses `X-Panels-iOS-Build`. Native HTTP requests receive HTTP 426 with `error.code=ios_update_required`. The app presents “Update Regular Staff from TestFlight”. The live socket `/api/live` accepts the handshake and reads the client from its first frame (`hello`). It closes a client below the floor with code 4001 (`update needed`). The build header is not authentication.
 
 The server floor lives in `server/ios_compatibility/policy.ts`. If the candidate breaks the oldest build, raise `MINIMUM_SUPPORTED_BUILD`. Check App Store Connect before publication. Confirm that testers in the external group can install a build at or above the required floor. A headerless legacy build cannot receive a reliable build-specific refusal.
 

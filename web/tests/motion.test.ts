@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
 import { closeDialog, openDialog } from "../src/lib/motion/presence";
 import { fold } from "../src/lib/motion/fold";
-import { SPRINGS, cssSpring, springProgress, springState, springTokens } from "../src/lib/motion/springs";
+import { EASE, TIMINGS, timingTokens } from "../src/lib/motion/timings";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 
@@ -17,23 +17,50 @@ const sources: Record<string, string> = Object.fromEntries([
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the motion module", () => {
-  // CSS uses the generated curves. SwiftUI takes the original duration and bounce directly.
-  it("keeps the CSS and iPhone springs in sync with springs.ts", () => {
+  it("keeps CSS and iPhone timings in sync with timings.ts", () => {
     const lines = tokens.split("\n");
-    const begin = lines.findIndex((line) => line.includes("springs: begin"));
-    const block = lines.slice(begin + 1, lines.findIndex((line) => line.includes("springs: end"))).join("\n");
+    const begin = lines.findIndex((line) => line.includes("timings: begin"));
+    const block = lines.slice(begin + 1, lines.findIndex((line) => line.includes("timings: end"))).join("\n");
     expect(begin).toBeGreaterThan(0);
-    expect(block, "Run node web/scripts/write-spring-tokens.ts").toBe(springTokens());
+    expect(block, "Run node web/scripts/write-timing-tokens.ts").toBe(timingTokens());
 
-    const swift = read("../../ios/Panels/Core/Theme/PanelsSpring.swift");
-    const pairs = [...swift.matchAll(/^\s*static let (\w+) = PanelsSpring\(duration: ([\d.]+), bounce: ([\d.]+)\)$/gm)];
-    expect(Object.fromEntries(pairs.map(([, name, duration, bounce]) =>
-      [name, { duration: Number(duration), bounce: Number(bounce) }]))).toEqual(SPRINGS);
+    const swift = read("../../ios/Panels/Core/Theme/PanelsTiming.swift");
+    const durations = [...swift.matchAll(/static let (\w+) = PanelsTiming\(duration: ([\d.]+)\)/g)];
+    expect(Object.fromEntries(durations.map(([, name, seconds]) => [name, { duration: Number(seconds) }]))).toEqual(TIMINGS);
+    expect(EASE).toBe("cubic-bezier(0, 0, 0.58, 1)");
+    expect(swift).toContain(".easeOut(duration: duration)");
+    expect(swift).toContain("curve: .easeOut");
+    expect(swift).toContain("UnitCurve.easeOut.value");
   });
 
-  // The promise of the engine: a move that turns around halfway starts from where the thing is,
-  // at the speed it has, so it neither jumps nor stops dead.
-  it("turns a move around from its place and its speed", () => {
+  // A move that turns around halfway starts from where the thing is, so it does not jump, and
+  // it does not keep its old speed, so it never swings past its new target.
+  it("turns a move around from its place, without passing its target", () => {
+    let time = 0;
+    const plays: Keyframe[][] = [];
+    vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    const node = { animate: (frames: Keyframe[]) => {
+      plays.push(frames);
+      return { finished: new Promise(() => undefined), cancel() {} };
+    } } as unknown as Element;
+    const y = (frame: Keyframe) => Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(String(frame.transform))![1]);
+
+    move(node, { y: 100 }, "move", { from: { y: 0 } });
+    time = 100;
+    const stood = y(plays[0][Math.round((plays[0].length - 1) * 100 / 250)]);
+    move(node, { y: 0 }, "move");
+
+    const back = plays[1].map(y);
+    expect(stood).toBeGreaterThan(50);
+    expect(back[0]).toBeCloseTo(stood, 3);
+    expect(back.at(-1)).toBe(0);
+    for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
+  });
+
+  // The sidebar's header places every part again on each layout, most with the target they
+  // already move to. A repeated target must not start the curve again, or the move stutters.
+  it("keeps the move it is on when the same target comes again", () => {
     let time = 0;
     const plays: { frames: Keyframe[]; duration: number }[] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
@@ -42,23 +69,11 @@ describe("the motion module", () => {
       plays.push({ frames, duration: Number(options.duration) });
       return { finished: new Promise(() => undefined), cancel() {} };
     } } as unknown as Element;
-    const y = (frame: Keyframe) => Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(String(frame.transform))![1]);
 
     move(node, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    move(node, { y: 0 }, "move");
-
-    // Where the first move stood at 100 ms, and how fast it went.
-    const { d, v } = springState(SPRINGS.move, -100, 0, 0.1);
-    const { frames, duration } = plays[1];
-    const spacing = duration / (frames.length - 1) / 1000;
-    const carried = (k: number) => springState(SPRINGS.move, 100 + d, v, k * spacing).d;
-    const fromRest = (k: number) => springState(SPRINGS.move, 100 + d, 0, k * spacing).d;
-    expect(y(frames[0])).toBeCloseTo(100 + d, 3);
-    for (const k of [1, 6, 12]) {
-      expect(y(frames[k])).toBeCloseTo(carried(k), 2);
-      expect(Math.abs(y(frames[k]) - fromRest(k))).toBeGreaterThan(1);
-    }
+    move(node, { y: 100 }, "move");
+    expect(plays[1].duration).toBeCloseTo(150, 6);
   });
 
   // A dialog stays on screen while it leaves. Its buttons and Escape must not act again in that
@@ -138,19 +153,9 @@ describe("the motion module", () => {
     expect(height(last[0])).toBeLessThan(116);
   });
 
-  // Callers name a spring and never a timing. A duration or a curve written anywhere else is a
+  // Callers name a timing and never a duration or a curve. One written anywhere else is a
   // second owner of motion, so this refuses one. Loops (spinners, the caret) and the pulse are
   // not moves, and keep their own tokens. The pulse's curve lives with the pulse, in seams.ts.
-  // A fixed-length curve stops while its spring is still a hair short. Unscaled, a long move,
-  // such as the conversation opening 770 px, jumped the last 1.5 px on its final frame.
-  it("ends every curve on its target, so a long move lands without a jump", () => {
-    for (const name of Object.keys(SPRINGS) as (keyof typeof SPRINGS)[]) {
-      expect(Math.abs(springProgress(name).easing(1 - 1e-9) - 1), name).toBeLessThan(1e-6);
-      const points = cssSpring(SPRINGS[name]).easing.slice("linear(".length, -1).split(", ").map(Number);
-      expect(Math.abs(points.at(-2)! - 1), name).toBeLessThan(0.002);
-    }
-  });
-
   it("refuses a timing written outside the motion module", () => {
     const found: string[] = [];
     for (const [path, text] of Object.entries(sources)) {

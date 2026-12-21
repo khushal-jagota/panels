@@ -322,6 +322,19 @@ import UIKit
     }
 
     #if os(iOS)
+    func testChartRetargetsFromVisibleValueAndKeepsRepeatedDeadline() {
+        var value = PageMotionValue(0)
+        value.animate(to: 1, at: 0)
+        let halfway = value.value(at: 0.125)
+        XCTAssertEqual(halfway, 0.68464, accuracy: 0.001)
+        value.animate(to: 0, at: 0.125)
+        XCTAssertEqual(value.value(at: 0.125), halfway)
+        XCTAssertLessThan(value.value(at: 0.13), halfway)
+        value.animate(to: 0, at: 0.25)
+        XCTAssertTrue(value.settle(at: 0.375))
+        XCTAssertEqual(value.value(at: 0.375), 0)
+    }
+
     /// The prior header-only scroller excluded body width and height. One native
     /// host proves row containment without a server or another screen journey.
     func testTableScrollContainsWideRowsAndEveryRowHeight() async throws {

@@ -21,7 +21,7 @@ The rule set derives:
 Some events write their notices in the same transaction:
 
 - a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
-- an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Panels' own notices have no such notice;
+- an agent's message that the recipient ledger settles as discarded or refused, to its sender, once. Owner messages and Regular Staff's own notices have no such notice;
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
 - a change of approval holder, to the previous Chief or Manager unless they made the change. The notice names the mover, the new holder, the Ticket and the stage, even before a proposal arrives;
 - a Ticket that enters its final Stage, to its Manager or the Chief, unless that agent approved the final proposal.

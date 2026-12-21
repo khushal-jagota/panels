@@ -152,7 +152,7 @@
   }
   .c2-failed.is-open .c2-failed-details {
     position: static;
-    transition: opacity var(--spring-state-duration) var(--spring-ease);
+    transition: opacity var(--timing-state-duration) var(--timing-ease);
   }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed .c2-failed-details, .c2-failed.is-open .c2-failed-details,

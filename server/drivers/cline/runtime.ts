@@ -70,15 +70,20 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
         requires_sign_in: sign_in_error,
         session_models(response) {
           const models = is_record(response) && response.models;
-          if (!is_record(models) || models.currentModelId !== selected)
+          if (
+            !is_record(models) ||
+            typeof models.currentModelId !== 'string' ||
+            (selected && models.currentModelId !== selected)
+          )
             throw new BackendSpawnFailed(
               `Cline could not select ${selected}. Refresh Backends and choose an available model.`,
             );
-          return { current: selected, ids: [selected] };
+          return { current: models.currentModelId, ids: [models.currentModelId] };
         },
         launch() {
           const overrides = configuration(host.environment);
-          overrides.push(['CLINE_MODEL', selected], ['PLAN_SERVER_URL', host.panels_server_url]);
+          if (selected) overrides.push(['CLINE_MODEL', selected]);
+          overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
           return {
             argv: acp_command(catalog, host.executable),

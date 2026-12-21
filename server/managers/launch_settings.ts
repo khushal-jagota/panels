@@ -4,7 +4,6 @@ import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { validate_launch_defaults } from '../worker_settings/service.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
 import type { RunChoice } from '../conversation/logic/run_choice.ts';
 import { read_conversation_run_choice } from '../conversation/record/data/run_choice.ts';
@@ -18,10 +17,6 @@ export function validate_launch_configuration(
   value: ManagerLaunchConfiguration,
   manager_id: string | null = null,
 ): void {
-  const refusal = built_in_driver_of(value.employee_backend)?.launch_model_refusal?.(
-    value.employee_launch_model,
-  );
-  if (refusal) throw new PlannerError('validation', refusal);
   require_usable_model(
     sql,
     value.employee_backend,

@@ -305,6 +305,7 @@ export function conversation_event_payload_from_canonical_json(
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_uncertain':
       return new E.PromptDeliveryUncertainEventPayload({
@@ -317,6 +318,7 @@ export function conversation_event_payload_from_canonical_json(
       return new E.PromptDiscardedEventPayload({
         ...promptFields(stored),
         suppression_reason: optionalText(stored, 'suppression_reason'),
+        edit_request: optionalText(stored, 'edit_request'),
         withdrawn_for_edit:
           'withdrawn_for_edit' in stored ? boolean(stored, 'withdrawn_for_edit') : false,
       });
@@ -587,6 +589,7 @@ export function conversation_event_payload_json_object(
         ...(payload.kind === 'prompt_discarded'
           ? {
               ...minted('suppression_reason', payload.suppression_reason),
+              ...minted('edit_request', payload.edit_request),
               ...(payload.withdrawn_for_edit ? { withdrawn_for_edit: true } : {}),
             }
           : { mode: payload.mode }),
@@ -596,8 +599,7 @@ export function conversation_event_payload_json_object(
               ...(payload.system_generated ? { system_generated: true } : {}),
             }
           : {}),
-        ...((payload.kind === 'prompt' || payload.kind === 'prompt_delivery_uncertain') &&
-        payload.step_decisions.length
+        ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
           ? {
               step_decisions: payload.step_decisions.map((decision) => ({
                 decision: decision.decision,

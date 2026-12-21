@@ -152,7 +152,10 @@ struct ConversationTranscriptRow: View {
                                 .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
                         } else { ConversationItemRing().padding(.leading, 24).padding(.vertical, 8) }
                     } else {
-                        if let whole = presented.previewInFull { ConversationItemOutput(text: whole) }
+                        if let whole = presented.previewInFull {
+                            if presented.previewIsLiteral { ConversationItemOutput(text: whole) }
+                            else { InlineProse(whole).textSelection(.enabled) }
+                        }
                         if let text = wholeDetail ?? shown, !text.isEmpty { ConversationItemOutput(text: text) }
                         if row.body?.cappedDetailSequence != nil, wholeDetail == nil {
                             Button(loadingFullDetail ? "Reading full output…" : "See full output") { Task { await loadFullDetail() } }
@@ -243,7 +246,7 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRow(line: line, turning: !activityUnknown)
                     }
                     if let words = ConversationItemPresentation.askRecord(body, machine: machineName) {
-                        Text(words).conversationNote()
+                        InlineProse(words).conversationNote()
                     }
                 }
                 .accessibilityIdentifier("conversation-ask")
@@ -267,7 +270,7 @@ struct ConversationTranscriptRow: View {
         VStack(alignment: .leading, spacing: 0) {
             if let words, !words.isEmpty {
                 ConversationItemRow(line: line, turning: !activityUnknown, copyText: copies ? { words } : nil)
-                Text(words).conversationNote()
+                InlineProse(words).conversationNote()
             } else {
                 ConversationItemRow(line: line, turning: !activityUnknown)
             }
@@ -312,7 +315,7 @@ struct ConversationTranscriptRow: View {
     // MARK: Messages
 
     @ViewBuilder private var message: some View {
-        if let body = row.body, body.kind == "prompt", let opener = body.workerStep {
+        if let body = row.body, let opener = body.workerStep {
             workerStep(opener)
         } else if let body = row.body, body.kind == "message_to_agent" {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
@@ -334,10 +337,9 @@ struct ConversationTranscriptRow: View {
     }
 
     /// A Worker step opener: each decision as its own line with its note under it, then the
-    /// Worker brief folded behind one line. Focus shows the decisions the server marks for it,
-    /// and no brief.
+    /// Worker brief folded behind one line. A failed step keeps all decisions in Focus.
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
-        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens)
+        let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.note != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.decisions.enumerated()), id: \.offset) { _, decision in
                 ConversationItemRow(line: ConversationItemPresentation.stepDecision(decision))
@@ -359,7 +361,7 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.workerBrief(brief), open: $open, copyText: { brief }) {
                     ConversationItemWords {
                         VStack(alignment: .leading, spacing: 8) {
-                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact) }
+                            if !brief.isEmpty { PanelsMarkdown(source: brief, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
                             ForEach(Array(opener.briefAttachments.enumerated()), id: \.offset) { _, piece in
                                 ConversationMediaTile(piece: piece, conversationID: model.conversationID, localFallback: nil)
                             }
@@ -388,13 +390,19 @@ struct ConversationTranscriptRow: View {
     }
 
     private func agentMessage(_ line: ConversationItemLine, body: ConversationBody, failure: String?, principal: ConversationBody.Principal?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ConversationItemRow(line: line, copyText: { body.text })
-            VStack(alignment: .leading, spacing: 8) {
-                pieces
-                if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
+        let content = VStack(alignment: .leading, spacing: 8) {
+            pieces
+            if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if model.lens == .full {
+                ConversationItemRow(line: line, open: $open, copyText: { body.text }) {
+                    ConversationItemWords { content }
+                }
+            } else {
+                ConversationItemRow(line: line, copyText: { body.text })
+                content.conversationNote()
             }
-            .conversationNote()
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
@@ -415,6 +423,10 @@ struct ConversationTranscriptRow: View {
                 ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
                     if piece.piece == "text" {
                         markdown(piece.text ?? "")
+                    } else if model.lens == .focus && (piece.isImage || piece.isVideo) && !row.own {
+                        FocusMediaSlice(piece: piece) {
+                            media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
+                        }
                     } else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
                 }
                 if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }
@@ -492,7 +504,7 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(piece: piece, conversationID: model.conversationID,
@@ -510,7 +522,7 @@ private struct ConversationFailedCard<Words: View>: View {
     var body: some View {
         VStack(alignment: focus ? .center : .leading, spacing: focus ? 8 : 0) {
             Button {
-                if focus { withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { open.toggle() } }
+                if focus { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() } }
                 else { open.toggle() }
             } label: { words().frame(minHeight: focus ? 24 : 32).contentShape(Rectangle()) }
                 .buttonStyle(ConversationItemPressStyle())
@@ -535,7 +547,7 @@ private struct ConversationFailedCard<Words: View>: View {
             if open && !focus { ConversationCopyButton(text: detail) }
         }
         .padding(.horizontal, -8)
-        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: open)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: open)
     }
 }
 

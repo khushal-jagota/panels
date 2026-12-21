@@ -47,7 +47,7 @@ test('failed context enrichment commits its source and retains generic copy with
     .write((sql) => pending_deliveries(sql, now))
     .find((item) => item.edge.notification_type === 'awaiting_approval')!;
   expect(delivery.intent).toMatchObject({
-    title: 'Personnel',
+    title: 'Regular Staff',
     body: 'Test ticket needs User review.',
     reply: null,
   });
@@ -62,7 +62,7 @@ test('APNs payload retains its original reply category and omits both fields wit
     recipient_id: 't_original',
   };
   const intent = {
-    title: 'Wren',
+    title: preview.notification_label(`[Wren](/files/${'x'.repeat(200)})`),
     body: 'Ready',
     route: '/#/workspace/t_original',
     tag: 'panels-ticket-t_original',

@@ -3,7 +3,7 @@
    *  final-page type says where the update stands, the line under it says what it does now, and
    *  Review's dot field grows from the corner as it moves on. */
   import { fade } from "svelte/transition";
-  import { springProgress } from "../lib/motion/springs";
+  import { timingProgress } from "../lib/motion/timings";
   import { UPDATE_STEP_WORDS, type UpdateCoverView, type UpdateStep } from "../lib/updates/cover";
   import Button from "./Button.svelte";
   import ReviewFinalDots from "./ReviewFinalDots.svelte";
@@ -59,8 +59,8 @@
 {#if view}
   <dialog class="cover" class:boot data-update-cover data-update-phase={view.phase}
     aria-label={view.title} bind:this={panel} oncancel={(event) => event.preventDefault()}
-    in:fade={{ easing: springProgress("move").easing, duration: boot || reducedMotion() ? 0 : springProgress("move").duration }}
-    out:fade={{ easing: springProgress("move").easing, duration: reducedMotion() ? 0 : springProgress("move").duration }}
+    in:fade={{ easing: timingProgress("move").easing, duration: boot || reducedMotion() ? 0 : timingProgress("move").duration }}
+    out:fade={{ easing: timingProgress("move").easing, duration: reducedMotion() ? 0 : timingProgress("move").duration }}
     onoutroend={() => { panel?.close(); onhidden?.(); }}>
     <div class="frame" aria-hidden="true"></div>
     <div class="drag" aria-hidden="true"></div>

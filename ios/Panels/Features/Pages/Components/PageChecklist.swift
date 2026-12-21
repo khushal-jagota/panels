@@ -25,34 +25,34 @@ struct PageChecklist: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { opened.toggle() }
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { opened.toggle() }
             } label: {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle().stroke(PanelsTheme.PageKit.meter, lineWidth: 2)
                         Circle().trim(from: 0, to: items.isEmpty ? 0 : Double(doneCount) / Double(items.count)).stroke(allDone ? PanelsTheme.success : PanelsTheme.muted, style: .init(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
-                            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: doneCount)
+                            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: doneCount)
                         ChecklistTick().trim(from: 0, to: allDone ? 1 : 0).stroke(PanelsTheme.success, style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 24, height: 24)
-                            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: allDone)
+                            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: allDone)
                     }.frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist")
-                            .id(allDone).panelsScaledFont(size: 17, weight: .medium).foregroundStyle(PanelsTheme.strong).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation), removal: .offset(y: reduceMotion ? 0 : -6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation)))
+                        Text(InlineMarkdown.label(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist"))
+                            .id(allDone).panelsScaledFont(size: 17, weight: .medium).foregroundStyle(PanelsTheme.strong).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
                         Text("\(doneCount) of \(items.count) done").id(doneCount).panelsScaledFont(size: 12).foregroundStyle(PanelsTheme.PageKit.faint)
-                            .transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation)))
+                            .transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
                     }
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.up").font(.system(size: 12)).rotationEffect(.degrees(opened ? 0 : 180)).foregroundStyle(PanelsTheme.PageKit.faint).animation(reduceMotion ? nil : PanelsSpring.state.animation, value: opened)
+                    Image(systemName: "chevron.up").font(.system(size: 12)).rotationEffect(.degrees(opened ? 0 : 180)).foregroundStyle(PanelsTheme.PageKit.faint).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: opened)
                 }.padding(supplementary ? 16 : 24).contentShape(Rectangle())
-            }.buttonStyle(.plain).systemCopyText(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist").accessibilityValue(opened ? "Expanded" : "Collapsed")
+            }.buttonStyle(.plain).systemCopyText(InlineMarkdown.label(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist")).accessibilityValue(opened ? "Expanded" : "Collapsed")
             if opened {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(remaining, id: \.id) { item in row(item, filed: false).transition(.opacity) }
                     if !complete.isEmpty {
                         Button {
-                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { completedOpen.toggle() }
+                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { completedOpen.toggle() }
                         } label: {
-                            HStack(spacing: 0) { ZStack { Text("\(complete.count)").id(complete.count).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsSpring.state.animation))) }; Text(" completed"); Spacer(); Image(systemName: "chevron.down").rotationEffect(.degrees(completedOpen ? 180 : 0)) }.font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint).frame(minHeight: 44)
+                            HStack(spacing: 0) { ZStack { Text("\(complete.count)").id(complete.count).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation))) }; Text(" completed"); Spacer(); Image(systemName: "chevron.down").rotationEffect(.degrees(completedOpen ? 180 : 0)) }.font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint).frame(minHeight: 44)
                         }.buttonStyle(.plain)
                         if completedOpen { ForEach(complete, id: \.id) { row($0, filed: true) } }
                     }
@@ -70,28 +70,28 @@ struct PageChecklist: View {
             Button { tick(item, done: !done) } label: {
                 ZStack {
                     Circle().stroke(done ? PanelsTheme.strong : PanelsTheme.faint, lineWidth: 1.5).frame(width: 20, height: 20)
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
                     Circle().fill(PanelsTheme.strong).frame(width: 21.5, height: 21.5).scaleEffect(done ? 1 : 0.6)
                         .opacity(done ? 1 : 0)
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
                     ChecklistTick().trim(from: 0, to: done ? 1 : 0).stroke(PanelsTheme.PageKit.recessed, style: .init(lineWidth: 1.75, lineCap: .round, lineJoin: .round)).frame(width: 22, height: 22)
                         .opacity(done ? 1 : 0)
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation.delay(PanelsTheme.PageKit.tickDelay), value: done)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation.delay(PanelsTheme.PageKit.tickDelay), value: done)
                 }.frame(width: 36, height: 44).contentShape(Rectangle())
             }.buttonStyle(ChecklistPressStyle()).disabled(preview || session.busy)
-                .accessibilityLabel(item["label"].text).accessibilityValue(done ? "Done" : "Not done")
+                .accessibilityLabel(InlineMarkdown.label(item["label"].text)).accessibilityValue(done ? "Done" : "Not done")
                 .accessibilityIdentifier("page-check-\(item.id)")
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Button {
-                        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { expanded = expanded == item.id ? nil : item.id }
+                        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded = expanded == item.id ? nil : item.id }
                     } label: {
-                        Text(item["label"].text).panelsScaledFont(size: 13, weight: .medium)
-                            .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.PageKit.faint).frame(height: 1).scaleEffect(x: done ? 1 : 0, y: 1, anchor: .leading).animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done) }
+                        Text(InlineMarkdown.label(item["label"].text)).panelsScaledFont(size: 13, weight: .medium)
+                            .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.PageKit.faint).frame(height: 1).scaleEffect(x: done ? 1 : 0, y: 1, anchor: .leading).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done) }
                             .foregroundStyle(done ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
-                            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: done)
+                            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }.buttonStyle(.plain).systemCopyText(item["label"].text).disabled(filed)
+                    }.buttonStyle(.plain).systemCopyText(InlineMarkdown.label(item["label"].text)).disabled(filed)
                     PageDateControl(value: item["deadline"].string, label: "Item deadline", tone: PagePresentation.deadlineTone(item["deadline"].string, completed: done, today: session.statusDate), revision: session.revision) { date, revision in
                         await session.updateBlock(block.id, revision: revision) { old in
                             old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("deadline", date.map(PageJSON.string) ?? .null) : $0 }))
@@ -101,10 +101,10 @@ struct PageChecklist: View {
                 }
                 if current {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let detail = item["detail"].string, !detail.isEmpty { Text(detail).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if let detail = item["detail"].string, !detail.isEmpty { InlineProse(detail).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint) }
                         if item["state"].text == "blocked", !done { Text("Blocked").textSelection(.enabled).font(.system(size: 12)).foregroundStyle(PanelsTheme.PageKit.attention) }
                         if let action = item["action"].string, !action.isEmpty {
-                            Button { tick(item, done: true) } label: { Label(action, systemImage: "arrow.right") }.font(.system(size: 13)).disabled(preview || session.busy)
+                            Button { tick(item, done: true) } label: { Label(InlineMarkdown.label(action), systemImage: "arrow.right") }.font(.system(size: 13)).disabled(preview || session.busy)
                         }
                     }.padding(.bottom, 16).transition(.opacity)
                 }
@@ -123,7 +123,7 @@ struct PageChecklist: View {
             // PageChecklist.svelte holds a ticked item for 720 ms once its write is accepted.
             if done, !reduceMotion { try? await Task.sleep(for: .seconds(PanelsTheme.PageKit.checkedHold)) }
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {
                 optimistic[item.id] = nil; held.remove(item.id)
                 if done, expanded == item.id {
                     let accepted = PagePresentation.checklists(session.page?["blocks"].array ?? []).first { $0.id == block.id }
@@ -141,6 +141,6 @@ private struct ChecklistPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
-            .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: configuration.isPressed)
     }
 }

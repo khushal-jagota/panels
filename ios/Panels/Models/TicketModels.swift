@@ -13,10 +13,19 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let employeeConfigurationEditable: Bool
     let stage: String
     let ticketStatus: String
+    struct DecisionFeedback: Codable, Sendable {
+        let status: String
+        let decision: String?
+        let fieldLabel: String?
+        let decidedBy: Principal?
+        let decidedByLabel: String?
+    }
+    var unresolvedDecisionFeedback: [DecisionFeedback]? = nil
     var workerErrorReason: String? = nil
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
+    var stageReviewers: [String: Principal?]? = nil
     let ceiling: String
     let ceilingHolder: Principal
     let manager: Principal
@@ -31,6 +40,9 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let fieldValues: [String: String]
     let fieldSummaries: [String: FieldSummary]?
     let fieldApprovals: [String: FieldApproval]
+    struct ReviewChoice: Codable, Sendable { let stage: String; let approve: Bool; let scope: Bool }
+    var reviewChoices: [ReviewChoice]? = nil
+    var approvalLabels: [String: String]? = nil
     let pendingProposal: TicketProposal?
     let agentState: String?
     let conversationSignal: ConversationSignal?
@@ -43,7 +55,12 @@ struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
-struct TicketProposal: Codable, Sendable {
+struct TicketProposal: Codable, Sendable, Hashable {
+    /// A reviewer handoff changes only the decision number, never the text under review.
+    func sameContent(as other: Self) -> Bool {
+        field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body
+    }
+
     let field: String; let body: String; let proposedBy: String; let createdAt: Double; let proposalID: Int
     let usesProposalRevision: Bool
 

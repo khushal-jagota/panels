@@ -260,7 +260,10 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       t = park(db, OWNER),
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
     db.write((tx) =>
-      tx.run('UPDATE tickets SET ceiling_holder=? WHERE id=?', [JSON.stringify(stranger), t.id]),
+      tx.run(
+        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?)) WHERE id=?",
+        [JSON.stringify(stranger), JSON.stringify(stranger), t.id],
+      ),
     );
     const historical = read(db, t.id);
     expect(historical.ceiling_holder).toEqual(stranger);

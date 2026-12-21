@@ -1,10 +1,10 @@
-import { move as moveOnSpring, release } from '../motion/engine';
-import { springProgress } from '../motion/springs';
+import { move as moveOnTiming, release } from '../motion/engine';
+import { timingProgress } from '../motion/timings';
 
-/** The conversation's moves (its height, the reader's place, the dock) run on the move spring.
+/** The conversation's moves (its height, the reader's place, the dock) run on the move timing.
  *  They write layout and scroll each frame, so they run here, on one frame loop per pane, and
- *  hand `apply` the spring's progress rather than the time. */
-const MOVE = springProgress('move');
+ *  hand `apply` the curve's progress rather than the time. */
+const MOVE = timingProgress('move');
 export const CONVERSATION_MOVE_MS = MOVE.duration;
 type Move = { position: boolean; start: number; duration: number; progress: (fraction: number) => number; apply: (fraction: number) => void; done?: () => void; finish: (completed: boolean) => void };
 const surfaces = new WeakMap<HTMLElement, ReturnType<typeof createSurfaceMotion>>();
@@ -94,7 +94,7 @@ function restoreExitOpacity(element: HTMLElement): void {
 export async function fadeConversationExit(element: HTMLElement | null, signal?: AbortSignal): Promise<void> {
   if (!element || signal?.aborted || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   restoreExitOpacity(element);
-  const fade = moveOnSpring(element, { opacity: 0 }, 'state', { from: { opacity: 1 }, hold: true });
+  const fade = moveOnTiming(element, { opacity: 0 }, 'state', { from: { opacity: 1 }, hold: true });
   const abort = () => { release(element); restoreExitOpacity(element); };
   exitOpacity.set(element, {
     value: element.style.getPropertyValue('opacity'), priority: element.style.getPropertyPriority('opacity'),

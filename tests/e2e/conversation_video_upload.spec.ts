@@ -58,7 +58,8 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   await page.locator('[data-conversation-send]').click();
   const pending = page.locator('[data-conversation-content] [data-local-video-send]');
   await expect(pending).toContainText('Show this recording to the agent', { timeout: WAIT_MS });
-  await expect(pending).toContainText('Uploading', { timeout: WAIT_MS });
+  await expect(pending.getByRole('progressbar', { name: /^Uploading / })).toBeVisible({ timeout: WAIT_MS });
+  await expect(pending.locator('[data-conversation-message-status]')).toHaveCount(0);
   await expect(editor).toHaveValue('');
   await expect(editor).toBeEditable();
   // The pending row can paint before the upload request reaches its route.

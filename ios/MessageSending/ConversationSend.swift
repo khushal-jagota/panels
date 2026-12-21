@@ -95,11 +95,11 @@ struct ConversationDelivery: Decodable, Sendable {
         case "backend_cannot_steer", "running_turn_cannot_accept_steer", "message_cannot_be_steered": "try Queue instead"
         case "running_turn_changed_before_steer": "the running turn changed"
         case "backend_rejected_steer": "backend could not accept steering"
-        case "refused_before_acceptance": "Personnel refused this message"
+        case "refused_before_acceptance": "Regular Staff refused this message"
         case "recipient_unavailable": "the recipient no longer exists"
         case "machine_unavailable": "its machine can no longer join"
         case "conversation_save_failed": "the conversation could not save"
-        case "home_restarted_before_acceptance": "Personnel restarted before it accepted this message"
+        case "home_restarted_before_acceptance": "Regular Staff restarted before it accepted this message"
         case "recipient_conversation_replaced": "the recipient's conversation was replaced"
         default: reason?.replacingOccurrences(of: "_", with: " ") ?? "backend could not receive the message"
         }

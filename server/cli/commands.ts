@@ -44,7 +44,7 @@ const TICKET_ID = () => argument('ticket_id', '<TICKET_ID>', text);
 export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand {
   const root = new CliCommand(
     [],
-    'Read and change Panels work: Tickets, Managers, pages, and data.',
+    'Read and change Regular Staff work: Tickets, Managers, pages, and data.',
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
@@ -75,7 +75,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   command(
     'api',
-    "Call a Panels API path with this conversation's credential.",
+    "Call a Regular Staff API path with this conversation's credential.",
     [
       argument('method', '<METHOD>', text),
       argument('path', '<PATH>', text),
@@ -94,7 +94,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('attention setup-collection', 'Set up daily collection of attention figures.', [
     option('project_id', '--project <TEXT>', text, { required: true }),
     option('database_path', '--database-path <PATH>', readable_path('any', false), {
-      description: 'Absolute database path on the Panels server, read-only during collection.',
+      description:
+        'Absolute database path on the Regular Staff server, read-only during collection.',
       required: true,
     }),
     option('local_time', '--local-time <TEXT>', text, {
@@ -260,7 +261,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       repeat: true,
     }),
   ];
-  group('environment', 'Prepare and run isolated Panels environments.', 'host');
+  group('environment', 'Prepare and run isolated Regular Staff environments.', 'host');
   command('environment app-build', 'Build and validate one host-native app at an exact SHA.', [
     option('source_root', '--source-root <DIRECTORY>', readable_path('directory', true), {
       required: true,
@@ -297,7 +298,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'environment cleanup',
-    'Inspect or safely maintain host-local Panels state (dry run by default).',
+    'Inspect or safely maintain host-local Regular Staff state (dry run by default).',
     [
       option('apply', '--apply', boolean, {
         default: false,
@@ -346,7 +347,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [json_output()],
   );
 
-  group('executor', 'Run a Panels executor on this machine.', 'host');
+  group('executor', 'Run a Regular Staff executor on this machine.', 'host');
   command(
     'executor credential',
     'Install a registration or replacement credential into this executor root.',
@@ -384,7 +385,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('panels_server_url', '--panels-server-url <TEXT>', text, { required: true }),
   ]);
 
-  group('legacy-agents', 'Inspect agents from an old Panels build.', 'host');
+  group('legacy-agents', 'Inspect agents from an old Regular Staff build.', 'host');
   command(
     'legacy-agents dry-run',
     'Read startup retirement candidates without source writes or target signals.',
@@ -396,6 +397,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
 
   group('machine', 'Read and register named execution destinations.', 'data');
+  command('machine models', 'List enabled models from the installed tools on a machine.', [
+    argument('machine_id', '<MACHINE_ID>', text, {}),
+    json_output(),
+  ]);
   command('machine list', 'List destination machines and whether each is available.', [
     json_output(),
   ]);
@@ -796,9 +801,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     },
   );
 
-  command('restart', 'Ask the foreground Panels supervisor to replace its application.', [], {
-    audience: 'host',
-  });
+  command(
+    'restart',
+    'Ask the foreground Regular Staff supervisor to replace its application.',
+    [],
+    {
+      audience: 'host',
+    },
+  );
   group('message', 'Check the delivery of a message you sent.');
   command(
     'message status',
@@ -833,7 +843,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
     { audience: 'everyone' },
   );
-  command('serve', 'Start the Panels web server and its background work.', [], {
+  command('serve', 'Start the Regular Staff web server and its background work.', [], {
     audience: 'host',
   });
 
@@ -880,7 +890,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('stalls', 'Alarm on stalled Panels work.', 'host');
+  group('stalls', 'Alarm on stalled Regular Staff work.', 'host');
   command('stalls watchdog', 'Alarm once on each open stall and on a stale checker heartbeat.', [
     option('db_path', '--db <FILE>', readable_path('file', true), { required: true }),
     option('state_dir', '--state-dir <DIRECTORY>', readable_path('directory', false), {
@@ -889,10 +899,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group('ticket', 'Read, decide, create, and steer Tickets.', 'supervisor');
-  command('ticket approve', 'Approve a proposal and set the next review stage.', [
+  command('ticket approve', 'Approve a proposal and keep the plan unless a shortcut is given.', [
     TICKET_ID(),
     option('ceiling', '--ceiling <STAGE>', text, {
-      description: 'The next review stage. Not needed for the final approval.',
+      description:
+        'Skip reviews up to this stage. Later choices stay. Use done for No further review.',
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:

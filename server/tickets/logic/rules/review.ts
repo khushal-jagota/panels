@@ -1,12 +1,4 @@
-/**
- * The ceiling: whether a proposal needs review and by whom, and what an approval sets next.
- *
- * A Ticket stores one ceiling (a stage) and one holder. A proposal below the ceiling
- * auto-accepts, and one at or beyond it waits for the holder. This file is the only reader of
- * the ceiling's place in the stage order, including its two special cases: the approvals of the
- * last stage before Done, and of Consequences just before it, need no onward ceiling. The
- * workflow build replaces this file if stages loop.
- */
+/** Eligibility and the legacy ceiling shortcut for review plans. */
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import { advance_target, gating_field, stage_definition, stage_index } from './stages.ts';
@@ -33,16 +25,6 @@ function consequences_follows(stage: string, definition: WorkflowDefinition): bo
     gating_field(definition, target) === 'consequences' &&
     completion_follows(target, definition)
   );
-}
-
-/** Does a proposal filed at `stage` need review, and by whom? Null: it auto-accepts. */
-export function proposal_reviewer(o: {
-  stage: string;
-  ceiling: string;
-  holder: Principal;
-  workflow: WorkflowDefinition;
-}): Principal | null {
-  return stage_index(o.workflow, o.stage) >= stage_index(o.workflow, o.ceiling) ? o.holder : null;
 }
 
 /** An approval at `stage` may leave out the onward holder: the current holder carries on. */
@@ -142,15 +124,6 @@ export function edited_ceiling(o: {
 
 export function default_ceiling(d: WorkflowDefinition): string {
   return d.stages[0]!.id;
-}
-
-/** A stage beyond the ceiling has passed its review point. */
-export function stage_is_beyond_ceiling(
-  stage: string,
-  ceiling: string,
-  workflow: WorkflowDefinition,
-): boolean {
-  return stage_index(workflow, stage) > stage_index(workflow, ceiling);
 }
 
 export function validate_ticket_position(

@@ -209,6 +209,11 @@ in one transaction, or refuses it without changing the proposal. A receipt confi
 the recorded decision, not delivery to an agent's prompt. A decision note's words and
 pictures clear only after an applied receipt, and only if they have not changed since.
 
+The Outbox also stores the review plan from the approval screen, including stages with no Reviewer.
+A retry sends the original plan. The server refuses a stale plan or proposal ID.
+If an older app saved a shortcut without a plan, the phone checks its receipt first.
+Without a receipt, the phone stops that shortcut and asks for a fresh decision.
+
 ## Ask answers
 
 Chat and Review save answers in the same outbox. After a refusal or lost response
@@ -250,6 +255,6 @@ runs the UI-test target against one localhost stub that can drop connections and
 responses, then relaunches the app. It proves what host tests cannot: real controls,
 process termination and the restored screen after relaunch. It runs on an already
 booted lane under its lock, uses a separate test bundle, and never calls the live
-Panels server.
+Regular Staff server.
 
-The outage cover keeps its explanation short: “Panels can’t reach the server. Check that Tailscale is connected.” Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed. Panels cannot inspect Tailscale’s connection state.
+The outage cover keeps its explanation short: “Regular Staff can’t reach the server. Check that Tailscale is connected.” Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed. Regular Staff cannot inspect Tailscale’s connection state.

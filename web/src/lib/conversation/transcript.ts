@@ -17,7 +17,7 @@ import type {
   UserInputQuestion
 } from "./wire";
 import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
-import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
+import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -74,6 +74,8 @@ export type TranscriptRow =
       sender?: ViewPrincipal | null;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      /** Present when the refused prompt opened a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -86,6 +88,8 @@ export type TranscriptRow =
       /** Who sent it, when the record names them: another agent's message reads as
        *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
+      /** Present when a Worker step's opener may not have arrived. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -241,11 +245,11 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   backend_rejected_steer: "the backend did not accept the message during this turn",
   command_cannot_join_running_turn: "a command cannot join a turn that is already running",
   remote_steer_not_delivered: "the machine did not take this steer in time",
-  refused_before_acceptance: "Personnel refused this message",
+  refused_before_acceptance: "Regular Staff refused this message",
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
-  home_restarted_before_acceptance: "Personnel restarted before it accepted this message",
+  home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
 
@@ -261,6 +265,14 @@ export function messageNotDelivered(reason: string): string {
 
 export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
+}
+
+/** Why a Worker step did not reach the Worker, in its plain words. The backend's own words stay
+ *  behind the line, for its hover and Copy error. */
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
+  if (reason === "backend_did_not_start") return "the Worker did not start";
+  if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
+  return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
 }
 
 /** What a message that was taken back before anything received it says about itself. The
@@ -425,13 +437,11 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_uncertain" | "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
-    return row.kind === "prompt_uncertain"
-      ? { tone: "warning", title: AGENT_DID_NOT_CONFIRM, detail: null }
-      : { tone: "neutral", title: "Discarded without being delivered", detail: null };
+    return { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {

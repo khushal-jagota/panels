@@ -19,7 +19,7 @@ A measure is a dated number that belongs to a Project: monthly revenue, events p
 
 - **Taken.** Collected by a source script. Each value points to the run that wrote it.
 - **Assembled.** Calculated from other measures: constants, references with day offsets, arithmetic, minimums and maximums, elapsed days, date-based phases, and daily sums over a day, week, or month. It reads retained values only, never a provider, and cycles are refused. Chart expectation lines use the same evaluator.
-- **Manual.** A Manager owns the manual measures it creates and can enter values. The owner and Chief can enter values for any manual measure. If the Manager is deleted, the measure belongs to Panels.
+- **Manual.** A Manager owns the manual measures it creates and can enter values. The owner and Chief can enter values for any manual measure. If the Manager is deleted, the measure belongs to Regular Staff.
 
 ## How collection works
 
@@ -27,7 +27,7 @@ A source runs its script as a JavaScript module in its own Node child process, w
 
 A script names a credential, and `request()` adds its header. For an API that needs a signed or exchanged token, the script reads a named-fields credential with `credential_fields()`, makes the token, and passes it as a header. The guidance has an App Store Connect example.
 
-The script emits dated values through runtime helpers. Printed output creates nothing. Panels checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
+The script emits dated values through runtime helpers. Printed output creates nothing. Regular Staff checks only that numbers are finite, dates valid, and outputs owned by the source. Meaning belongs to the script: signs, units, and whether a period is finished.
 
 A source can call `agent_activity()` for agent hours, distinct active agents, and counts that include observed direct subagents. The script chooses the date range, timezone, and week start. Weekly counts use distinct agents across the whole week. See `panels measure-source runtime` for the query shape.
 
@@ -35,7 +35,7 @@ For daily work counts, a source can fetch `GET /api/work-activity` with [a dedic
 
 Both reads use retained conversations across the home’s machines. They report gaps in history and credit past work to the [current Project](projects.md#how-work-is-classified). The script decides which rows to retain.
 
-A source runs daily or on request. Daily schedules use the server’s local clock in 24-hour `HH:MM` format with digits `0`–`9`. After downtime, Panels catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped.
+A source runs daily or on request. Daily schedules use the server’s local clock in 24-hour `HH:MM` format with digits `0`–`9`. After downtime, Regular Staff catches up only the latest fresh occurrence for each source. Older missed occurrences stay skipped.
 
 A test run returns candidates without changing anything. When a provider refuses a request and the run fails, the run record keeps the start of the reply, with credential values removed. A collection run overwrites each date it supplies, including corrections to past dates, and keeps all other dates.
 
@@ -43,7 +43,7 @@ A failed collection keeps the prior values and notifies the responsible agent or
 
 ## Missing and partial
 
-A missing value stays missing. A script can say a provider has no history, and Panels never turns that into zero. A period count also records whether the queried interval covers the whole day, week, or month: complete, partial, or unknown. This is a fact about the data. A partial value still compares against targets. Formulas never turn partial or unknown inputs into complete ones.
+A missing value stays missing. A script can say a provider has no history, and Regular Staff never turns that into zero. A period count also records whether the queried interval covers the whole day, week, or month: complete, partial, or unknown. This is a fact about the data. A partial value still compares against targets. Formulas never turn partial or unknown inputs into complete ones.
 
 ## Where it shows up
 
@@ -55,7 +55,7 @@ There is no measures screen. Values appear on Chief and Manager pages, and manua
 - Trusted scripts, not a sandbox.
 - Retained values are the one thing charts read. Reads never reach providers.
 - Missing is never zero.
-- Measures and datasets follow their source. Measures without one owner belong to Panels. Displaying a chart grants no authority over its data.
+- Measures and datasets follow their source. Measures without one owner belong to Regular Staff. Displaying a chart grants no authority over its data.
 
 ## Code
 

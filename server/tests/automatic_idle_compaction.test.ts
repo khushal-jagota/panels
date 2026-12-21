@@ -44,7 +44,12 @@ test('idle compaction requires a large recorded count, an unfinished ticket, and
   expect(due()).toEqual([]);
   setCount(30000);
   expect(due()).toEqual(['core']);
-  f.database.write((tx) => tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ticket.id]));
+  f.database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL WHERE id=?",
+      [ticket.id],
+    ),
+  );
   expect(due()).toEqual([]);
   const selection = f.store.conversations_due_for_automatic_compaction.bind(f.store);
   f.store.conversations_due_for_automatic_compaction = () => ['core'];

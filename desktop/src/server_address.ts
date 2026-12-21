@@ -57,10 +57,10 @@ async function checkServer(address: string): Promise<ServerAddressResult> {
     if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };
     const body: unknown = await response.json().catch(() => null);
     if (typeof body !== 'object' || body === null || !('app_sha' in body))
-      return { ok: false, problem: 'The address answered, but not as a Personnel server.' };
+      return { ok: false, problem: 'The address answered, but not as a Regular Staff server.' };
     return { ok: true, address };
   } catch (error) {
-    return { ok: false, problem: `No Personnel server answered: ${(error as Error).message}` };
+    return { ok: false, problem: `No Regular Staff server answered: ${(error as Error).message}` };
   }
 }
 

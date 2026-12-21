@@ -305,6 +305,51 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270102_stage_reviewers(tx) {
+    const revision = tx.get("SELECT 1 FROM pragma_table_info('tickets') WHERE name='proposal_id'")
+      ? 'proposal_id'
+      : 'pending_proposal_revision';
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'c', 'd', 'done'].map((id) => ({ id })) });
+    const reviewer = { kind: 'chief', id: 'chief' };
+    for (const [id, stage, ceiling, proposal] of [
+      ['plan1', 'b', 'c', null],
+      ['plan2', 'b', 'done', null],
+      ['plan3', 'c', 'a', '{"field":"c"}'],
+      ['plan4', 'done', 'done', null],
+      ['plan5', 'b', 'd', '{"field":"b"}'],
+    ] as const) {
+      tx.run(
+        `INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,ceiling_holder,${revision},pending_proposal)
+        VALUES (?,?,'codex',?,?,'{}',1,12,?,?,7,?)`,
+        [id, id, stage, ceiling, workflow, JSON.stringify(reviewer), proposal],
+      );
+    }
+    return {
+      read: (sql) =>
+        sql
+          .all<{
+            stage_reviewers: string;
+            ceiling: string;
+            proposal_id: number;
+            pending_proposal: string | null;
+          }>(
+            "SELECT stage_reviewers,ceiling,proposal_id,pending_proposal FROM tickets WHERE id IN ('plan1','plan2','plan3','plan4','plan5') ORDER BY id",
+          )
+          .map((r) => [
+            JSON.parse(r.stage_reviewers),
+            r.ceiling,
+            r.proposal_id,
+            r.pending_proposal,
+          ]),
+      expected: [
+        [{ b: null, c: reviewer, d: reviewer }, 'c', 7, null],
+        [{ b: null, c: null, d: null }, 'done', 7, null],
+        [{ c: reviewer, d: reviewer }, 'c', 7, '{"field":"c"}'],
+        [{}, 'done', 7, null],
+        [{ b: reviewer, c: null, d: reviewer }, 'b', 7, '{"field":"b"}'],
+      ],
+    };
+  },
   ts_20270101_chief_label(tx) {
     // Only the old default label changes. Any other label stays as stored.
     tx.run(`INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model)

@@ -1038,7 +1038,10 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     await f.core.sweep_idle_children();
 
     db.write((tx) => {
-      tx.run("UPDATE tickets SET stage='done',done_at=? WHERE id=?", [now, ticket.id]);
+      tx.run(
+        "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL,done_at=? WHERE id=?",
+        [now, ticket.id],
+      );
     });
     const later = now + RETENTION_SECONDS + 1;
     const sent = await send_message(

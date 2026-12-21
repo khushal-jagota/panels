@@ -19,7 +19,7 @@ The configured control socket is `0600` inside its owned real `0700` parent. Res
 | Managed stop client | 80 | Derived 60 plus two 10-second exchanges |
 | Rendered outer unit phase | 90 | Derived 60 plus 30 margin, per systemd phase |
 
-Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work. Independent Worker services are outside the Panels cgroup, so external fallback cannot prove them gone if APP never delivered its own force request.
+Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work. Independent Worker services are outside the Regular Staff cgroup, so external fallback cannot prove them gone if APP never delivered its own force request.
 
 The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
 

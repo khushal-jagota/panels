@@ -134,11 +134,7 @@ export function messageContentText(
     .join("\n\n");
 }
 
-/** Where to fetch a file one of this conversation's messages carries. */
-export function conversationFileHref(conversationId: string, storedFileId: string): string {
-  return `${CONVERSATION_BASE}/conversations/${encodeURIComponent(conversationId)}`
-    + `/files/${encodeURIComponent(storedFileId)}`;
-}
+export { conversationFileHref } from "../../../../server/conversation/logic/file_address";
 
 /** Where one step of the agent's plan has got to. */
 export type PlanEntryStatus = "pending" | "in_progress" | "completed";
@@ -829,11 +825,11 @@ export function discardHeldPrompt(
   senderMessageId: string,
   /** The person took the message back into the composer to edit it: the record keeps no
    *  "Discarded" row for it. */
-  forEdit = false
+  operationId?: string
 ): Promise<{ discarded: boolean }> {
   return request<{ discarded: boolean }>(
     `/conversations/${encodeURIComponent(conversationId)}`
-      + `/held-prompts/${encodeURIComponent(senderMessageId)}${forEdit ? "?for=edit" : ""}`,
+      + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
     { method: "DELETE" }
   );
 }

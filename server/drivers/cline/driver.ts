@@ -36,7 +36,6 @@ export const cline_driver: AgentDriver<null> = {
     sessions: { ...ACP_CHILD_CAPABILITIES.sessions, requiresVerifiedResume: true },
   },
   config: NO_DRIVER_CONFIG,
-  models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: ({ current, target }) =>
     current.model === target.model ? { type: 'apply_on_next_turn' } : { type: 'restart_session' },
   async create(input, host) {
