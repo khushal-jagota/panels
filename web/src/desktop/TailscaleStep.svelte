@@ -64,7 +64,7 @@
   It will ask to add a VPN: that is how Tailscale links your devices. Click Allow.
 </p>
 {#if !on}
-  <a class="button button--primary button--main get" href={TAILSCALE_APP_STORE}>Get Tailscale</a>
+  <a class="button button--primary button--main get" href={TAILSCALE_APP_STORE} target="_blank" rel="noreferrer">Get Tailscale</a>
 {/if}
 <div class="wait" class:on role="status">
   {#if on}
