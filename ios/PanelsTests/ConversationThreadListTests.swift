@@ -257,6 +257,40 @@ import XCTest
         XCTAssertTrue(thread.view.cellForItem(at: tall) === cell, "Back, the tall row has the cell it had")
     }
 
+    // F8 of "Find iPhone regressions and faults". Risk: the User's own send while reading history
+    // leaves the sent row out of sight. The thread returns to Latest as the row arrives.
+    func testOwnSendWhileReadingHistoryReachesTheEnd() async throws {
+        let thread = try await thread(rows("r", 60))
+        try await read(thread, at: "r20", top: 100)
+        thread.scroll.update { $0.endGesture(distance: 2000) }
+        try await settle(thread.view)
+        thread.rows.rows.append(Row(id: "sent", height: 60, own: true))
+        thread.scroll.returnToLatest(animated: true)
+        try await settle(thread.view, frames: 45)
+        XCTAssertEqual(thread.top("sent") + 60, thread.visibleBottom, accuracy: 0.5, "The sent row ends at the bottom")
+        XCTAssertTrue(thread.scroll.policy.shouldFollowContent, "and the thread follows again")
+    }
+
+    // F8 of "Find iPhone regressions and faults". Risk: a tap on a step stops following, so the
+    // keyboard opening hides the newest line. A reader in history still keeps their row.
+    func testKeyboardAfterATapKeepsTheNewestLineInSight() async throws {
+        let thread = try await thread(rows("r", 60))
+        XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5)
+        thread.scroll.tap()
+        try await settle(thread.view)
+        thread.rows.composer = 300                        // the keyboard opens
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5, "The keyboard keeps the newest line in sight")
+        thread.rows.composer = 0                          // and closes
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5, "and so does closing it")
+        try await read(thread, at: "r20", top: 100)
+        thread.scroll.update { $0.endGesture(distance: 2000) }
+        thread.rows.composer = 300
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "A reader in history stays on their row")
+    }
+
     // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.
     // Risk: after Send, the thread passes its new place and comes back, or drops before it rises,
     // when the composer empties a moment after the sent row arrives.

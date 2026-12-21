@@ -1709,6 +1709,10 @@ import UniformTypeIdentifiers
             retainDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
     }
+    /// Counts the User's sends that drew a message, accepted or not yet known. Each is a
+    /// deliberate move to the end, as on the web: the thread returns to Latest.
+    private(set) var ownSends = 0
+
     @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
@@ -1732,12 +1736,14 @@ import UniformTypeIdentifiers
                 restoring = true; draft = ""; attachments = []; restoring = false
                 clearedMessageDrafts[id] = (composerRevision, draftKey)
                 syncOutbox()
+                ownSends += 1
                 Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
             } catch { self.error = "Message is still in the composer: \(error.localizedDescription)"; return false }
         }
         let id = UUID().uuidString
         outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
+        ownSends += 1
         outgoingText[id] = text
         outgoingAttachments[id] = attachments
         let originalDraft = draft

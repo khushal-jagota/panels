@@ -311,8 +311,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
             let remaining = arrivalEnds - CACurrentMediaTime()
+            let holdsBottom = scroll?.policy.holdsBottomOnResize ?? true
             guard remaining > 0, UIView.inheritedAnimationDuration == 0, layout.followsBottom() else {
-                layout.keepPlace()
+                layout.keepPlace(bottom: holdsBottom)
                 return
             }
             let shown = view.layer.presentation()?.bounds.origin.y ?? view.contentOffset.y
@@ -590,9 +591,10 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         }
     }
 
-    /// The visible height changed: hold the newest line while following.
-    func keepPlace() {
-        guard let view = collectionView, followsBottom() else { return }
+    /// The visible height changed: hold the newest line while following, or when `bottom` says
+    /// the newest line was in sight.
+    func keepPlace(bottom: Bool = false) {
+        guard let view = collectionView, bottom || followsBottom() else { return }
         build()
         view.contentOffset.y = offset(for: .bottom)
     }

@@ -920,6 +920,23 @@ import UniformTypeIdentifiers
         let continued = await model.applyTail(try changes(from: 5), using: service)
         XCTAssertTrue(continued)
     }
+    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
+    /// were reading, so the message lands out of sight. Each send that draws a message is a move
+    /// to the end, as on the web, including one whose delivery is not yet known.
+    func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async {
+        let model = ConversationModel()
+        model.draft = " \n "
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
+        model.draft = "First"
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 1)
+        model.draft = "Second"
+        let accepted = await model.send(to: .chief, using: ConversationStub(fate: "uncertain"))
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
+    }
+
     /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
     func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
         let blankModel = ConversationModel()

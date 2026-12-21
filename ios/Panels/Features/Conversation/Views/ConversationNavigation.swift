@@ -638,6 +638,13 @@ private struct ConversationLatestButton: View {
     let model: ConversationModel
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Latest and the User's own send: the newest page if the reader is in older history, and the end.
+    static func returnToLatest(scroll: ConversationThreadScroll, model: ConversationModel, client: APIClient, animated: Bool) {
+        Task {
+            if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: client) }
+        }
+        scroll.returnToLatest(animated: animated)
+    }
     /// Loaded once, before the first drag crosses the Latest threshold.
     private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
 
@@ -645,10 +652,7 @@ private struct ConversationLatestButton: View {
         ZStack {
             if scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest {
                 Button {
-                    Task {
-                        if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
-                    }
-                    scroll.returnToLatest(animated: !reduceMotion)
+                    ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
                 } label: {
                     HStack(spacing: 6) {
                         if scroll.hasNewOutput {
@@ -886,6 +890,10 @@ struct ConversationThread: View {
                 scroll.reset()
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
+            // The User's own send brings them to the end, wherever they were reading (F8).
+            .onChange(of: model.ownSends) { _, _ in
+                ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
+            }
             // A note that is not drawn, such as an unconfirmed delivery, is not new output.
             .onChange(of: model.rows.last.map { [$0.id, $0.text, drawnNote($0) ?? ""] }) { old, new in
                 // A deferred body read in place, such as Read message, is not new output.
