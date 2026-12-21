@@ -180,16 +180,20 @@ struct FocusThreadFrame: Equatable {
     var ids: [String] = []
     var measured: [String: Row] = [:]
     var viewport: CGFloat?
+    var overflows = false
     var tap: Tap?
 
     func shift(from old: Self) -> CGFloat {
         guard let first = ids.first, first == old.ids.first else { return 0 }
         var change: CGFloat = 0
         var sent = false
+        // A short thread rests against the bottom. Once the thread fills the screen,
+        // the tap holds the top and only the card itself needs to move.
+        let movesThread = tap != old.tap && !(overflows && old.overflows)
         for (id, row) in measured {
             if let prior = old.measured[id] {
                 if row.text != prior.text || row.note != prior.note || row.settled != prior.settled
-                    || (tap != old.tap && tap?.id == id) {
+                    || (movesThread && tap?.id == id) {
                     change += row.height - prior.height
                 } else {
                     // A send before a live clock can change its gap without changing the clock.

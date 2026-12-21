@@ -323,6 +323,9 @@ import UniformTypeIdentifiers
         frame.measured["answer"] = bubble("Today at noon.", 60)
         frame.measured["question"] = bubble("When?", 90)
         XCTAssertEqual(frame.shift(from: prior), -14)
+        prior.overflows = true
+        frame.overflows = true
+        XCTAssertEqual(frame.shift(from: prior), 0, "A tap must not shift the whole scrollable thread")
         prior = frame
         frame.measured["answer"] = bubble("Today at noon.", 68)
         XCTAssertEqual(frame.shift(from: prior), 0)
