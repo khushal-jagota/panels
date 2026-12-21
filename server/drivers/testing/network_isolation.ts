@@ -22,6 +22,7 @@ import {
   type IsolationOutcome,
   type IsolationRequest,
   NetworkBoundaryNotIsolated,
+  SUPERVISION_ROOT,
 } from './network_isolation_boundary.ts';
 
 const TESTING_DIR = dirname(fileURLToPath(import.meta.url));
@@ -53,9 +54,8 @@ const ETC_RUNTIME_FILES = [
   '/etc/iproute2',
 ] as const;
 
-/** A disposable home and a private supervision root, both created fresh inside the tmpfs. */
+/** A disposable home, created fresh inside the tmpfs. The supervision root comes from the gate. */
 const SANDBOX_HOME = '/home/agent';
-const SUPERVISION_ROOT = '/run/panels';
 
 /**
  * Trusted tool paths for the outer spawns. `--clearenv` only cleans the environment inside the
@@ -74,11 +74,12 @@ function trusted_bwrap(): string {
 /**
  * The bubblewrap command that confines the sandbox and runs the bootstrap.
  *
- * The network namespace is the socket-family boundary: with `--unshare-net` the only interface is
- * loopback with no route off it, so no socket of any family (INET, INET6, PACKET, NETLINK) can
- * reach beyond this host. NETLINK answers only for this namespace, which `read_boundary` verifies
- * by reading exactly `lo` and empty route tables through `ip`. This gives the equivalent
- * confinement of an explicit socket-family restriction without a seccomp filter.
+ * The confinement is the network namespace (`--unshare-net`): the only interface is loopback with
+ * no route off it. `read_boundary` verifies this by reading exactly `lo` and empty route tables,
+ * and by failing the synthetic IPv4 and IPv6 connects with no-route errors. That is not an
+ * explicit per-socket-family filter, and route and interface reads do not exercise every family,
+ * so this helper runs synthetic payloads only and is not certified for a real adapter — see
+ * `REAL_ADAPTER_ISOLATION_READY`.
  */
 export function sandbox_argv(request_base64: string): { command: string; args: string[] } {
   const args: string[] = [

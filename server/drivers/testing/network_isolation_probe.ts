@@ -10,12 +10,41 @@
  * grandchild never exits, so the proof can show the bounded wait reaps a hanging descendant.
  */
 import { spawn } from 'node:child_process';
+import { rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RESERVED_DESTINATIONS, connect_outcome } from './network_isolation_boundary.ts';
+import {
+  RESERVED_DESTINATIONS,
+  SUPERVISION_ROOT,
+  WORKER_PROCESS_ROOT_VARIABLE,
+  connect_outcome,
+} from './network_isolation_boundary.ts';
 
 const SELF = fileURLToPath(import.meta.url);
 const ROLES = ['agent', 'child', 'grandchild'] as const;
 type Role = (typeof ROLES)[number];
+
+/** Report the supervision root the helper set: its path, and whether it is a private, writable dir. */
+function process_root_report(): Record<string, unknown> {
+  const path = process.env[WORKER_PROCESS_ROOT_VARIABLE];
+  const report: Record<string, unknown> = {
+    path: path ?? null,
+    is_supervision_root: path === SUPERVISION_ROOT,
+    directory: false,
+    writable: false,
+  };
+  if (!path) return report;
+  try {
+    report.directory = statSync(path).isDirectory();
+    const probe = join(path, `probe-${process.pid}`);
+    writeFileSync(probe, 'ok');
+    rmSync(probe);
+    report.writable = true;
+  } catch (error) {
+    report.error = (error as NodeJS.ErrnoException).code ?? String(error);
+  }
+  return report;
+}
 
 async function boundary_checks(): Promise<Record<string, string>> {
   const host = process.env.PANELS_FIXTURE_HOST ?? '127.0.0.1';
@@ -56,7 +85,10 @@ async function run(role: Role): Promise<Record<string, unknown>> {
     await new Promise(() => {});
   }
   const result: Record<string, unknown> = { role, checks: await boundary_checks() };
-  if (role === 'agent') result.env_names = Object.keys(process.env).sort();
+  if (role === 'agent') {
+    result.env_names = Object.keys(process.env).sort();
+    result.process_root = process_root_report();
+  }
   const next = ROLES[ROLES.indexOf(role) + 1];
   if (next) result[next] = await run_descendant(next);
   return result;

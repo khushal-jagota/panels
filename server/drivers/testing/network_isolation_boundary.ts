@@ -13,7 +13,7 @@
  * no reachable sentinel socket.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 
 /** CAP_NET_ADMIN. A process that keeps it can add a route or an interface and leave the namespace. */
@@ -35,6 +35,25 @@ export const PROXY_VARIABLE_NAMES = [
 
 /** The only base names the payload environment may carry, besides a listed synthetic input. */
 export const ALLOWED_PAYLOAD_ENVIRONMENT = ['PATH', 'HOME', 'TMPDIR', 'PWD', 'LANG'] as const;
+
+/** The private, disposable supervision root created inside the sandbox tmpfs. */
+export const SUPERVISION_ROOT = '/run/panels';
+
+/**
+ * The payload's process-supervision root. The helper sets it to the private {@link SUPERVISION_ROOT}
+ * inside the sandbox; a caller cannot override it, because it is not a listed synthetic input.
+ */
+export const WORKER_PROCESS_ROOT_VARIABLE = 'PLAN_WORKER_PROCESS_ROOT';
+
+/**
+ * Whether this helper is certified to run a real adapter, not only a synthetic payload. It is
+ * `false`: the network namespace confines every socket family to loopback, but this proof verifies
+ * that through route, interface, capability and synthetic-connect checks, which do not exercise an
+ * explicit per-family filter. Running a real adapter needs an enforced address-family restriction
+ * through a supported mechanism, or verified equivalent host confinement, neither of which is in
+ * place here. Until then only synthetic payloads run, and this proof is not a readiness claim.
+ */
+export const REAL_ADAPTER_ISOLATION_READY = false;
 
 /**
  * The specific synthetic payload inputs a caller may pass. These are the knobs the test agent
@@ -76,7 +95,8 @@ export interface BoundaryReport {
   readonly network_admin_dropped: boolean;
   readonly payload_environment_names: readonly string[];
   readonly forbidden_environment: readonly string[];
-  readonly reachable_sentinel_sockets: readonly string[];
+  /** Sentinels not proven absent: present, or inconclusive (a timeout or an unexpected error). */
+  readonly sentinels_not_absent: readonly string[];
 }
 
 export interface IsolationRequest {
@@ -105,6 +125,7 @@ const ALLOWED_ENVIRONMENT_NAMES = new Set<string>([
   ...ALLOWED_PAYLOAD_ENVIRONMENT,
   'PANELS_FIXTURE_HOST',
   'PANELS_FIXTURE_PORT',
+  WORKER_PROCESS_ROOT_VARIABLE,
   ...ALLOWED_SYNTHETIC_INPUTS,
 ]);
 
@@ -126,6 +147,8 @@ export function allowed_payload_environment(
   const synthetic = new Set<string>(ALLOWED_SYNTHETIC_INPUTS);
   for (const [name, value] of Object.entries(requested))
     if (synthetic.has(name)) result[name] = value;
+  // Set the supervision root internally, last, so a caller can never override it.
+  result[WORKER_PROCESS_ROOT_VARIABLE] = SUPERVISION_ROOT;
   return result;
 }
 
@@ -159,8 +182,8 @@ export function boundary_violations(report: BoundaryReport): string[] {
   if (!report.network_admin_dropped) problems.push('CAP_NET_ADMIN is still held');
   for (const name of report.forbidden_environment)
     problems.push(`forbidden environment variable present: ${name}`);
-  for (const socket of report.reachable_sentinel_sockets)
-    problems.push(`sentinel socket reachable: ${socket}`);
+  for (const sentinel of report.sentinels_not_absent)
+    problems.push(`sentinel not provably absent: ${sentinel}`);
   return problems;
 }
 
@@ -272,17 +295,19 @@ function loopback_ready(): boolean {
   }
 }
 
-async function socket_reachable(path: string, timeout_ms = 400): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.connect({ path });
-    const finish = (value: boolean): void => {
-      socket.destroy();
-      resolve(value);
-    };
-    socket.on('error', () => resolve(false));
-    socket.setTimeout(timeout_ms, () => finish(false));
-    socket.on('connect', () => finish(true));
-  });
+/**
+ * Classify a sentinel path by positive filesystem evidence, without contacting any service. A
+ * Unix socket needs its pathname present to be reachable, so a missing pathname (`ENOENT`) is
+ * positive evidence of absence. A present pathname is a leak. Any other result — a permission
+ * error or an unexpected failure — is inconclusive and fails closed.
+ */
+function sentinel_status(path: string): 'absent' | 'present' | 'inconclusive' {
+  try {
+    lstatSync(path);
+    return 'present';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'inconclusive';
+  }
 }
 
 /** Read the boundary from inside the namespace, with the payload environment the gate will use. */
@@ -293,9 +318,11 @@ export async function read_boundary(options: {
   const interfaces = inspect_interfaces();
   const routes_v4 = inspect_routes('-4');
   const routes_v6 = inspect_routes('-6');
-  const reachable: string[] = [];
-  for (const path of options.sentinel_sockets ?? [])
-    if (await socket_reachable(path)) reachable.push(path);
+  const sentinels_not_absent: string[] = [];
+  for (const path of options.sentinel_sockets ?? []) {
+    const status = sentinel_status(path);
+    if (status !== 'absent') sentinels_not_absent.push(`${path} (${status})`);
+  }
   return {
     interfaces_inspected: interfaces.inspected,
     interfaces: interfaces.names,
@@ -307,7 +334,7 @@ export async function read_boundary(options: {
     network_admin_dropped: capability_dropped(CAP_NET_ADMIN_BIT),
     payload_environment_names: Object.keys(options.payload_env).sort(),
     forbidden_environment: forbidden_environment_names(options.payload_env),
-    reachable_sentinel_sockets: reachable,
+    sentinels_not_absent,
   };
 }
 

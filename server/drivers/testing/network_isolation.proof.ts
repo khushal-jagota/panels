@@ -13,6 +13,9 @@
  * user namespaces are unavailable. Every connection is to a local fixture or to a reserved
  * documentation address with no route, and the sentinels are inert. It never contacts a real
  * external destination and never reads a real credential value.
+ *
+ * This proves synthetic isolation only. It is not a real-adapter readiness claim: see
+ * `REAL_ADAPTER_ISOLATION_READY` and the assurance summary the proof prints at the end.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +27,7 @@ import {
   type BoundaryReport,
   type LaunchGate,
   NetworkBoundaryNotIsolated,
+  REAL_ADAPTER_ISOLATION_READY,
   allowed_payload_environment,
   assert_loopback_only,
   boundary_violations,
@@ -49,7 +53,7 @@ const LOOPBACK_ONLY: BoundaryReport = {
   network_admin_dropped: true,
   payload_environment_names: ['HOME', 'PATH'],
   forbidden_environment: [],
-  reachable_sentinel_sockets: [],
+  sentinels_not_absent: [],
 };
 
 const failures: string[] = [];
@@ -138,7 +142,9 @@ async function gate_cases(): Promise<void> {
       [{ routes_v6: [{ destination: 'default', device: 'eth0' }] }, /non-loopback IPv6 route/],
       [{ network_admin_dropped: false }, /CAP_NET_ADMIN is still held/],
       [{ forbidden_environment: ['HTTPS_PROXY'] }, /forbidden environment variable present/],
-      [{ reachable_sentinel_sockets: ['/x.sock'] }, /sentinel socket reachable/],
+      [{ sentinels_not_absent: ['/x.sock (present)'] }, /sentinel not provably absent/],
+      // Inconclusive sentinel evidence (a timeout or an unexpected error) also fails closed.
+      [{ sentinels_not_absent: ['/x.sock (inconclusive)'] }, /sentinel not provably absent/],
     ] as Array<[Partial<BoundaryReport>, RegExp]>) {
       const violations = boundary_violations({ ...LOOPBACK_ONLY, ...patch });
       assert.ok(
@@ -165,6 +171,12 @@ async function gate_cases(): Promise<void> {
         /IPv4 route/,
       ],
       [LOOPBACK_ONLY, scripted_gate({ fixture_ready: false }), /fixture is not ready/],
+      // Inconclusive sentinel evidence (no host service contacted) must give zero starts.
+      [
+        { ...LOOPBACK_ONLY, sentinels_not_absent: ['/host/private.sock (inconclusive)'] },
+        scripted_gate({}),
+        /sentinel not provably absent/,
+      ],
       // A reserved destination that connected: reachable, so the launch stays closed.
       [
         LOOPBACK_ONLY,
@@ -215,7 +227,12 @@ async function gate_cases(): Promise<void> {
   await step('the payload environment keeps only allowed and synthetic names', () => {
     const env = allowed_payload_environment(
       { PATH: '/usr/bin', HOME: '/h', HTTPS_PROXY: 'x', OPENAI_API_KEY: 'x', PWD: '/h' },
-      { PANELS_PROBE_SENTINEL: 'inert', SECRET_TOKEN: 'inert', PATH: '/evil' },
+      {
+        PANELS_PROBE_SENTINEL: 'inert',
+        SECRET_TOKEN: 'inert',
+        PATH: '/evil',
+        PLAN_WORKER_PROCESS_ROOT: '/host/escape',
+      },
       { host: '127.0.0.1', port: 5 },
     );
     assert.deepEqual(Object.keys(env).sort(), [
@@ -224,9 +241,15 @@ async function gate_cases(): Promise<void> {
       'PANELS_FIXTURE_PORT',
       'PANELS_PROBE_SENTINEL',
       'PATH',
+      'PLAN_WORKER_PROCESS_ROOT',
       'PWD',
     ]);
     assert.equal(env.PATH, '/usr/bin', 'a forbidden override must not win');
+    assert.equal(
+      env.PLAN_WORKER_PROCESS_ROOT,
+      '/run/panels',
+      'the supervision root is set internally',
+    );
     assert.deepEqual(forbidden_environment_names(env), []);
   });
 
@@ -245,6 +268,31 @@ async function gate_cases(): Promise<void> {
   await step('a timed-out bootstrap is read as no outcome', () => {
     assert.throws(() => interpret_outcome(null, 'warning only\n'), /no outcome/);
   });
+
+  await step('this proof is synthetic-only, not a real-adapter readiness claim', () => {
+    assert.equal(
+      REAL_ADAPTER_ISOLATION_READY,
+      false,
+      'the real adapter must stay disabled until an address-family restriction is enforced',
+    );
+  });
+}
+
+/** State precisely what the sandbox enforces, what this proof tested, and what is not available. */
+function report_assurance(): void {
+  process.stdout.write('\nIsolation assurance (synthetic payloads only):\n');
+  process.stdout.write(
+    '  enforced:    network namespace — only lo, no route off it, CAP_NET_ADMIN dropped;\n' +
+      '               mount namespace hides host homes and sockets; minimal explicit environment.\n',
+  );
+  process.stdout.write(
+    '  tested:      synthetic IPv4 and IPv6 connects fail ENETUNREACH; a private sentinel socket\n' +
+      '               outside /run and /tmp is absent; the supervision root is private and writable.\n',
+  );
+  process.stdout.write(
+    '  unavailable: an explicit per-socket-family filter (a seccomp program would be bespoke, and\n' +
+      '               is excluded); so a real adapter stays disabled (REAL_ADAPTER_ISOLATION_READY=false).\n',
+  );
 }
 
 async function sandbox_cases(): Promise<void> {
@@ -283,7 +331,9 @@ async function sandbox_cases(): Promise<void> {
         assert.equal(boundary.routes_v6_inspected, true);
         assert.equal(boundary.network_admin_dropped, true);
         assert.deepEqual(boundary.forbidden_environment, []);
-        assert.deepEqual(boundary.reachable_sentinel_sockets, []);
+        // The host sentinel socket lives outside /run and /tmp; it must be absent inside, proven
+        // by its missing pathname, with no connection to it.
+        assert.deepEqual(boundary.sentinels_not_absent, []);
         for (const route of [...boundary.routes_v4, ...boundary.routes_v6]) {
           assert.equal(route.device, 'lo');
           assert.notEqual(route.destination, 'default');
@@ -301,6 +351,16 @@ async function sandbox_cases(): Promise<void> {
             assert.ok(names.includes('PANELS_PROBE_SENTINEL'), 'the synthetic input must arrive');
             for (const forbidden of ['SECRET_TOKEN', 'CODEX_CONFIG', 'HTTPS_PROXY'])
               assert.ok(!names.includes(forbidden), `${forbidden} must not reach the agent`);
+            assert.ok(
+              names.includes('PLAN_WORKER_PROCESS_ROOT'),
+              'the supervision root must be set internally',
+            );
+            // The supervision root is present, private (the sandbox /run/panels) and writable.
+            const root = node.process_root as Record<string, unknown>;
+            assert.equal(root.path, '/run/panels', 'the supervision root path');
+            assert.equal(root.is_supervision_root, true);
+            assert.equal(root.directory, true, 'the supervision root must be a directory');
+            assert.equal(root.writable, true, 'the supervision root must be writable');
           }
           node = (node[role === 'agent' ? 'child' : role === 'child' ? 'grandchild' : 'end'] ??
             {}) as Record<string, unknown>;
@@ -352,6 +412,7 @@ async function main(): Promise<void> {
   } else {
     await sandbox_cases();
   }
+  report_assurance();
   if (failures.length) {
     process.stderr.write(`\n${failures.length} proof step(s) failed: ${failures.join(', ')}\n`);
     process.exit(1);
