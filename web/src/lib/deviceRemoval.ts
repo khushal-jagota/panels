@@ -7,6 +7,16 @@ import { inDesktopApp } from "./savedSession";
 /** True once the home refused this browser as removed. The page shows that it was removed. */
 export const browserRemoved = writable(false);
 let handling = false;
+let removedHere = false;
+
+/** After the erase this page sends nothing more to the home until Start again reloads it. A
+ *  request would carry a new device id and add this browser to the Devices list again. */
+export function isRemovedHere(): boolean { return removedHere; }
+
+/** The answer that stands in for any request after the erase. */
+export function removedAnswer(): Response {
+  return new Response(JSON.stringify({ error: { code: DEVICE_REMOVED_CODE, message: "This browser was removed from your Regular Staff.", detail: {} } }), { status: 410, headers: { "content-type": "application/json" } });
+}
 
 /** The home's refusal of an installation that the owner removed on the Devices list. */
 export async function isDeviceRemoved(response: Response): Promise<boolean> {
@@ -28,6 +38,7 @@ export function deviceRemoved(): void {
     void Promise.resolve().then(() => desktopBridge().checkDeviceRemoved()).catch(() => false).finally(() => { handling = false; });
     return;
   }
+  removedHere = true;
   browserRemoved.set(true);
   void eraseThisBrowser();
 }

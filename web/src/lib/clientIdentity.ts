@@ -7,7 +7,7 @@ import { signalWithLimit } from './requestLimit/limit';
 import { get } from 'svelte/store';
 import { noteUpdateRefusal, updatePause, updateRefusal, waitForUpdateWrites } from './updates/writePause';
 import { isUpdateScreenReplacement, retainRefusedWrite, settleRefusedWrite } from './updates/handoff';
-import { deviceRemoved, isDeviceRemoved } from './deviceRemoval';
+import { deviceRemoved, isDeviceRemoved, isRemovedHere, removedAnswer } from './deviceRemoval';
 
 export type RequestTransport = "auto" | "http" | "identified-send";
 
@@ -111,6 +111,8 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       local = url.origin === location.origin && /^\/(api|files)(\/|$)/.test(path);
     } catch { /* External requests do not wait on Panels admission. */ }
   }
+  // After this browser erased itself, nothing more reaches the home, uploads included.
+  if (local && isRemovedHere()) return removedAnswer();
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
     && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");

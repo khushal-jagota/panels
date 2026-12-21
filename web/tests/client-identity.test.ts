@@ -41,8 +41,10 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
   await vi.waitFor(() => expect(values.size).toBe(0));
   expect(get(browserRemoved)).toBe(true);
-  await second.clientFetch('/api/meta');
-  expect(sent(5).device_id).not.toBe(identity.device_id);
+  // Nothing more reaches the home: a new id would add this browser to the list again.
+  const calls = request.mock.calls.length;
+  expect((await second.clientFetch('/api/meta')).status).toBe(410);
+  expect(request.mock.calls.length).toBe(calls);
 });
 
 afterEach(() => vi.unstubAllGlobals());

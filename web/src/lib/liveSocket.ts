@@ -1,7 +1,7 @@
 import { noteServerTime } from "./serverClock";
 import { writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
-import { deviceRemoved } from "./deviceRemoval";
+import { deviceRemoved, isRemovedHere } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
 import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { PanelsBridge } from "../../../desktop/src/bridge";
@@ -274,7 +274,7 @@ function sendSubscribe(subscription: Subscription): void {
 }
 
 function ensureSocket(): void {
-  if (socket !== null || reopenTimer !== null || opening || updateNeeded) return;
+  if (socket !== null || reopenTimer !== null || opening || updateNeeded || isRemovedHere()) return;
   void openSocket();
 }
 
