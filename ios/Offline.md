@@ -209,6 +209,11 @@ in one transaction, or refuses it without changing the proposal. A receipt confi
 the recorded decision, not delivery to an agent's prompt. A decision note's words and
 pictures clear only after an applied receipt, and only if they have not changed since.
 
+The Outbox also stores the review plan from the approval screen, including stages with no Reviewer.
+A retry sends the original plan. The server refuses a stale plan or proposal ID.
+If an older app saved a shortcut without a plan, the phone checks its receipt first.
+Without a receipt, the phone stops that shortcut and asks for a fresh decision.
+
 ## Ask answers
 
 Chat and Review save answers in the same outbox. After a refusal or lost response

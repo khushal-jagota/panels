@@ -34,8 +34,8 @@ final class TicketTests: XCTestCase {
         let ticket = try ticket()
         try await client.setTicketBacklogged(ticket, backlogged: true)
         try await client.setTicketBacklogged(ticket, backlogged: false)
-        try await client.setTicketApprovalLimit(ticket.id, ceiling: nil, holder: ticket.manager)
-        try await client.setTicketApprovalLimit(ticket.id, ceiling: "done", holder: Principal(kind: "owner", id: "owner"))
+        try await client.setReviewer(ticket, stage: ticket.stage, reviewer: ticket.manager)
+        try await client.setReviewer(ticket, stage: "needs_implementation", reviewer: nil)
         let delivery = try await client.requestTicketRecap(ticket.id)
         XCTAssertNil(delivery.note)
     }
@@ -158,6 +158,9 @@ final class TicketTests: XCTestCase {
         let work = try XCTUnwrap(Outbox.shared.entries(server).last)
         XCTAssertEqual(work.draftID, draftID, "The note's draft identity goes with its pictures and files")
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(work.protectedDecisionBody))
+        XCTAssertEqual(command.expectedStageReviewers, ticket.stageReviewers)
+        XCTAssertNil(command.nextCeiling)
+        XCTAssertNil(command.nextHolder)
         XCTAssertEqual(command.attachments?.map(\.fileName), ["notes.txt"])
         XCTAssertNil(command.message)
         XCTAssertTrue(state.pending)
@@ -271,13 +274,14 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
             } else {
                 XCTAssertEqual(request.httpMethod, "PATCH")
                 XCTAssertEqual(url.path, "/api/tickets/t_02zd37tz")
-                let holder = try XCTUnwrap(body["ceiling_holder"] as? [String: String])
-                if holder["kind"] == "manager" {
-                    XCTAssertNil(body["ceiling"])
-                    XCTAssertEqual(holder["id"], "si_rhx8xa9d")
+                let plan = try XCTUnwrap(body["expected_stage_reviewers"] as? [String: Any])
+                XCTAssertTrue(plan["needs_implementation"] is NSNull)
+                let patch = try XCTUnwrap(body["stage_reviewers"] as? [String: Any])
+                XCTAssertEqual(patch.count, 1)
+                if let holder = patch["needs_wireframe"] as? [String: String] {
+                    XCTAssertEqual(holder, ["kind": "manager", "id": "si_rhx8xa9d"])
                 } else {
-                    XCTAssertEqual(body["ceiling"] as? String, "done")
-                    XCTAssertEqual(holder, ["kind": "owner", "id": "owner"])
+                    XCTAssertTrue(patch["needs_implementation"] is NSNull)
                 }
             }
             let http = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))

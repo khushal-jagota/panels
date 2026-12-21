@@ -16,11 +16,12 @@ extension APIClient {
                                   method: "POST", body: Body(expected_record_sha256: ticket.recordSha256))
     }
 
-    /// A reviewer-only change deliberately omits ceiling, as on the web.
-    func setTicketApprovalLimit(_ id: String, ceiling: String?, holder: Principal) async throws {
-        struct Body: Encodable { let ceiling: String?; let ceiling_holder: Principal }
-        _ = try await ticketWrite("/api/tickets/\(id)", method: "PATCH",
-                                  body: Body(ceiling: ceiling, ceiling_holder: holder))
+    func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?) async throws {
+        guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
+            throw APIError(status: 0, message: "Refresh the Ticket to load its review plan.")
+        }
+        let body = ["stage_reviewers": [stage: reviewer], "expected_stage_reviewers": plan]
+        _ = try await ticketWrite("/api/tickets/\(ticket.id)", method: "PATCH", body: body)
     }
 
     func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {

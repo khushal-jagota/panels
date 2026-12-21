@@ -3,7 +3,6 @@ import Observation
 
 /// Both pieces of the Ticket decision share the exact proposal and saved note.
 @MainActor @Observable final class TicketDecisionState {
-    var scopeChange = DecisionScopeChange()
     var guidance = "" {
         didSet {
             guard !restoring, let server, let identity, guidance != oldValue else { return }
@@ -46,7 +45,6 @@ import Observation
         let nextIdentity = DecisionGuidance.draftIdentity(ticketID: presentation.ticket.id, proposal: proposal)
         if server != nextServer || identity != nextIdentity {
             sheet = nil
-            scopeChange = DecisionScopeChange()
             restoring = true
             server = nextServer; identity = nextIdentity
             guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal)
@@ -95,7 +93,8 @@ import Observation
         defer { if matches(snapshot) { preparing = false } }
         let approval = ReviewApproval(proposalID: snapshot.proposal.proposalID,
             nextCeiling: snapshot.presentation.finalApproval ? nil : ceiling,
-            nextHolder: snapshot.presentation.finalApproval ? nil : holder)
+            nextHolder: snapshot.presentation.finalApproval ? nil : holder,
+            expectedStageReviewers: snapshot.presentation.ticket.stageReviewers)
         let attachments = try await preparedAttachments(snapshot)
         // The draft identity goes with pictures and files even without words, so an
         // applied receipt can clear them from the note.
@@ -216,13 +215,6 @@ struct TicketDecisionHost: ViewModifier {
                     try await decision.approve(snapshot, ceiling: ceiling, holder: holder) {
                         store.permitsApproval(server: snapshot.server, ticket: snapshot.presentation.ticket, proposal: snapshot.proposal)
                     }
-                },
-                setReviewer: { ceiling, holder in
-                    guard let snapshot = decision.snapshot,
-                          decision.matches(presentation: snapshot.presentation, proposal: snapshot.proposal, api: store.client)
-                    else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
-                    _ = try await decision.scopeChange.save(api: snapshot.api, ticket: snapshot.presentation.ticket, ceiling: ceiling, holder: holder)
-                    await refresh()
                 })
     }
 }

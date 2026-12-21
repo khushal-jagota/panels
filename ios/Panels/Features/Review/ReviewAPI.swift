@@ -46,6 +46,7 @@ struct ReviewApproval: Codable, Sendable {
     let proposalID: Int
     let nextCeiling: String?
     let nextHolder: Principal?
+    var expectedStageReviewers: [String: Principal?]? = nil
 }
 
 enum DecisionResponseError: Error, Equatable {

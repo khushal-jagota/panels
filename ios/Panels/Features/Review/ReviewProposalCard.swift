@@ -88,7 +88,7 @@ struct ReviewProposalCard: View {
     }
     private func reviewer(_ ticket: TicketDetail) -> some View {
         ReviewerKey(ticket: ticket, open: sheet != nil, name: notice?.reviewer) { sheet = .reviewer }
-            .disabled(!actionable || busyAction != nil)
+            .disabled(!actionable || busyAction != nil || ticket.stageReviewers == nil)
     }
 
     private func load() async {
@@ -153,7 +153,6 @@ struct ReviewProposalDock: View {
         .onChange(of: notice != nil) { _, moved in if moved { sheet = nil } }
         .onChange(of: sheet) { _, value in
             if value != nil { sheetPresented = true }
-            if value == .reviewer { approval = decision.captureApproval(api: api) }
         }
         .decisionSheets($sheet, ticket: sheet == .approve ? approval?.ticket : decision.ticket,
             manifest: sheet == .approve ? approval?.manifest : decision.manifest, note: approval?.guidance?.text,
@@ -167,13 +166,13 @@ struct ReviewProposalDock: View {
                     throw APIError(status: 0, message: decision.error ?? "The decision could not be saved.")
                 }
             },
-            setReviewer: { ceiling, holder in
-                guard notice == nil, let ticket = decision.ticket else { return }
+            setReviewer: { ticket, holder in
+                guard notice == nil else { return }
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
                 busyAction = "reviewer"
                 let current: TicketDetail
-                do { current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ceiling, holder: holder) }
+                do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder) }
                 catch { busyAction = nil; throw error }
                 decision.acceptScopeRead(current)
                 // Moved to someone else here: the card is held so the move reads as

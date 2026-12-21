@@ -5,8 +5,8 @@ struct TicketStepRow: View {
     let field: TicketWorkerType.Field
     let presentation: TicketPresentation
     let decision: TicketDecisionState
-    let openReview: () -> Void
     let refresh: () async -> Void
+    @State private var editReviewer = false
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var size
@@ -32,10 +32,6 @@ struct TicketStepRow: View {
                         mark
                         Text(InlineMarkdown.label(field.label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
                         Spacer(minLength: 0)
-                        if let status {
-                            Text(InlineMarkdown.label(status)).panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                                .foregroundStyle(PanelsTheme.Web.tertiary).multilineTextAlignment(.trailing)
-                        }
                     }
                     .foregroundStyle(current ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
                     .multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 6)
@@ -43,17 +39,25 @@ struct TicketStepRow: View {
                 }
                 .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(field.id)")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if let proposal {
-                    ReviewerKey(ticket: ticket, inStage: true, open: decision.sheet != nil) {
-                        decision.reloadNote()
-                        _ = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
-                        decision.sheet = .reviewer
-                    }
-                    .disabled(decision.pending || decision.busyAction != nil || !decision.matches(presentation: presentation, proposal: proposal, api: store.client))
+                if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
+                   let reviewer = ticket.stageReviewers?[stage] {
+                    ReviewerKey(ticket: ticket, stage: stage, open: editReviewer,
+                                name: reviewer.map(ticket.reviewerRole) ?? "None") { editReviewer = true }
+                        .disabled(decision.pending || decision.busyAction != nil)
+                        .sheet(isPresented: $editReviewer) {
+                            StageReviewerSheet(ticket: ticket, stage: stage) { original, person in
+                                try await store.client.setReviewer(original, stage: stage, reviewer: person)
+                                await refresh()
+                            }
+                        }
                 }
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let approval = ticket.fieldApprovals[field.id] {
+                        Text(ticket.approvalLabels?[field.id] ?? approval.displayLabel)
+                            .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
+                    }
                     if let proposal {
                         ProposalText(proposal: proposal, lead: false)
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
@@ -61,15 +65,6 @@ struct TicketStepRow: View {
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
                     } else if current {
-                        if ticket.stage != "needs_brief" {
-                            let stage = InlineMarkdown.label(presentation.ceilingLabel)
-                            Button(action: openReview) {
-                                Text(ticket.ceiling == "done" ? "**No further review**" : "Review at **\(stage)** · Reviewer **\(ticket.reviewerRole)**")
-                                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                                .systemCopyText(ticket.ceiling == "done" ? "No further review" : "Review at \(stage) · Reviewer \(ticket.reviewerRole)")
-                                .foregroundStyle(PanelsTheme.Web.secondary).padding(.leading, 20)
-                        }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                     } else {
                         StageResult(ticket: ticket, field: field, editable: complete, refresh: refresh).padding(.leading, 20)
@@ -83,12 +78,6 @@ struct TicketStepRow: View {
         .background(expanded ? (proposal == nil ? PanelsTheme.Web.surface2 : PanelsTheme.Web.cardFill) : .clear,
                     in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .onChange(of: current) { _, _ in disclosure = nil }
-    }
-
-    private var status: String? {
-        if let approval = ticket.fieldApprovals[field.id] { return ticket.approvalLabels?[field.id] ?? approval.displayLabel }
-        guard current, proposal == nil else { return nil }
-        return presentation.display?.label ?? "Waiting"
     }
 
     @ViewBuilder private var mark: some View {
