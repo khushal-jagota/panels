@@ -529,6 +529,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     let look: AvatarLook?
     let signal: ConversationSignal?
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
 
     @Environment(\.colorScheme) private var scheme
@@ -546,12 +547,17 @@ private struct SidebarPortraitStyle: ButtonStyle {
         let inset: CGFloat = 12
         let leading = size + inset
         let cardWidth = width - 2 * Rail.inset
-        // Reserve the portrait, insets, gap and signal before testing whole words.
+        // Preserve the original title column when the bubble appears or disappears.
         let nameWidth = cardWidth - leading - inset - Rail.gap - 16
         let font = UIFont.systemFont(ofSize: titleSize, weight: .semibold)
         let stacked = cardWidth < inlineWidth || title.split(whereSeparator: \.isWhitespace).contains { word in
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .kern: -0.014 * titleSize]
             return (String(word) as NSString).size(withAttributes: attributes).width > nameWidth
+        }
+        let message = signal?.messageForOwner == true
+        let visible = message || signal?.working == true
+        let speech = { (label: CGSize?) in
+            SidebarSpeech(stacked: stacked, narrow: narrow, wrapped: (label?.height ?? 0) > lineHeight)
         }
         let name = configuration.label
             .font(.system(size: titleSize, weight: .semibold))
@@ -570,25 +576,19 @@ private struct SidebarPortraitStyle: ButtonStyle {
         ZStack {
             if stacked {
                 VStack(alignment: .leading, spacing: Rail.gap) {
-                    HStack {
-                        portrait(size: 72)
-                        Spacer()
-                        mark
-                    }
+                    portrait(size: 72)
                     name
                 }.padding(inset)
             } else {
                 // The shell offers 85% of the window, so a 360 pt phone gives the panel 306 pt.
-                HStack(spacing: Rail.gap) {
-                    name
-                    mark
-                }
-                .padding(inset)
-                .padding(.leading, size)
-                .frame(minHeight: 96)
-                .overlay(alignment: .bottomLeading) {
-                    portrait(size: size).offset(x: narrow ? 0 : 4, y: narrow ? 8 : 12)
-                }
+                name
+                    .padding(.trailing, Rail.gap + 16)
+                    .padding(inset)
+                    .padding(.leading, size)
+                    .frame(minHeight: 96)
+                    .overlay(alignment: .bottomLeading) {
+                        portrait(size: size).offset(x: narrow ? 0 : 4, y: narrow ? 8 : 12)
+                    }
             }
         }
         .backgroundPreferenceValue(SidebarTitleSize.self) { label in
@@ -597,7 +597,26 @@ private struct SidebarPortraitStyle: ButtonStyle {
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
                 SidebarScene(print: print)
+                    .overlay(alignment: .topLeading) {
+                        speech(label).fade(colours.lit).opacity(visible ? 1 : 0)
+                            .animation(still ? nil : PanelsTiming.state.animation, value: visible)
+                            .allowsHitTesting(false)
+                    }
             }
+        }
+        .overlayPreferenceValue(SidebarTitleSize.self) { label in
+            GeometryReader { _ in
+                let layout = speech(label)
+                if visible {
+                    SpeechBubble(layout: layout, colour: colours.light, message: message)
+                        .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
+                            .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
+                                .animation(PanelsTiming.move.animation)))
+                        .offset(x: layout.x, y: layout.y)
+                }
+            }
+            .animation(still ? nil : PanelsTiming.state.animation, value: signal)
+            .allowsHitTesting(false)
         }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
@@ -612,15 +631,70 @@ private struct SidebarPortraitStyle: ButtonStyle {
             }
         }.frame(width: size, height: size)
     }
+}
 
-    private var mark: some View {
-        ZStack {
-            if signal?.messageForOwner == true {
-                Circle().fill(colours.light).frame(width: 8, height: 8)
-            } else if signal?.activity.holdsWork == true {
-                RingSpinner(size: .compact, color: PanelsTheme.Web.railRow)
+/// Coordinates in the same 36 by 32 view box as the web portrait.
+private struct SidebarSpeech {
+    let stacked, narrow, wrapped: Bool
+
+    var width: CGFloat { wrapped && !stacked ? 32 : 36 }
+    var x: CGFloat { stacked ? 76 : (narrow ? 76 : 92) - (wrapped ? 12 : 0) }
+    var y: CGFloat { stacked ? 12 : 8 }
+
+    // Restore the card dye only under the bubble. Keep the portrait above this layer.
+    func fade(_ colour: Color) -> some View {
+        PanelsTheme.Web.rail.overlay(colour.opacity(0.64))
+            .frame(width: 80, height: 56)
+            .mask(RadialGradient(colors: [.black, .clear], center: .center, startRadius: 24, endRadius: 40)
+                .frame(width: 80, height: 80).scaleEffect(x: 1, y: 0.7))
+            .offset(x: x + width / 2 - 48, y: y - 16)
+    }
+}
+
+private struct SpeechBubble: View {
+    let layout: SidebarSpeech
+    let colour: Color
+    let message: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private static let balloon = Path(SVGPath.path("M17.5 2C7.2 2 1 6.6 1 14.3c0 4.4 2.4 8 6.5 10.1-.6 2.4-2 4.5-3.7 6.2 3.9-.3 7.7-1.9 10.7-4.1 1 .1 2.2.2 3.4.2C28.4 26.7 35 22.2 35 14.3S28.1 2 17.5 2Z"))
+    private static let lines = Path(SVGPath.path("M10.5 12H25M10.5 17h10"))
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Self.balloon.fill(PanelsTheme.Web.strong.mix(with: colour, by: scheme == .light ? 0.64 : 0.35))
+            if message {
+                Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            } else {
+                ForEach(0..<3) { index in
+                    let dot = Circle().frame(width: 4.4, height: 4.4)
+                    Group {
+                        if still {
+                            dot.offset(y: index == 1 ? -2 : 0)
+                        } else {
+                            dot.keyframeAnimator(initialValue: 0.0, repeating: true) { view, lift in
+                                view.offset(y: -4 * lift).opacity(0.72 + 0.28 * lift)
+                            } keyframes: { _ in
+                                let delay = Double(index) * PanelsTiming.state.duration
+                                LinearKeyframe(0, duration: delay)
+                                LinearKeyframe(1, duration: 1.3 * 0.26, timingCurve: .easeOut)
+                                LinearKeyframe(0, duration: 1.3 * 0.29, timingCurve: .easeOut)
+                                LinearKeyframe(0, duration: 1.3 * 0.45 - delay)
+                            }
+                        }
+                    }
+                    .position(x: 11 + CGFloat(index) * 7, y: 14)
+                }
             }
-        }.frame(width: 16, height: Rail.titleLine).accessibilityHidden(true)
+        }
+        .foregroundStyle(Color(dark: 0x111318, light: 0xfefaf5))
+        .frame(width: 36, height: 32)
+        .compositingGroup()
+        .shadow(color: Color(hex: 0x090909).opacity(0.44), radius: 2, y: 2)
+        .scaleEffect(layout.width / 36, anchor: .topLeading)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
