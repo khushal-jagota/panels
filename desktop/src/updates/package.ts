@@ -57,10 +57,10 @@ export class DesktopReleaseSource extends AppUpdater {
       });
       if (!response.ok || !response.body) throw new Error(`The Mac download failed (${response.status}).`);
       await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), createWriteStream(file, { mode: 0o400 }));
-      await verifyPackage(file, archive.info.sha512, info.version, folder);
+      const resumesMachines = await verifyPackage(file, archive.info.sha512, info.version, folder);
       const bridge = (info as { panelsBridgeVersion?: unknown }).panelsBridgeVersion;
       this.verified = {
-        file, folder, version: info.version, sha512: archive.info.sha512,
+        file, folder, resumesMachines, version: info.version, sha512: archive.info.sha512,
         bridgeVersion: typeof bridge === 'number' && Number.isSafeInteger(bridge) && bridge > 0 ? bridge : 0,
       };
       return { updateFile: file };
@@ -82,7 +82,7 @@ async function hashFile(stream: AsyncIterable<Buffer>): Promise<string> {
   return hash.digest('base64');
 }
 
-async function verifyPackage(file: string, sha512: string, version: string, folder: string): Promise<void> {
+async function verifyPackage(file: string, sha512: string, version: string, folder: string): Promise<boolean> {
   if (await hashFile(createReadStream(file)) !== sha512) throw new Error('The Mac ZIP checksum did not match.');
   const unpacked = join(folder, 'check');
   await run('/usr/bin/ditto', ['-x', '-k', file, unpacked]);
@@ -99,6 +99,11 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
       '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]);
     if (bundleVersion.trim() !== version) throw new Error('The signed Mac bundle version did not match the offer.');
+    // Read the capability from the signed bundle. An older app clears a receipt at restart.
+    const capability = await run('/usr/bin/plutil', [
+      '-extract', 'PanelsResumesMachineUpdates', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
+    ]).catch(() => null);
+    return capability?.stdout.trim() === 'true';
   } finally {
     await removeVerificationFiles(unpacked).catch(error =>
       console.warn('Desktop update: could not remove verification copy', error));

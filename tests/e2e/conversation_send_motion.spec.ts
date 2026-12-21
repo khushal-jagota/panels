@@ -50,6 +50,8 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   const context = await newContext({ viewport: { width, height: 800 } });
   await keepHttpRequests(context);
   const id = `send-motion-${width}`;
+  // The top placement and its answer room belong to Full. Focus stays at the bottom.
+  await context.addInitScript((id: string) => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
   await openConversationLayer(page);
@@ -131,6 +133,13 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   }
   // It ends with the sent message near the top, as the thread has always placed it.
   expect(frames.at(-1)!.sentTop).toBeLessThanOrEqual(40);
+
+  // The same live turn in Focus has no answer room. A bubble below the
+  // visible thread would leave a phone with no visible clock.
+  await chooseLens(page, 'focus');
+  const clock = page.locator('[data-conversation-thread] [data-conversation-turn-settled="false"]');
+  await expect(clock).toBeInViewport({ ratio: 1, timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-reserved-space]')).toHaveCount(0);
 });
 
 type DockedFrame = { time: number; visible: boolean; shown: boolean; top: number; textTop: number; textBottom: number; fromThreadTop: number; paneHeight: number; threadTop: number; threadBottom: number; scrollTop: number };
@@ -206,6 +215,8 @@ async function sendAndReadFrames(
 ): Promise<DockedFrame[]> {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
   const id = `send-motion-${name}`;
+  // The top placement and its answer room belong to Full. Focus stays at the bottom.
+  await context.addInitScript((id: string) => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), id);
   const ticket = await createTicketConversation(signalServer, { conversationId: id, title: 'Send motion docked' });
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
   await openConversationLayer(page);
@@ -296,6 +307,7 @@ test('a send from the docked composer slides up once (steer)', async ({ signalSe
 test('a send from a dock that was never opened starts at the newest line', async ({ signalServer, newContext }, testInfo) => {
   const context = await newContext({ viewport: { width: 1280, height: 800 } });
   const conversation = 'send-motion-chief-never-opened';
+  await context.addInitScript((id: string) => localStorage.setItem(`panels.conversation.lens.${id}`, 'full'), conversation);
   await post(signalServer, `/api/test/signals/${conversation}/start`);
   await bindConversation(signalServer, 'agent', 'chief_of_staff', conversation);
   for (let turn = 1; turn <= 10; turn++) {

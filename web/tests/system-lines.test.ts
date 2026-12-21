@@ -34,7 +34,7 @@ describe("what a status says", () => {
       brief: "The model's rate limit was reached. It resets in 41m.",
       detailOpen: false
     });
-    expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the agent's process exited.");
+    expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
@@ -96,7 +96,7 @@ describe("a message's system lines", () => {
     expect(bubble).not.toContain("c2-undelivered");
     const line = html.slice(html.indexOf('class="c2-undelivered'));
     expect(line).toContain('role="alert"');
-    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The agent did not start<\/span>/);
+    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
     // The backend's words are behind Copy error, not a Details disclosure.
     expect(html).not.toContain("data-conversation-status-details");
     expect(line).toContain('aria-haspopup="menu"');
@@ -141,7 +141,7 @@ describe("a message's system lines", () => {
     read.data = { title: "Keep the composer height steady" };
     expect(draw(fromTicket)).toMatch(/data-conversation-item-preview[^>]*>from Keep the composer height steady</);
     const fromChief = draw({ ...fromTicket, senderLabel: "Chief", sender: { kind: "chief", id: "chief" } });
-    expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from the Boss</);
+    expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from The Boss</);
     expect(fromChief).toMatch(/data-conversation-note[^]*class="markdown-host/);
     expect(fromChief).not.toContain("aria-expanded");
     expect(fromChief).not.toContain("c2-bubble");

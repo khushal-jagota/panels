@@ -18,7 +18,10 @@ struct TicketPresentation {
         // The server's group decides the heading, as on the web Ticket page.
         let prefix: String
         switch group {
-        case "awaiting_approval", "status_awaiting_approval": prefix = "Waiting at"
+        case "awaiting_approval": prefix = "Needs User review at"
+        case "status_awaiting_approval": prefix = "Needs Manager review at"
+        case "awaiting_answer": prefix = "Needs User answer at"
+        case "backlog": prefix = "Backlogged at"
         case "blocked": prefix = "Blocked on"
         case "errored": prefix = "Error working on"
         case "assigned": prefix = "Paired on"
@@ -54,7 +57,7 @@ extension TicketDetail {
         switch holder.kind {
         case "owner": return "User"
         case "chief": return "The Boss"
-        case "manager": return holder.id == managerId ? "Manager" : "Manager · \(holder.id)"
+        case "manager": return holder.id == managerId ? (managerTitle ?? "Manager") : "Manager · \(holder.id)"
         default: return "Worker · \(holder.id)"
         }
     }

@@ -363,7 +363,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
   const launches = vi.fn();
   const owned = await owned_server({
     node_schema_steps_pending: () => true,
-    // The first press stages its copy. The second meets a failed integrity check.
+    // The first offer starts one copy. The retry meets a copy failure.
     stage_snapshot: async (_database, backup_directory) => {
       // The copy fails the way the release command reports it: with the child's stack trace.
       if (staged_copies.length)
@@ -374,6 +374,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
         );
       const staged = join(backup_directory, '.backup-staged-scripted');
       mkdirSync(staged, { recursive: true });
+      writeFileSync(join(staged, 'database.sqlite'), 'provisional');
       staged_copies.push(staged);
       return staged;
     },
@@ -396,6 +397,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     const child = owned.registry.child(delivery.conversation_id);
     expect(owned.context.core!.workspace_activity()).toBe('busy');
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
+    await vi.waitFor(() => expect(staged_copies).toHaveLength(1));
     if (!update_instance) throw new Error('Actual update service did not start');
     const mac_context = owned.mac_contexts[0]!;
     expect({

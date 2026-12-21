@@ -10,13 +10,13 @@ struct ApprovalSections: View {
     @Binding var holder: Principal
 
     var body: some View {
-        Section("Approved until") {
+        Section("Review at") {
             ForEach(choices) { choice in
-                CheckRow(label: choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.play(.selection) }
+                CheckRow(label: choice.id == "done" ? "No further review" : choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.play(.selection) }
                     .accessibilityIdentifier("decision.stage.\(choice.id)")
             }
         }
-        Section(ceiling == "done" ? "Ceiling holder" : "Then reviews") {
+        Section("Reviewer") {
             ForEach(ticket.holders, id: \.self) { principal in
                 CheckRow(label: ticket.holderLabel(principal), selected: principal == holder) {
                     holder = principal
@@ -67,7 +67,7 @@ struct DecisionReviewerSheet: View {
         SheetForm(title: "Reviewer", action: action) {
             Section("Who reviews this stage") {
                 if !ticket.holders.contains(ticket.ceilingHolder) {
-                    LabeledContent("Current reviewer", value: ticket.holderLabel(ticket.ceilingHolder))
+                    LabeledContent("Current Reviewer", value: ticket.holderLabel(ticket.ceilingHolder))
                 }
                 ForEach(ticket.holders, id: \.self) { principal in
                     CheckRow(label: ticket.holderLabel(principal), selected: principal == ticket.ceilingHolder,

@@ -22,7 +22,7 @@ it("identifies each Review card owner and shows only active Managers or the Chie
   const managers = (["ghost", "racer", "diver"] as const).map((character) => ({
     ...chief, id: character, settled: character === "ghost", avatar: { ...avatar, character },
   }));
-  expect([0, 1, 2].map(visit => squarePortrait({ chief, managers }, visit).character))
-    .toEqual(["racer", "diver", "racer"]);
-  expect(squarePortrait({ chief, managers: [managers[0]] }, 1)).toEqual(chief.avatar);
+  expect([0, 0.49, 0.5, 0.99].map(draw => squarePortrait({ chief, managers }, draw).character))
+    .toEqual(["racer", "racer", "diver", "diver"]);
+  expect(squarePortrait({ chief, managers: [managers[0]] }, 0.5)).toEqual(chief.avatar);
 });

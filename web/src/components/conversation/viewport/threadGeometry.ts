@@ -128,7 +128,7 @@ export function threadGeometry(
   function newestLineScrollTop(cachedNewestLineBottomPixels: number): number {
     return (
       cachedNewestLineBottomPixels
-      + NEWEST_LINE_BOTTOM_GAP_PIXELS
+      + (thread.dataset?.focusThread !== undefined ? parseFloat(getComputedStyle(thread).paddingBottom) : NEWEST_LINE_BOTTOM_GAP_PIXELS)
       - thread.clientHeight
     );
   }

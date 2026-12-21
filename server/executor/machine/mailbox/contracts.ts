@@ -68,13 +68,16 @@ export interface ReporterDependencies {
 interface MirrorWarmup {
   warm_repository?(url: string, signal: AbortSignal): Promise<void>;
 }
-export interface PollDependencies extends ReporterDependencies, MirrorWarmup {
+interface PollDisconnect {
+  on_disconnect?(): void;
+}
+export interface PollDependencies extends ReporterDependencies, MirrorWarmup, PollDisconnect {
   runner: MailboxRunner;
   incarnation: string;
   result_finished(): void;
 }
 export interface MailboxDependencies
-  extends Omit<QueueDependencies, 'result_finished'>, MirrorWarmup {
+  extends Omit<QueueDependencies, 'result_finished'>, MirrorWarmup, PollDisconnect {
   client: MailboxClient;
   incarnation: string;
 }

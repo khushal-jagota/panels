@@ -22,7 +22,7 @@
   import LinkHover from "./components/LinkHover.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
-  import { isUpdateScreenReplacement, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
+  import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
@@ -94,7 +94,7 @@
     observeRunningAppSha(status?.app_sha ?? null);
     settleUpdateStarting(status, updates.dataUpdatedAt);
     updateClock = Date.now();
-    const resume = observeUpdateAdmission(status, $releaseState.pageBehindServer, isUpdateScreenReplacement());
+    const resume = observeUpdateAdmission(status, $releaseState.pageBehindServer, $replacingScreens);
     if (resume === "reload") requestReleaseReload();
     else if (resume === "recover") void recoverUpdateWrites(status!.app_sha);
   });

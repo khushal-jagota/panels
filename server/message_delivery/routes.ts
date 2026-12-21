@@ -88,7 +88,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const files = message_files(request.body.files);
     const context = services.identity(request);
     if (files.length && recipient.kind === 'owner')
-      throw new PlannerError('validation', 'files cannot be sent to the owner');
+      throw new PlannerError('validation', 'Files cannot be sent to the User');
     const sent_message_id =
       typeof request.body.message_id === 'string' ? request.body.message_id : null;
     const admission = scoped_message_attachments(

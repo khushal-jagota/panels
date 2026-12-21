@@ -240,7 +240,7 @@
         {#if actionError && !blocked}<span class="status-error" role="alert">{actionError}</span>{/if}
       {/if}
       {#if displayedHealth}
-        {@render row({ word: displayedHealth.state === "saved_session" ? "Showing your last session" : `Navigation ${displayedHealth.state}`, tone: "quiet" },
+        {@render row({ word: displayedHealth.state === "saved_session" ? "Showing the last session" : `Navigation ${displayedHealth.state}`, tone: "quiet" },
           { "data-navigation-health": displayedHealth.state })}
       {/if}
     {/if}

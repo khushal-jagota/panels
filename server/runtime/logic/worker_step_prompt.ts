@@ -52,7 +52,7 @@ export function compose_worker_step_prompt(
       ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
         'complete the authorized Consequences work and submit its verified report. ' +
         (waits_for_review
-          ? 'The ceiling holder reviews the Consequences report. '
+          ? 'The Reviewer decides on the Consequences report. '
           : 'The Consequences report settles below the ceiling. ') +
         'Preserve actual blockers and required human work. ' +
         'Do not repeat completed side effects. ' +
@@ -64,7 +64,7 @@ export function compose_worker_step_prompt(
           'proposal until the discussion has enough shared understanding. ' +
           (field === 'consequences'
             ? waits_for_review
-              ? 'Once the required human work is complete, the Consequences report waits for the ceiling holder to review it. '
+              ? 'Once the required human work is complete, the Reviewer decides on the Consequences report. '
               : 'Once the required human work is complete, the Consequences report settles below the ceiling. '
             : 'Once filed, the answer settles below the ceiling and waits for approval at or beyond it. ') +
           `Stage owner: ${owner_label}.`

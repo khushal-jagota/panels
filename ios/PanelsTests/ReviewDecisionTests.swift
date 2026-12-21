@@ -111,6 +111,7 @@ import UniformTypeIdentifiers
         let ticket = try APIClient.decoder().decode(TicketDetail.self, from: data)
         let manager = Principal(kind: "manager", id: try XCTUnwrap(ticket.managerId))
         XCTAssertEqual(ticket.holders, [owner, manager])
+        XCTAssertEqual(ticket.holderLabel(manager), ticket.managerTitle)
 
         var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         record["manager"] = ["kind": "chief", "id": "chief"]

@@ -12,7 +12,7 @@ import { GitHubUpdateProvider } from './provider.ts';
 import { UpdateService } from './service.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
-import { WriteAdmission } from '../write_admission.ts';
+import { WriteAdmission, with_installer_lock } from '../write_admission.ts';
 
 test('a newer offer retains machine failure and recomputes interruption at the press', async () => {
   const root = mkdtempSync(join(tmpdir(), 'update-impact-'));
@@ -190,6 +190,11 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       state: 'failed',
     }));
     admission.reopen('update');
+    // A restart can admit writes while the old installer still needs this journal.
+    await with_installer_lock(root, pressed.attempt_id, async () => {
+      expect(() => service.retry(pressed.attempt_id, browser)).toThrow('previous installer');
+      expect(attempts.read()?.attempt_id).toBe(pressed.attempt_id);
+    });
     const retried = service.retry(pressed.attempt_id, browser);
     expect(retried.attempt_id).not.toBe(pressed.attempt_id);
     expect(attempt_body(retried).confirmation?.client).toEqual({

@@ -67,7 +67,7 @@ test('conversation search prints a usable message reference and continuation', a
       },
     ]);
     expect(output).toMatchObject({ exit_code: 0, stderr: '' });
-    expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  owner');
+    expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  User');
     expect(output.stdout).toContain('ticket-session #25');
     expect(output.stdout).toContain('--cursor next-page');
   } finally {
@@ -129,7 +129,7 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
       '  Current recap (recap 0s old, stage changed since)',
       `  ticket_status: ${WORKER_STATUS_LABEL} | Worker: idle`,
       '  machine_id: mac | blocked: false',
-      '  stage: needs_implementation | needs: Chief: approve',
+      '  stage: needs_implementation | needs: Needs Manager review',
       '  id: t_recap',
     ]);
     expect(output.stdout).toContain('Current recap (recap 0s old, stage changed since)');
@@ -560,7 +560,9 @@ test('manager show defaults to the caller and names its page commands', async ()
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
     expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
-    expect(own.stdout).toContain(`  tickets: 1 Owner: approve, 2 ${WORKER_STATUS_LABEL}; 4 done\n`);
+    expect(own.stdout).toContain(
+      `  tickets: 1 Needs User review, 2 ${WORKER_STATUS_LABEL}; 4 done\n`,
+    );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
     expect(page.stderr).toContain('Use: panels page show --manager MANAGER_ID');
@@ -661,7 +663,7 @@ test('manager reset and chief reset post to the app reset routes', async () => {
       '/api/managers/si_x/conversation/reset',
     ]);
     const chief = await run(['chief', 'reset'], SERVER);
-    expect(chief).toMatchObject({ exit_code: 0, stdout: 'Chief has a fresh session\n' });
+    expect(chief).toMatchObject({ exit_code: 0, stdout: 'The Boss has a fresh session\n' });
     expect(request.mock.lastCall?.slice(1)).toEqual(['POST', '/api/chief/conversation/reset']);
   } finally {
     request.mockRestore();
@@ -831,7 +833,7 @@ test('ticket history --previous shows a refused message once in the old conversa
     const result = await run(['ticket', 'history', 't_1', '--previous'], SERVER);
     expect(result).toMatchObject({
       exit_code: 0,
-      stdout: '#7 1970-01-01 00:01 owner [Not delivered · The model is disabled]: Check the file\n',
+      stdout: '#7 1970-01-01 00:01 User [Not delivered · The model is disabled]: Check the file\n',
     });
     expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
     expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });

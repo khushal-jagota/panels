@@ -18,8 +18,9 @@
   import DetailsChevron from "./DetailsChevron.svelte";
   import ItemIcon from "./items/ItemIcon.svelte";
 
-  let { status, align = "start", actions: messageActions, ...attributes }: {
+  let { status, focus = false, align = "start", actions: messageActions, ...attributes }: {
     status: TranscriptStatus;
+    focus?: boolean;
     /** A line about a message stands under that message; a line about a turn starts where the thread does. */
     align?: "start" | "end";
     actions?: Snippet;
@@ -27,8 +28,9 @@
     role?: "status" | "alert";
   } = $props();
 
+  const busyModel = $derived(focus && /overloaded_error|model (?:was|is) busy/i.test(status.detail ?? ""));
   // Open from the start when the backend's words are the only explanation there is.
-  let detailsOpen = $state(untrack(() => status.detailOpen === true));
+  let detailsOpen = $state(untrack(() => !busyModel && status.detailOpen === true));
   let root = $state<HTMLElement | null>(null);
   const uid = $props.id();
   const detailsId = `c2-status-details-${uid}`;
@@ -37,7 +39,7 @@
   let hasActions = $derived(messageActions !== undefined || status.action === "choose-model" || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
   // Drawn from the first open on, so closing has something to fold away.
-  let detailsDrawn = $state(untrack(() => status.detailOpen === true));
+  let detailsDrawn = $state(untrack(() => detailsOpen));
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
@@ -67,7 +69,7 @@
   {#if status.detail}<BackendWords id={detailsId} detail={status.detail} open={detailsOpen} />{/if}
 {/snippet}
 
-{#snippet failedWords()}This turn failed<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{statusReason(status)}</span>{/snippet}
+{#snippet failedWords()}This turn failed<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{busyModel ? "The model was busy" : statusReason(status)}</span>{/snippet}
 
 {#if turnFailed}
 <div class="c2-status" bind:this={root} data-conversation-status-tone={status.tone} {...attributes}>
@@ -75,6 +77,7 @@
     <div class="c2-failed" class:is-open={detailsOpen}>
       <button type="button" class="c2-failed-line disclosure-row" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>
         <span class="c2-failed-mark" aria-hidden="true"><span class="c2-failed-dot"></span></span><span class="c2-failed-words">{@render failedWords()}</span>
+        {#if focus}<span class="focus-chevron"><DetailsChevron open={detailsOpen} /></span>{/if}
       </button>
       <div id={detailsId} class="c2-failed-details" role="region" aria-label="What the backend said" inert={!detailsOpen}>
         <div class="c2-failed-details-inner">{#if detailsDrawn}<pre data-conversation-status-detail>{status.detail}</pre>{/if}</div>

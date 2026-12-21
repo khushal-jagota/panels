@@ -90,21 +90,41 @@ describe("the motion module", () => {
 
   // A card opens to its content, but its rows can arrive after it opened, behind a placeholder.
   // A fold that measured only once stopped at the placeholder's height and then jumped (seen by
-  // the owner on a Manager page's Needs your approval card).
-  it("grows an opening fold on to rows that arrive while it opens", async () => {
+  // the owner on a Manager page's Needs User review card).
+  it("follows content from the visible height at rest and while the fold opens", async () => {
     let time = 0;
     const plays: Keyframe[][] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
     let resized = () => {};
     vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
-    const content = { scrollHeight: 116, offsetWidth: 400 };
+    const content = { scrollHeight: 218, offsetWidth: 400, getBoundingClientRect() { return { height: this.scrollHeight }; } };
+    let finish!: () => void;
     const node = { firstElementChild: content, animate: (frames: Keyframe[]) => {
       plays.push(frames);
-      return { finished: new Promise(() => undefined), cancel() {} };
+      return { finished: new Promise<void>(resolve => { finish = resolve; }), cancel() {} };
     } } as unknown as HTMLElement;
     const height = (frame: Keyframe) => parseFloat(String(frame.height));
 
+    // A Ticket starts open. Its proposal changes before the observer runs again.
+    const stage = fold({ ...node }, { open: true, contentKey: "first" });
+    resized();
+    expect(plays).toHaveLength(0);
+    content.scrollHeight = 116;
+    await stage.update({ open: true, contentKey: "revision" });
+    expect(height(plays[0][0])).toBe(218);
+    expect(height(plays[0].at(-1)!)).toBeCloseTo(116, 0);
+    finish();
+    await Promise.resolve();
+
+    // Approval removes the proposal before the fold closes.
+    content.scrollHeight = 0;
+    await stage.update({ open: false, contentKey: null });
+    expect(height(plays.at(-1)![0])).toBe(116);
+    expect(height(plays.at(-1)!.at(-1)!)).toBeCloseTo(0, 0);
+    stage.destroy();
+
+    content.scrollHeight = 116;
     const action = fold(node, { open: false });
     await action.update({ open: true });
     time = 80;

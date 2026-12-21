@@ -347,7 +347,7 @@ async function install_locked(
   return 0;
 }
 /**
- * The window skipped SQLite's check of the pages written after the staged check. The home
+ * The stopped check covered the source. Check the published image independently. The home
  * serves again, so nothing here can undo the update. The check's child records its result.
  * Restore checks every image again before use.
  */

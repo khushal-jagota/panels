@@ -32,14 +32,14 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+product = json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['productName']
 metadata = info(app)
-# Electron finds its helper apps by the unlocalized CFBundleName. macOS shows the localized
-# Personnel only when the file name Panels.app matches the unlocalized CFBundleDisplayName.
-for key in ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable']:
-    assert metadata[key] == 'Panels', (key, metadata[key])
-assert metadata.get('LSHasLocalizedDisplayName') is True
-localized = (app / 'Contents/Resources/en.lproj/InfoPlist.strings').read_text()
-assert 'CFBundleDisplayName = "Personnel";' in localized and 'CFBundleName = "Personnel";' in localized
+# Check the actual install name and the helper path that Electron derives from it.
+assert app.name == product + '.app'
+for key in ['CFBundleName', 'CFBundleDisplayName']:
+    assert metadata[key] == product, (key, metadata[key])
+assert metadata['CFBundleExecutable'] == 'Panels'
+assert (app / f'Contents/Frameworks/{product} Helper.app/Contents/MacOS/{product} Helper').is_file()
 assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
 bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
@@ -77,8 +77,10 @@ def visible_names(pid):
         # Finder and Spotlight show this name for the bundle.
         'finder': macos('ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath('
                         + json.dumps(str(app)) + ').js'),
-        # The Dock, the app switcher and the bold menu bar title use the running app's localized name.
-        'dock': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
+        # A saved Dock tile can keep a different name from the running process.
+        'dock': macos('tell application "System Events" to tell list 1 of process "Dock" to '
+                      f'get name of first UI element whose name is "Panels" or name is {json.dumps(product)}', 'AppleScript'),
+        'process': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
     }
     macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(1)')
     time.sleep(2)
@@ -113,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=Tr
             time.sleep(3)
             if process.poll() is not None:
                 log.flush()
-                raise AssertionError('Panels exited before the process name check:\n' + (output / 'launch.log').read_text()[-4000:])
+                raise AssertionError('Personnel exited before the process name check:\n' + (output / 'launch.log').read_text()[-4000:])
             executable = subprocess.check_output(
                 ['ps', '-p', str(process.pid), '-o', 'comm='], text=True,
             ).strip()
@@ -142,7 +144,7 @@ report = {
 (output / 'identity.json').write_text(json.dumps(report, indent=2) + '\n')
 
 sources = {
-    'Panels': bundle_icon,
+    'Personnel': bundle_icon,
     'Finder': icon(Path('/System/Library/CoreServices/Finder.app')),
     'TextEdit': icon(Path('/System/Applications/TextEdit.app')),
 }
@@ -157,10 +159,10 @@ rows = []
 for size in sizes:
     images = ''.join(f'<td><img src="{name}-{size}.png" width="{size}" height="{size}" alt="{name} at {size}px"></td>' for name in sources)
     rows.append(f'<tr><th>{size}px</th>{images}</tr>')
-(output / 'index.html').write_text('''<!doctype html><meta charset="utf-8"><title>Panels signed icon comparison</title>
+(output / 'index.html').write_text('''<!doctype html><meta charset="utf-8"><title>Personnel signed icon comparison</title>
 <style>body{font:16px system-ui;background:#25272a;color:#eee;padding:24px}table{border-collapse:collapse}td,th{padding:16px;text-align:center;border-bottom:1px solid #555}img{display:block}pre{white-space:pre-wrap}</style>
-<h1>Panels signed icon comparison</h1><p>Panels comes from the signed app ZIP. Finder and TextEdit come from this hosted Mac.</p>
+<h1>Personnel signed icon comparison</h1><p>Personnel comes from the signed DMG. Finder and TextEdit come from this hosted Mac.</p>
 <p>Each image uses its stated pixel dimensions. The smaller images show Dock scale; the full image shows margins and shadow.</p>
-<table><thead><tr><th>Size</th><th>Panels</th><th>Finder</th><th>TextEdit</th></tr></thead><tbody>'''
+<table><thead><tr><th>Size</th><th>Personnel</th><th>Finder</th><th>TextEdit</th></tr></thead><tbody>'''
     + ''.join(rows) + '</tbody></table><h2>Verified identity</h2><pre>' + html.escape(json.dumps(report, indent=2)) + '</pre>')
 print(json.dumps(report, indent=2))

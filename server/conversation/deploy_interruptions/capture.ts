@@ -126,7 +126,7 @@ export function read_unresolved_turns(
           ? String(owner.title)
           : chief !== undefined
             ? 'The Boss'
-            : 'Agent conversation',
+            : 'Staff conversation',
       owner_kind: owner !== undefined ? 'manager' : chief !== undefined ? 'chief' : 'unknown',
       owner_id: owner !== undefined ? String(owner.owner_id) : chief !== undefined ? 'chief' : null,
     });

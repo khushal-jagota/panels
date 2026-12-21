@@ -6,22 +6,12 @@ struct AgentPageMenu: View {
     let target: Principal
     let settled: Bool?
     let refresh: () async -> Void
-    @Environment(AppStore.self) private var store
     @State private var open = false
     var body: some View {
         Button { open = true } label: { Image(systemName: "ellipsis") }
             .accessibilityLabel("Page actions").accessibilityIdentifier("agent-page-menu")
             .sheet(isPresented: $open) {
-                AgentActionsSheet(target: target, settled: settled, baseURL: store.baseURL,
-                    askForRecap: {
-                        let result = try await store.client.requestRecap(target: target)
-                        await refresh()
-                        if let note = result.note { throw APIError(status: 0, message: note) }
-                    },
-                    setSettled: {
-                        try await store.client.setManagerSettled(target.id, settled: !(settled ?? false))
-                        await refresh()
-                    })
+                AgentActionsSheet(target: target, settled: settled, refresh: refresh)
             }
     }
 }
@@ -30,9 +20,8 @@ struct AgentPageMenu: View {
 struct AgentActionsSheet: View {
     let target: Principal
     let settled: Bool?
-    let baseURL: URL
-    let askForRecap: () async throws -> Void
-    let setSettled: () async throws -> Void
+    let refresh: () async -> Void
+    @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var running: String?
     @Environment(\.dismiss) private var dismiss
@@ -59,8 +48,20 @@ struct AgentActionsSheet: View {
         }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(id)")
     }
 
+    private func askForRecap() async throws {
+        let result = try await store.client.requestRecap(target: target)
+        await refresh()
+        if let note = result.note { throw APIError(status: 0, message: note) }
+    }
+
+    private func setSettled() async throws {
+        guard let settled else { return }
+        try await store.client.setManagerSettled(target.id, settled: !settled)
+        await refresh()
+    }
+
     private func copyLink() {
-        var url = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        var url = URLComponents(url: store.baseURL, resolvingAgainstBaseURL: false)
         url?.fragment = target.kind == "chief" ? "/workspace/chief-of-staff" : "/workspace/manager/\(target.id)"
         UIPasteboard.general.url = url?.url
         Haptics.play(.success); dismiss()

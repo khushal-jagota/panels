@@ -230,15 +230,15 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   no_such_conversation: "there is no such conversation to send to",
   model_resolution_failed: "the selected model is unavailable",
   backend_rejected_prompt: "the provider rejected this prompt",
-  backend_did_not_start: "the agent did not start",
-  session_did_not_load: "the agent could not open the conversation",
-  write_to_backend_failed: "the agent did not receive it",
+  backend_did_not_start: "the backend did not start",
+  session_did_not_load: "the backend could not open the conversation",
+  write_to_backend_failed: "the backend did not receive it",
   no_running_turn_to_steer_into: "there was no running turn to steer into",
-  backend_cannot_steer: "this agent cannot take a message during a turn",
+  backend_cannot_steer: "this backend cannot take a message during a turn",
   running_turn_changed_before_steer: "the running turn changed before delivery",
   running_turn_cannot_accept_steer: "the running turn cannot accept steering",
   message_cannot_be_steered: "this message content cannot be steered",
-  backend_rejected_steer: "the agent did not accept the message during this turn",
+  backend_rejected_steer: "the backend did not accept the message during this turn",
   command_cannot_join_running_turn: "a command cannot join a turn that is already running",
   remote_steer_not_delivered: "the machine did not take this steer in time",
   refused_before_acceptance: "Personnel refused this message",
@@ -252,15 +252,15 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
 /** Legacy browser drafts can still hold a full failure label and the older reason. */
 export function messageNotDelivered(reason: string): string {
   const plain = reason.trim().replace(/^(?:not delivered\b[\s·:.]*)+/i, "").trim()
-    .replace(/^the write to the backend did not succeed[.!]?$/i, "The agent did not receive it")
-    .replace(/^the backend did not start[.!]?$/i, "The agent did not start");
-  if (!plain) return "Not delivered. The agent did not receive it.";
+    .replace(/^the write to the backend did not succeed[.!]?$/i, "The backend did not receive it")
+    .replace(/^the backend did not start[.!]?$/i, "The backend did not start");
+  if (!plain) return "Not delivered. The backend did not receive it.";
   const sentence = plain.charAt(0).toUpperCase() + plain.slice(1);
   return `Not delivered. ${sentence}${/[.!?]$/.test(sentence) ? "" : "."}`;
 }
 
 export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
-  return detail?.trim() || REFUSAL_SENTENCES[reason] || "the agent could not receive the message";
+  return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
 }
 
 /** What a message that was taken back before anything received it says about itself. The
@@ -300,7 +300,7 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
   [/unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in/i, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message."],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
-  [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the agent's process exited.", () => "Send a message to start it again."]
+  [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the backend process exited.", () => "Send a message to start it again."]
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
@@ -433,7 +433,7 @@ export function promptOutcomeStatus(
       ? { tone: "warning", title: AGENT_DID_NOT_CONFIRM, detail: null }
       : { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
-  const plain = REFUSAL_SENTENCES[row.reason] ?? "the agent could not receive the message";
+  const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",
     title: messageNotDelivered(plain),
@@ -584,13 +584,14 @@ export function messageCopyText(content: readonly { piece: string; text?: string
 
 /** When a message was recorded, read the way a thread reads it: the time alone today,
  *  the day and time before that. Null when the record holds no time. */
-export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; full: string; iso: string } | null {
+export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; clock: string; full: string; iso: string } | null {
   if (typeof createdAtUnixSeconds !== "number" || !Number.isFinite(createdAtUnixSeconds) || createdAtUnixSeconds <= 0) return null;
   const at = new Date(createdAtUnixSeconds * 1000);
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
   const day = at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
   return {
+    clock: time,
     short: sameDay ? time : `${day}, ${time}`,
     full: at.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" }),
     iso: at.toISOString()

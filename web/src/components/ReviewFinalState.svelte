@@ -49,7 +49,7 @@
   </div>
   <div class="review-final-dock column">
     {#if runningWorkerCount !== null && runningWorkerCount > 0}
-      <p class="review-final-working">{runningWorkerCount} {runningWorkerCount === 1 ? 'person' : 'persons'} working</p>
+      <p class="review-final-working">{runningWorkerCount} staff working</p>
     {/if}
     <ReviewChiefMessage onBusy={value => messageBusy = value} />
   </div>

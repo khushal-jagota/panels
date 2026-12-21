@@ -1,5 +1,36 @@
 # Release prep scripts
 
+## Choose checks for the release pull request
+
+Review the risks of every pull request since the last release.
+Put one plain line in the description of the pull request into `main`.
+Give the reasons on separate lines.
+
+```text
+Release checks: linux-upgrade, mac-upgrade, server-suite
+The installer changes stored data on both platforms.
+```
+
+Choose only the checks that address those risks.
+
+- For changes to installs, updates, packages or stored data, select `linux-upgrade` or `mac-upgrade` for each affected platform.
+- For a new home and second machine on both platforms, select `first-install`.
+- For a clean Apple Silicon join and launcher transition, select `mac-join`.
+- For a rehearsal of the signature change on a disposable Mac package, select `mac-signature`.
+- For older machines on both platforms, select `machine-compatibility`.
+- For the full server or web suite, select `server-suite` or `web-suite` respectively.
+
+If no extra check applies, use `Release checks: none`. An icon change can qualify this way.
+A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
+For a manual rehearsal, enter the same list or `none` in the workflow input.
+
+The run always checks test limits and proves the native packages on release pull requests.
+The gate records the choices, tested tree and package hashes. Each chosen check must pass.
+After merge, the publisher checks that the selection and tree still match.
+It signs and checks the final Mac package and uses the exact checked archives.
+
+## Rehearsal scripts
+
 These are the scripts of the 26 Nov rehearsal of release e40325811 on a copy of live. They are copied unchanged, so they still name that rehearsal's paths, port and build run. The release prep Worker type (`panels-worker-release-prep`) reuses them. Its first Ticket adapts them for general use, and later Tickets fix them here.
 
 The method: copy live read-only (`copy_and_sanitize.py`), admit the hosted build (`unpack_and_admit.ts`), launch the copy on a private port (`launch_copy.sh`), time the schema steps and snapshot flow, check readiness and owner sends, load the largest conversations in a browser (`browser_check.mjs`), compare live before and after (`live_snapshot.py`, `compare_live.py`), stop by exact PID (`stop_copy.py`), and write the report (`make_report.py`).

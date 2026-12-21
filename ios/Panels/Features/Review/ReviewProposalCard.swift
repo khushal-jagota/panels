@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A proposal card: the stage and its reviewer, the read-only proposal, then the note for
-/// the worker with Skip, Return and Approve. The decision logic is ReviewDecision's.
+/// the worker with Skip, Send back and Approve. The decision logic is ReviewDecision's.
 struct ReviewProposalCard: View {
     let item: ReviewItem
     let isActive: Bool
@@ -26,8 +26,8 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     private var reviewer: String {
         if let notice { return notice.reviewer }
-        guard let ticket = decision.ticket else { return "You" }
-        return ticket.ceilingHolder.kind == "owner" ? "You" : ticket.holderLabel(ticket.ceilingHolder)
+        guard let ticket = decision.ticket else { return "User" }
+        return ticket.holderLabel(ticket.ceilingHolder)
     }
 
     var body: some View {
@@ -93,7 +93,7 @@ private extension ReviewDecision {
     func fieldLabel(_ field: String) -> String { manifest?.fields.first(where: { $0.id == field })?.label ?? field.capitalized }
 }
 
-/// The proposal's dock: the note with its voice recording and attachments, Skip, Return
+/// The proposal's dock: the note with its voice recording and attachments, Skip, Send back
 /// and Approve, and the approval and reviewer sheets. The card and an artifact opened from
 /// it each mount one on the card's shared ReviewDecision, so a note typed in either is the
 /// same draft. The sheet, the busy action and the exit belong to the screen that mounts it,

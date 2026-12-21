@@ -30,14 +30,14 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
     });
     return String(created.id);
   };
-  // Agent owned: its turn is running.
+  // Staff owned: its turn is running.
   const working = await ticket('Working with a message', 'owner');
   const quiet = await ticket('Working without a message', 'owner');
   for (const [id, conversation] of [[working, 'focus-working'], [quiet, 'focus-quiet']]) {
     await post(server, `/api/test/signals/${conversation}/start`);
     await bindConversation(server, 'ticket', id, conversation);
   }
-  // Awaiting an agent's approval: its proposal waits on its Manager.
+  // Needs Manager review: its proposal waits on its Manager.
   const parked = await ticket('Awaiting its Manager with a message', 'manager');
   const proposed = await fetch(server.base + `/api/tickets/${parked}/propose`, {
     method: 'POST',

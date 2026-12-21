@@ -84,10 +84,22 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(form.locator('[data-credential-requester]')).toHaveText('From Suggestions box');
   await captureSuccess(page, 'review-key-request-manager-card.png');
 
-  // The screen counts both: skipping each ends on two skipped, as the badge says.
-  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
+  // The same top line switches owners and gains a pass button. Neither change
+  // can shift Skip or expose the next Ticket's actions on the Manager card.
+  const skip = page.locator(`${TOP_LINE} [data-skip]`);
+  const options = page.locator(`${TOP_LINE} [data-page-actions]`);
+  const positions = () => Promise.all([skip, options].map(control =>
+    control.evaluate(node => node.getBoundingClientRect().left)));
+  await options.click();
+  await expect(page.locator('[data-page-action="settle"]')).toBeVisible();
+  await expect(page.locator('[data-page-action="delete"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const before = await positions();
+  await skip.click();
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
-  await page.locator(`${TOP_LINE} [data-skip]`).first().click();
+  await expect(page.locator(`${TOP_LINE} [data-review-pass]`)).toBeVisible();
+  expect(await positions()).toEqual(before);
+  await skip.click();
   await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
   await expect(badge).toHaveText('2');
 
@@ -99,4 +111,12 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(page.locator(`[data-review-ask="credential"]`)).toHaveCount(0);
   await expect(badge).toHaveText('1');
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
+
+  // The last skipped card uses the Ticket's own confirmation, then the Review summary.
+  await options.click();
+  await page.locator('[data-page-action="delete"]').click();
+  const dialog = page.locator('[data-ticket-deletion][open]');
+  await expect(dialog).toContainText('Has a message');
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator(`${FRONT} [data-review-final-count="0"]`)).toBeVisible();
 });

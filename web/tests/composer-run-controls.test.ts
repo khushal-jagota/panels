@@ -101,7 +101,7 @@ describe("delivery mode only matters while a turn runs", () => {
   it("sends words written under a question as its answer, with no delivery choice", () => {
     const view = resolveComposerRunControls(runInput({ running: true, deliveryMode: "steer", supportsSteer: true, askWaiting: "answers" }));
     expect(view.showDeliveryMode).toBe(false);
-    expect(view.submit.ariaLabel).toBe("Send this as your answer");
+    expect(view.submit.ariaLabel).toBe("Send this answer");
   });
 });
 

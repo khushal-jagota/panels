@@ -290,7 +290,7 @@
 
       {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean, note: ReturnType<typeof proposalNote>)}
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
-             Shift+Enter adds a line; the field never chooses Send it back or Approve. Spoken words append to the note. -->
+             Shift+Enter adds a line; the field never chooses Send back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
           <DraftComposer
             draftKey={`proposal:${ticketId}:${cardDetail?.pending_proposal?.proposal_id}`}
@@ -300,7 +300,7 @@
             bind:images={revisionImages}
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
-            placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
+            placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             voice={{

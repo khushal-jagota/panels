@@ -11,6 +11,7 @@ import { DesktopReleaseSource, prepareNativeInstall } from './package';
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
+  confirmationOpen: () => boolean,
 ): ShellUpdates {
   const source = new DesktopReleaseSource();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -34,8 +35,11 @@ export function startShellUpdates(
     if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
+  // An open check blocks background installs but does not mean a Mac release is available.
+  function busy(): boolean { return confirmationOpen() || runActive(); }
+
   function ready(): boolean {
-    return !stopped && !quittingForInstall && !installing && !checking && !runActive() && !dialogOpen && offered && !!verified && !issue;
+    return !stopped && !quittingForInstall && !installing && !checking && !busy() && !dialogOpen && offered && !!verified && !issue;
   }
 
   function check(): Promise<void> {
@@ -83,8 +87,8 @@ export function startShellUpdates(
     return candidate;
   }
 
-  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void): Promise<boolean> {
-    if (stopped || quittingForInstall || (runActive() && !confirmedRun)) return false;
+  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void, requireMachineResume = false): Promise<boolean> {
+    if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
     lifecycle.downloadPending();
@@ -92,6 +96,7 @@ export function startShellUpdates(
       // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
       if (!candidate || stopped || (confirmedRun && !runActive())) return false;
+      if (requireMachineResume && !candidate.resumesMachines) return false;
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       await prepareNativeInstall(candidate);
@@ -107,7 +112,7 @@ export function startShellUpdates(
 
   async function offerCompatibility(): Promise<void> {
     const address = serverAddress();
-    if (stopped || installing || runActive() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
+    if (stopped || installing || busy() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
     const canRestart = ready() && verified!.bridgeVersion >= floor;
     dialogOpen = true;
     let tryAgain = false;
@@ -116,7 +121,7 @@ export function startShellUpdates(
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Personnel' : 'Update Personnel',
         message: canRestart ? 'Personnel needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
-        detail: 'Your agents keep running.',
+        detail: 'Work continues.',
         buttons: [canRestart ? 'Restart Personnel' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
@@ -174,7 +179,7 @@ export function startShellUpdates(
         throw error;
       }
     },
-    installForUpdate: (requiredBridge, beforeInstall) => install(true, true, requiredBridge, beforeInstall),
+    installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
     interceptQuit: () => {
       if (quittingForInstall) return false;
       if (installing) return true;

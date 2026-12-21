@@ -30,10 +30,17 @@ enum PanelsMarkdownTextSize {
     var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
 }
 
+enum FocusMarkdown {
+    case own, agent
+    var ink: Color { self == .own ? PanelsTheme.Focus.bubbleOwnInk : PanelsTheme.strong }
+    var well: Color { self == .own ? Color.white.opacity(0.16) : PanelsTheme.Focus.codeSurface }
+}
+
 struct PanelsMarkdown: View {
     let source: String
     let baseURL: URL
     var textSize = PanelsMarkdownTextSize.compact
+    var focus: FocusMarkdown? = nil
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
     var showsInlineMedia = true
@@ -43,16 +50,16 @@ struct PanelsMarkdown: View {
     @State private var memo = PanelsMarkdownMemo()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var size: CGFloat { textSize.paragraph }
-    private var codeSize: CGFloat { (size - 1.5) * scale }
+    private var codeSize: CGFloat { (focus == nil ? size - 1.5 : 12.5) * scale }
     @ScaledMetric(relativeTo: .body) private var bodyLineSpacing: CGFloat = 5
     @ScaledMetric(relativeTo: .body) private var firstParagraphLineSpacing: CGFloat = 4
 
     var body: some View {
-        let document = memo.document(source: source, baseURL: baseURL, codeSize: codeSize)
+        let document = memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus)
         if lazy {
             LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
         } else {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
+            VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : 8) { content(document) }
         }
     }
 
@@ -62,7 +69,14 @@ struct PanelsMarkdown: View {
             case .rule: Divider().overlay(PanelsTheme.Web.border)
             case .code:
                 if let chart = block.chart { ArtifactChartView(chart: chart) }
-                else if textSize == .conversation {
+                else if let focus {
+                    ScrollView(.horizontal) {
+                        PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.vertical, 10).padding(.horizontal, 12)
+                    }
+                    .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
+                } else if textSize == .conversation {
                     // A code block in the conversation: the well, radius 12, 12.5-point mono,
                     // and an icon-only copy button at its top right.
                     ScrollView(.horizontal) {
@@ -102,12 +116,13 @@ struct PanelsMarkdown: View {
     }
 
     private func text(_ value: AttributedString?, pointSize: CGFloat, weight: UIFont.Weight = .regular, color: Color, lineSpacing: CGFloat = 0) -> some View {
-        PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(color), lineSpacing: lineSpacing)
+        PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : 2 * scale)
+            .environment(\.markdownLinkInk, focus?.ink)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func table(_ rows: [[AttributedString]]) -> some View {
-        PanelsMarkdownTable(rows: rows, pointSize: size * scale)
+        PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : 13) * scale, focus: focus)
     }
 }
 
@@ -117,6 +132,7 @@ struct PanelsMarkdown: View {
 private struct PanelsMarkdownTable: View {
     let rows: [[AttributedString]]
     let pointSize: CGFloat
+    let focus: FocusMarkdown?
     @State private var available: CGFloat = 0
     private var padding: CGFloat { PanelsTheme.Space.sm }
 
@@ -125,13 +141,13 @@ private struct PanelsMarkdownTable: View {
         let grid = rows.enumerated().map { index, cells in
             (0..<columnCount).map { column in
                 PanelsSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
-                                                font: font(row: index), color: UIColor(PanelsTheme.Web.text))
+                                                font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
             }
         }
         // One point spare, so rounding never leaves a column a hair narrower than its longest word.
         let minimum = (0..<columnCount).map { column in (grid.map { longestWord($0[column]) }.max() ?? 0) + 1 }
         let natural = (0..<columnCount).map { column in grid.map { ceil($0[column].size().width) }.max() ?? 0 }
-        let widths = MarkdownTableColumns.widths(minimum: minimum.map { Double($0 + 2 * padding) },
+        let widths = focus != nil ? natural.map { $0 + 14 } : MarkdownTableColumns.widths(minimum: minimum.map { Double($0 + 2 * padding) },
                                                  natural: natural.map { Double($0 + 2 * padding) },
                                                  available: Double(available)).map { CGFloat($0) }
         ScrollView(.horizontal) {
@@ -139,11 +155,16 @@ private struct PanelsMarkdownTable: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
                     ForEach(0..<columnCount, id: \.self) { column in
                         PanelsSelectableText(column < cells.count ? cells[column] : AttributedString(),
-                                             font: font(row: index), color: UIColor(PanelsTheme.Web.text))
-                            .padding(padding)
+                                             font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                            .padding(.vertical, focus == nil ? padding : 5)
+                            .padding(.leading, focus == nil ? padding : 0)
+                            .padding(.trailing, focus == nil ? padding : 14)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .background(index == 0 ? PanelsTheme.Web.surface : Color.clear)
-                            .overlay(Rectangle().stroke(PanelsTheme.Web.border, lineWidth: 1))
+                            .background(index == 0 && focus == nil ? PanelsTheme.Web.surface : Color.clear)
+                            .overlay(alignment: .bottom) {
+                                if focus == nil { Rectangle().stroke(PanelsTheme.Web.border, lineWidth: 1) }
+                                else if index < rows.count - 1 { Divider() }
+                            }
                     }
                 }
             }
@@ -210,12 +231,12 @@ private struct MarkdownTableLayout: Layout {
         let tables: [Int: [[AttributedString]]]
         let media: [ArtifactTarget]
     }
-    private struct Key: Equatable { let source: String; let baseURL: URL; let codeSize: CGFloat }
+    private struct Key: Equatable { let source: String; let baseURL: URL; let codeSize: CGFloat; let focus: FocusMarkdown? }
     private var key: Key?
     private var styled: Styled?
 
-    func document(source: String, baseURL: URL, codeSize: CGFloat) -> Styled {
-        let next = Key(source: source, baseURL: baseURL, codeSize: codeSize)
+    func document(source: String, baseURL: URL, codeSize: CGFloat, focus: FocusMarkdown?) -> Styled {
+        let next = Key(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus)
         if next == key, let styled { return styled }
         let document = ArtifactMarkdownDocument(source: source, baseURL: baseURL)
         func style(_ text: AttributedString) -> AttributedString {
@@ -223,10 +244,10 @@ private struct MarkdownTableLayout: Layout {
             for run in value.runs {
                 if run.inlinePresentationIntent?.contains(.code) == true {
                     value[run.range].uiKit.font = .monospacedSystemFont(ofSize: codeSize, weight: .regular)
-                    value[run.range].backgroundColor = PanelsTheme.Web.code
+                    value[run.range].backgroundColor = focus?.well ?? PanelsTheme.Web.code
                 }
                 if run.link != nil {
-                    value[run.range].foregroundColor = PanelsTheme.Web.strong
+                    value[run.range].foregroundColor = focus?.ink ?? PanelsTheme.Web.strong
                     value[run.range].underlineStyle = .single
                 }
             }

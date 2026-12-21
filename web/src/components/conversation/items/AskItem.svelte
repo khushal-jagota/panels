@@ -58,7 +58,7 @@
   });
 
   const label = $derived.by(() => {
-    if (waiting) return row.kind === "permission_ask" ? "Needs your permission" : "Needs your answer";
+    if (waiting) return row.kind === "permission_ask" ? "Needs User permission" : "Needs User answer";
     if (row.kind === "permission_ask") {
       if (row.state === "dead") return "Permission expired";
       const answered = permissionAnswerLabel(row.options, row.answeredOptionLabel);

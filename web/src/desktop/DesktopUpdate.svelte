@@ -14,13 +14,14 @@
   // The screen the person pressed Update on. The confirm stands over it, so nothing changes
   // on screen before the press.
   let backdrop = $state<string | null>(null);
+  let picture = $state<HTMLImageElement>();
   let version = $state<string | null>(null);
   let cover = $derived(desktopUpdateCover(native, error, version));
 
   async function action(name: Parameters<typeof bridge.desktopUpdate>[0]): Promise<void> {
     try {
       const next = await bridge.desktopUpdate(name);
-      // The shell returns to the screens, which open on Updated and hand back from there.
+      // Dismissal closes the modal or returns from the standalone recovery page.
       if (name === "dismiss") return;
       if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
       native = next;
@@ -35,15 +36,35 @@
     }
   }
 
-  onMount(() => {
-    void Promise.resolve(bridge.desktopUpdatePage?.() ?? null)
-      .then(page => { if (page) { backdrop = page.backdrop; version = page.version; } }).catch(() => {})
-      .then(() => action("open")).then(async () => {
-        if (!restored && !error) return;
-        // Let the saved step paint in the hidden window before native recovery starts.
+  async function painted() {
+    await tick();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }
+
+  async function open() {
+    try {
+      const page = await bridge.desktopUpdatePage();
+      version = page.version;
+      backdrop = page.backdrop;
+      if (backdrop) {
         await tick();
-        requestAnimationFrame(() => requestAnimationFrame(() => void action("ready")));
-      });
+        await picture!.decode();
+        await painted();
+        await bridge.desktopUpdate("ready");
+      }
+      await action("open");
+    } catch {
+      error = "Personnel could not open the update. Try again.";
+      native = { phase: "unavailable", status: null };
+    }
+    if (restored || error) {
+      await painted();
+      await bridge.desktopUpdate("ready");
+    }
+  }
+
+  onMount(() => {
+    void open();
     const timer = window.setInterval(() => {
       if (native?.phase === "running" || native?.phase === "late") void action("status");
     }, 750);
@@ -51,7 +72,11 @@
   });
 </script>
 
-{#if backdrop}<img class="backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
+<svelte:window onkeydown={event => {
+  if (event.key === "Escape" && !native && backdrop) void action("dismiss");
+}} />
+
+{#if backdrop}<img bind:this={picture} class="backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
 <UpdateConfirm bind:this={confirmation} mac={native?.phase === "offer" && native.mac === "available"}
   checkWarning={native?.phase === "offer" ? native.warning : null}
   onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />

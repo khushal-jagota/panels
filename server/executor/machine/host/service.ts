@@ -229,6 +229,7 @@ export class MachineHostService {
     });
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
+      on_disconnect: () => this.lease.reconnect(),
       warm_repository: async (url, signal) => {
         if (warming || local_server_address(this.client.server_url) === null) return;
         const seconds = url.startsWith('file:///')
@@ -497,7 +498,7 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
         this.controller.signal.throwIfAborted();
-        this.updates.start();
+        this.updates.start(() => this.lease.wake());
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();

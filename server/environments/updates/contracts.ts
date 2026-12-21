@@ -157,10 +157,9 @@ export interface ReleaseStaging {
   stage(provider: UpdateProvider, release: PublishedUpdate, current_root: string): Promise<string>;
 }
 export interface InstallerOperations {
-  readonly requires_snapshot?: boolean;
   /** Refuse a database off the staged chain. True when the installer must run steps. */
   node_schema_steps_pending(database: string, staged_app: string): boolean | Promise<boolean>;
-  /** While the home serves: copy the database into the backup directory and check it fully. */
+  /** Prepare an unpublished online copy. The installer checks the final stopped source. */
   stage_snapshot(database: string, backup_directory: string): Promise<string>;
   prepare(options: {
     current_root: string;

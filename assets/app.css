@@ -1197,12 +1197,6 @@ select {
   margin-right: calc(var(--space-3) * -1);
 }
 
-/* In the top line the controls hold their own edge (PageLine). */
-.review-ticket-decision-line--top {
-  padding: 0;
-  margin-right: 0;
-}
-
 /* Inside the decision card the line joins the card's own action row. */
 .review-ticket-decision-line--inline {
   padding: 0;

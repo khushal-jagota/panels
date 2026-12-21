@@ -19,7 +19,8 @@ function text(value: unknown): value is string {
 function valid(record: ConfirmedUpdate): boolean {
   const { step, server, failure, retryStep, macTarget } = record;
   if (!Number.isSafeInteger(record.savedAt) || !['server', 'machines', 'mac'].includes(step)) return false;
-  if (macTarget !== null && (step !== 'mac' || !text(macTarget) ||
+  if (record.awaitMachines !== undefined && (record.awaitMachines !== true || !server?.receipt || !macTarget)) return false;
+  if (macTarget !== null && ((!record.awaitMachines && step !== 'mac') || !text(macTarget) ||
     !desktopRelease(`desktop-v${macTarget}`, false, false))) return false;
   if (retryStep !== null && !['server', 'machines', 'mac', 'status'].includes(retryStep)) return false;
   if (failure !== null && (failure?.phase !== 'failed' || !text(failure.detail) ||

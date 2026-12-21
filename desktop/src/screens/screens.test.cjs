@@ -357,10 +357,10 @@ test('the old-server page retries discovery and posts the server API update with
   // A server with the card supplies the words. The page draws them and keeps its press.
   failedAttempt = false; available = true;
   card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],
-    action: { label: 'Update', does: 'install' }, impact: { sentence: 'Your agents keep running', agents: [] } };
+    action: { label: 'Update', does: 'install' }, impact: { sentence: 'Work continues', agents: [] } };
   await refreshPage();
   assert.match(status.textContent, /Update available/);
-  assert.match(status.textContent, /Your agents keep running/);
+  assert.match(status.textContent, /Work continues/);
   assert.equal(find('update').textContent, 'Update');
   find('update').handlers.click(); await settle();
   assert.equal(calls.at(-1).path, '/api/updates/install');

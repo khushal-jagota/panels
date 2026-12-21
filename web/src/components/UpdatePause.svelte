@@ -29,14 +29,14 @@
       <div class="update-pause-spinner" aria-hidden="true"></div>
       <div role="status" aria-live="polite">
         <h2 id="update-pause-title">{$updatePause.reason === "screens" ? "Opening the updated Personnel" : $updatePause.reason === "move" ? "Personnel is moving to a new server" : "Personnel is updating"}</h2>
-        <p id="update-pause-detail">Please wait. Your work stays here.</p>
+        <p id="update-pause-detail">Please wait. Work stays here.</p>
       </div>
     </section>
   </dialog>
 {#if !$updatePause.blocked && !covered && $recoveredDrafts.length}
   <aside class="recovered-drafts" aria-label="Work retained through the update" data-update-recovered-drafts>
-    <h2>Your work stayed here</h2>
-    <p>Review these entries before you continue.</p>
+    <h2>Work stayed here</h2>
+    <p>Review these entries before the next step.</p>
     {#each $recoveredDrafts as draft (draft.id)}
       <section>
         <label for={`recovered-${draft.id}`}>{draft.label}</label>

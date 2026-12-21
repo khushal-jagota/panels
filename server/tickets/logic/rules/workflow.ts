@@ -95,6 +95,6 @@ export function validate_workflow(definition: WorkflowDefinition, source: 'new' 
   )
     throw new PlannerError(
       'validation',
-      'Consequences must be the final worker-owned stage before Done',
+      'Consequences must be the final stage before Done and must use Staff owned',
     );
 }

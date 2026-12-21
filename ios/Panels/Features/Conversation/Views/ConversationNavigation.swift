@@ -459,7 +459,7 @@ private struct ConversationSurface: View {
     /// One status line, then "New ›" while a message waits, or only the chevron.
     @ViewBuilder private var header: some View {
         if !isPage {
-            let working = dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
+            let working = model.lens != .focus && dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
             // The elapsed time ticks only while the agent works.
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
@@ -504,9 +504,11 @@ private struct ConversationSurface: View {
         case .unknown: return "Current activity is unknown"
         case .known:
             if activity == .working || activity == .background {
+                if model.lens == .focus { return "Conversation" }
                 guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
                 return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
+            if let status = model.status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }
             return "Idle"
         }
@@ -539,7 +541,7 @@ private struct ConversationSurface: View {
                 if let problem = model.error ?? refreshError {
                     Text(problem).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Web.error)
                 }
-                Button("Stop turn", role: .destructive) {
+                Button("Stop the turn", role: .destructive) {
                     Task {
                         guard model.conversationID == id, model.status?.requests.isEmpty == false else { return }
                         Haptics.play(.press)
@@ -588,6 +590,8 @@ struct ConversationThread: View {
     var active = false
     /// How far the thread is scrolled from its top, up to the top fade's depth.
     @Binding var scrolledFromTop: CGFloat
+    @State private var clockSize = FocusClockSize()
+    @State private var focusIDs: Set<String> = []
     @State private var appeared = false
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
@@ -632,6 +636,8 @@ struct ConversationThread: View {
 
     var body: some View {
         let layout = model.threadLayout
+        let animate = model.lens == .focus && !reduceMotion && appeared && scrollPolicy.shouldFollowContent
+        let ids = model.lens == .focus ? layout.shown.map(\.id) : []
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -663,13 +669,21 @@ struct ConversationThread: View {
                             .padding(.bottom, 16)
                             .accessibilityIdentifier("conversation-transcript-loading")
                     }
-                    // Focus can show a task without its turn. Put the clock above the first such row.
+                    // Team keeps a hidden turn’s clock above its first task. Focus keeps it at the end.
                     let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
                         layout.shown.first { $0.item?.turnKey == turn.key }?.id
                     }
                     ForEach(layout.shown) { row in
-                        if let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
+                        if model.lens != .focus, let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
+                        let turn = layout.bubbleTurn[row.id]
+                        let handoff = !reduceMotion ? turn.map { FocusHandoff(turn: $0, clock: clockSize) } : nil
+                        let enters = animate && !focusIDs.isEmpty && !focusIDs.contains(row.id)
+                        let opens = turn != nil && turn == clockSize.turn && row.presentation == .message
                         threadRow(row, layout: layout)
+                            .environment(\.focusHandoff, handoff)
+                            .opacity(enters && !opens ? 0 : 1)
+                            .offset(y: enters && row.id == ids.last && row.own ? 8 : 0)
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }
                     // Status also names requests outside the retained transcript.
                     ForEach(requests, id: \.rowKey) { request in
@@ -681,9 +695,18 @@ struct ConversationThread: View {
                         ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
                             .padding(.top, 16).accessibilityIdentifier("conversation-stopped-without-ending")
                     }
-                    if let turn = model.hiddenWorkTurn, firstWorkRow == nil { workHead(turn).padding(.top, 16) }
+                    if let turn = model.hiddenWorkTurn, model.lens == .focus || firstWorkRow == nil { workHead(turn).padding(.top, 16) }
                 }
-                }.padding(.horizontal, 20).padding(.bottom, 32)
+                }
+                .transaction(value: ids) { transaction in
+                    if animate && ids.count < focusIDs.count { transaction.animation = .easeOut(duration: 0.11) }
+                }
+                .onChange(of: ids, initial: true) { old, new in
+                    withAnimation(animate && !old.isEmpty ? PanelsSpring.state.animation : nil) { focusIDs = Set(new) }
+                }
+                .modifier(FocusThreadMotion(following: animate || (model.lens == .focus && !reduceMotion && scrollPolicy.heldForTap),
+                                            first: ids.first))
+                .padding(.horizontal, model.lens == .focus ? 16 : 20).padding(.bottom, model.lens == .focus ? 12 : 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))
                 // Every row that opens is a button in the thread. Each tells the thread before it acts.
                 .buttonStyle(ConversationThreadButtonStyle())
@@ -738,6 +761,7 @@ struct ConversationThread: View {
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
             .contentMargins(.top, ConversationTopFade.tail, for: .scrollContent)
+            .defaultScrollAnchor(model.lens == .focus ? .bottom : .top, for: .alignment)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(scrollPolicy.shouldFollowContent ? .bottom : .top, for: .sizeChanges)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
@@ -842,7 +866,7 @@ struct ConversationThread: View {
     @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
-                if row.own { Spacer(minLength: 28) }
+                if row.own && model.lens != .focus { Spacer(minLength: 28) }
                 // A live permission request or question is answered here, in its card.
                 if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
                     askCard(request)
@@ -852,8 +876,9 @@ struct ConversationThread: View {
                                               chooseModel: readOnly ? nil : { choosingModel = true })
                         .layoutPriority(1)
                 }
-                if !row.own { Spacer(minLength: 0) }
+                if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
+            .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
             if row.own, let note = row.note { ownMessageNote(row, note: note) }
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
@@ -997,17 +1022,17 @@ struct ConversationModelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Agent") {
+                Section("Backend") {
                     if selected == nil && error == nil {
                         if !loaded { RingSpinner("Loading models…") }
-                        else if backend.isEmpty { Text("No agents available on this machine.") }
+                        else if backend.isEmpty { Text("No backends available on this machine.") }
                         else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
                     }
                     if model.conversationID != nil {
                         if let selected { Text(store.backendLabel(selected.id)) }
                     } else if !backends.isEmpty {
-                        Picker("Agent", selection: $backend) {
-                            if selected == nil { Text("Choose an agent").tag(backend) }
+                        Picker("Backend", selection: $backend) {
+                            if selected == nil { Text("Choose a backend").tag(backend) }
                             ForEach(backends) { entry in
                                 HStack {
                                     ConversationBackendMark(backend: entry.id)
@@ -1176,7 +1201,7 @@ extension ConversationThread {
             if line.failed, !readOnly {
                 if let id = row.retryID {
                     Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
-                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44)
+                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
                         .disabled(model.sending || model.preparingPhoto)
                         .accessibilityIdentifier("conversation.retry")
                 }
@@ -1193,14 +1218,14 @@ extension ConversationThread {
                     }
                 } label: {
                     ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
-                        .frame(width: 32, height: 44).contentShape(Rectangle())
+                        .frame(width: 32, height: model.lens == .focus ? 20 : 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("More actions for this message")
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-        .padding(.top, 8)
+        .panelsScaledFont(size: model.lens == .focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")
     }

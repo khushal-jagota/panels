@@ -43,10 +43,14 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
     !step_attempts.has_undelivered_notes(sql, ticket_id) &&
     step_attempts.current_send_back(sql, ticket)?.delivery !== 'unknown'
   ) {
-    throw new PlannerError('validation', 'only a Worker-owned Stage has a worker step to restart', {
-      ticket_id,
-      stage: ticket.stage,
-    });
+    throw new PlannerError(
+      'validation',
+      'Only a Stage with Staff owned has a Worker step to restart',
+      {
+        ticket_id,
+        stage: ticket.stage,
+      },
+    );
   }
   if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     const destination = read_machine(sql, ticket.machine_id);

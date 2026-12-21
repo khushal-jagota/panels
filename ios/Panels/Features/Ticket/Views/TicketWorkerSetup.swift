@@ -42,7 +42,7 @@ struct TicketWorkerSetup: View {
             }
             if !backends.isEmpty {
                 Picker("Backend", selection: $backend) {
-                    if selected == nil { Text("Choose an agent").tag(backend) }
+                    if selected == nil { Text("Choose a backend").tag(backend) }
                     ForEach(backends) { item in Text(store.backendLabel(item.id)).tag(item.id) }
                 }
             }

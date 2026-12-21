@@ -86,7 +86,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     if (Object.keys(raw).sort().join(',') !== keys.sort().join(',')) {
       throw new PlannerError(
         'validation',
-        'Employee configuration update requires the exact complete body',
+        'Worker configuration update requires the exact complete body',
       );
     }
     const resolved = resolve_configuration(

@@ -58,7 +58,7 @@ function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescrip
   return {
     what: resolved.label,
     detail: `${kind} in ${owner}`,
-    where: resolved.kind === "download" ? "Opens the file in your browser" : null,
+    where: resolved.kind === "download" ? "Opens the file in the browser" : null,
     address: null,
     file
   };
@@ -94,7 +94,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
   if (url.protocol === "javascript:") return null;
   if (url.protocol === "mailto:") {
     const to = decodeURIComponent(url.pathname);
-    return { what: to || "Email", detail: "Email address", where: "Opens your email app", address: null, file: null };
+    return { what: to || "Email", detail: "Email address", where: "Opens the email app", address: null, file: null };
   }
   if (appPreview(url.href, panelsOrigin() || page.origin)) return screen("App preview");
   if (url.origin === page.origin) {
@@ -111,7 +111,7 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
     return {
       what: url.hostname.replace(/^www\./, ""),
       detail: "Outside page",
-      where: desktop ? "Opens in your browser" : "Opens in a new tab",
+      where: desktop ? "Opens in the browser" : "Opens in a new tab",
       address: url.href,
       file: null
     };

@@ -60,13 +60,14 @@ export class InstallationRecord {
     });
   }
   /** The rollback restores this snapshot, so the record names it before the swap. */
-  snapshot_taken(snapshot: string, seconds: SnapshotSeconds = {}): void {
+  snapshot_taken(snapshot: string, seconds: SnapshotSeconds = {}, sha256?: string): void {
     assert_installer_path(this.lock_path);
     exclusive_existing_lock(this.lock_path, () => {
       const current = this.read();
       if (current.attempt_id !== this.request.attempt_id)
         throw new Error('The update attempt changed before its snapshot was recorded');
       current.backup = snapshot;
+      if (sha256) current.snapshot_sha256 = sha256;
       current.snapshot_seconds = { ...snapshot_seconds(current), ...seconds };
       this.write_step(current, 'backup');
     });

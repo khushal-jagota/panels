@@ -87,7 +87,7 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         // Older servers supply status and actions but have no copy for these views.
         static let legacy = Self(
             confirm: .init(title: "Update Personnel?", lead: "Personnel restarts and can't be used until it's back.",
-                           interruption: "Running agents stop, then pick up again.", cancel: "Cancel", action: "Update"),
+                           interruption: "Active work stops, then resumes.", cancel: "Cancel", action: "Update"),
             updating: .init(title: "Updating Personnel.", lead: "It reopens by itself."),
             late: .init(title: "Updating Personnel.", lead: "Taking longer than usual."),
             failed: .init(title: "Not updated.", restored: "Personnel is back as it was.",
@@ -119,8 +119,10 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         return machineFailure?.title
     }
     var settingsNeedsAttention: Bool { !isOffered && (state == "failed" || machineFailure != nil) }
-    var stopsAgents: Bool { interruption?.stopsAgents ?? false }
-    var confirmationMessage: String { copy.confirm.lead + (stopsAgents ? " " + copy.confirm.interruption : "") }
+    var confirmationMessage: String {
+        guard let interruption else { return copy.confirm.lead }
+        return copy.confirm.lead + " " + (interruption.stopsAgents ? copy.confirm.interruption : "Work continues.")
+    }
     func phoneIsBehind(_ build: Int?) -> Bool {
         guard let build, let minimum = available?.compatibility?.ios?.minimumBuild else { return false }
         return build < minimum

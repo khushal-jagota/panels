@@ -15,8 +15,8 @@
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
-  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, lead = [] }: {
-    ticket: TicketDetail;
+  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, buttonOpen = $bindable(false), lead = [] }: {
+    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch">;
     terminal: boolean;
     machineId?: string;
     locale?: TicketLocale;
@@ -25,7 +25,8 @@
     /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
-    /** Rows that only the right-click menu has, put first. */
+    buttonOpen?: boolean;
+    /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
   const askDelete = ticketDeletion();
@@ -78,4 +79,4 @@
 </script>
 
 <WorkMoveDialog bind:this={move} owner={{ kind: "ticket", id: ticket.id }} currentMachineId={machineId} trigger="status" />
-<PageActionsMenu groups={[lead, ...groups]} {at} {onclose} />
+<PageActionsMenu groups={[lead, ...groups]} {at} {onclose} bind:buttonOpen />

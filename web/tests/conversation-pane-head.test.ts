@@ -18,8 +18,8 @@ describe("the opened pane's top bar", () => {
     for (const activity of ["working", "background"] as const)
       expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
-    expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your approval", mark: "dot" });
-    expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your approval");
+    expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs User permission", mark: "dot" });
+    expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs User review");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
       expect(paneHeadStatus({ ...quiet, ...facts })).toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
     // A machine Panels cannot read says the dock's words, with a still dot and no clock,
@@ -99,7 +99,7 @@ describe("the dock's status line", () => {
   it("says a running turn with an open ask waits, in the closed and the open dock row and the conversation state", () => {
     for (const waitingFor of ["approval", "answer"] as const) {
       const facts = { ...quiet, activity: "waiting_for_you" as const, waitingFor, elapsed: "41s" };
-      const words = waitingFor === "approval" ? "Needs your approval" : "Needs your answer";
+      const words = waitingFor === "approval" ? "Needs User permission" : "Needs User answer";
       const dock = dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" });
       const readers = { closed: rest(dock), open: rest(dock, { opened: true }), state: conversationState(facts).text };
       for (const html of Object.values(readers)) {
@@ -129,7 +129,7 @@ describe("the open conversation's options in the page's ••• menu", () => {
     .map(row => "run" in row && row.confirm ? `${row.label} (asks)` : row.label);
 
   it("leads with Stop while a turn is open, and asks before New conversation ends the current one", () => {
-    expect(rows(false, true)).toEqual(["Stop the agent", "New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
+    expect(rows(false, true)).toEqual(["Stop the turn", "New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
     expect(rows(false, false)).toEqual(["New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
   });
 
