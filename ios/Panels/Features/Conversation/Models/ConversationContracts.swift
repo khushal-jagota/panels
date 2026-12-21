@@ -54,6 +54,12 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let turnKey: String?
     let sourceSequence: Int?
     let body: ConversationDeliveredBody?
+    var linkedMedia: [String: LinkedMedia?]? = nil
+    struct LinkedMedia: Codable, Equatable, Sendable {
+        let kind: String
+        let width: Int?
+        let height: Int?
+    }
     var order: ConversationCursor.Order? = nil
     var rowKind: String? = nil
     var workGroupKey: String? = nil

@@ -7,7 +7,7 @@ struct ArtifactMarkdownView: View {
     let baseURL: URL
     var body: some View {
         ScrollView {
-            PanelsMarkdown(source: source, baseURL: baseURL, textSize: .reading, showsInlineMedia: false, lazy: true)
+            PanelsMarkdown(source: source, baseURL: baseURL, textSize: .reading, lazy: true)
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(PanelsTheme.Space.xl).frame(maxWidth: .infinity)
         }
@@ -43,11 +43,21 @@ struct PanelsMarkdown: View {
     var focus: FocusMarkdown? = nil
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
-    var showsInlineMedia = true
     var chatMedia = false
     /// Only the artifact page, a scroll view of its own, lays blocks out lazily. A row in a lazy
     /// list keeps a plain stack, so its height stays stable for Latest and the read point.
     var lazy = false
+    var linkedMedia: [String: ConversationItem.LinkedMedia?]? = nil
+    @Environment(\.openURL) private var openURL
+    @Environment(AppStore.self) private var store
+    @State private var selectedFile: ConversationFileLink?
+    @State private var detected: [String: ConversationItem.LinkedMedia] = [:]
+
+    private func media(for file: ConversationFileLink) -> ConversationItem.LinkedMedia? {
+        // An explicit null means a plain link. Only a missing key needs HEAD.
+        if let value = linkedMedia?[file.id] { return value }
+        return detected[file.id]
+    }
     @State private var memo = PanelsMarkdownMemo()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var size: CGFloat { textSize.paragraph }
@@ -57,10 +67,35 @@ struct PanelsMarkdown: View {
 
     var body: some View {
         let document = memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus)
-        if lazy {
-            LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
-        } else {
-            VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : 8) { content(document) }
+        Group {
+            if lazy {
+                LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
+            } else {
+                VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : 8) { content(document) }
+            }
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            if let link = ConversationFileLink(url, baseURL: baseURL, label: ""),
+               let file = document.files.first(where: { $0.id == link.id }) {
+                selectedFile = file
+            } else { openURL(url) }
+            return .handled
+        })
+        .background {
+            ForEach(document.files) { file in
+                if linkedMedia?[file.id] == nil {
+                    Color.clear.task(id: baseURL) {
+                        let value = try? await file.metadata(store.client)
+                        if !Task.isCancelled { detected[file.id] = value }
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $selectedFile) { file in
+            let kind = media(for: file)?.kind
+            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") {
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label)
+            }
         }
     }
 
@@ -111,11 +146,15 @@ struct PanelsMarkdown: View {
                 }
             }
         }
-        if showsInlineMedia {
-            ForEach(document.media) {
-                ArtifactInlineMediaPreview(target: $0, chat: chatMedia || textSize == .conversation)
+        ForEach(document.files) { file in
+            if let piece = file.piece(media(for: file)) {
+                ConversationMediaTile(piece: piece, conversationID: file.conversation)
                     .id(baseURL)
             }
+        }
+        ForEach(document.media) {
+            ArtifactInlineMediaPreview(target: $0, chat: chatMedia || textSize == .conversation)
+                .id(baseURL)
         }
     }
 
@@ -234,6 +273,7 @@ private struct MarkdownTableLayout: Layout {
         let inline: [Int: AttributedString]
         let tables: [Int: [[AttributedString]]]
         let media: [ArtifactTarget]
+        let files: [ConversationFileLink]
     }
     private struct Key: Equatable { let source: String; let baseURL: URL; let codeSize: CGFloat; let focus: FocusMarkdown? }
     private var key: Key?
@@ -258,7 +298,7 @@ private struct MarkdownTableLayout: Layout {
             return value
         }
         let result = Styled(blocks: document.blocks, inline: document.inline.mapValues(style),
-                            tables: document.tables.mapValues { $0.map { $0.map(style) } }, media: document.media)
+                            tables: document.tables.mapValues { $0.map { $0.map(style) } }, media: document.media, files: document.files)
         key = next; styled = result
         return result
     }
