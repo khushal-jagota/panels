@@ -136,3 +136,64 @@ struct ConversationThreadLayout {
 extension ConversationRow {
     var isTurnFailure: Bool { body?.kind == "turn_ended" && body?.ending == "failed" }
 }
+
+/// One layout pass in Focus. The list can measure more rows at any time.
+/// Only a change to the transcript or a tap can move its bubbles.
+struct FocusThreadFrame: Equatable {
+    struct Row: Equatable {
+        let own: Bool
+        let text: String
+        let note: String?
+        let settled: Bool?
+        let height: CGFloat
+        let gap: CGFloat
+
+        init(_ row: ConversationRow, height: CGFloat, gap: CGFloat = 0) {
+            own = row.own
+            text = row.text
+            note = row.note
+            settled = row.item?.settled
+            self.height = height
+            self.gap = gap
+        }
+    }
+
+    struct Tap: Equatable {
+        let id: String
+        let sequence: Int
+    }
+
+    /// All rows establish identity, even while the lazy list measures only a few.
+    var ids: [String] = []
+    var measured: [String: Row] = [:]
+    var viewport: CGFloat?
+    var tap: Tap?
+
+    func shift(from old: Self) -> CGFloat {
+        guard let first = ids.first, first == old.ids.first else { return 0 }
+        var change: CGFloat = 0
+        var sent = false
+        for (id, row) in measured {
+            if let prior = old.measured[id] {
+                if row.text != prior.text || row.note != prior.note || row.settled != prior.settled
+                    || (tap != old.tap && tap?.id == id) {
+                    change += row.height - prior.height
+                } else {
+                    // A send before a live clock can change its gap without changing the clock.
+                    change += row.gap - prior.gap
+                }
+            } else if !old.ids.contains(id) {
+                change += row.height
+                sent = sent || row.own
+            }
+        }
+        for (id, row) in old.measured where measured[id] == nil && !ids.contains(id) {
+            change -= row.height
+        }
+        // A send also collapses the composer. The thread already gained that space.
+        if sent, let viewport, let before = old.viewport {
+            change -= viewport - before
+        }
+        return change
+    }
+}
