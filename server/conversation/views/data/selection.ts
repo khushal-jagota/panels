@@ -31,27 +31,67 @@ function read_task_positions(sql: ReadSql, id: string) {
   const launches = new Map<string, number>();
   const linked_runs = new Map<string, number>();
   const previous = new Map<number, number>();
+  const parents = new Map<number, number>();
+  const children = new Map<number, number[]>();
+  const agents = new Map<string, number>();
+  const updates = new Map<number, number>();
+  const enriched = new Map<number, number>();
   const next = new Map<number, number>();
   const rows = sql.all<
-    Position & { kind: string; task: string; run_id: string | null; tool_call_id: string | null }
+    Position & {
+      kind: string;
+      task: string;
+      parent: string | null;
+      run_id: string | null;
+      tool_call_id: string | null;
+    }
   >(
     `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
+      json_extract(payload,'$.parent_task_id') AS parent,
       json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
      FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
      ORDER BY sequence`,
     [id],
   );
-  for (const { sequence, kind, task, run_id, tool_call_id } of rows) {
+  // A start repeated with the missing parent updates the original row.
+  // Preserve its order and settlement even when the link arrives in another turn.
+  const active = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.task, row.run_id]);
+    const prior = active.get(key);
+    if (row.kind === 'background_task_ended') active.delete(key);
+    else if (prior && row.parent && !prior.parent && prior.tool_call_id === row.tool_call_id) {
+      prior.parent = row.parent;
+      updates.set(row.sequence, prior.sequence);
+      enriched.set(prior.sequence, row.sequence);
+    } else active.set(key, row);
+  }
+  // A list can report the child first. The first linked launch supplies
+  // that missing parent. Later runs of the same agent own only new children.
+  for (const row of rows)
+    if (row.tool_call_id && !agents.has(row.task)) agents.set(row.task, row.sequence);
+  for (const { sequence, kind, task, run_id, tool_call_id, parent } of rows) {
+    if (updates.has(sequence)) continue;
     const key = JSON.stringify([task, run_id]);
     const start = starts.get(key);
     if (kind === 'background_task_started') {
       if (tool_call_id) {
         launches.set(tool_call_id, sequence);
+        agents.set(task, sequence);
         if (run_id) {
           linked_runs.set(key, sequence);
           if (start !== undefined) previous.set(sequence, start);
         }
       } else if (linked_runs.has(key)) continue;
+      const owner = parent && parent !== task ? agents.get(parent) : undefined;
+      if (owner !== undefined) {
+        parents.set(sequence, owner);
+        if (owner > sequence) {
+          const pending = children.get(owner) ?? [];
+          pending.push(sequence);
+          children.set(owner, pending);
+        }
+      }
       starts.set(key, sequence);
     } else if (start !== undefined) {
       previous.set(sequence, start);
@@ -59,7 +99,7 @@ function read_task_positions(sql: ReadSql, id: string) {
       if (run_id || !next.has(start)) next.set(start, sequence);
     }
   }
-  return { launches, linked_runs, previous, next };
+  return { launches, linked_runs, previous, next, parents, children, updates, enriched };
 }
 
 export function message_sequence(
@@ -87,6 +127,9 @@ export class Selection {
   private tasks?: ReturnType<typeof read_task_positions>;
   private task_positions() {
     return (this.tasks ??= read_task_positions(this.sql, this.id));
+  }
+  task_start(sequence: number) {
+    return this.task_positions().updates.get(sequence) ?? sequence;
   }
   private prior?: OpenTurn;
   constructor(sql: ReadSql, id: string, prior?: OpenTurn, newest?: Segment) {
@@ -195,6 +238,14 @@ export class Selection {
         if (fact.sends_message) fact.first_finish = this.neighbor(fact, false);
         continue;
       }
+      if (
+        payload.kind === 'background_task_started' &&
+        payload.parent_task_id &&
+        this.task_positions().updates.has(sequence)
+      ) {
+        effect.row_kind = null;
+        continue;
+      }
       // A provisional copy never owns the result of a linked run, even if
       // the list arrived last. Leave the linked start in the open set.
       if (payload.kind === 'background_task_started' && payload.run_id && !payload.tool_call_id) {
@@ -254,6 +305,19 @@ export class Selection {
           fact.changed_sequence = next;
         }
       }
+    for (const fact of events) {
+      if (fact.payload.kind !== 'background_task_started') continue;
+      const tasks = this.task_positions();
+      const parent = tasks.parents.get(fact.sequence);
+      if (parent !== undefined) {
+        fact.parent_task_key = 'e' + parent;
+        fact.changed_sequence = Math.max(
+          fact.changed_sequence,
+          parent,
+          tasks.enriched.get(fact.sequence) ?? 0,
+        );
+      }
+    }
     // The linked task owns the row, including when its link arrived after
     // the launch result or a list already reported the same run.
     for (const fact of events) {
@@ -591,7 +655,11 @@ export class Selection {
             message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,
           );
         if (effect.reconciles_sequence) prior.add(effect.reconciles_sequence);
+        if (payload.kind === 'background_task_started' && payload.parent_task_id)
+          prior.add(this.task_positions().updates.get(row.sequence) ?? 0);
         if (payload.kind === 'background_task_started' && payload.tool_call_id) {
+          for (const child of this.task_positions().children.get(row.sequence) ?? [])
+            prior.add(child);
           prior.add(
             this.partner(
               {

@@ -231,6 +231,7 @@ export function read_row(
     created_at: row.created_at,
     turn_key: row.turn_key,
     work_group_key: row.work_group_key,
+    ...(row.parent_task_key && { parent_task_key: row.parent_task_key }),
     fold_rule,
     body: { kind: 'inline', value },
   };

@@ -105,7 +105,7 @@ struct ConversationItemRow<Details: View>: View {
 
     @ViewBuilder private var sentence: some View {
         if focusBubble {
-            FocusItemBubble(line: line)
+            FocusItemBubble(line: line, turning: turning)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
         } else { standardSentence }
     }

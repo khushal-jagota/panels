@@ -41,10 +41,10 @@ function page(scope: ViewHistoryScope, items: ConversationViewItem[]): Conversat
   };
 }
 
-function draw(options: { later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
+function draw(options: { tasks?: ConversationViewItem[]; later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
   const expanded = new Set(options.expanded ? ["turn:turn:e1"] : []);
   const pages = [
-    page({ kind: "timeline", key: null }, [turn(options.settled ?? true), ...options.later ? [{ ...turn(true), key: "turn:e9", order: { sequence: 9, slot: 1 }, duration_seconds: 60 } as ConversationViewItem] : []]),
+    page({ kind: "timeline", key: null }, [turn(options.settled ?? true), ...options.tasks ?? [], ...options.later ? [{ ...turn(true), key: "turn:e9", order: { sequence: 9, slot: 1 }, duration_seconds: 60 } as ConversationViewItem] : []]),
     page({ kind: "turn", key: "turn:e1" }, [options.summary ? { ...group, call_summary: options.summary } : group]),
     ...options.calls === false ? [] : [page({ kind: "work_group", key: "work:e2" }, [tool(3, "npm run check", options.failed ? "failed" : "completed"), tool(4, "git status", options.running ? "running" : "completed")])]
   ];
@@ -62,9 +62,25 @@ function draw(options: { later?: boolean; expanded: boolean; settled?: boolean; 
 }
 
 describe("Focus is focus: no tool activity at all", () => {
-  it("draws no tool call, no count and no fold onto tool calls", () => {
+  it("shows the subagent but keeps its child, tool calls and counts off the timeline", () => {
+    // Only the parent belongs on the timeline once both pages are present.
+    const task = (sequence: number, parent_task_key?: string): ConversationViewItem => ({
+      kind: "row", key: `e${sequence}`, row_kind: "background_task_started", order: { sequence, slot: 0 },
+      source_sequence: sequence, sender_message_id: null, changed_through_sequence: sequence,
+      created_at: sequence, turn_key: "turn:e1", work_group_key: null, fold_rule: "never", parent_task_key,
+      body: { kind: "inline", value: {
+        kind: "background_task_started", task_id: `t${sequence}`, task_description: "Check results",
+        launches_subagent: !parent_task_key, task_status: parent_task_key ? "stopped" : "completed"
+      } }
+    });
+    const child = task(6, "e5");
+    expect(draw({ expanded: false, tasks: [child] })).toContain(">Stopped</span>");
     for (const expanded of [false, true]) {
-      const html = draw({ expanded });
+      const html = draw({ expanded, tasks: [task(5), child] });
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain(">Subagent</span>");
+      expect(html).not.toContain(">Background task</span>");
+      expect(html).not.toContain(">Stopped</span>");
       expect(html).not.toContain("tool call");
       expect(html).not.toContain('data-conversation-row="tool_call"');
       expect(html).not.toContain("data-conversation-work-summary");

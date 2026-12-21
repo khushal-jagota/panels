@@ -472,7 +472,18 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
       uuid: 'notice',
       session_id: null,
     });
+    // A shell's launch can name its parent before the list. A second
+    // shell can carry that link only in the list, ahead of the Agent start.
+    emit({
+      ...idle,
+      type: 'system',
+      subtype: 'task_started',
+      parent_task_id: 'agent',
+      uuid: 'shell',
+      session_id: null,
+    });
     snapshot([idle, active, agent]);
+    snapshot([idle, { ...active, parent_task_id: 'agent' }, agent]);
     emit({
       ...agent,
       type: 'system',
@@ -483,8 +494,17 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
     });
     await vi.advanceTimersByTimeAsync(5 * hour);
     expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
-      new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
+      new BackgroundTaskStarted({
+        task_id: 'idle',
+        task_description: 'Quiet',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
+      new BackgroundTaskStarted({
+        task_id: 'active',
+        task_description: 'Busy',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
     ]);
     await state.prompt(1, 'low');

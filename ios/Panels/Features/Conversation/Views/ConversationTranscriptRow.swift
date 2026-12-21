@@ -10,7 +10,7 @@ struct ConversationTranscriptRow: View {
     let activityUnknown: Bool
     var answerNote: String? = nil
     var readOnly = false
-    /// A run's steps, drawn inside its card while it is open.
+    /// A run’s steps or a subagent’s tasks, drawn inside the open card.
     var steps: [ConversationRow] = []
     /// A step inside a run's card.
     var nested = false
@@ -220,8 +220,18 @@ struct ConversationTranscriptRow: View {
             case "background_task_started", "background_task_ended":
                 let gone = body.kind == "background_task_started" && body.taskStatus == nil && model.status != nil
                     && !(model.status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
-                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone), focusBubble: model.lens == .focus, turning: !activityUnknown)
-                    .accessibilityIdentifier("conversation-background-task")
+                ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone),
+                                    focusBubble: model.lens == .focus && !nested, turning: !activityUnknown,
+                                    nested: nested, opens: !steps.isEmpty, open: $open) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(steps) { task in
+                            ConversationTranscriptRow(row: task, model: model, activityUnknown: activityUnknown,
+                                                      readOnly: readOnly, steps: model.threadLayout.steps[task.id] ?? [], nested: true)
+                        }
+                    }
+                    .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
+                }
+                .accessibilityIdentifier("conversation-background-task")
             case "safety_check_refused":
                 itemWithWords(ConversationItemPresentation.safetyCheck(body), words: body.reason)
             case "system_notice":
