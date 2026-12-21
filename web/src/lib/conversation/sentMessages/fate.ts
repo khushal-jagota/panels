@@ -81,10 +81,10 @@ export function sentMessageNote(message: SentMessage): string | null {
     case "checking":
     case "accepted":
     case "held":
+    case "uncertain":
     case "delivered": return null;
     case "no_answer": return "No response from Regular Staff";
     case "refused": return message.fate.reason;
-    case "uncertain": return AGENT_DID_NOT_CONFIRM;
   }
 }
 
