@@ -92,15 +92,7 @@ struct TicketView: View {
             if let detail {
                 TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
-                    askForRecap: {
-                        let delivery = try await store.client.requestTicketRecap(ticketID)
-                        if let note = delivery.note { throw APIError(status: 0, message: note) }
-                        await load(); await store.refresh()
-                    },
-                    setBacklog: {
-                        try await store.client.setTicketBacklogged(detail, backlogged: !detail.isBacklogged)
-                        await load(); await store.refresh()
-                    })
+                    refresh: { await load(); await store.refresh() })
             }
         }
         .sheet(isPresented: $configurationOpen) {

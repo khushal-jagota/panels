@@ -93,7 +93,13 @@ The same two lines appear outside the app as the Review Live Activity. The serve
 
 Every card has its title and recap, its content, and its controls docked at the
 bottom. The top bar holds Open ticket for a Ticket's card, or Open conversation for
-a Manager's or the Chief's. Review uses the system font throughout and two button
+a Manager's or the Chief's. On narrow phones, the label can shorten to Open.
+The three dots after Open show the same actions as the Ticket, Manager or Chief page.
+Skip stays at the bottom. Delete asks for confirmation. Cancel keeps the draft.
+After Delete or Backlog, the queue drops all cards for that Ticket. Review shows
+the next card in the same pass or the summary.
+
+Review uses the system font throughout and two button
 tiers: the quiet secondary fill and the accent fill with dark ink. Failures show on
 the card itself; there are no toasts, banners or connection notes.
 
