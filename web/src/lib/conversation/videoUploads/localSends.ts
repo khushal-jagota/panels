@@ -4,12 +4,13 @@ import { hydrateAttachmentFile } from "./updateHandoff";
 import { readConversationSessionValue } from "../managerPersistence";
 const PREFIX = "panels:composer-local-sends:";
 
-export function rememberDraftVideo(key: string, videos: readonly import("./contracts").PendingVideo[]): void {
+export function rememberDraftVideo(key: string, videos: readonly import("./contracts").PendingVideo[]): boolean {
   try {
     const value = videos.map(({file: _file, previewUrl: _previewUrl, localVideoUrl: _localVideoUrl, ...video}) => video);
     if (!value.length) window.sessionStorage.removeItem(PREFIX + "video:" + key);
     else window.sessionStorage.setItem(PREFIX + "video:" + key, JSON.stringify(value));
-  } catch { /* best effort */ }
+    return true;
+  } catch { return false; }
 }
 export function recallDraftVideo(key: string): import("./contracts").PendingVideo[] {
   try {

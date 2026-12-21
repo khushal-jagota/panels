@@ -9,8 +9,9 @@ export const motionTokens = {
     inOut: [0.65, 0, 0.35, 1],
   },
   spring: {
-    responsive: { type: "spring", stiffness: 520, damping: 44 },
-    gentle: { type: "spring", stiffness: 340, damping: 34 },
+    /** A value that follows a moving target, such as a gauge's tip. Critically damped
+     *  (damping at least 2 × √stiffness), so it never overshoots. */
+    responsive: { type: "spring", stiffness: 520, damping: 46 },
     /** Presses, toggles, thumbs, and small indicators. Settles fast and never overshoots, so nothing jitters. */
     snappy: { type: "spring", visualDuration: 0.26, bounce: 0 },
     /** Panels, height changes, and layout shifts. Critically damped, never overshoots. */

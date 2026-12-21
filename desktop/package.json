@@ -1,9 +1,9 @@
 {
   "name": "panels-desktop",
-  "productName": "Personnel",
+  "productName": "Regular Staff",
   "version": "0.0.1",
   "private": true,
-  "description": "The Personnel desktop app for macOS.",
+  "description": "The Regular Staff desktop app for macOS.",
   "main": "build/main.js",
   "scripts": {
     "check": "tsc --noEmit -p .",

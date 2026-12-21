@@ -1,4 +1,4 @@
-# Measuring how fast Panels is
+# Measuring how fast Regular Staff is
 
 The scripts in `scripts/measure/` repeat the measurements of the "Find why Panels feels slow" work. They are measurement tools. They are not tests and they do not run in any test suite. A Ticket that changes speed runs them on a scratch server before and after the change, and compares.
 

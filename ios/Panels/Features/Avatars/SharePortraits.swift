@@ -39,7 +39,7 @@ struct SharePortraits: ViewModifier {
                     let key = ShareSuggestion.identifier(home: current.home, owner: .manager(id))
                     active.insert(key)
                     if let entry = current.avatars?.entry(.manager(id)) {
-                        updates[key] = SharePortrait(name: title, look: entry.look)
+                        updates[key] = SharePortrait(name: InlineMarkdown.label(title), look: entry.look)
                     }
                 }
                 await ShareSuggestion.refresh(active: active, updates: updates)

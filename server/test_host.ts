@@ -48,8 +48,8 @@ await startServer({
       now: () => context.clock.now(),
     });
     const snapshots = new TicketModelSnapshots();
-    snapshots.model = 'gpt-6.1-sol';
-    snapshots.models = ['gpt-6.1-sol'];
+    snapshots.model = 'sample-primary';
+    snapshots.models = ['sample-primary'];
     // A capture rig can list realistic models per backend; e2e keeps the single scripted model.
     const backend_models = process.env.PANELS_TEST_BACKEND_MODELS;
     if (backend_models) snapshots.backend_models = JSON.parse(backend_models);

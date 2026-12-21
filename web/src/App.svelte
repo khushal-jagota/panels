@@ -155,14 +155,14 @@
     const route = await updateRoute(desktopBridge());
     // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = "Personnel could not open the Mac update. Try again.";
+      updateError = "Regular Staff could not open the Mac update. Try again.";
       return true;
     }
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
     if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
-      updateError = "Personnel could not save the current screen for the update. Try again.";
+      updateError = "Regular Staff could not save the current screen for the update. Try again.";
       return true;
     }
     location.assign("panels://update/");
@@ -356,10 +356,10 @@
   </main>
   <!-- Phone: the card stands on the page, the stage gap above the bar. -->
   <div class="compact-status">{@render updateCard()}</div>
-  {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, spring: "move" }}></button>{/if}
+  {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, timing: "move" }}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
     {#if moreOpen}
-      <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu in:arrive={{ from: { opacity: 0, y: 16 } }} out:leave={{ to: { opacity: 0, y: 16 }, spring: "move" }}>
+      <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu in:arrive={{ from: { opacity: 0, y: 16 } }} out:leave={{ to: { opacity: 0, y: 16 }, timing: "move" }}>
         <div class="sheet-grab" aria-hidden="true"></div>
         {#each ["System"] as group}
           <div class="sheet-group">{group}</div>

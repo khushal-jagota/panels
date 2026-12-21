@@ -54,6 +54,12 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let turnKey: String?
     let sourceSequence: Int?
     let body: ConversationDeliveredBody?
+    var linkedMedia: [String: LinkedMedia?]? = nil
+    struct LinkedMedia: Codable, Equatable, Sendable {
+        let kind: String
+        let width: Int?
+        let height: Int?
+    }
     var order: ConversationCursor.Order? = nil
     var rowKind: String? = nil
     var workGroupKey: String? = nil
@@ -415,23 +421,9 @@ struct ConversationConfiguration: Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
         let content: [ConversationBody.Piece]
-        var queueReason: String? = nil
-        /// The conversation's reason when its machine is away, such as "Waiting for Mac 1".
-        var machineWaitingReason: String? = nil
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
-        /// Why the server held this message, in the owner's words.
-        var note: String {
-            if let machineWaitingReason { return "Queued · \(machineWaitingReason)" }
-            switch queueReason {
-            case "attachment": return "Queued · attachments wait for the turn to end"
-            case "run_change": return "Queued · a model change waits for the turn to end"
-            case "steer_refused": return "Queued · could not join the running turn"
-            case "command_needs_its_own_turn": return "Queued · a command needs its own turn"
-            default: return "Queued"
-            }
-        }
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence, machineWaitingReason }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
@@ -442,17 +434,10 @@ struct ConversationConfiguration: Decodable, Sendable {
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)
         heldPrompts = try values.decodeIfPresent([HeldPrompt].self, forKey: .heldPrompts) ?? []
-        if let reason = try values.decodeIfPresent(String.self, forKey: .machineWaitingReason) {
-            heldPrompts = heldPrompts.map { held in
-                var held = held
-                held.machineWaitingReason = reason
-                return held
-            }
-        }
     }
 }
 extension ConversationConfiguration.HeldPrompt {
-    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text, queueReason }
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text }
     /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
@@ -460,7 +445,6 @@ extension ConversationConfiguration.HeldPrompt {
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
         if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }
         else { content = [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)] }
-        queueReason = try values.decodeIfPresent(String.self, forKey: .queueReason)
     }
 }
 struct ConversationRow: Identifiable, Equatable {

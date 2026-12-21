@@ -376,7 +376,7 @@
       class:compact={kind === "compact"}
       popover="manual"
       {@attach floatingPanel(anchor ?? trigger, placement, revealActive)}
-      in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}
+      in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
       aria-busy={panelBusy}
       role="presentation"
       onkeydown={onPanelKeydown}

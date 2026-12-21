@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { setContext } from 'svelte';
+  import { messageMedia } from '../../../lib/chatMediaPreview';
   import SkeletonRegion from "../../SkeletonRegion.svelte";
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
@@ -27,6 +29,7 @@
       /** A step drawn inside its run's card. */
       nested?: boolean;
   } = $props();
+  setContext(messageMedia, () => item?.linked_media);
   let deferred = $state.raw<{ body: ViewRowBody; reference: ViewBodyReference } | null>(null);
   let error = $state<string | null>(null);
   let progress = $state<string | null>(null);

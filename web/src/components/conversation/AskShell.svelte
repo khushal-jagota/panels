@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
   /** The one shell every blocking ask wears: a question, a permission ask, a key request and
    * a proposal. An accent eyebrow says what it needs from the person, the title says what,
    * the content is the thing to decide on, and the footer ends in the one action that
@@ -71,8 +72,8 @@
         </span>
       {/if}
     </div>
-    <h3 class="cv-ask-title" id={titleId}>{title}</h3>
-    {#if description}<p class="cv-ask-description">{description}</p>{/if}
+    <h3 class="cv-ask-title" id={titleId}><LinkedText text={title} /></h3>
+    {#if description}<p class="cv-ask-description"><LinkedText text={description} /></p>{/if}
     {#if children}<div class="cv-ask-content">{@render children()}</div>{/if}
   </div>
   {#if footerStart || footerEnd}

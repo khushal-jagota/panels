@@ -24,8 +24,8 @@ export async function prepareApplicationLocation(): Promise<boolean> {
 
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: 'Move Personnel to Applications?',
-    detail: 'Install Personnel in Applications for normal Mac app updates.',
+    message: 'Move Regular Staff to Applications?',
+    detail: 'Install Regular Staff in Applications for normal Mac app updates.',
     buttons: ['Move to Applications', 'Not Now'],
     defaultId: 0,
     cancelId: 1,
@@ -38,8 +38,8 @@ export async function prepareApplicationLocation(): Promise<boolean> {
   } catch (error) {
     await dialog.showMessageBox({
       type: 'error',
-      message: 'Personnel could not move to Applications.',
-      detail: `${error instanceof Error ? error.message : String(error)}\n\nYou can quit Personnel and drag it into Applications from the disk image.`,
+      message: 'Regular Staff could not move to Applications.',
+      detail: `${error instanceof Error ? error.message : String(error)}\n\nYou can quit Regular Staff and drag it into Applications from the disk image.`,
       buttons: ['Continue'],
     });
     return true;

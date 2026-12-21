@@ -1,5 +1,5 @@
 import { delete_ticket, preview_deletion } from './deletion.ts';
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
@@ -42,14 +42,16 @@ function start_values_json(values: ConversationStartValues): Record<string, unkn
     workspace_path_policy: values.workspace_path_policy,
   };
 }
-function resolve_configuration(
+async function resolve_configuration(
   services: AreaServices,
   ticket_id: string,
   backend: string,
   model: string,
   effort: string | null,
-): EmployeeLaunchConfiguration {
+): Promise<EmployeeLaunchConfiguration> {
   const employee_backend = require_conversation_backend_key(backend);
+  const target = services.database.read((sql) => data.read_ticket(sql, ticket_id).machine_id);
+  await discover_model(services.database, target, employee_backend, model);
   services.database.read((sql) => {
     const machine_id = data.read_ticket(sql, ticket_id).machine_id;
     require_usable_model(sql, employee_backend, model, machine_id);
@@ -89,7 +91,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         'Worker configuration update requires the exact complete body',
       );
     }
-    const resolved = resolve_configuration(
+    const resolved = await resolve_configuration(
       services,
       request.params.ticket_id,
       body_str(raw, 'employee_backend'),
@@ -119,7 +121,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
-        ? resolve_configuration(services, request.params.ticket_id, backend, model, effort)
+        ? await resolve_configuration(services, request.params.ticket_id, backend, model, effort)
         : null;
     return restart_worker(
       conversations(services),

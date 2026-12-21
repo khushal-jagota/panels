@@ -67,9 +67,9 @@ struct ConversationCredentialCard: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                 Text(["Needs User input", requester].compactMap { $0 }.joined(separator: " · ")).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.accent)
-                Text(CredentialRequestEntry.title(current)).font(.headline).foregroundStyle(PanelsTheme.strong)
+                Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
-                    Text(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+                    InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
                 }
             }
             field("Key name") {
@@ -222,7 +222,7 @@ struct ConversationCredentialCard: View {
             .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
             if draft.helpOpen {
                 if let help = current.help, !help.isEmpty {
-                    Text(help).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
+                    InlineProse(help).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.faint)
                 }
                 if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                     Link("\(current.provider ?? "Provider") guide", destination: link).font(ConversationTypography.metadata)
@@ -273,7 +273,7 @@ extension ConversationCredentialCard {
                         threadForm(current, draft: draft)
                     }
                 }
-                if readOnly, let use = current.use, !use.isEmpty { Text(use).conversationNote() }
+                if readOnly, let use = current.use, !use.isEmpty { InlineProse(use).conversationNote() }
             }
         }
     }
@@ -323,7 +323,7 @@ extension ConversationCredentialCard {
             if draft.helpOpen, current.help?.isEmpty == false || current.helpUrl != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     if let help = current.help, !help.isEmpty {
-                        Text(help).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
+                        InlineProse(help).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
                     }
                     if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                         Link("\(current.provider ?? "Provider") guide", destination: link)
@@ -351,7 +351,7 @@ extension ConversationCredentialCard {
                             Text("How to get a key")
                             ConversationItemIcon(mark: .icon(.chevron), size: 14)
                                 .rotationEffect(.degrees(draft.helpOpen ? 90 : 0))
-                                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: draft.helpOpen)
+                                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: draft.helpOpen)
                         }
                         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
                         .foregroundStyle(PanelsTheme.Item.quiet).frame(minHeight: 44).contentShape(Rectangle())

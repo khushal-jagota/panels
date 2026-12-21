@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   import type { Snippet } from "svelte";
   import PageLine from "../pageHeader/PageLine.svelte";
 
@@ -21,12 +22,12 @@
 
 <div class="settings-page" data-settings-page>
   <a class="button button--ghost settings-page-back" href={back.href}>
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>{back.label}
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>{linkLabels(back.label)}
   </a>
   <div class="settings-page-line"><PageLine facts={parent ? ["Settings", parent.label] : ["Settings"]} controls={lineControls} foldControls /></div>
   <div class="settings-page-head">
     <div class="settings-page-title-row">
-      <h1 data-page-title>{title}</h1>
+      <h1 data-page-title>{linkLabels(title)}</h1>
       {#if actions}<div class="settings-page-actions">{@render actions()}</div>{/if}
     </div>
     {#if sub}<div class="settings-page-sub">{@render sub()}</div>{/if}

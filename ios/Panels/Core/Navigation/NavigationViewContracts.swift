@@ -133,6 +133,8 @@ struct ViewTicketValue: Codable, Sendable {
     let awaitingAgentApproval: Bool?
     let assigned: Bool?
     let agentState: String?
+    struct StageDisplay: Codable, Sendable { let label: String; let mark: String }
+    var stageDisplay: StageDisplay? = nil
 }
 // END GENERATED TICKET CONTRACT
 

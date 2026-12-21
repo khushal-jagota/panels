@@ -1,7 +1,9 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import { tick, untrack, getContext } from "svelte";
   import { arrive, leave } from "../../lib/motion/presence";
-  import { springProgress } from "../../lib/motion/springs";
+  import { timingProgress } from "../../lib/motion/timings";
   import type { ChecklistBlock } from "../../lib/pageKit";
   import ChecklistSummary from "./ChecklistSummary.svelte";
   import ChecklistDeadline from "./ChecklistDeadline.svelte";
@@ -153,8 +155,8 @@
   });
   let expanded = $state(untrack(() => readSteps(block).find((step) => !step.filedDone)?.id ?? null));
   let steps = $derived(readSteps(block));
-  let title = $derived(block.title ?? "Checklist");
-  let doneTitle = $derived(block.doneTitle ?? "All items done");
+  let title = $derived(linkLabels(block.title ?? "Checklist"));
+  let doneTitle = $derived(linkLabels(block.doneTitle ?? "All items done"));
   let total = $derived(steps.length);
   let doneCount = $derived(acceptedDone.length);
   let allDone = $derived(total > 0 && doneCount === total);
@@ -181,12 +183,12 @@
   }
 
   /** A step, its panel or the completed list opens to its height and closes to nothing on the
-   *  move spring. With reduced motion it only fades. */
+   *  move timing. With reduced motion it only fades. */
   function grow(node: HTMLElement) {
     const height = node.scrollHeight;
     const quiet = reduced;
     return {
-      ...springProgress(quiet ? "state" : "move"),
+      ...timingProgress(quiet ? "state" : "move"),
       css: (t: number) => (quiet ? `opacity:${t}` : `height:${t * height}px;opacity:${t};overflow:hidden`)
     };
   }
@@ -283,7 +285,7 @@
                 <div class="step-main">
                   <div class="step-heading">
                     <button type="button" class="step-title disclosure-row" data-title aria-expanded={expanded === step.id} aria-controls="{uid}-{step.id}-panel" onclick={() => toggleStep(step.id)}>
-                      <span id="{uid}-{step.id}-title" class="title-text"><span class="strike-mark">{step.title}</span></span>
+                      <span id="{uid}-{step.id}-title" class="title-text"><span class="strike-mark">{linkLabels(step.title)}</span></span>
                     </button>
                     <ChecklistDeadline blockId={block.id} item={step.item} disabled={writing}/>
                   </div>
@@ -291,11 +293,11 @@
                     <div id="{uid}-{step.id}-panel" class="step-panel" role="region" aria-labelledby="{uid}-{step.id}-title" transition:grow>
                       {#if step.detail?.trim() || (step.blocked && !done.includes(step.id)) || step.action?.trim()}
                         <div class="step-panel-inner">
-                          {#if step.detail?.trim()}<div class="detail">{step.detail}</div>{/if}
+                          {#if step.detail?.trim()}<div class="detail"><LinkedText text={step.detail} standalone={supplementary} /></div>{/if}
                           {#if step.blocked && !done.includes(step.id)}<p class="blocked">Blocked</p>{/if}
                           {#if step.action?.trim()}
                               <button type="button" class="action" data-action disabled={writing} onclick={() => check(step.id)}>
-                                {step.action}
+                                {linkLabels(step.action)}
                                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg>
                               </button>
                           {/if}
@@ -312,7 +314,7 @@
           <div class="group" transition:grow>
             <button type="button" class="group-toggle disclosure-row" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
               <span class="sr">{completedSteps.length} completed</span>
-              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, spring: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
+              <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, timing: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
               <svg class="chevron" class:turned={!groupOpen} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
             </button>
             {#if groupOpen}
@@ -327,7 +329,7 @@
                         </span>
                       </button>
                       <div class="step-heading">
-                        <div class="completed-title"><div id="{uid}-{step.id}-done" class="title-text"><span class="strike-mark">{step.title}</span></div></div>
+                        <div class="completed-title"><div id="{uid}-{step.id}-done" class="title-text"><span class="strike-mark">{linkLabels(step.title)}</span></div></div>
                         <ChecklistDeadline blockId={block.id} item={step.item} disabled={writing}/>
                       </div>
                     </div>

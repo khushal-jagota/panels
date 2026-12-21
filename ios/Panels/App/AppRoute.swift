@@ -4,6 +4,7 @@ import Foundation
 /// of that page's conversation, or the Review card's own note or reply.
 enum ArtifactDock: Hashable {
     case conversation(ConversationOwner)
+    case ticketProposal(ticketID: String, source: TicketProposal)
     case reviewProposal(itemID: String)
     case reviewMessage(itemID: String)
 }
@@ -24,10 +25,10 @@ enum AppRoute: Hashable {
     }
 
     /// Prose pushes a destination on the current stack so Back returns to the link.
-    static func proseLink(_ url: URL, baseURL: URL, conversationOwner: ConversationOwner) -> AppRoute? {
+    static func proseLink(_ url: URL, baseURL: URL, dock: ArtifactDock) -> AppRoute? {
         guard let resolved = URL(string: url.absoluteString, relativeTo: baseURL)?.absoluteURL else { return nil }
         if let target = ArtifactTarget.from(resolved, baseURL: baseURL) {
-            return .artifact(target, dock: .conversation(conversationOwner))
+            return .artifact(target, dock: dock)
         }
         switch ArtifactLink.screen(resolved, baseURL: baseURL) {
         case .orchestrator(let id): return .orchestrator(id)

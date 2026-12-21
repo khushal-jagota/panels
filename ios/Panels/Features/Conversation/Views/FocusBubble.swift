@@ -43,6 +43,9 @@ private struct FocusReveal: Shape {
         set { progress = newValue }
     }
     func path(in rect: CGRect) -> Path {
+        // Once open, the background already draws the rounded corners. Keep
+        // the padded content inside a rectangular clip instead of a tall mask.
+        if progress == 1 { return Path(rect) }
         let width = min(rect.width, start.width + (rect.width - start.width) * progress)
         let height = min(rect.height, start.height + (rect.height - start.height) * progress)
         return RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
@@ -64,7 +67,7 @@ struct FocusBubble<Content: View>: View {
         FocusWidth {
             content()
                 .opacity(progress)
-                .padding(.horizontal, 13).padding(.vertical, 9)
+                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
                     if failed { shape.strokeBorder(PanelsTheme.Item.failure, lineWidth: 1.5) }
@@ -87,7 +90,7 @@ struct FocusBubble<Content: View>: View {
             progress = 0
         }
         .task(id: start) {
-            if progress == 0 { withAnimation(PanelsSpring.move.animation) { progress = 1 } }
+            if progress == 0 { withAnimation(PanelsTiming.move.animation) { progress = 1 } }
         }
     }
 }
@@ -100,8 +103,8 @@ struct FocusItemBubble: View {
         FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
             HStack(spacing: 8) {
                 ConversationItemIcon(mark: line.mark, size: 16)
-                Text(line.label).layoutPriority(1)
-                if let name = line.preview {
+                Text(line.displayLabel).layoutPriority(1)
+                if let name = line.displayPreview {
                     Text(name).font(.caption).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
                 }
             }
@@ -112,9 +115,7 @@ struct FocusItemBubble: View {
     }
 }
 
-/// The scroll view sets the new bottom position at layout time. Compensate
-/// on that same frame, then move the entire stack with a single spring.
-/// The rows and their text always have their final layout.
+/// Keep the reply against the clock’s bottom edge during the reveal.
 private struct FocusBottomAnchor: GeometryEffect {
     var height: CGFloat
     let enabled: Bool
@@ -130,21 +131,57 @@ private struct FocusBottomAnchor: GeometryEffect {
     }
 }
 
+/// A row reports its own final height, including its gap. The stack's estimated
+/// height never participates, even when an estimate changes with a real reply.
+struct FocusMeasurements: PreferenceKey {
+    static var defaultValue: FocusThreadFrame { .init() }
+    static func reduce(value: inout FocusThreadFrame, nextValue: () -> FocusThreadFrame) {
+        let next = nextValue()
+        value.viewport = next.viewport ?? value.viewport
+        value.measured.merge(next.measured) { _, new in new }
+    }
+}
+
+/// The layout moves straight to the new bottom. Offset it by the unplayed
+/// part of the measured change, including any move still in progress.
+private struct FocusShift: GeometryEffect {
+    let enabled: Bool
+    let target: CGFloat
+    var animatableData: CGFloat
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: enabled ? target - animatableData : 0))
+    }
+}
+
 struct FocusThreadMotion: ViewModifier {
     let following: Bool
-    let first: String?
-    @State private var height: CGFloat = 0
-    @State private var anchor: String?
+    let ids: [String]
+    let tap: FocusThreadFrame.Tap?
+    @State private var previous = FocusThreadFrame()
+    @State private var distance: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let enabled = following && first != nil && anchor == first
         content
-            .modifier(FocusBottomAnchor(height: height, enabled: enabled))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { next in
-                withAnimation(enabled && height > 0 ? PanelsSpring.move.animation : nil) {
-                    height = next
-                    anchor = first
+            .background {
+                if !ids.isEmpty {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: FocusMeasurements.self, value: .init(
+                            viewport: proxy.bounds(of: .scrollView)?.height))
+                    }
                 }
             }
+            .modifier(FocusShift(enabled: following, target: distance, animatableData: distance))
+            .transformPreference(FocusMeasurements.self) {
+                $0.ids = ids
+                $0.tap = tap
+            }
+            .onPreferenceChange(FocusMeasurements.self) { frame in
+                let shift = following ? frame.shift(from: previous) : 0
+                previous = frame
+                if shift != 0 {
+                    withAnimation(PanelsTiming.move.animation) { distance += shift }
+                }
+            }
+            .onDisappear { previous = .init() }
     }
 }

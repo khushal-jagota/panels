@@ -394,6 +394,16 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
+  withdrew_for_edit(conversation_id: string, edit_request: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt_discarded'
+           AND json_extract(payload,'$.edit_request')=? LIMIT 1`,
+          [conversation_id, edit_request],
+        ) !== undefined,
+    );
+  }
   /** The saved answer row that carries this operation ID, if any. */
   answer_operation_outcome(
     conversation_id: string,
@@ -603,7 +613,7 @@ export class ConversationStore
       );
     });
     return needs_reboot
-      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Personnel, select Stop, then send your message again. A restart of Personnel alone does not clear this block."
+      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Regular Staff, select Stop, then send your message again. A restart of Regular Staff alone does not clear this block."
       : 'The home stopped during agent startup. A second agent cannot start. Select Stop to end the previous agent before another can start. If Stop fails, the previous process still needs cleanup.';
   }
   settled_recorded_turn(conversation_id: string): TurnToken | null {

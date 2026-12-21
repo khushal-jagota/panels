@@ -48,7 +48,7 @@ export function indexHtml(root: string, sha: string | null): Promise<string> {
     .catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         console.error('web index could not be read', root, error);
-      return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Panels</title></head><body><div id="app" data-svelte-app>web/dist is missing; run npm --prefix web run build.</div></body></html>';
+      return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Regular Staff</title></head><body><div id="app" data-svelte-app>web/dist is missing; run npm --prefix web run build.</div></body></html>';
     })
     .then((document) => {
       const escaped = (sha ?? '')

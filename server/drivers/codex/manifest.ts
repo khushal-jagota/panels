@@ -13,11 +13,6 @@ export const codex_manifest: DriverManifest = {
     isolated_directory_name: 'codex',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
-  cli_floor: {
-    minimum_version: '0.148.0',
-    feature: 'thread-aware app/read',
-    version_pattern: /^codex-cli (\S+)$/,
-  },
   install: {
     npm_packages: ['@openai/codex'],
     release_files: [`${MODULES}/@openai/codex/package.json`],
@@ -68,6 +63,6 @@ export const codex_manifest: DriverManifest = {
     native_path_marker: '/.codex/packages/standalone/',
     native_update_command: ['codex', 'update'],
     manual_only_detail:
-      "Personnel only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself.",
+      "Regular Staff only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself.",
   },
 };

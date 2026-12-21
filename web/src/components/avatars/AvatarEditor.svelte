@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /**
    * The avatar editor (Felt 2): a popover under the title on a wide screen, a centred dialog on
    * a narrow or short one. Every choice is a draft that every avatar on screen shows at once.
@@ -34,6 +35,7 @@
   let preview = $state<AvatarColour>();
   const visibleColour = $derived(preview ?? chosenColour);
   const colours = $derived<readonly AvatarColour[]>(owner.kind === "chief" ? ["colour-steel", "colour-gold", ...MANAGER_COLOURS] : MANAGER_COLOURS);
+  const colourColumns = $derived(colours.length / 2);
   const colourNames = ["Pink", "Crimson", "Orange", "Viridian", "Blue", "Cobalt", "Violet", "Leaf", "Magenta", "Rose", "Azure", "Chocolate", "Purple", "Gold", "Steel"];
   const swatches: HTMLButtonElement[] = [];
 
@@ -115,7 +117,7 @@
 
   function onKey(event: KeyboardEvent, field: number | "colour", index: number) {
     const count = field === "colour" ? colours.length : fields[field].keys.length;
-    const columns = field === "colour" ? 7 : 6;
+    const columns = field === "colour" ? colourColumns : 6;
     const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, ArrowDown: index + columns, ArrowUp: index - columns, Home: 0, End: count - 1 } as Record<string, number>)[event.key];
     if (next === undefined || event.altKey || event.metaKey || event.ctrlKey || !draft) return;
     event.preventDefault(); event.stopPropagation();
@@ -214,7 +216,7 @@
 <div bind:this={pop} class="avatar-editor" popover="manual" role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
   onscroll={measureEditorHero} data-avatar-editor>
   <div class="avatar-editor-head">
-    <h2 class="avatar-editor-name" title={name}>{name}</h2>
+    <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
     <div class="avatar-editor-tools">
       <button type="button" class="avatar-editor-tool" aria-label="Shuffle avatar" title="Shuffle avatar" onclick={shuffle}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h2.5c5.5 0 7 12 12 12H21m-4-4 4 4-4 4M3 18h2.5c2.4 0 3.6-2 4.6-4m3.7-5C15 7 16 6 18 6h3m-4-4 4 4-4 4"/></svg>
@@ -240,7 +242,7 @@
     <div class="avatar-editor-controls">
       <div class="avatar-editor-field">
         <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{colourNames[colourIndex(visibleColour)]}</span></div>
-        <div class="avatar-editor-set swatches" role="radiogroup" aria-label="Colour">
+        <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label="Colour">
           {#each colours as colour, index (colour)}
             {@const label = colourNames[colourIndex(colour)]}
             <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
@@ -311,7 +313,7 @@
   .avatar-editor-line { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 var(--space-1); color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:var(--rail-row-line); }
   .avatar-editor-current { color:var(--tone-primary); }
   .avatar-editor-set { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:var(--gap); align-items:center; }
-  .swatches { grid-template-columns:repeat(7, minmax(0, 1fr)); }
+  .swatches { grid-template-columns:repeat(var(--columns), minmax(0, 1fr)); }
   .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
   .swatch svg { width:var(--type-page-section); }

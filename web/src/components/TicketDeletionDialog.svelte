@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
@@ -54,10 +55,10 @@
     dialog.querySelector("button")?.focus();
   }
 
-  const offline = "Offline. Reconnect to delete this Ticket. Personnel did not send a request.";
+  const offline = "Offline. Reconnect to delete this Ticket. Regular Staff did not send a request.";
   function refusal(error: unknown): string {
     if (error instanceof PlannerFetchError && error.isPlannerError) return error.message;
-    return "Personnel cannot reach the server. Check the connection and try again.";
+    return "Regular Staff cannot reach the server. Check the connection and try again.";
   }
 
   async function read(reason: "initial" | "changed" | "check"): Promise<void> {
@@ -109,18 +110,18 @@
   {#if view.kind === "pending"}
     <h2 id={heading} role="status">{view.label}</h2>
   {:else}
-    <h2 id={heading}>{view.kind === "confirm" ? `Delete “${view.preview.title}”?` :
+    <h2 id={heading}>{view.kind === "confirm" ? `Delete “${linkLabels(view.preview.title)}”?` :
       view.kind === "unknown" ? "Deletion status unknown" : "Ticket not deleted"}</h2>
     <div id={heading + "-detail"}>
       {#if view.kind === "confirm"}
         {@const preview = view.preview}
         {#if view.changed}<p class="warning">The Ticket changed. Check the details again.</p>{/if}
-        <p>{preview.stop_required ? "Personnel will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any unpushed work. This action is permanent.</p>
+        <p>{preview.stop_required ? "Regular Staff will stop the Worker first. " : ""}This permanently deletes the Ticket, its artifacts and any unpushed work. This action is permanent.</p>
         {#if preview.blocks.length}
-          <p class="warning">This removes a block on {preview.blocks.map(block => `“${block.title}”`).join(", ")}. Work can start if all other checks pass.</p>
+          <p class="warning">This removes a block on {preview.blocks.map(block => `“${linkLabels(block.title)}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}
       {:else if view.kind === "unknown"}
-        <p>Personnel lost the connection before it could check the result. Check again after reconnection.</p>
+        <p>Regular Staff lost the connection before it could check the result. Check again after reconnection.</p>
       {:else}
         <p>{view.message}</p>
       {/if}

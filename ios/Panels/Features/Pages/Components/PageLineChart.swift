@@ -17,27 +17,26 @@ struct PageLineSeries: Equatable {
 
 /// The line chart draws each frame:
 /// Range changes morph every line from the shape on screen while the axis rescales
-/// on the same spring; gridlines and labels ride the scale and fade; the crosshair
-/// glides and the tooltip follows on the state spring.
+/// on the same curve; gridlines and labels ride the scale and fade; the crosshair
+/// glides and the tooltip follows on the state timing.
 @MainActor @Observable final class PageLineMotion {
     static let top: CGFloat = 12, gap: CGFloat = 14, samples = 240
     private(set) var animating = false
-    struct Track { var shape: [Double]; var valid: [Bool]; var presence: PageSpringValue }
-    private struct Move { let from: [Double]; let velocity: [Double]; let start: Double; let fromValid: [Bool]; let to: [Double]; let toValid: [Bool] }
-    struct Fade { var opacity: PageSpringValue; var present: Bool; var value: Double; var label: String }
+    struct Track { var shape: [Double]; var valid: [Bool]; var presence: PageMotionValue }
+    private struct Move { let from: [Double]; let start: Double; let fromValid: [Bool] }
+    struct Fade { var opacity: PageMotionValue; var present: Bool; var value: Double; var label: String }
     @ObservationIgnored private var tracks: [String: Track] = [:]
     @ObservationIgnored private var moves: [String: Move] = [:]
-    @ObservationIgnored private var progress = PageSpringValue(1, restDelta: 0.0005)
-    @ObservationIgnored private var scaleMin = PageSpringValue(0)
-    @ObservationIgnored private var scaleMax = PageSpringValue(100)
-    @ObservationIgnored private var drawn = PageSpringValue(0)
-    @ObservationIgnored private var cursor = PageSpringValue(1, spring: .state, restDelta: 0.0001)
-    @ObservationIgnored private var tipX = PageSpringValue(0, spring: .state, restDelta: 0.01)
-    @ObservationIgnored private var tipY = PageSpringValue(0, spring: .state, restDelta: 0.01)
+    @ObservationIgnored private var scaleMin = PageMotionValue(0)
+    @ObservationIgnored private var scaleMax = PageMotionValue(100)
+    @ObservationIgnored private var drawn = PageMotionValue(0)
+    @ObservationIgnored private var cursor = PageMotionValue(1, timing: .state)
+    @ObservationIgnored private var tipX = PageMotionValue(0, timing: .state)
+    @ObservationIgnored private var tipY = PageMotionValue(0, timing: .state)
     @ObservationIgnored private var tipJump = false
     @ObservationIgnored private var scrubbing = false
-    @ObservationIgnored private var scrub = PageSpringValue(0, spring: .state)
-    @ObservationIgnored private var tipShown = PageSpringValue(0, spring: .state)
+    @ObservationIgnored private var scrub = PageMotionValue(0, timing: .state)
+    @ObservationIgnored private var tipShown = PageMotionValue(0, timing: .state)
     @ObservationIgnored private(set) var ticks: [String: Fade] = [:]
     @ObservationIgnored private(set) var picks: [String: Fade] = [:]
     @ObservationIgnored var tipSize = CGSize(width: 140, height: 60)
@@ -49,27 +48,21 @@ struct PageLineSeries: Equatable {
 
     func setTargets(_ targets: [String: ([Double], [Bool])], hidden: Set<String>, reduce: Bool) {
         let time = Self.now()
-        var moved = false
         for (key, target) in targets {
             guard let track = tracks[key] else {
-                tracks[key] = Track(shape: target.0, valid: target.1, presence: PageSpringValue(hidden.contains(key) ? 0 : 1)); continue
+                tracks[key] = Track(shape: target.0, valid: target.1, presence: PageMotionValue(hidden.contains(key) ? 0 : 1)); continue
             }
-            let current = shape(key, at: time) ?? (track.shape, track.valid)
-            if current.0.isEmpty || reduce { tracks[key]?.shape = target.0; tracks[key]?.valid = target.1; moves[key] = nil; continue }
-            var velocity = [Double](repeating: 0, count: current.0.count)
-            if let previous = moves[key], !progress.resting {
-                let spring = PanelsSpring.move.spring
-                for i in velocity.indices where i < previous.from.count && previous.fromValid[i] && previous.toValid[i] {
-                    velocity[i] = spring.velocity(target: previous.to[i] - previous.from[i],
-                        initialVelocity: previous.velocity[i], time: time - previous.start)
-                }
+            if reduce || track.shape.isEmpty {
+                moves[key] = nil
+            } else {
+                guard track.shape != target.0 || track.valid != target.1 else { continue }
+                let current = shape(key, at: time) ?? (track.shape, track.valid)
+                moves[key] = Move(from: current.0, start: time, fromValid: current.1)
+                wake()
             }
-            moves[key] = Move(from: current.0, velocity: velocity, start: time, fromValid: current.1, to: target.0, toValid: target.1)
-            tracks[key]?.shape = target.0; tracks[key]?.valid = target.1
-            moved = true
+            tracks[key]?.shape = target.0
+            tracks[key]?.valid = target.1
         }
-        if moved { progress.jump(0); progress.animate(to: 1, at: time); wake() }
-        else if moves.isEmpty == false && reduce { moves = [:]; progress.jump(1) }
     }
     func setHidden(_ hidden: Set<String>, reduce: Bool) {
         let time = Self.now()
@@ -92,7 +85,7 @@ struct PageLineSeries: Equatable {
         if initial {
             store.removeAll(keepingCapacity: true)
             for (key, value, label) in next {
-                store[key] = Fade(opacity: PageSpringValue(1, spring: .state), present: true, value: value, label: label)
+                store[key] = Fade(opacity: PageMotionValue(1, timing: .state), present: true, value: value, label: label)
             }
             return
         }
@@ -103,7 +96,7 @@ struct PageLineSeries: Equatable {
                 if !item.present { item.present = true; item.opacity.animate(to: 1, at: time); wake() }
                 store[key] = item
             } else {
-                var opacity = PageSpringValue(0, spring: .state)
+                var opacity = PageMotionValue(0, timing: .state)
                 opacity.animate(to: 1, at: time); wake()
                 store[key] = Fade(opacity: opacity, present: true, value: value, label: label)
             }
@@ -138,16 +131,13 @@ struct PageLineSeries: Equatable {
 
     func shape(_ key: String, at time: Double) -> ([Double], [Bool])? {
         guard let track = tracks[key] else { return nil }
-        guard let move = moves[key], !progress.resting else { return (track.shape, track.valid) }
-        // All samples share a clock. Ask SwiftUI once for the contribution
-        // of unit velocity, then scale it by each sample's initial velocity.
-        let p = progress.value(at: time)
-        let carry = PanelsSpring.move.spring.value(target: 0.0, initialVelocity: 1.0, time: max(0, time - move.start))
-        var values = move.to
-        for index in values.indices where move.toValid[index] && index < move.from.count && move.fromValid[index] {
-            values[index] = move.from[index] + (move.to[index] - move.from[index]) * p + move.velocity[index] * carry
+        guard let move = moves[key] else { return (track.shape, track.valid) }
+        let progress = PanelsTiming.move.progress(at: time - move.start)
+        var values = track.shape
+        for index in values.indices where track.valid[index] && index < move.from.count && move.fromValid[index] {
+            values[index] = move.from[index] + (track.shape[index] - move.from[index]) * progress
         }
-        return (values, move.toValid)
+        return (values, track.valid)
     }
     func presence(_ key: String, at time: Double) -> Double { tracks[key]?.presence.value(at: time) ?? 1 }
     func scale(at time: Double) -> (Double, Double) { (scaleMin.value(at: time), scaleMax.value(at: time)) }
@@ -170,7 +160,9 @@ struct PageLineSeries: Equatable {
     }
     /// Called once per painted frame: settles finished motion and pauses the clock when nothing moves.
     func settle(at time: Double) {
-        if !progress.resting, progress.settle(at: time) { moves = [:] }
+        for (key, move) in moves where time - move.start >= PanelsTiming.move.duration {
+            moves[key] = nil
+        }
         for key in tracks.keys { _ = tracks[key]?.presence.settle(at: time) }
         _ = scaleMin.settle(at: time); _ = scaleMax.settle(at: time)
         _ = drawn.settle(at: time); _ = cursor.settle(at: time); _ = tipX.settle(at: time); _ = tipY.settle(at: time)
@@ -185,7 +177,7 @@ struct PageLineSeries: Equatable {
         }
     }
     private var isResting: Bool {
-        progress.resting && tracks.values.allSatisfy(\.presence.resting) && scaleMin.resting && scaleMax.resting && drawn.resting && cursor.resting && tipX.resting && tipY.resting && scrub.resting && tipShown.resting && ticks.values.allSatisfy(\.opacity.resting) && picks.values.allSatisfy(\.opacity.resting)
+        moves.isEmpty && tracks.values.allSatisfy(\.presence.resting) && scaleMin.resting && scaleMax.resting && drawn.resting && cursor.resting && tipX.resting && tipY.resting && scrub.resting && tipShown.resting && ticks.values.allSatisfy(\.opacity.resting) && picks.values.allSatisfy(\.opacity.resting)
     }
 }
 
@@ -354,7 +346,7 @@ struct PageLineChart: View {
                 .overlay { inspection }
                 Canvas { context, size in
                     for fade in motion.ticks.values {
-                        let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                        let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                         var layer = context; layer.opacity = fade.opacity.value(at: time)
                         layer.draw(text, at: CGPoint(x: 10, y: rowY(fade.value) + 8), anchor: .leading)
                     }
@@ -375,7 +367,7 @@ struct PageLineChart: View {
             .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
-                    let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                    let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                     var layer = context; layer.opacity = fade.opacity.value(at: time)
                     layer.draw(text, at: CGPoint(x: fade.value * w, y: 8), anchor: UnitPoint(x: fade.value, y: 0))
                 }
@@ -429,7 +421,7 @@ struct PageLineChart: View {
 
     private func tooltip(_ datum: PageChartDatum?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(datum?.label ?? "").font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum?.label ?? "")).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(visible, id: \.key) { line in
                 HStack(spacing: 8) {
                     Group {
@@ -440,7 +432,7 @@ struct PageLineChart: View {
                             }
                         } else { RoundedRectangle(cornerRadius: 2).fill(pointColor(line, datum)) }
                     }.frame(width: 10, height: 2.5)
-                    Text(line.label).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
+                    Text(InlineMarkdown.label(line.label)).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     Text(datum.flatMap { d in data.firstIndex(of: d).map { line.values[$0] } }.map(formatValue) ?? "No reading").fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
                 }.font(.system(size: 13))

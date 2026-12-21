@@ -1,7 +1,7 @@
 # Credential requests
 
 An employee requests an API key through public metadata in its current conversation.
-The owner or Chief can save a value. Whoever supervises the requester can decline. Panels delivers that outcome back
+The owner or Chief can save a value. Whoever supervises the requester can decline. Regular Staff delivers that outcome back
 to the same conversation with a stable sender identity. A saved value does not
 prove that the provider accepts it.
 

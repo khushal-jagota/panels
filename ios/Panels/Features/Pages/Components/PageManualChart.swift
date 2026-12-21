@@ -12,7 +12,7 @@ private struct PageManualCounter: View {
     }
     var body: some View {
         if let literal = PageChartPresentation.manualLiteral(displayBlock, value: value) {
-            Text(literal).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
+            Text(InlineMarkdown.label(literal)).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
         } else { PageCounter(block: PageChartPresentation.manualDisplayBlock(displayBlock, value: value), value: value, size: size) }
     }
 }
@@ -73,10 +73,10 @@ struct PageManualChart: View {
         VStack(alignment: .leading, spacing: 0) {
             if supporting {
                 Button {
-                    withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
+                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsSpring.state.animation, value: preference.expanded) }
+                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: preference.expanded) }
                         PageManualCounter(block: block, value: current, size: 28, unit: true).allowsHitTesting(false)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, current)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
@@ -129,7 +129,7 @@ struct PageManualChart: View {
         return PageChartPresentation.number(current - target, decimals: 20, trim: true) + " beyond target"
     }
     @ViewBuilder private var title: some View {
-        let label = Text(block["title"].string ?? "Reading").panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var increments: some View {
@@ -194,7 +194,7 @@ struct PageManualFailure: View {
 }
 
 /// The web's manual daily bars (manual-measurements.tsx): bars against a scale from
-/// zero to the largest reading or target, with height and colour on the move spring.
+/// zero to the largest reading or target, with height and colour on the move timing.
 struct PageManualBars: View {
     let block: PageJSON
     let data: [PageChartDatum]
@@ -268,7 +268,7 @@ struct PageManualBars: View {
             for (_, value, label, dashed) in lines {
                 let at = y(value, plot: plot) + 8
                 context.stroke(Path { $0.move(to: .init(x: 0, y: at)); $0.addLine(to: .init(x: width, y: at)) }, with: .color(dashed ? PanelsTheme.faint : PanelsTheme.border), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
-                context.draw(Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
+                context.draw(Text(InlineMarkdown.label(label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
             }
         }.frame(height: plot + 16).offset(y: -8).allowsHitTesting(false)
             .overlay(alignment: .trailing) { Color.clear.frame(width: 32).contentShape(Rectangle()).systemCopyText(lines.map { $0.2 }.filter { !$0.isEmpty }.joined(separator: "\n")) }
@@ -294,8 +294,8 @@ struct PageManualBars: View {
                     .opacity(1)
                     .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(PanelsTheme.text, lineWidth: 2).padding(-4) } }
                     .offset(y: -(min(0, value ?? 0) - minimum) / span * plot)
-                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: value)
-                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: span)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: value)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: span)
                 }.frame(height: plot).padding(.horizontal, 4)
                 Text(datum.id == today ? "Today" : PagePresentation.date(datum.id).split(separator: " ").last.map(String.init) ?? datum.label)
                     .font(.system(size: 11)).foregroundStyle(picked ? PanelsTheme.strong : PanelsTheme.faint).frame(height: 24)
@@ -320,7 +320,7 @@ struct PageManualBars: View {
     private func row(_ label: String, _ value: String, _ color: Color, dashed: Bool) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 2.5).opacity(dashed ? 0.8 : 1)
-            Text(label).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
+            Text(InlineMarkdown.label(label)).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
             Spacer(minLength: 8)
             Text(value).textSelection(.enabled).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit()
         }.font(.system(size: 13))
@@ -328,7 +328,7 @@ struct PageManualBars: View {
 }
 
 /// The web's cumulative ring (GaugeVisual, `.radial`): the fill runs along the dial on
-/// the move spring, changing colour with it, around the inline value.
+/// the move timing, changing colour with it, around the inline value.
 private struct PageManualGauge: View {
     let block: PageJSON
     let editor: PageManualEditor
@@ -348,8 +348,8 @@ private struct PageManualGauge: View {
                 PageGaugeArcShape().trim(from: 0, to: max(0, min(1, fraction)))
                     .stroke(PageManualBars.toneColor(block, current, target), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                     .opacity(current == nil || target == nil || fraction <= 0 ? 0 : 1)
-                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: fraction)
-                    .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: fraction)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
                 VStack(spacing: 4) {
                     Group {
                         if preview { PageManualCounter(block: block, value: current, size: 40) }

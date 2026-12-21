@@ -1,6 +1,6 @@
-# Panels for iOS
+# Regular Staff for iOS
 
-Panels for iPhone requires iOS 18 or later. Connect your device to Tailscale.
+Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
 On first launch, enter your home's HTTPS address from Tailscale Serve.
 The app keeps that address for later launches.
 To change the address, open Settings from the Sidebar.
@@ -180,28 +180,15 @@ with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points.
 
 ## Proposal decisions
 
-Review and Ticket share a read-only proposal card, with the stage on the left and
-the Reviewer on the right, and a docked note with Send back and Approve in one
-equal-width row. Proposal text fades across the scroll viewport above the note,
-into the card background. The dock has a continuous opaque background. Review
-artifact previews use the same fade at their dock boundary.
-Review adds Skip to that row and keeps dictation; its Open ticket
-sits in Review's top bar. An empty Send back note focuses the field. Approval captures the displayed note
-for that exact server and proposal. Notes retain the existing durable draft keys.
-Approve opens a standard grouped Form sheet. Review at lists only the stages
-after the waiting one. Reviewer uses the same checkmark rows. No further review appears
-when the Ticket allows review to end, as on the web. When the next
-stage is Done, Approve takes one tap. The approver
-in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
-Review and the Ticket page (`DecisionSheets.swift`). Both offer User and the
-Ticket’s direct Manager or Chief. The card still names the current reviewer
-even if that reviewer no longer qualifies. Approval shows progress during
-the local save and the Outbox handles delivery. The Reviewer sheet waits for the
-existing PATCH route. Both sheets show failures inline.
-It never enters the Outbox and has no operation receipt. The approval limit of a
-Ticket with no proposal waiting changes in its own sheet. Approve and Send back retain protected operations and
-saved-work recovery. Proposal text, approved steps, and Ticket titles have no phone
-edit controls.
+The [Ticket page](Panels/Features/Ticket/README.md) and [Review](Review.md) share the proposal text, reviewer, note and decisions.
+A proposal stays read-only. Only a completed stage offers Edit.
+Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
+Files from a proposal keep its decision controls.
+
+Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
+Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
+No further review clears all later reviews. A final approval takes one tap.
+Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
 
 ## Build and run headless
 
@@ -411,8 +398,7 @@ reason, and background updates, reads and read retries never buzz. Disclosures, 
 sheet dismissals are silent. Pull refresh, switches and alerts keep the system's own
 feedback. The generators are prepared ahead of drags and writes, follow the system
 haptics setting, and recording sessions allow haptics so that record start and stop play.
-Native pushes retain system motion; shared disclosures use the same bounce-free
-spring, with instant changes under Reduce Motion.
+Native pushes keep system motion. Shared disclosures use the move timing and change at once under Reduce Motion.
 
 ## Usage, VPS and Settings
 
@@ -429,7 +415,7 @@ unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
-The Panels server row at the top of Settings displays deployment status without
+The Regular Staff server row at the top of Settings displays deployment status without
 opening a page. The Updates row opens the software update page. Its detail names
 an offer or a failure. An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
@@ -468,14 +454,13 @@ motion, or physical haptic behavior is claimed as verified.
 
 ## Motion
 
-The iPhone app, Share extension and Live Activity share the four springs in
-[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). SwiftUI takes the duration
-and bounce from [the web definitions](../web/src/lib/motion/springs.ts).
-The [motion test](../web/tests/motion.test.ts) checks both copies of each pair.
-UIKit takes its physical parameters from the same SwiftUI springs.
+The iPhone app and Live Activity use the same three ease-out timings as web and desktop.
+The web test compares [PanelsTiming.swift](Panels/Core/Theme/PanelsTiming.swift) with
+[timings.ts](../web/src/lib/motion/timings.ts). SwiftUI, UIKit and custom frames use the same curve.
 
-Small changes use state. Content, charts, the composer and Review cards use move.
-The sidebar and its cards use frame. Only frame bounces. Broad fades use colour.
+Small changes use state. The sidebar, cards, charts and composer use move.
+Broad fades use colour. A new target starts a fresh move from the visible position.
+A repeated target keeps the original end time.
 Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
@@ -487,12 +472,12 @@ on a pushed page the same edge is the system Back swipe. It closes on a tap on t
 scrim, a choice, or a drag back that starts anywhere on the panel or the scrim.
 
 One offset places the panel, the scrim and the shadow (`SidebarPresentation`). A
-finger moves the panel 1:1, and past fully open it stretches with resistance. A
+finger moves the panel 1:1 up to the fully open position. A
 mostly vertical drag stays with the card lists, and a card under a sideways drag
 does not open. On release, a flick faster than 300 points per second goes its
 way, and a slower release goes to the nearer side (`SidebarMotion`). The panel then
-continues at the finger's speed on the frame spring. The button, a tap and a
-choice use the same spring. Each motion starts its clock on
+slides to that side without the finger’s speed. The button, a tap and a
+choice use the same move timing. Each motion starts its clock on
 its first drawn frame, so a late frame plays the whole motion and does not skip to its
 end. The panel stays on screen until it has slid away, and a finger can catch it on the
 way. With Reduce Motion, drags still follow the finger; other sidebar moves use a short fade.
@@ -528,7 +513,7 @@ more of it is below. The row has two cards. The Review card reads "341 to review
 clear", with its icon. At large text sizes the words drop and the count and icon stay. The
 other card holds Settled, Usage and Settings as icons with 44 pt targets. Settled and Usage each
 open one card above the row, as the desktop does: a full-width box grows upward to the card's
-height on the frame spring, the card rises with it from behind the row, and the list above gives it
+height with the move timing, the card rises with it from behind the row, and the list above gives it
 room. Nothing fades or grows sideways. When rows arrive late or one card replaces another, the
 box moves to the new height in the same motion. Only one is open at a time, the same icon closes
 it, and it closes with the Sidebar. A tall card stops at about half the Sidebar and scrolls.
@@ -560,7 +545,7 @@ it is absent at zero. Chief has no artifact catalog. Folders expand in place too
 retain their actual file owner, including links to files on another ticket.
 
 The inline list reads on expansion and when the owner's file count changes, with paging and a search
-field for larger catalogs. HTML runs from its Panels URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
+field for larger catalogs. HTML runs from its Regular Staff URL in a persistent WKWebView with relative file assets and ordinary page navigation. HTML previews offer Phone width and Fit
 desktop. Fit desktop scales a 1024-point canvas into the available width; pinch
 zoom lets the reader inspect a fixed-width design without changing its styles. Folder sections show five files before
 expanding, with image thumbnails.
@@ -568,7 +553,7 @@ The HTML viewer is a small browser. Its Back steps back through the page's own h
 and closes the viewer only on the first page. A swipe from the leading edge does the same.
 The ••• menu holds Forward, Refresh, Open in Safari, Copy link and Share, and the title
 names the page on screen. Refresh reloads the artifact that was opened, not a page it
-moved to. Pages on the Panels server, images included, load in the viewer, and so does a
+moved to. Pages on the Regular Staff server, images included, load in the viewer, and so does a
 new window. Outside web pages open in Safari. Email, phone and app links open directly.
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
@@ -595,7 +580,11 @@ links retain their actual file owner. Listing, opening, reloading and sharing
 artifacts do not write to the server; sending a message requires an explicit tap.
 
 Artifact links in proposals, messages, Ticket fields and page prose stay inline
-with their authored labels. Only linked photos and videos also display inline.
+with their authored labels. Chief links name a path without an owner ID.
+Direct links and copied previews use the same viewer for Chief, Manager and Ticket files.
+Stored conversation links use the attachment viewer. The row supplies the media type and
+known dimensions. Without a row hint, the app requests headers and reserves a frame.
+A late size cannot resize the visible frame. Only photos and videos display inline.
 The shared media selector excludes code, external links and every other file kind,
 so Review never reads or expands a text file before a tap. Audio stays a link.
 A tap opens the existing native viewer. Conversation text resolves relative links
@@ -609,8 +598,10 @@ at 15 points in the recap's tone, with its headings one point larger, so it sits
 the page's head as it does on the web. Review cards, Ticket fields and conversation rows
 keep the compact size. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
-bubble. Each view parses its source once. Only the artifact page lays blocks out lazily,
-so conversation rows keep stable heights. A closed `panels-chart` fence that passes the
+bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
+off the main thread. It groups adjacent paragraphs and reserves space for native text
+and pictures before they enter view. It reuses the layout at the same width and text
+size while the reply stays in the thread. A closed `panels-chart` fence that passes the
 web's checks draws a Swift Charts bar or line chart with the page chart number formats. Any
 other fence stays code. A fence inside a quote is not read, so a quoted chart, which the
 web draws, shows as quote text.
@@ -649,6 +640,10 @@ when one exists. “You:” identifies outgoing previews. Continuing background 
 working state. The phone keeps no rule of its own for this; against an older server that
 sends no activity, the status decoder reads it from the turn, its asks and background tasks.
 Unknown connection or machine activity replaces that claim with an explicit unknown state.
+
+The conversation and Review share a native multiline editor. When the outbox saves
+a conversation message, the editor clears that draft in place and keeps focus.
+A failed save keeps the draft. Review replies keep their height until the card exits.
 
 The empty composer is at least 48 points tall with a plus and microphone. Text
 opens a card with the input above the controls. At accessibility text sizes the
@@ -710,6 +705,12 @@ Focus includes messages between agents in both directions, blocked safety checks
 background tasks and subagents. Each task keeps one row through completion.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
+A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.
+If it has no decisions, its brief gives the failure context. Copy error retains
+the technical detail. Try again and the Ticket card's Restart and retry both
+restart the Worker while the Ticket reports an error. The card names the decision
+and warns about a possible duplicate only when delivery is uncertain.
+
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Every item that is not a message is one 32-point row, drawn as the web draws it: a
 16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
@@ -754,8 +755,10 @@ saves a pasted key, saves named fields with a key file, and declines a third req
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
 Opening shows the latest line. While the owner reads, the thread holds the row at
-the top of the screen when rows above it change height. Picture and video boxes
-take their final size before the picture loads, from the size the sender gave.
+the top of the screen when rows above it change height. Linked and attached pictures and videos reserve their full width before the first load.
+A known size sets the height between 48 and 240 points. Without a size, the box
+stays 240 points high. Errors and retries fit inside it. Rows share one request
+per preview and reuse the decoded picture from memory when they return.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.
@@ -918,9 +921,8 @@ remaining deployment status decoding does not require interruption fields.
 
 ## Ticket disclosure and conversation input spacing
 
-Ticket Steps starts collapsed, with the total count visible in the same 50-point
-row as Artifacts. The list opens inline; individual step links keep their reading
-pages. Both disclosures use the existing plain toggle without an extra animation.
+Ticket shows every result in workflow order. The current stage opens first.
+The reader can open or close each stage independently.
 
 Speech updates trim leading and trailing whitespace from the recognized text and
 the existing draft before joining them. Internal line breaks remain. The multiline
@@ -928,19 +930,8 @@ input uses its intrinsic height, within the five-line limit. The conversation
 card relies on the system bottom safe area rather than adding another 12-point gap;
 the latest line sits above it on the owning page.
 
-Verification for this change: generic iOS Simulator build with four jobs, six
-conversation host tests and six system/synchronization host tests. The added speech
-test covers the previously untested trailing-newline draft path using the existing
-host model, without a connected host. Locked PanelsLaneA fixture captures compare
-the bottom spacing and show collapsed Steps. They do not exercise microphone
-recognition, keyboard transitions, or live-server behavior.
-
-Detail pages use the native navigation bar. The system back button and left-edge
-swipe work, including cancelling partway through; ordinary horizontal content drags
-keep their own behavior. Paired marks stage
-ownership, separately from a conversation waiting for an answer. Its current field
-is shown for reading rather than as a required answer form. Worker
-rows give Paired the same attention emphasis as desktop.
+Detail pages use the native navigation bar. The system back button and left-edge swipe work.
+Paired describes stage ownership. A request for an answer has its own status.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits
@@ -977,7 +968,7 @@ and `project.yml`. Increase it for each TestFlight upload. Build 1 is the first
 build with this contract. Earlier headerless builds cannot show the update gate.
 
 The server returns HTTP 426 with `error.code=ios_update_required` when a build is
-unsupported. The app then shows “Update Panels from TestFlight” across all screens.
+unsupported. The app then shows “Update Regular Staff from TestFlight” across all screens.
 It stops new requests and outbox replay, and keeps drafts and pending identities.
 The rejection remains on this device for that server and build, including relaunch.
 A different server or a new installed build has a separate compatibility state.
@@ -1041,6 +1032,12 @@ title and recap, before authored content. Pages omit empty authored documents,
 including their section spacing. Tickets stay in one fixed place and old authored
 Tickets blocks do not render.
 
+Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
+A file link opens the in-app viewer. Back returns to the source, and the viewer retains
+the source conversation or Review controls. Global Settings uses the Chief conversation.
+Titles, controls and compact previews show only the link label. The app keeps the original
+text for edits, answers and Share delivery. Commands and code stay literal.
+
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
 Tables keep their headers and rows in one horizontal scroll with aligned columns.
@@ -1063,8 +1060,8 @@ lines and keys at lit; while a column is held, that column at fill and the
 others at deep, where other charts fade the others. Rings retain the selected reading. Missing readings stay
 missing, and comparisons use the server's supplied summary where one exists.
 The server calendar controls deadline colours. Chart, number and checklist motion
-uses the shared springs. When the range changes, a line reshapes
-from what is on screen while its scale moves on the same spring. Numbers change
+uses the shared timings. When the range changes, a line reshapes
+from what is on screen while its scale moves on the same curve. Numbers change
 with the system's numeric transition, also while a column is held. Reduce Motion makes every change
 instant, as on the web.
 
@@ -1110,8 +1107,7 @@ as a read-only note. The confirmation submits that displayed snapshot. It never
 adds an undisplayed draft or reads a replacement note after the tap. This adds no
 note editor or separate chat send.
 
-Send back preserves whitespace, line breaks, and Unicode. A whitespace-only note
-still cannot be sent. The outbox clears a note draft only after an applied receipt,
+Send back preserves whitespace, line breaks, and Unicode. Without a file, a note must contain more than spaces. The outbox clears a note draft only after an applied receipt,
 and only when its text and saved timestamp still match the captured draft. Waiting
 and refused decisions retain drafts. Newer edits survive an older
 receipt, including edits that restore the same text.
@@ -1153,16 +1149,16 @@ and a short video from the owned Simulator library and verifies offline Send, re
 and one delivery with both attachments after reconnect. Physical camera capture
 belongs on the device checklist.
 
-## Share into Panels
+## Share into Regular Staff
 
-Panels is in the iPhone share sheet. From another app, share a link, up to ten
+Regular Staff is in the iPhone share sheet. From another app, share a link, up to ten
 photos, up to four videos or up to ten files. The `PanelsShare` extension opens a
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
 and the active (not settled) Managers below it, and a dock with a note and one
 "Send to <name>" button.
 
-The Panels icon starts with the Chief and the last Manager list for this home.
+The Regular Staff icon starts with the Chief and the last Manager list for this home.
 A tap on a person in the suggestions row selects that recipient instead.
 For a suggested Manager, Send waits for the current list of active Managers.
 If the Manager settled or the suggestion belongs to another home, choose a recipient.
@@ -1174,7 +1170,7 @@ the app or extension donates an `INSendMessageIntent`. It includes the name, Fel
 a conversation identifier specific to this home. It excludes message text, attachments and the home address.
 Both targets declare the intent in `NSUserActivityTypes`. The extension also declares it in `IntentsSupported`.
 The app shares the saved names and portrait choices through the same keychain group as the home address.
-When the active list loses a Manager, Panels asks iOS to remove that recipient’s interactions.
+When the active list loses a Manager, Regular Staff asks iOS to remove that recipient’s interactions.
 
 The sheet shows each item at once. If you press Send before a video is ready, the sheet shows
 "Preparing video" and sends when preparation ends. Send never waits for a link title.

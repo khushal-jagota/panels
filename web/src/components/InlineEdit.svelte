@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { onDestroy, untrack } from "svelte";
   import {
     editableMarkupChanged,
@@ -85,7 +86,7 @@
     if (disposed || !el) return;
     selectMode();
     if (markdown) markdownSurface?.update(raw);
-    else paintPlainEditable(el, raw);
+    else paintPlainEditable(el, !editing && typeof raw === "string" ? linkLabels(raw) : raw);
   }
 
   function enterEdit(): void {
@@ -96,7 +97,10 @@
     error = null;
     editBase = rawValue();
     if (draft) draft.replaced = editBase;
-    if (!markdown) editSnapshot = editableMarkupSnapshot(el);
+    if (!markdown) {
+      if (linkLabels(editBase) !== editBase) paint(draft?.value ?? editBase);
+      editSnapshot = editableMarkupSnapshot(el);
+    }
   }
 
   async function commit(): Promise<void> {
@@ -255,6 +259,9 @@
     }
     if (event.relatedTarget instanceof Node && el?.contains(event.relatedTarget)) return;
     void commit();
+  }}
+  onmousedown={(event) => {
+    if ((event.target as Element).closest("a[href]")) event.preventDefault();
   }}
   onclick={openOutsideLink}
   onkeydown={onKeydown}

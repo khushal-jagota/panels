@@ -281,7 +281,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     if (this.options.store.database_unusable_error !== null)
       return new PlannerError(
         'conversation_save_failed',
-        'The database is unusable, so Personnel refuses new work until a restart.',
+        'The database is unusable, so Regular Staff refuses new work until a restart.',
       );
     if ((this.conversations.get(conversation_id)?.save_failure ?? null) !== null)
       return new PlannerError(
@@ -656,12 +656,19 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     conversation_id: string,
     held_prompt_id: string,
     withdrawn_for_edit = false,
+    operation_id?: string,
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     return state
       ? own_settlement(
           state,
-          controls.discard_held_prompt(this, state, held_prompt_id, withdrawn_for_edit),
+          controls.discard_held_prompt(
+            this,
+            state,
+            held_prompt_id,
+            withdrawn_for_edit,
+            operation_id,
+          ),
         )
       : false;
   }

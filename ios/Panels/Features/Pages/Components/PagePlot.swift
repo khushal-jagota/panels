@@ -147,7 +147,7 @@ struct PagePlot: View {
     }
     private var lineSeries: [PageLineSeries] {
         keys.enumerated().map { index, key in
-            let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
+            let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
             // A manual reading line keeps the accent as its own colour; comparisons colour only the stroke.
             return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.PageKit.chartPrimary : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
                                   smooth: key != "target" || block["expectation"].isNull, values: data.map { $0.values[key] }, breaks: data.map { key == "target" && $0.breakBefore })
@@ -195,14 +195,14 @@ struct PagePlot: View {
                 if keys.contains("target") {
                     let target = samples("target")
                     PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
-                        .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
-                        // Only the place moves on the spring. The rows swap at once, so old and new never overlap.
+                        // Only the place moves on the shared curve. The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: active)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -218,7 +218,7 @@ struct PagePlot: View {
     }
     private func reveal() {
         guard !revealed else { return }
-        withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) { revealed = true }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { revealed = true }
     }
     private var grid: some View {
         GeometryReader { geometry in
@@ -235,10 +235,10 @@ struct PagePlot: View {
     }
     private var axisLabels: some View {
         HStack {
-            Text(data.first?.label ?? "").textSelection(.enabled)
+            Text(InlineMarkdown.label(data.first?.label ?? "")).textSelection(.enabled)
             Spacer()
-            if data.count > 2 { Text(data[data.count / 2].label).textSelection(.enabled); Spacer() }
-            if data.count > 1 { Text(data.last?.label ?? "").textSelection(.enabled) }
+            if data.count > 2 { Text(InlineMarkdown.label(data[data.count / 2].label)).textSelection(.enabled); Spacer() }
+            if data.count > 1 { Text(InlineMarkdown.label(data.last?.label ?? "")).textSelection(.enabled) }
         }.font(.system(size: 9)).foregroundStyle(PanelsTheme.faint).lineLimit(1)
     }
     private var bars: some View {
@@ -280,11 +280,11 @@ struct PagePlot: View {
                         .opacity(active == nil || active == datum.id ? 1 : 0.45)
                         .transition(.asymmetric(insertion: .modifier(active: PageBarGrowth(fraction: 0), identity: PageBarGrowth(fraction: 1)), removal: .identity))
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(labels[datum.id] ?? datum.label)
+                        .accessibilityLabel(InlineMarkdown.label(labels[datum.id] ?? datum.label))
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
-                .animation(reduceMotion ? nil : PanelsSpring.move.animation, value: data)
+                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
                 .overlay {
                     // Press and hold a column to read it; slide to move across columns; release to clear.
                     PageColumnHold(count: data.count) { index in
@@ -301,7 +301,7 @@ struct PagePlot: View {
     }
     private func name(_ key: String) -> String {
         let index = keys.firstIndex(of: key) ?? 0
-        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current"
+        return key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current"
     }
     /// One side of a stacked column, from the zero line out. Each piece reaches from the zero line to
     /// its far edge and the farthest is painted first, so neighbours meet on one edge and no seam
@@ -320,7 +320,7 @@ struct PagePlot: View {
     private func inspection(_ datum: PageChartDatum) -> some View {
         let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(datum.label).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum.label)).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(rows, id: \.self) { key in
                 let index = keys.firstIndex(of: key) ?? 0
                 HStack(spacing: 8) {
@@ -348,16 +348,16 @@ struct PagePlot: View {
     @ViewBuilder private var legendItems: some View {
         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
             Button {
-                withAnimation(reduceMotion ? nil : PanelsSpring.move.animation) {
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {
                     if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) }
                 }
             } label: {
                 HStack(spacing: 5) {
                     if block.kind == "bar" { RoundedRectangle(cornerRadius: 3).fill(color(key, index: index)).frame(width: 8, height: 8) }
                     else { Capsule().fill(color(key, index: index)).frame(width: 14, height: 2) }
-                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current")
+                    Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current")
                 }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
-            }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? series[index]["name"].text : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
+            }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
     }
 }
@@ -382,7 +382,7 @@ private struct PageBarGrowth: ViewModifier {
 }
 
 /// Places the popup at its natural width, at most 220 points and never wider than the plot,
-/// centred on the held column and kept inside the plot. The centre moves on the spring.
+/// centred on the held column and kept inside the plot. The centre moves on the shared curve.
 private struct PageTipPlacement: Layout, Animatable {
     var center: Double
     var animatableData: Double { get { center } set { center = newValue } }

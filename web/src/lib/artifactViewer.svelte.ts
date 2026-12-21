@@ -13,7 +13,7 @@
  */
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
-import { SPRINGS, cssSpring } from "./motion/springs";
+import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
@@ -166,8 +166,8 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const transition = page.startViewTransition(() => flushSync(update));
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
-    // The file comes in on the move spring and goes on the state spring.
-    const { milliseconds: duration, easing } = cssSpring(SPRINGS[direction === "in" ? "move" : "state"]);
+    // The file comes in on the move timing and goes on the state timing.
+    const { milliseconds: duration, easing } = cssTiming(direction === "in" ? "move" : "state");
     fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
       duration, easing, fill: "both",
       pseudoElement: direction === "in" ? "::view-transition-new(root)" : "::view-transition-old(root)"

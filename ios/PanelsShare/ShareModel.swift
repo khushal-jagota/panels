@@ -53,7 +53,7 @@ import Observation
         switch destination {
         case .choose: ""
         case .chief: "The Boss"
-        case .manager(let manager): manager.title
+        case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }
     /// Sending, or waiting to send: the note and the destinations hold still.

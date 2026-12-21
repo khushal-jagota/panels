@@ -21,7 +21,7 @@ struct HolderContent: View {
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
             .reload(onChangeOf: holderStamp) { await pageSession?.refresh() }
-            .modifier(ProseLinkNavigation(conversationOwner: holder.conversationOwner))
+            .modifier(ProseLinkNavigation(dock: .conversation(holder.conversationOwner)))
     }
     private func follow() async {
         let session = editOwner.holder(holder, api: store.client, resources: store.resources); pageSession = session

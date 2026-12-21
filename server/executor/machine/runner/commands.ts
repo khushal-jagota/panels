@@ -218,6 +218,8 @@ export async function dispatch_command(
     );
     const identity = child.native.process_session_identity;
     result = identity ? { process_session_identity: identity } : {};
+    if (child.native.default_model_ids?.length)
+      result.default_model_ids = [...child.native.default_model_ids];
   } else {
     const child = dependencies.native_children.get(command.child.child_id);
     if (child === null) {

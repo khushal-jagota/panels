@@ -6,7 +6,7 @@
    *    - the colour that stays: one step of one colour, for the place, the Review card on
    *      screen, or Review's final page;
    *    - Review's pulse as a card lands after another card.
-   *  Every change of colour or step crossfades on the colour spring (lib/motion); the first paint
+   *  Every change of colour or step crossfades on the colour timing (lib/motion); the first paint
    *  and reduced motion show at once. */
   import { onMount, untrack } from "svelte";
   import { move } from "../../lib/motion/engine";
@@ -33,7 +33,7 @@
     return node;
   }
 
-  /** Take a sheet away on the colour spring, from wherever it is, or at once with reduced
+  /** Take a sheet away on the colour timing, from wherever it is, or at once with reduced
    *  motion. */
   function fadeAway(node: HTMLElement): void {
     if (reducedMotion()) { node.remove(); return; }

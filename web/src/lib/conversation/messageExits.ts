@@ -1,4 +1,4 @@
-import { FOCUS_EXIT_MS } from '../motion/springs';
+import { FOCUS_EXIT_MS } from '../motion/timings';
 import { collapseConversationRow, fadeConversationExit } from './surfaceMotion';
 
 /** Keep only disappearing local bubbles until their exit frees the occupied space. */

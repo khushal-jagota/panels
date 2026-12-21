@@ -25,7 +25,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const models = [
-  { value: 'haiku', resolvedModel: 'claude-haiku-4-5', supportedEffortLevels: ['low'] },
+  { value: 'default', resolvedModel: 'north-7' },
+  {
+    value: 'north',
+    displayName: 'North',
+    description: 'North 7 · For journeys',
+    resolvedModel: 'north-7',
+    supportedEffortLevels: ['low'],
+  },
+  { value: 'edge-cloud', displayName: 'Edge Cloud' },
 ];
 
 it('checks before the query, uses the same explicit path, and closes an input with no prompts', async () => {
@@ -42,7 +50,21 @@ it('checks before the query, uses the same explicit path, and closes an input wi
   });
   const result = await probe_claude_model_catalog('/synthetic/selected-cli');
   expect(calls).toEqual(['version', 'query']);
-  expect(result.models[0]?.model_id).toBe('claude-haiku-4-5');
+  expect(result.default_model_id).toBe('north-7');
+  expect(result.models).toEqual([
+    {
+      model_id: 'north',
+      display_name: 'North 7',
+      resolved_model_id: 'north-7',
+      reasoning_effort_options: ['low'],
+    },
+    {
+      model_id: 'edge-cloud',
+      display_name: 'Edge Cloud',
+      resolved_model_id: 'edge-cloud',
+      reasoning_effort_options: [],
+    },
+  ]);
   expect(close).toHaveBeenCalled();
   const options = vi.mocked(query).mock.calls[0]![0];
   expect(await (options.prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next()).toEqual({
@@ -128,15 +150,15 @@ it('uses native defaults for malformed optional catalog fields', () => {
   expect(
     claude_model_catalog_from_init({
       models: [
-        { value: 'haiku', resolvedModel: 'claude-haiku', displayName: 7, supportedEffortLevels: 7 },
+        { value: 'east', resolvedModel: 'east-wind', displayName: 7, supportedEffortLevels: 7 },
       ],
     }),
   ).toEqual({
     models: [
       {
-        model_id: 'claude-haiku',
-        display_name: 'Haiku',
-        resolved_model_id: 'claude-haiku',
+        model_id: 'east',
+        display_name: 'East Wind',
+        resolved_model_id: 'east-wind',
         reasoning_effort_options: [],
       },
     ],

@@ -107,7 +107,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   const { bounds, maximized } = savedWindowBounds();
   const window = new BrowserWindow({
     ...bounds,
-    title: 'Personnel',
+    title: 'Regular Staff',
     // The page colour (`--surface-1`) of the system's theme, so the window does not flash
     // another colour on load. A choice of Light or Dark in Settings takes over at first paint.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faefe3',
@@ -210,7 +210,7 @@ async function openUpdatePage(): Promise<void> {
     if (modal !== page) return;
     console.warn('Desktop update page:', error);
     closeModal();
-    void dialog.showMessageBox(window, { type: 'warning', message: 'Personnel could not open the update. Try again.' });
+    void dialog.showMessageBox(window, { type: 'warning', message: 'Regular Staff could not open the update. Try again.' });
   }
 }
 
@@ -226,7 +226,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
         await cancelScreenReplacement();
         return {
           phase: 'failed', status: null, mac: false, restored: false, retry: false,
-          detail: 'Personnel could not save edits. Work stays open. Try the update again.',
+          detail: 'Regular Staff could not save edits. Work stays open. Try the update again.',
         };
       }
     } finally { protecting = false; }
@@ -309,8 +309,8 @@ async function offerProtectionRetry(): Promise<boolean> {
   try {
     ({ response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Personnel could not save edits for the update.',
-      detail: 'Work stays open. The Mac app updates after Personnel saves it.',
+      message: 'Regular Staff could not save edits for the update.',
+      detail: 'Work stays open. The Mac app updates after Regular Staff saves it.',
       buttons: ['Try Again', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -441,7 +441,7 @@ function answerPermissionRequests(): void {
 /** The click had no result the person could see, so say why. */
 function refuseLink(window: BrowserWindow, link: string, reason: string): void {
   if (window.isDestroyed()) return;
-  void dialog.showMessageBox(window, { type: 'info', message: 'Personnel could not open this link.', detail: `${link}\n\n${reason}` });
+  void dialog.showMessageBox(window, { type: 'info', message: 'Regular Staff could not open this link.', detail: `${link}\n\n${reason}` });
 }
 
 // Setup actions answer only the setup origin. Recovery retry has its own origin below.

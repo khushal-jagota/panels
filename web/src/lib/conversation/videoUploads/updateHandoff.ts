@@ -11,7 +11,7 @@ let pending = Promise.resolve();
 let failure: unknown;
 let loaded = false;
 function identity(value: PendingAttachment): string {
-  return JSON.stringify([value.destination.kind, value.destination.id, value.destination.expected_conversation_id, value.id, value.fileName]);
+  return value.fileKey ?? JSON.stringify([value.destination.kind, value.destination.id, value.destination.expected_conversation_id, value.id, value.fileName]);
 }
 function session(): string {
   const scope = typeof document === 'undefined' ? 'test' :
@@ -39,7 +39,7 @@ async function storage(mode: IDBTransactionMode, action: (store: IDBObjectStore)
   } finally { db.close(); }
 }
 function snapshot(value: PendingAttachment): PendingAttachment {
-  return { id: value.id, fileName: value.fileName, byteCount: value.byteCount, mediaType: value.mediaType,
+  return { id: value.id, fileKey: value.fileKey, fileName: value.fileName, byteCount: value.byteCount, mediaType: value.mediaType,
     destination: { ...value.destination }, uploadId: value.uploadId, phase: value.phase,
     receivedBytes: value.receivedBytes, error: value.error, file: value.file, width: value.width, height: value.height };
 }
@@ -59,11 +59,24 @@ export function forgetAttachmentFile(value: PendingAttachment): void {
 /** Write at attachment intake and before replacement. Progress never recopies a large Blob. */
 export function checkpointAttachmentFiles(): void {
   if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') return;
+  try { void saveAttachmentFiles([...known.values()]); }
+  catch (error) { failure = error; }
+}
+
+/** A send waits for its own file writes. An earlier failure on an unrelated draft
+ *  cannot make a later successful save fail. */
+export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promise<void> {
+  if (!files.length) return Promise.resolve();
+  if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') {
+    throw new Error("The browser cannot keep the attachment until upload completes.");
+  }
   const prefix = session() + ':';
-  const values = [...known].map(([key, attachment]) => ({key: prefix + key, attachment: snapshot(attachment)}));
-  pending = pending.then(async () => {
+  const values = files.map(attachment => ({key: prefix + identity(attachment), attachment: snapshot(attachment)}));
+  const result = pending.then(async () => {
     for (const value of values) await storage('readwrite', store => store.put(value));
-  }).catch(error => { failure = error; });
+  });
+  pending = result.catch(error => { failure = error; });
+  return result;
 }
 export async function prepareAttachmentUpdateHandoff(): Promise<void> {
   checkpointAttachmentFiles();

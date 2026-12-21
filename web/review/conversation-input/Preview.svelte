@@ -215,8 +215,8 @@
         {#key scenarioGeneration}
         <ConversationPane conversationId="local-input-preview" draftKey="review:conversation-input"
           conversationExists bind:conversationState bind:lens {reader} bind:viewAnchor {rows} {running} {ownerReadThroughSequence} {roleLabel}
-          connectionTrouble={reader?.trouble ?? false} backendKey="codex" current={{model:'gpt-6.1-sol',reasoningEffort:'medium'}}
-          models={[{model_id:'gpt-6.1-sol',display_name:'GPT-6.1',enabled:true}]} effortOptions={['medium']}
+          connectionTrouble={reader?.trouble ?? false} backendKey="codex" current={{model:'sample-primary',reasoningEffort:'medium'}}
+          models={[{model_id:'sample-primary',display_name:'GPT-6.1',enabled:true}]} effortOptions={['medium']}
           ownSenderLabel="owner" onSend={send} onStop={() => { activity = 'idle'; }} />
         {/key}
       {/snippet}

@@ -26,8 +26,9 @@ function count(haystack: string, needle: string): number {
 
 describe("the permission ask", () => {
   it("omits the session-wide allow option when Claude suppresses it", () => {
-    const restricted = { ...ask, options: ask.options.filter(option => option.option_id !== "always") };
+    const restricted = { ...ask, title: "Read [the plan](/files/plan.md)?", options: ask.options.filter(option => option.option_id !== "always") };
     const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });
+    expect(body).toContain('href="/files/plan.md"');
     expect(body).not.toContain('data-conversation-ask-action="always"');
   });
 

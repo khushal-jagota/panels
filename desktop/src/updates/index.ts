@@ -64,7 +64,7 @@ export function startShellUpdates(
         issue = null;
       } catch (error) {
         logError(error);
-        issue = new Error('Personnel could not download or verify the Mac update.', { cause: error });
+        issue = new Error('Regular Staff could not download or verify the Mac update.', { cause: error });
       }
     })().finally(() => {
       checking = undefined;
@@ -119,10 +119,10 @@ export function startShellUpdates(
     try {
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
-        title: canRestart ? 'Restart Personnel' : 'Update Personnel',
-        message: canRestart ? 'Personnel needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
+        title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
+        message: canRestart ? 'Regular Staff needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
         detail: 'Work continues.',
-        buttons: [canRestart ? 'Restart Personnel' : 'Try Again', 'Later'],
+        buttons: [canRestart ? 'Restart Regular Staff' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
         noLink: true,

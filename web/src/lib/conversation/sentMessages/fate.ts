@@ -7,14 +7,13 @@
  * whose answer is being asked for again (`checking`), and one that never got an answer
  * (`no_answer`). A discarded message leaves the ledger, and its row says what happened.
  */
-import { messageContentOf, type HeldPrompt, type MessagePiece, type OwnerSendBody, type OwnerSendOutcome,
-  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason,
-  type SentMessagePiece } from "../wire";
+import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOutcome,
+  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
 import type { PendingAttachment } from "../videoUploads/contracts";
 import type { ConversationLens } from "../lens";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import { fateSentence, type RunSelection } from "../composer";
-import { queuedMessageLabel } from "../heldPrompts";
+import { completeMessage, mergeStoredFiles, type MessagePart } from "./parts";
 import { SEND_DEADLINE_MILLISECONDS } from "../outgoing";
 
 export type SentMessageFate =
@@ -50,16 +49,15 @@ export type SentMessage = {
   conversationId: string | null;
   /** The request as it goes out, without its content. Absent for another sender's message. */
   request?: Omit<OwnerSendBody, "content">;
-  content: readonly (MessagePiece | SentMessagePiece)[];
+  content: readonly MessagePart[];
   senderLabel: string;
   mode: PromptDeliveryMode;
   sentAtUnixMilliseconds: number;
-  attachmentNames?: readonly string[];
   /** A Queue send made while a turn ran. It waits in the tray until the server places it. */
   queueWhilePending?: boolean;
   /** What the person picked, whole, so that a send again from the thread runs on it. */
   runSelection?: RunSelection;
-  /** Files still on their way. Their upload pieces join the content when it goes. */
+  /** Input only. Admission moves these handles into their ordered content slots. */
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   composerAttempt?: ComposerSendAttempt;
@@ -77,14 +75,14 @@ export const NOT_DELIVERED = "The message did not reach the backend.";
 export function sentMessageNote(message: SentMessage): string | null {
   switch (message.fate.kind) {
     case "waiting": return message.fate.paused ?? null;
-    case "sending": return message.request ? "Sending…" : null;
-    case "checking": return null;
-    case "no_answer": return "No response from Personnel";
-    case "accepted": return "Accepted for delivery";
-    case "held": return "Queued";
+    case "sending":
+    case "checking":
+    case "accepted":
+    case "held":
+    case "uncertain":
     case "delivered": return null;
+    case "no_answer": return "No response from Regular Staff";
     case "refused": return message.fate.reason;
-    case "uncertain": return AGENT_DID_NOT_CONFIRM;
   }
 }
 
@@ -118,18 +116,12 @@ export function queuePosition(message: SentMessage): number {
 export function holdsTheLine(message: SentMessage): boolean {
   if (message.fromServer || !message.request) return false;
   const fate = message.fate;
-  return (fate.kind === "waiting" && !fate.paused) || fate.kind === "checking" || (fate.kind === "no_answer" && !fate.neverArrived);
+  return (fate.kind === "waiting" && !fate.paused) || fate.kind === "sending" || fate.kind === "checking" || (fate.kind === "no_answer" && !fate.neverArrived);
 }
 
 /** A message the record will answer for, so a conversation holding one reads the record again. */
 export function isWaitingOnTheRecord(message: SentMessage): boolean {
   return ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind);
-}
-
-/** Its words, ready for the person to edit, when it holds only words. */
-export function editableWords(message: SentMessage): string | null {
-  return message.content.every(piece => piece.piece === "text")
-    ? message.content.map(piece => piece.piece === "text" ? piece.text : "").join("").trim() || null : null;
 }
 
 const STEP: Record<SentMessageFate["kind"], number> = {
@@ -231,22 +223,23 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   switch (input.kind) {
     case "add": {
       const list = messages.filter(message => message.messageId !== input.message.messageId);
-      return { ...state, messages: [...list, input.message] };
+      return { ...state, messages: [...list, completeMessage(input.message)] };
     }
     case "recalled": {
       // A server list read before the recall drew this tab's own message as another sender's.
       // The own copy takes its place, at the further step of the two.
-      const recalledById = new Map(input.messages.map(message => [message.messageId, message]));
+      const recalled = input.messages.map(completeMessage);
+      const recalledById = new Map(recalled.map(message => [message.messageId, message]));
       let changed = false;
       const list = messages.map(message => {
         const own = message.fromServer ? recalledById.get(message.messageId) : undefined;
-        if (!own) return message;
+        if (!own || (own.conversationId && own.conversationId !== message.conversationId)) return message;
         changed = true;
-        return { ...own, conversationId: message.conversationId ?? own.conversationId,
+        return { ...mergeStoredFiles(own, message.content), conversationId: message.conversationId ?? own.conversationId,
           fate: STEP[message.fate.kind] >= STEP[own.fate.kind] ? message.fate : own.fate };
       });
       const known = new Set(list.map(message => message.messageId));
-      const added = input.messages.filter(message => !known.has(message.messageId) && !state.settledIds.includes(message.messageId));
+      const added = recalled.filter(message => !known.has(message.messageId) && !state.settledIds.includes(message.messageId));
       return added.length || changed ? { ...state, messages: [...list, ...added] } : state;
     }
     case "posting":
@@ -302,7 +295,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const queued = input.held.filter(held => !held.delivery_uncertain);
       const listed = new Set<string>();
       let list = messages.filter(message => !(message.fromServer && message.conversationId === input.conversationId));
-      const own = (id: string) => list.findIndex(message => message.messageId === id && !message.fromServer);
+      const own = (id: string) => list.findIndex(message => message.messageId === id && !message.fromServer
+        && (message.conversationId === null || message.conversationId === input.conversationId));
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
         if (settledIds.has(id)) return;
@@ -310,7 +304,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         if (index < 0) { list.push(server()); return; }
         const message = list[index]!;
         if (settled(message.fate) || (STEP[fate.kind] < STEP[message.fate.kind] && message.fate.kind !== "held")) return;
-        list[index] = { ...message, fate, conversationId: input.conversationId };
+        list[index] = { ...mergeStoredFiles(message, server().content), fate, conversationId: input.conversationId };
       };
       for (const held of input.held) {
         const id = held.sender_message_id ?? `held:${held.held_prompt_id}`;
@@ -330,13 +324,10 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const sentAt = pending.sent_at_unix_milliseconds ?? latest;
         place(pending.sender_message_id, { kind: "accepted" }, () => {
           const pieces = messageContentOf(pending);
-          const attached = pieces.filter((piece): piece is Exclude<MessagePiece, { piece: "text" }> => piece.piece !== "text");
           return {
             messageId: pending.sender_message_id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(pending),
             conversationId: input.conversationId,
-            // Its files stay at home until delivery. The bubble names them, as a send on its way does.
-            content: pieces.filter(piece => piece.piece === "text"),
-            ...(attached.length ? { attachmentNames: attached.map(piece => piece.file_name ?? queuedMessageLabel([piece])) } : {}),
+            content: pieces,
             senderLabel: pending.sender_label, mode: pending.requested_mode, sentAtUnixMilliseconds: sentAt,
             fate: { kind: "accepted" }
           };

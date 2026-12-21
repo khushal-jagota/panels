@@ -1,7 +1,8 @@
 /** Public cards use the shared field names and UTC timestamp text. */
 import type { ProviderOptionDescriptor } from '../../../web/src/lib/usage/contracts/model.ts';
 import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
-import type { BackendStateStore } from '../backend_state.ts';
+import { model_ids, type BackendStateStore } from '../backend_state.ts';
+import { model_name } from '../logic/model_name.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
 import { remaining_percent } from '../backend_usage/logic/windows.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
@@ -40,7 +41,7 @@ function card_usage_windows(
 }
 /** What a card says beyond its probe. Another machine's card: its driver, and false for both. */
 export interface CardFacts {
-  /** The driver whose model rules name the card's models, or null. */
+  /** The driver behind this card, or null. */
   readonly driver: CardDriver | null;
   readonly can_sign_in: boolean;
   readonly reports_allowance_usage: boolean;
@@ -59,27 +60,6 @@ function option_descriptors(model: BackendModel): ProviderOptionDescriptor[] {
     },
   ];
 }
-/**
- * The name for the model an alias resolves to: the concrete catalog entry's label, unless it is
- * only the id or the variant again, else the driver's readable name. Null: nothing to add.
- */
-function resolved_display_name(
-  model: BackendModel,
-  models: readonly BackendModel[],
-  driver: CardDriver | null,
-): string | null {
-  const resolved = model.resolved_model_id;
-  const variant = model.selected_variant;
-  if (resolved === null || resolved === variant) return null;
-  const label = models.find((entry) => entry.model_id === resolved)?.display_name;
-  if (
-    label &&
-    label !== resolved &&
-    (variant === null || label.toLowerCase() !== variant.toLowerCase())
-  )
-    return label;
-  return driver?.models?.readable_name?.(resolved) ?? null;
-}
 export function snapshot_json(
   snapshot: BackendSnapshot,
   backend_state: Pick<
@@ -95,13 +75,15 @@ export function snapshot_json(
   const account = backend_state?.read_account_usage(snapshot.backend_key, machine_id) ?? null;
   const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
-  let default_model_id = snapshot.default_model_id;
-  if (
-    default_model_id !== null &&
-    disabled.has(default_model_id) &&
-    snapshot.available_models.some((model) => model.model_id === default_model_id)
-  )
-    default_model_id = null;
+  const enabled = (entry: BackendModel) => !model_ids(entry).some((id) => disabled.has(id));
+  const initial = snapshot.available_models.find(
+    (m) => snapshot.default_model_id && model_ids(m).includes(snapshot.default_model_id),
+  );
+  const default_model_id = initial
+    ? enabled(initial)
+      ? initial.model_id
+      : null
+    : snapshot.default_model_id;
   return {
     backend_key: snapshot.backend_key,
     installed: snapshot.installed,
@@ -125,16 +107,21 @@ export function snapshot_json(
           },
     available_models: snapshot.available_models.map((model) => ({
       model_id: model.model_id,
-      display_name: model.display_name,
+      display_name: model_name(model.model_id, model.display_name),
       selected_variant: model.selected_variant,
       version: model.version,
       resolved_model_id: model.resolved_model_id,
       detail: model.detail,
       reasoning_effort_options:
         model.reasoning_effort_options === null ? null : [...model.reasoning_effort_options],
-      enabled: !disabled.has(model.model_id),
+      enabled: enabled(model),
       option_descriptors: option_descriptors(model),
-      resolved_display_name: resolved_display_name(model, snapshot.available_models, facts.driver),
+      resolved_display_name: model.resolved_model_id
+        ? model_name(
+            model.resolved_model_id,
+            model.display_name === model.model_id ? null : model.display_name,
+          )
+        : null,
     })),
     reasoning_effort_options: [...snapshot.reasoning_effort_options],
     default_model_id,

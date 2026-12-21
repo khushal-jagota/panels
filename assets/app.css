@@ -248,13 +248,13 @@ strong {
 .focus-switch:not([data-fresh]):has([data-aimed]:nth-child(1)){--switch-track:var(--left-track);--switch-ink:var(--left-knob);--switch-marks:var(--left-stop)}
 .focus-switch:not([data-fresh]):has([data-aimed]:nth-child(2)){--switch-track:var(--focus-pulse-1-track);--switch-ink:var(--focus-pulse-1-knob);--switch-marks:var(--focus-pulse-1-stop)}
 .focus-switch:not([data-fresh]):has([data-aimed]:nth-child(3)){--switch-track:var(--focus-pulse-2-track);--switch-ink:var(--focus-pulse-2-knob);--switch-marks:var(--focus-pulse-2-stop)}
-.focus-switch .focus-switch-knob{box-shadow:inset 0 0 0 var(--border-strong) transparent;transition:background var(--spring-state-duration) var(--spring-ease),box-shadow var(--spring-state-duration) var(--spring-ease),transform var(--motion-base) var(--motion-ease)}
+.focus-switch .focus-switch-knob{box-shadow:inset 0 0 0 var(--border-strong) transparent;transition:background var(--timing-state-duration) var(--timing-ease),box-shadow var(--timing-state-duration) var(--timing-ease),transform var(--motion-base) var(--motion-ease)}
 
 @media (hover:hover) and (pointer:fine){
  .focus-switch:hover:not([data-fresh]) .focus-switch-track,
  .focus-switch:hover:not([data-fresh]) .focus-switch-stop::before,
  .focus-switch:hover:not([data-fresh]) .focus-switch-knob{
-   transition:background var(--spring-state-duration) var(--spring-ease),inset var(--spring-state-duration) var(--spring-ease),box-shadow var(--spring-state-duration) var(--spring-ease),transform var(--spring-move-duration) var(--spring-ease)
+   transition:background var(--timing-state-duration) var(--timing-ease),inset var(--timing-state-duration) var(--timing-ease),box-shadow var(--timing-state-duration) var(--timing-ease),transform var(--timing-move-duration) var(--timing-ease)
  }
  .focus-switch:hover .focus-switch-track{background:color-mix(in srgb,var(--switch-track) 76%,var(--surface-input))}
  .focus-switch:hover .focus-switch-knob{background:var(--switch-ink)}
@@ -3277,12 +3277,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-row--title{height:34.72px}
 
 /* 4 — only the placeholder has an entrance. Ready content appears immediately. */
-.skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease)}
+.skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
 
 /* 4b — a page draws its line and title at once. Its body comes in one piece when it is read:
        at once when it was read before the page drew, or with a short fade when it comes after. */
-.page-arrives{animation:skeleton-in var(--spring-state-duration) var(--spring-ease) both}
+.page-arrives{animation:skeleton-in var(--timing-state-duration) var(--timing-ease) both}
 
 /* 5 — an inline wait: a hole one or two lines tall inside something already drawn.
        No edge dissolve; the bar shares the delay and entrance of other shapes. */
@@ -3334,11 +3334,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
    minimum, with the skeleton and the artifact as layers inside it. */
 .skeleton-region[data-shape="frame"]{min-height:18rem}
 .skeleton-region[data-shape="frame"] > .skeleton-content{position:absolute;inset:0;overflow:hidden;
-  opacity:1;transition:opacity var(--skeleton-fade) var(--spring-ease)}
+  opacity:1;transition:opacity var(--skeleton-fade) var(--timing-ease)}
 .skeleton-region[data-shape="frame"][data-active] > .skeleton-content{opacity:0;pointer-events:none}
 .skeleton-region[data-shape="frame"] .file-preview-frame{height:100%;min-height:0}
 /* No bottom fade: this shape ends at the box, rather than suggesting more below it. */
-.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) var(--spring-ease);
+.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) var(--timing-ease);
   mask-image:none;-webkit-mask-image:none}
 @starting-style{.skeleton--frame{opacity:0}}
 .skeleton--frame.skeleton--leaving{opacity:0}
@@ -3679,7 +3679,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* A status mark fades in when it appears. */
 @keyframes cv-status-icon-in { from { opacity: 0; } }
 [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) {
-  animation: cv-status-icon-in var(--cv-dur-status-icon) var(--spring-ease);
+  animation: cv-status-icon-in var(--cv-dur-status-icon) var(--timing-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) { animation: none; }

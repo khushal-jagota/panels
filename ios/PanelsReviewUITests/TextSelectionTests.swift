@@ -97,7 +97,7 @@ final class TextSelectionTests: XCTestCase {
         let unread = readable("First unread message", in: app)
         XCTAssertTrue(unread.waitForExistence(timeout: 8), "The ordinary Review swipe must remain available")
         copy(unread, in: app, capture: "review-message-system-menu")
-        let reply = app.textFields["conversation-input"].firstMatch
+        let reply = app.textViews["conversation-input"].firstMatch
         paste(into: reply, expected: "First unread message", in: app)
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
@@ -126,7 +126,7 @@ final class TextSelectionTests: XCTestCase {
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
         copy(message, in: app, capture: "conversation-message-system-menu")
-        let composer = app.textFields["conversation-input"].firstMatch
+        let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         paste(into: composer, expected: "Plain update 59", in: app)
         capture(app, "conversation-message-copied-and-pasted")
@@ -138,13 +138,13 @@ final class TextSelectionTests: XCTestCase {
 
         // Static text in a native Settings List must also offer the system menu.
         app.openDestination("sidebar-settings")
-        let server = readable("Personnel server", in: app)
+        let server = readable("Regular Staff server", in: app)
         XCTAssertTrue(server.waitForExistence(timeout: 8))
         copy(server, in: app, capture: "settings-list-text-system-menu")
         app.openDestination("sidebar-chief")
-        let chiefInput = app.textFields["conversation-input"].firstMatch
+        let chiefInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(chiefInput.waitForExistence(timeout: 8))
-        paste(into: chiefInput, expected: "Personnel server", in: app)
+        paste(into: chiefInput, expected: "Regular Staff server", in: app)
         capture(app, "settings-list-text-copied-and-pasted")
     }
 

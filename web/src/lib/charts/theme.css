@@ -10,7 +10,7 @@
   --font-body:var(--font-ui); --font-display:var(--font-ui); --tracking-body:0; --tracking-display:-.02em;
   --text-xs:var(--type-small); --text-sm:var(--type-row); --text-3xl:var(--page-reading); --shadow-floating:var(--shadow-float); --leading-body:1.5;
   --duration-instant:calc(var(--motion-slow) / 2); --duration-fast:calc(var(--motion-slow) * 2 / 3); --duration-standard:var(--motion-slow);
-  --ease-standard:var(--spring-ease); --ease-in-out:var(--spring-ease); --ease-spring:var(--motion-ease);
+  --ease-standard:var(--timing-ease); --ease-in-out:var(--timing-ease); --ease-spring:var(--motion-ease);
 }
 @scope (.chart-host) {
   * { box-sizing:border-box; }
@@ -61,6 +61,7 @@
   .compact .metric-value { height:28px; }
   .compact .comparison { font-size:var(--type-small); }
   .compact .missing-value { font-size:var(--type-page-title); }
+  .caption a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
   .compact .caption { font-size:var(--type-small); }
   /* A chart the page already framed: the page owns the card, the chart owns its content. */
   .integrated-card { border:0; background:transparent; border-radius:0; padding:0; }

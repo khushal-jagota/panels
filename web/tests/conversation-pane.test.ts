@@ -1,7 +1,5 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
-import { readFileSync } from "node:fs";
 import PaneWithQueryClient from "./fixtures/PaneWithQueryClient.svelte";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
@@ -26,7 +24,6 @@ function held(key: string, text: string): SentMessage {
   };
 }
 
-const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8") as string;
 
 describe("a waiting ask in the docked conversation", () => {
   it("is the composer at rest, and the dock line gives it the preview's room", () => {
@@ -96,13 +93,18 @@ describe("queued messages in the pane", () => {
     expect(tray).not.toContain("data-conversation-held-more");
   });
 
-  it("go back to the composer on Edit: out of the queue first, then the words after any draft, still in Queue", () => {
-    // Edit is a click and the tests run without a DOM; the wiring is read from the source.
-    const pane = source("../src/components/conversation/ConversationPane.svelte");
-    const composer = source("../src/components/conversation/ConversationComposer.svelte");
-    // The write's own answer decides: a message that the server did not discard keeps its words in the thread.
-    expect(pane).toMatch(/async function editHeldPrompt\(heldPromptId: string, words: string\): Promise<void> \{[\s\S]*?if \(await onDiscardHeldPrompt\(heldPromptId, true\) === false\) return;[\s\S]*?origin !== conversationId[\s\S]*?composer\.takeBackQueuedWords\(words\);/);
-    expect(pane).toContain("bind:this={composerHandle}");
-    expect(composer).toMatch(/export function takeBackQueuedWords\(words: string\): void \{\s*deliveryMode = "queue";\s*const settled = text\.trimEnd\(\);\s*setText\(settled === "" \? words : `\$\{settled\}\\n\\n\$\{words\}`\);/);
+  it("names files beside captions and on file-only rows, with Edit for each held message", () => {
+    const photo = { piece: "image" as const, stored_file_id: "east", file_name: "East.png", media_type: "image/png" };
+    const outgoingMessages = [
+      { ...held("a", "Trail"), content: [{ piece: "text" as const, text: "Trail" }, photo] },
+      { ...held("b", ""), content: [{ ...photo, stored_file_id: "west", file_name: "West.png" }] }
+    ];
+    const { body } = render(PaneWithQueryClient, {
+      props: { ...base, conversationState: "opened", running: true, outgoingMessages, onDiscardHeldPrompt: async () => true }
+    });
+    expect(body).toContain("Trail · East.png");
+    expect(body).toContain("West.png");
+    expect(body).not.toContain("0 images");
+    expect(body).toContain("data-conversation-held-edit");
   });
 });

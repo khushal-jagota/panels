@@ -11,8 +11,8 @@ import type {
   SnapshotOptions,
 } from './contracts.ts';
 import { cancellable_environment } from './cancellation.ts';
+import { with_previous_catalog } from './logic/catalog.ts';
 import { parse_version } from './logic/versions.ts';
-import { built_in_model_version } from './probe.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
   UPDATE_COMMAND_TIMEOUT_SECONDS,
@@ -113,7 +113,6 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
         signal: options.signal,
         now: reading_at,
-        model_version: built_in_model_version,
       });
       let probed: BackendSnapshot = { backend_key, ...draft };
       options.signal?.throwIfAborted();
@@ -143,16 +142,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         const advisory = previous.update_advisory;
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
-      if (!freshness_moved_now && previous?.models_complete && !probed.models_complete) {
-        probed = {
-          ...probed,
-          available_models: previous.available_models,
-          reasoning_effort_options: previous.reasoning_effort_options,
-          default_model_id: previous.default_model_id,
-          default_reasoning_effort: previous.default_reasoning_effort,
-          models_complete: true,
-        };
-      }
+      if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
       this.kept.set(backend_key, probed);
       this.probed_at.set(backend_key, reading_at);
       if (probed.models_complete && this.options.keep_complete_model_list) {
@@ -202,7 +192,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       options.signal?.throwIfAborted();
       const before = await this.snapshot(backend_key, { refresh: true, ...options });
       const advisory = before.update_advisory;
-      const unavailable = 'There is no update Personnel can run for this backend.';
+      const unavailable = 'There is no update Regular Staff can run for this backend.';
       if (!before.installed)
         return { outcome: 'failed', detail: before.diagnoses[0] ?? unavailable, output_tail: '' };
       if (advisory === null) return { outcome: 'failed', detail: unavailable, output_tail: '' };

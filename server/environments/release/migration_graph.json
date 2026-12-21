@@ -279,6 +279,9 @@
     "ts_20270101_chief_label": [
       "ts_20261231_ticket_finish"
     ],
+    "ts_20270102_stage_reviewers": [
+      "ts_20270101_chief_label"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

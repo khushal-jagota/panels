@@ -58,7 +58,7 @@ async function migrated_home(root: string) {
     old.exec(`
       INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',1,1);
       INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at)
-        VALUES ('${old_id}','Reports','project','codex','gpt-6.1-sol',1,1);
+        VALUES ('${old_id}','Reports','project','codex','sample-primary',1,1);
     `);
   } finally {
     old.close();

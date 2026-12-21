@@ -8,7 +8,6 @@ import type { ClaudeModelCatalogSource } from './contracts.ts';
 import { ClaudeModelCatalogUnavailable } from './contracts.ts';
 import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
-const CLAUDE_FALLBACK_REASONING_EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const optional_text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
@@ -41,22 +40,19 @@ export function claude_catalog_reader(source: ClaudeModelCatalogSource | null): 
         complete: true,
         models: catalog.models.map((value) =>
           model({
-            model_id: value.resolved_model_id,
+            model_id: value.model_id,
             display_name: value.display_name,
-            detail: `${value.model_id} → ${value.resolved_model_id}`,
+            detail: null,
             resolved_model_id: value.resolved_model_id,
             reasoning_effort_options: value.reasoning_effort_options,
           }),
         ),
-        reasoning_effort_options: catalog.reasoning_effort_options.length
-          ? catalog.reasoning_effort_options
-          : CLAUDE_FALLBACK_REASONING_EFFORT_OPTIONS,
+        reasoning_effort_options: catalog.reasoning_effort_options,
         default_model_id: catalog.default_model_id,
       });
     } catch (error) {
       if (!(error instanceof ClaudeModelCatalogUnavailable)) throw error;
       return answer({
-        reasoning_effort_options: CLAUDE_FALLBACK_REASONING_EFFORT_OPTIONS,
         diagnoses: [
           'Claude is installed but did not answer when asked what it can run, so no models are listed. Check that `claude` starts from a terminal.',
         ],

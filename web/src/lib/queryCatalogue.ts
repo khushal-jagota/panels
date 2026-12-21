@@ -1,4 +1,4 @@
-import type { ExecutorHealth } from "./ticketMachines";
+import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
 import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
@@ -77,8 +77,9 @@ export const queries = {
     meta: { followsChangeStream: false }
   }),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
-  ticketBackends: (ticketId: string, context: readonly unknown[] = [], refresh = false) =>
-    backendQuery(["ticket", ticketId, "backends", ...context], ticketId, refresh),
+  ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
+    values: ConversationStartValues | null | undefined, refresh = false) =>
+    backendQuery(["ticket", ticketId, "backends", machineId, locale, values?.workspace_folder, values?.workspace_path_policy], ticketId, refresh),
   // No revision: health comes from the executor's presence service, which can read the database
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
   // moves announce a change (server/executor/home_presence.ts), and the change check reads it

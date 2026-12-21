@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import { getContext, onMount, tick, untrack } from 'svelte';
   import type { CredentialRequestRowBody } from '../../lib/conversation/view/contracts';
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, CredentialRequestDraft, pastedKeyNote, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
@@ -172,13 +174,13 @@
 
 {#snippet sentence(waiting: boolean, label: string, preview: string)}
   {#if waiting}<ItemRing />{:else}<span class="k-icon-slot"><ItemIcon name="key" /></span>{/if}
-  <span class="k-row-label" id={`${uid}-label`}>{label}</span>
-  <span class="k-row-preview" title={preview}>{preview}</span>
+  <span class="k-row-label" id={`${uid}-label`}>{linkLabels(label)}</span>
+  <span class="k-row-preview" title={linkLabels(preview)}>{linkLabels(preview)}</span>
   {#if requester}<span class="k-row-ended" data-credential-requester>{requester}</span>{/if}
 {/snippet}
 
 <section bind:this={root} class="key-request" class:is-open={current.state === 'pending' && !readOnly && cardOpen}
-  class:is-waiting={current.state === 'pending'} aria-label={`${current.provider} API key request`}
+  class:is-waiting={current.state === 'pending'} aria-label={`${linkLabels(current.provider)} API key request`}
   data-conversation-row="credential_request" data-credential-request={current.request_id} data-credential-state={current.state}>
   {#if current.state !== 'pending'}
     <div bind:this={result} class="k-row is-still" role="status" tabindex="-1" data-credential-record="">
@@ -194,12 +196,12 @@
     {#if draft.error}<p class="k-error k-after" role="alert">{draft.error}</p>{/if}
   {:else if readOnly}
     <div class="k-row is-still" data-credential-record="">{@render sentence(true, 'Needs a key', `${current.provider} API key`)}</div>
-    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
+    {#if current.use}<ConversationNote><LinkedText text={current.use} /></ConversationNote>{/if}
   {:else}
     <button type="button" class="k-row disclosure-row" aria-expanded={cardOpen} aria-controls={`${uid}-card`} onclick={() => cardOpen = !cardOpen}>
       {@render sentence(true, 'Needs a key', replacement ? `Replace the ${current.provider} API key` : `${current.provider} API key`)}
     </button>
-    {#if current.use}<ConversationNote>{current.use}</ConversationNote>{/if}
+    {#if current.use}<ConversationNote><LinkedText text={current.use} /></ConversationNote>{/if}
     <div id={`${uid}-card`} class="k-details" inert={!cardOpen}><div class="k-details-inner">
     <form class="k-body" autocomplete="off" aria-labelledby={`${uid}-label`} aria-describedby={draft.error && !draft.invalid ? `${uid}-error` : undefined}
       onsubmit={(event) => { event.preventDefault(); void submit(); }}>
@@ -237,7 +239,7 @@
         </div>
       {/if}
       {#if replacement}<p class="k-note">Replaces this key everywhere it is used.</p>{/if}
-      {#if hasHelp && draft.helpOpen}<p class="k-help-text" id={`${uid}-help`}>{current.help ?? ''} {#if current.help_url}<a href={current.help_url} target="_blank" rel="noreferrer">{current.provider} guide ↗</a>{/if}</p>{/if}
+      {#if hasHelp && draft.helpOpen}<p class="k-help-text" id={`${uid}-help`}><LinkedText text={current.help ?? ''} /> {#if current.help_url}<a href={current.help_url} target="_blank" rel="noreferrer">{current.provider} guide ↗</a>{/if}</p>{/if}
       {#if draft.error}<p id={`${uid}-error`} class="k-error" role="alert">{draft.error}</p>{/if}
       {#if draft.stale}<button bind:this={reviewButton} type="button" class="k-btn second k-review" disabled={draft.busy} onclick={() => void action('review')}>Review current key</button>{/if}
       {#if draft.reviewed}<p class="k-note">Current key · updated just now</p>{/if}

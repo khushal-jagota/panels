@@ -89,7 +89,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
   const resolved_start = {
     conversation_id: 'manager-conversation',
     backend_key: parse_backend_instance_id('codex'),
-    model: 'gpt-6.1-sol',
+    model: 'sample-primary',
     reasoning_effort: 'high',
     access: 'full' as const,
     workspace_folder: '/private/fixture',
@@ -111,7 +111,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
   database.write((tx) => {
     tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
-      VALUES ('m_existing','Manager','project_vylo','codex','gpt-6.1-sol','high',1,1)`);
+      VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
     tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
       ORIGINAL_MAC_MACHINE_ID,
     ]);
@@ -282,6 +282,13 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
       return true;
     },
     wait_prompt_result(command, options) {
+      if (command.operation === 'start' && early_result)
+        return Promise.resolve({
+          command_id: command.command_id,
+          child: reference,
+          disposition: 'succeeded' as const,
+          result: { default_model_ids: ['remote-default'] },
+        });
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
@@ -339,7 +346,16 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
-  await f.start();
+  if (early_result) {
+    const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: 'core',
+        model: '',
+        workspace_folder: '/workspace',
+      }),
+    );
+  } else await f.start();
   if (scenario === 'after_stop') {
     // The original child retired and the replacement loaded the session before this write.
     const { record_cancellation, finish_cancellation } =
@@ -505,6 +521,8 @@ test.each([
           })
         ).constructor.name,
       ).toBe(fate);
+      // A fresh home needs the start reply before a remote prompt, even for early acceptance.
+      if (early) expect(f.store.read_conversation('core')?.model).toBe('remote-default');
       expect(
         f.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
       ).toBe(status);

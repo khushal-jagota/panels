@@ -329,7 +329,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
         const frame = read(node);
         samples.push(frame);
         if (cards.size === 3 && !skipped && !frame.leaving && frame.opacity > 0.35) {
-          // Sample both sides of the switch in the same frame, before the next spring step.
+          // Sample both sides of the switch in the same frame, before the next step of the move.
           skipped = true;
           const observer = new MutationObserver(() => {
             observer.disconnect();

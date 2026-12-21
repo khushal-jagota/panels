@@ -213,6 +213,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
     (response) =>
       response.url().endsWith(`/held-prompts/${discardId}`) && response.request().method() === 'DELETE',
   );
+  // The message must win over the conversation and the page. Escape leaves the inline controls usable.
+  await queue.locator('[data-conversation-held-row]').filter({ hasText: 'queued message 1' }).click({ button: 'right' });
+  await expect(queue.locator(`[data-conversation-held-menu] [data-conversation-held-discard="${discardId}"]`)).toBeVisible();
+  await expect(page.locator('[data-page-actions-menu], [data-conversation-options-menu]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // A queued line carries its own actions.
   const discardControl = page.locator(`[data-conversation-held-discard="${discardId}"]`);
   await discardControl.click();
@@ -277,16 +282,17 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      // Until the send answers, the box holds the words greyed and takes no keys.
-      await expect(field).toHaveValue(words);
-      await expect(field).toBeDisabled();
+      // The ledger owns the send before the request reaches home.
+      await expect(field).toHaveValue('');
+      await expect(field).toBeEnabled();
+      await field.fill('The next draft');
       await captureSuccess(page, `ticket-${mode === 'queue' ? 'idle-send' : mode}.png`);
     } finally {
       release.resolve();
     }
-    await expect(field).toHaveValue('');
-    await expect(field).toBeEnabled();
     const answered = await response;
+    await expect(field).toHaveValue('The next draft');
+    await expect(field).toBeEnabled();
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
     await expect.poll(async () => {

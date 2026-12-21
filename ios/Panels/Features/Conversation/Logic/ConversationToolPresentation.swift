@@ -206,8 +206,9 @@ enum ConversationToolPresentation {
         var compact = whole
         if [.read, .edit, .delete, .move].contains(kind) { compact = pathTail(whole) }
         else if kind == .fetch { compact = whole.replacingOccurrences(of: #"^https?://(?:www\.)?"#, with: "", options: [.regularExpression, .caseInsensitive]) }
-        let summary = shortened(compact)
-        return Line(title: title, summary: summary, summaryInFull: summary == whole ? nil : whole, literal: literal ?? literalKinds.contains(kind))
+        let isLiteral = literal ?? literalKinds.contains(kind)
+        let summary = shortened(isLiteral ? compact : InlineMarkdown.label(compact))
+        return Line(title: title, summary: summary, summaryInFull: summary == whole ? nil : whole, literal: isLiteral)
     }
 
     private static func knownToolLine(_ call: ConversationToolCall, wholeDetail: String?) -> Line? {
@@ -234,7 +235,7 @@ enum ConversationToolPresentation {
             guard let query = named("query") else { return nil }
             return subjectLine("Searched the web for", query, .search, literal: false)
         case "task", "agent":
-            return Line(title: subagentLabel, summary: named("description").map(shortened))
+            return Line(title: subagentLabel, summary: named("description").map(InlineMarkdown.label).map(shortened))
         case "exitplanmode":
             return Line(title: "Presented a plan", summary: nil)
         default: break
@@ -269,7 +270,7 @@ enum ConversationToolPresentation {
         let counted = "\(done) of \(entries.count) done"
         let current = entries.first { $0.status == "in_progress" }
         let marks = ["completed": "✓", "in_progress": "→", "pending": "○"]
-        return Line(title: "Updated to-dos", summary: shortened(current.map { "\(counted) · \($0.active ?? $0.content)" } ?? counted),
+        return Line(title: "Updated to-dos", summary: shortened(current.map { "\(counted) · \(InlineMarkdown.label($0.active ?? $0.content))" } ?? counted),
                     detail: .some(entries.map { "\(marks[$0.status] ?? "○") \($0.content)" }.joined(separator: "\n")))
     }
 

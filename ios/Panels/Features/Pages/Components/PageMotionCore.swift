@@ -1,38 +1,33 @@
 import SwiftUI
 
-/// Each new chart target inherits the value and velocity on screen.
-struct PageSpringValue {
-    private let spring: Spring
-    private let restDelta: Double
+/// Start a new move from the visible value. A repeated target keeps its clock.
+struct PageMotionValue {
+    private let timing: PanelsTiming
     private(set) var target: Double
     private var origin: Double
-    private var velocity0 = 0.0
     private var start = 0.0
     private(set) var resting = true
 
-    init(_ value: Double, spring: PanelsSpring = .move, restDelta: Double = 0.001) {
-        self.spring = spring.spring
-        self.restDelta = restDelta
+    init(_ value: Double, timing: PanelsTiming = .move) {
+        self.timing = timing
         target = value
         origin = value
     }
     func value(at time: Double) -> Double {
-        resting ? target : origin + spring.value(target: target - origin, initialVelocity: velocity0, time: max(0, time - start))
-    }
-    func velocity(at time: Double) -> Double {
-        resting ? 0 : spring.velocity(target: target - origin, initialVelocity: velocity0, time: max(0, time - start))
+        guard !resting, time - start < timing.duration else { return target }
+        return origin + (target - origin) * timing.progress(at: time - start)
     }
     mutating func animate(to next: Double, at time: Double, reduce: Bool = false) {
         if reduce { jump(next); return }
-        let current = value(at: time), speed = velocity(at: time)
-        origin = current; velocity0 = speed; target = next; start = time
-        resting = abs(next - current) < restDelta && abs(speed) < restDelta * 2
-        if resting { origin = next }
+        guard next != target else { return }
+        origin = value(at: time)
+        target = next
+        start = time
+        resting = origin == target
     }
-    mutating func jump(_ next: Double) { target = next; origin = next; velocity0 = 0; resting = true }
-    /// Settles once both the distance and the speed fall under the chart's rest thresholds.
+    mutating func jump(_ next: Double) { target = next; origin = next; resting = true }
     mutating func settle(at time: Double) -> Bool {
-        if !resting, abs(value(at: time) - target) < restDelta, abs(velocity(at: time)) < restDelta * 2 { jump(target) }
+        if !resting, time - start >= timing.duration { jump(target) }
         return resting
     }
 }
@@ -68,7 +63,7 @@ struct PageHeightReveal: Layout, Animatable {
 }
 
 /// A supporting chart's folding body, as the web's `.support-reveal`: it stays in place
-/// while it opens and closes, its height moves on the disclosure spring inside a clip, and
+/// while it opens and closes, its height moves on the move timing inside a clip, and
 /// it fades in as it opens and out as it closes. It leaves only once it is closed. A body
 /// removed at once would leave its layout at once and draw over its neighbours until
 /// its exit ended. `gap` is the space above the body, folded with it.
@@ -94,11 +89,11 @@ struct PageFold<Content: View>: View {
             if open {
                 var instant = Transaction(); instant.disablesAnimations = true
                 withTransaction(instant) { present = true }
-                withAnimation(PanelsSpring.move.animation) { fraction = 1 }
-                withAnimation(PanelsSpring.state.animation) { visible = true }
+                withAnimation(PanelsTiming.move.animation) { fraction = 1 }
+                withAnimation(PanelsTiming.state.animation) { visible = true }
             } else {
-                withAnimation(PanelsSpring.state.animation) { visible = false }
-                withAnimation(PanelsSpring.move.animation, completionCriteria: .removed) { fraction = 0 } completion: {
+                withAnimation(PanelsTiming.state.animation) { visible = false }
+                withAnimation(PanelsTiming.move.animation, completionCriteria: .removed) { fraction = 0 } completion: {
                     if fraction == 0 { present = false }
                 }
             }

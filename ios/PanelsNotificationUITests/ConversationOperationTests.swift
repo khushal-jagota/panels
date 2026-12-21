@@ -16,12 +16,17 @@ final class ConversationOperationTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         line.tap()
-        XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
+        let actions = app.buttons["conversation-actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 8))
         XCTAssertTrue(app.readableText("The plan is ready. What should I work on next?").waitForExistence(timeout: 5))
-        let input = app.textFields["conversation-input"].firstMatch
+        if actions.value as? String != "Focus" {
+            actions.tap()
+            app.buttons["Focus"].tap()
+        }
+        let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
-        input.typeText("Please check this image.")
+        input.typeText("Route X")
         UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 60)).image { context in
             UIColor.systemTeal.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 90, height: 60))
@@ -39,7 +44,7 @@ final class ConversationOperationTests: XCTestCase {
         // The gutter is inert. Message prose stays selectable and is not a dismissal target.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
-        XCTAssertEqual(input.value as? String, "Please check this image.")
+        XCTAssertEqual(input.value as? String, "Route X")
         XCTAssertTrue(attachment.exists)
         capture(app, "chat-draft-keyboard-dismissed")
         input.tap()
@@ -48,12 +53,24 @@ final class ConversationOperationTests: XCTestCase {
         edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertTrue(app.buttons["conversation-actions"].exists, "The short Back swipe must cancel")
         XCTAssertTrue(app.keyboards.firstMatch.exists, "A canceled Back swipe must retain editing")
-        XCTAssertEqual(input.value as? String, "Please check this image.")
+        XCTAssertEqual(input.value as? String, "Route X")
         XCTAssertTrue(attachment.exists)
         capture(app, "chat-canceled-back-keeps-editing")
+        // Replacing a selected word with itself used to leave the sent text editable.
+        let font = UIFont.preferredFont(forTextStyle: .subheadline)
+        let x = ("Route " as NSString).size(withAttributes: [.font: font]).width + font.pointSize / 3
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: x, dy: 0)).doubleTap()
+        input.typeText("X")
+        XCTAssertEqual(input.value as? String, "Route X")
         app.buttons["Send message"].tap()
         XCTAssertTrue(attachment.waitForNonExistence(timeout: 5))
-        let sent = app.readableTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Please check this image.", "Please check this image.")).firstMatch
+        XCTAssertEqual(input.value as? String ?? "", "")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        app.typeText("Z")
+        XCTAssertEqual(input.value as? String, "Z")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        let sent = thread.readableTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Route X", "Route X")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 8))
         let reply = thread.readableTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "I’ll keep the conversation steady as messages arrive.", "I’ll keep the conversation steady as messages arrive.")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 8), "The server did not accept the send and return its reply")

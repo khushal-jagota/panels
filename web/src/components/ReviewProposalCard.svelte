@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   /** One waiting proposal, as a card.
@@ -223,7 +224,7 @@
 {#if detail.error}
   <div>
     <ErrorLine error={detail.error} />
-    {#if title !== null}<div class="quiet-line">{title}</div>{/if}
+    {#if title !== null}<div class="quiet-line">{linkLabels(title)}</div>{/if}
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
     {/if}

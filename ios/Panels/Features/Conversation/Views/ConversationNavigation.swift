@@ -279,7 +279,6 @@ private struct ConversationSurface: View {
         if let current = store.currentConversationID(owner) { return current != conversationID }
         return !currentConversationConfirmed
     }
-    @State private var changingQueue = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
     /// The window's bottom inset: the home bar's, never the keyboard's. Read with the layout,
@@ -300,12 +299,13 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        conversation
+        let unreachable = store.serverUnreachable
+        return conversation
         .task(id: "\(store.baseURL)|\(conversationID ?? "new")") {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.serverUnreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -343,7 +343,7 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(store.serverUnreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
             var misses = 0
             while !Task.isCancelled {
@@ -360,7 +360,7 @@ private struct ConversationSurface: View {
                 }
                 defer { fallback.cancel() }
                 do {
-                    for try await frame in store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
+                    for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
                         let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
@@ -442,7 +442,9 @@ private struct ConversationSurface: View {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else {
-                bottom.fixedSize(horizontal: false, vertical: true)
+                ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
+                                     speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
@@ -476,7 +478,7 @@ private struct ConversationSurface: View {
                             Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                         }
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
-                        .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: model.hasUnread)
+                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
@@ -513,22 +515,35 @@ private struct ConversationSurface: View {
             return "Idle"
         }
     }
+}
 
-    private var bottom: some View {
+/// A change to the request or queue updates the controls without rebuilding
+/// the conversation surface and its connection tasks during a scroll.
+private struct ConversationControls: View {
+    let model: ConversationModel
+    let owner: ConversationOwner
+    let isPage: Bool
+    let open: () -> Void
+    let speech: ConversationSpeech
+    let refreshError: String?
+    let retry: (() async -> Void)?
+    let passesKeyboard: Bool
+    @Environment(AppStore.self) private var store
+    @State private var changingQueue = false
+
+    var body: some View {
         VStack(spacing: 8) {
             if !model.heldPrompts.isEmpty {
                 VStack(spacing: 4) {
                     ForEach(model.heldPrompts, id: \.heldPromptId) { held in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(held.text).textSelection(.enabled).lineLimit(2)
-                            HStack {
-                                Text(held.note).textSelection(.enabled).foregroundStyle(PanelsTheme.faint)
-                                Spacer(minLength: 8)
-                                Button("Steer in") { changeQueue(held, discard: false) }
-                                Button { changeQueue(held, discard: true) } label: {
-                                    Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
-                                }.accessibilityLabel("Remove queued message")
-                            }
+                        HStack(spacing: 8) {
+                            Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Steer in") { changeQueue(held, discard: false) }
+                                .fixedSize(horizontal: true, vertical: false)
+                            Button { changeQueue(held, discard: true) } label: {
+                                Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
+                            }.accessibilityLabel("Remove queued message")
                         }.font(ConversationTypography.body).padding(.horizontal, 12)
                             .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
                     }
@@ -583,6 +598,29 @@ private struct ConversationSurface: View {
     }
 }
 
+/// Only the request button and retention policy depend on which rows are
+/// visible. Keep changes to this set out of the lazy stack's dependencies.
+private struct ConversationRequestInset: View {
+    @Binding var visibleRowIDs: Set<String>
+    let model: ConversationModel
+    let requests: [ConversationStatus.RequestIdentity]
+    let show: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let request = requests.first(where: { pending in
+                !visibleRowIDs.contains(pending.rowKey) && model.rows.contains { $0.item?.key == pending.rowKey }
+            }) {
+                Button(request.kind == "permission" ? "Show permission request" : "Show question") {
+                    show(request.rowKey)
+                }
+                .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            }
+        }
+        .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
+    }
+}
+
 struct ConversationThread: View {
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
@@ -590,6 +628,9 @@ struct ConversationThread: View {
     var active = false
     /// How far the thread is scrolled from its top, up to the top fade's depth.
     @Binding var scrolledFromTop: CGFloat
+    @State private var replies = FocusReplyLayouts()
+    @State private var threadWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var replyScale: CGFloat = 1
     @State private var clockSize = FocusClockSize()
     @State private var focusIDs: Set<String> = []
     @State private var appeared = false
@@ -620,11 +661,12 @@ struct ConversationThread: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var readingRow = ConversationReadingRow()
     @State private var scrollPhase = ScrollPhase.idle
-    @State private var rowTap = ConversationRowTap()
+    @State private var focusTap: FocusThreadFrame.Tap?
     private func note(_ row: ConversationRow) -> String? {
         guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
+        guard let generic = body.answerSentence else { return row.note }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
-        guard let generic = body.answerSentence, let specific = body.answerSentence(machineName: name) else { return row.note }
+        guard let specific = body.answerSentence(machineName: name) else { return row.note }
         return row.note?.replacingOccurrences(of: generic, with: specific) ?? specific
     }
     /// Focus can show a task whose turn it hides: the turn's clock stands above that task.
@@ -635,10 +677,48 @@ struct ConversationThread: View {
     }
 
     var body: some View {
-        let layout = model.threadLayout
+        let current = model.threadLayout
+        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+                                                conversationID: model.conversationID,
+                                                width: threadWidth, scale: replyScale)
+        let layout = replies.display(current, for: request)
+        // Give the lazy stack its rows on the first layout. Inserting an
+        // entire measured history into an empty stack can leave the bottom
+        // anchor beyond the last row until the first drag.
+        Group {
+            if layout.shown.isEmpty && !current.shown.isEmpty {
+                Color.clear
+            } else {
+                thread(layout)
+            }
+        }
+        .environment(\.focusDocuments, replies.documents)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { threadWidth = $0 }
+        .onChange(of: model.projectionBuildCount) { _, _ in
+            if model.lens == .focus, replies.ready(for: request) { replies.previous = current }
+        }
+        .task(id: request) {
+            guard model.lens == .focus else { replies = FocusReplyLayouts(); return }
+            if let result = await replies.prepare(request, layout: current), !Task.isCancelled {
+                replies = result
+            }
+        }
+        .modifier(ProseLinkNavigation(dock: .conversation(owner)))
+        .task(id: model.conversationID) {
+            loadingLineDue = false
+            do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
+        }
+    }
+
+    private static let latestArrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
+
+    private func thread(_ layout: ConversationThreadLayout) -> some View {
+        // Load the system glyph once, before the first drag crosses the Latest threshold.
+        let arrow = Self.latestArrow
+        let requests = self.requests
         let animate = model.lens == .focus && !reduceMotion && appeared && scrollPolicy.shouldFollowContent
         let ids = model.lens == .focus ? layout.shown.map(\.id) : []
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -673,14 +753,29 @@ struct ConversationThread: View {
                     let firstWorkRow = model.hiddenWorkTurn.flatMap { turn in
                         layout.shown.first { $0.item?.turnKey == turn.key }?.id
                     }
-                    ForEach(layout.shown) { row in
+                    ForEach(layout) { row in
                         if model.lens != .focus, let turn = model.hiddenWorkTurn, row.id == firstWorkRow { workHead(turn).padding(.top, layout.gapAbove[row.id] ?? 0) }
                         let turn = layout.bubbleTurn[row.id]
                         let handoff = !reduceMotion ? turn.map { FocusHandoff(turn: $0, clock: clockSize) } : nil
                         let enters = animate && !focusIDs.isEmpty && !focusIDs.contains(row.id)
                         let opens = turn != nil && turn == clockSize.turn && row.presentation == .message
-                        threadRow(row, layout: layout)
+                        threadRow(row, layout: layout, requests: requests)
                             .environment(\.focusHandoff, handoff)
+                            .environment(\.conversationRowTap, ConversationRowTap {
+                                scrollPolicy.tap()
+                                if model.lens == .focus && scrollPolicy.heldForTap {
+                                    focusTap = .init(id: row.id, sequence: (focusTap?.sequence ?? 0) + 1)
+                                }
+                            })
+                            .background {
+                                if model.lens == .focus && !reduceMotion {
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(key: FocusMeasurements.self, value: .init(
+                                            measured: [row.id: .init(row, height: proxy.size.height,
+                                                                    gap: layout.gapAbove[row.id] ?? 0)]))
+                                    }
+                                }
+                            }
                             .opacity(enters && !opens ? 0 : 1)
                             .offset(y: enters && row.id == ids.last && row.own ? 8 : 0)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -701,30 +796,30 @@ struct ConversationThread: View {
                 .transaction(value: ids) { transaction in
                     if animate && ids.count < focusIDs.count { transaction.animation = .easeOut(duration: 0.11) }
                 }
-                .onChange(of: ids, initial: true) { old, new in
-                    withAnimation(animate && !old.isEmpty ? PanelsSpring.state.animation : nil) { focusIDs = Set(new) }
+                .onChange(of: ids) { old, new in
+                    withAnimation(animate && !old.isEmpty ? PanelsTiming.state.animation : nil) { focusIDs = Set(new) }
                 }
                 .modifier(FocusThreadMotion(following: animate || (model.lens == .focus && !reduceMotion && scrollPolicy.heldForTap),
-                                            first: ids.first))
-                .padding(.horizontal, model.lens == .focus ? 16 : 20).padding(.bottom, model.lens == .focus ? 12 : 32)
+                                            ids: ids, tap: focusTap))
+                .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20).padding(.bottom, model.lens == .focus ? 12 : 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))
                 // Every row that opens is a button in the thread. Each tells the thread before it acts.
                 .buttonStyle(ConversationThreadButtonStyle())
-                .environment(\.conversationRowTap, rowTap)
+                .environment(\.conversationRowTap, ConversationRowTap { scrollPolicy.tap() })
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .safeAreaInset(edge: .bottom) {
-                if let request = requests.first(where: { pending in !visibleRowIDs.contains(pending.rowKey) && model.rows.contains(where: { $0.item?.key == pending.rowKey }) }) {
-                    Button(request.kind == "permission" ? "Show permission request" : "Show question") {
-                        readingRow.page = nil
-                        proxy.scrollTo(request.rowKey, anchor: .top)
-                    }
-                    .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+                ConversationRequestInset(visibleRowIDs: $visibleRowIDs, model: model, requests: requests) { key in
+                    readingRow.page = nil
+                    proxy.scrollTo(key, anchor: .top)
                 }
             }
-            .onAppear { appeared = true; rowTap.hold = { scrollPolicy.tap() } }
+            .onAppear {
+                focusIDs = Set(ids)
+                appeared = true
+            }
             .onChange(of: model.olderPageRevision) { _, _ in
                 readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
             }
@@ -749,10 +844,10 @@ struct ConversationThread: View {
                     model.resumeWindowIfReady(followingLatest: true)
                 }
             }
-            .onChange(of: visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
             .onChange(of: model.conversationID) { _, _ in
                 visibleRowIDs = []
                 model.setThreadMoving(false)
+                focusIDs = Set(ids)
                 // The page can switch to the owner's next conversation in place. That one
                 // opens at its newest line, with nothing of the last one's reading kept.
                 scrollPolicy = ConversationScrollPolicy()
@@ -789,7 +884,9 @@ struct ConversationThread: View {
                 }
             }
             .onScrollGeometryChange(for: CGSize.self) {
-                CGSize(width: $0.containerSize.height, height: $0.contentSize.height)
+                // Navigation can shrink the visible rect without resizing the container.
+                // Use the same viewport as distanceFromLatest.
+                CGSize(width: $0.visibleRect.height, height: $0.contentSize.height)
             } action: { _, size in
                 readingRow.height = size.width
                 updateVisibleRows()
@@ -804,7 +901,11 @@ struct ConversationThread: View {
                 if let y = readingRow.restoredOffset() { position.scrollTo(y: y) }
                 updateVisibleRows()
                 if scrollPhase != .idle && scrollPhase != .animating { chooseReadingRow() }
-                scrollPolicy.measure(distance: new.distanceFromLatest)
+                // A new offset rarely changes Latest. Publishing every point
+                // rebuilds the lazy rows during the drag and the glide.
+                var next = scrollPolicy
+                next.measure(distance: new.distanceFromLatest)
+                if next != scrollPolicy { scrollPolicy = next }
             }
             .onChange(of: model.rows.last.map { [$0.id, $0.text, $0.note ?? ""] }) { old, new in
                 // A deferred body read in place, such as Read message, is not new output.
@@ -821,7 +922,7 @@ struct ConversationThread: View {
                                 if model.hasNewerHistory || model.waitingForTrim { await model.returnToLatest(using: store.client) }
                             }
                             scrollPolicy.returnToLatest()
-                            withAnimation(reduceMotion ? nil : PanelsSpring.move.animation, completionCriteria: .removed) {
+                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation, completionCriteria: .removed) {
                                 position.scrollTo(edge: .bottom)
                             } completion: {
                                 // Also handles Reduce Motion / a no-op scroll, which
@@ -837,7 +938,7 @@ struct ConversationThread: View {
                                     Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6)
                                 }
                                 Text("Latest")
-                                Image(systemName: "arrow.down")
+                                arrow
                             }
                             .font(ConversationTypography.body)
                             .foregroundStyle(PanelsTheme.text)
@@ -853,17 +954,13 @@ struct ConversationThread: View {
                         .transition(.opacity)
                     }
                 }
-                .animation(reduceMotion ? nil : PanelsSpring.state.animation, value: scrollPolicy.showLatest)
+                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scrollPolicy.showLatest)
             }
-        }
-        .reviewArtifactLinks(dock: .conversation(owner))
-        .task(id: model.conversationID) {
-            loadingLineDue = false
-            do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
         }
     }
 
-    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout) -> some View {
+    @ViewBuilder private func threadRow(_ row: ConversationRow, layout: ConversationThreadLayout,
+                                        requests: [ConversationStatus.RequestIdentity]) -> some View {
         VStack(alignment: row.own ? .trailing : .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if row.own && model.lens != .focus { Spacer(minLength: 28) }
@@ -871,15 +968,21 @@ struct ConversationThread: View {
                 if let request = requests.first(where: { $0.rowKey == row.item?.key }) {
                     askCard(request)
                 } else {
-                    ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
+                    // Status changes on a reconnect. Only rows that show activity
+                    // need to redraw when the connection changes.
+                    let showsActivity = row.presentation == .turn || row.presentation == .tool
+                        || row.presentation == .system || row.presentation == .workGroup
+                    ConversationTranscriptRow(row: row, model: model, activityUnknown: showsActivity && activityUnknown,
                                               answerNote: note(row), readOnly: readOnly, steps: layout.steps[row.id] ?? [],
-                                              chooseModel: readOnly ? nil : { choosingModel = true })
+                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil)
                         .layoutPriority(1)
                 }
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if row.own, let note = row.note { ownMessageNote(row, note: note) }
+            if let note = row.note, row.body?.workerStep != nil || (row.own && note != ConversationDelivery.unconfirmedNote) {
+                messageNote(row, note: note)
+            }
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
@@ -897,7 +1000,18 @@ struct ConversationThread: View {
     }
 
     private func updateVisibleRows() {
-        if let visible = readingRow.visibleIDs(), visible != visibleRowIDs { visibleRowIDs = visible }
+        if scrollPhase != .idle {
+            guard !readingRow.visibilityScheduled else { return }
+            readingRow.visibilityScheduled = true
+            Task { @MainActor [readingRow] in
+                readingRow.visibilityScheduled = false
+                guard readingRow === self.readingRow, let visible = readingRow.visibleIDs(),
+                      visible != visibleRowIDs else { return }
+                visibleRowIDs = visible
+            }
+        } else if let visible = readingRow.visibleIDs(), visible != visibleRowIDs {
+            visibleRowIDs = visible
+        }
     }
 
     /// Keeps the row being read where it is on screen while the reader is still and a row
@@ -907,8 +1021,9 @@ struct ConversationThread: View {
     private func hold(_ id: String, place: ConversationReadingRow.Place) {
         let previous = readingRow.places[id]
         readingRow.places[id] = place
-        let visible = readingRow.isVisible(place)
-        if visible {
+        if scrollPhase != .idle {
+            updateVisibleRows()
+        } else if readingRow.isVisible(place) {
             if !visibleRowIDs.contains(id) { visibleRowIDs.insert(id) }
         } else if visibleRowIDs.contains(id), readingRow.height > 0,
                   visibleRowIDs.count > 1 || readingRow.held.target == nil {
@@ -1183,23 +1298,30 @@ struct ConversationCamera: UIViewControllerRepresentable {
 }
 
 extension ConversationThread {
-    /// What became of the person's message, under its bubble. One that did not go out says
-    /// "Not delivered · <reason>", offers Try again, and keeps the rest in "…".
-    @ViewBuilder func ownMessageNote(_ row: ConversationRow, note: String) -> some View {
-        let line = ConversationItemPresentation.undeliveredLine(note)
+    /// A failed step restarts the Worker. Only personal messages use the local outbox.
+    @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
+        let step = row.body?.workerStep != nil
+        let line: (failed: Bool, words: String) = if step, let body = row.body {
+            (true, ConversationItemPresentation.stepFailure(body))
+        } else {
+            ConversationItemPresentation.undeliveredLine(note)
+        }
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
+            if !step { Spacer(minLength: 0) }
             // The dot is part of the words, so it stays beside them when they wrap.
             Group {
                 if line.failed {
                     Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
-                } else { Text(line.words) }
+                } else { Text(InlineMarkdown.label(line.words)) }
             }
-            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(line.words)
+            .accessibilityLabel(InlineMarkdown.label(line.words))
             if line.failed, !readOnly {
-                if let id = row.retryID {
+                if step, case .ticket(let id) = owner {
+                    WorkerRestartButton(ticketID: id, label: "Try again")
+                        .foregroundStyle(PanelsTheme.Item.action)
+                } else if let id = row.retryID {
                     Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
                         .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
                         .disabled(model.sending || model.preparingPhoto)
@@ -1209,7 +1331,7 @@ extension ConversationThread {
                     if let id = row.editableID {
                         Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
                     }
-                    if ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
                         Button("Choose another model") { choosingModel = true }
                     }
                     Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }

@@ -422,6 +422,7 @@ export interface ConversationSystem {
     conversation_id: string,
     held_prompt_id: string,
     withdrawn_for_edit?: boolean,
+    operation_id?: string,
   ): Promise<boolean>;
   kill(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
   kill_for_agent_reset(conversation_id: string, origin?: CancellationOrigin): Promise<boolean>;

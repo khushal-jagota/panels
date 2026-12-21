@@ -3,6 +3,7 @@
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
@@ -233,7 +234,7 @@
     /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
     /** Resolves with false when the server did not discard the message. */
-    onDiscardHeldPrompt?: (messageId: string, forEdit?: boolean) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (
@@ -261,6 +262,7 @@
   let placementReady = $state(false);
   let entryPresentationPending = $state(true);
   let paneElement = $state<HTMLDivElement | null>(null);
+  let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
   let confirmArmed = $state(false);
   let menuElement = $state<HTMLDivElement | null>(null);
@@ -340,7 +342,7 @@
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
-    editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
+    editHeld: message => composerHandle?.editHeld(message),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
     retryUpload: id => composerHandle?.retryPendingSend(id),
@@ -348,18 +350,11 @@
   };
   setContext<TranscriptSendActions>(TRANSCRIPT_SEND_ACTIONS, sendActions);
 
+  export function editPendingSend(id: string): Promise<boolean> {
+    return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
+  }
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
     return composerHandle?.takeBackUnsentMessage(content) ?? false;
-  }
-  async function editHeldPrompt(heldPromptId: string, words: string): Promise<void> {
-    const composer = composerHandle;
-    const origin = conversationId;
-    if (!onDiscardHeldPrompt || composer === null) return;
-    // The write's own answer says whether the message left the queue. A message that
-    // already ran keeps its words in the thread, so they do not come back here.
-    if (await onDiscardHeldPrompt(heldPromptId, true) === false) return;
-    if (composer !== composerHandle || origin !== conversationId || readOnly) return;
-    composer.takeBackQueuedWords(words);
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 
@@ -405,6 +400,7 @@
     : latestUnreadReply(rows, ownerReadThroughSequence)));
 
   function closeMenu(): void {
+    point = null;
     menuOpen = false;
     confirmArmed = false;
   }
@@ -515,7 +511,7 @@
      page's ••• menu (stageOptions). -->
 {#snippet optionsMenu()}
   {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
-    <div class="chat-overflow" bind:this={menuElement}>
+    <div class="chat-overflow" bind:this={menuElement} {@attach contextMenu("[data-conversation-pane]", (at) => { point = at; menuOpen = true; })}>
       <button
         type="button"
         class="cv-icon-button"
@@ -533,7 +529,7 @@
         </svg>
       </button>
       {#if menuOpen}
-        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, spring: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : menuButton, point ? "bottom-start" : "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}

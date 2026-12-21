@@ -1,4 +1,5 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
@@ -215,7 +216,19 @@ function emit_record(
   return emit(
     projection,
     inv.values.as_json,
-    render_text({ ...projection, header: human_header }, requested ?? [...parts.keys()]),
+    render_text(
+      {
+        ...projection,
+        header:
+          typeof human_header.employee_launch_model === 'string'
+            ? {
+                ...human_header,
+                employee_launch_model: model_name(human_header.employee_launch_model),
+              }
+            : human_header,
+      },
+      requested ?? [...parts.keys()],
+    ),
   );
 }
 const TICKET_HEADER_KEYS = [
@@ -238,6 +251,7 @@ const TICKET_HEADER_KEYS = [
   'project_id',
   'starting_branch',
   'manager_id',
+  'stage_reviewers',
   'ceiling',
   'ceiling_holder',
   'needs',
@@ -257,6 +271,13 @@ function ticket_headers(data: Body): [Body, Body] {
   if ('agent_state' in data) human.worker = data.agent_state;
   if ('stage' in data) human.stage = data.stage;
   if ('needs' in data) human.needs = need_display(data.needs);
+  if (data.stage_reviewers)
+    human.stage_reviewers = Object.fromEntries(
+      Object.entries(data.stage_reviewers).map(([stage, p]) => [
+        stage,
+        p ? principal_text(p as Principal) : 'None',
+      ]),
+    );
   if ('ceiling' in data) human.ceiling = data.ceiling;
   if ('ceiling_holder' in data) human.ceiling_holder = principal_text(data.ceiling_holder);
   if (data.awaiting_answer && data.needs !== 'owner_answer') human.awaiting_answer = true;
@@ -383,17 +404,28 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (scalar(proposal_id) !== scalar(detail.pending_proposal.proposal_id))
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
-  if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
+  if (v.ceiling == null && v.holder != null) fail_validation(inv, '--holder requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
-  const next_holder = final_approval ? null : approval_holder(inv, detail, v.holder ?? null);
+  const next_holder =
+    final_approval || v.ceiling == null
+      ? null
+      : v.ceiling === 'done' && v.holder == null
+        ? OWNER
+        : approval_holder(inv, detail, v.holder ?? null);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
     ...(v.note != null ? { message: v.note } : {}),
     ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
-    ...(!final_approval ? drop_none({ next_ceiling: v.ceiling, next_holder }) : {}),
+    ...(!final_approval && v.ceiling != null
+      ? drop_none({
+          next_ceiling: v.ceiling,
+          next_holder,
+          expected_stage_reviewers: detail.stage_reviewers,
+        })
+      : {}),
   });
   return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
 }
@@ -922,6 +954,29 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       });
       return emit(data, as_json, `${scalar(data.id)} ${scalar(v.field)} set`);
     }
+    case 'machine models': {
+      data = await send(inv, 'GET', '/api/conversation/backends', {
+        params: { machine_id: v.machine_id, refresh: 'true' },
+      });
+      const models = data.backends.flatMap((card: Body) =>
+        card.installed && card.identity?.status !== 'unauthenticated'
+          ? card.available_models
+              .filter((m: Body) => m.enabled !== false)
+              .map((m: Body) => ({
+                backend: card.backend_key,
+                model: m.model_id,
+                name: m.display_name,
+                resolved_model: m.resolved_model_id,
+                efforts: m.reasoning_effort_options,
+              }))
+          : [],
+      );
+      return emit(
+        { models },
+        as_json,
+        lines(models, (row) => row.backend + '  ' + row.name),
+      );
+    }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
       return emit(
@@ -1142,7 +1197,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         json_body: body,
       });
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${scalar(configuration.employee_launch_model)}`;
+      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`

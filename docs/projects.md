@@ -4,7 +4,7 @@ A Project is a named catalog entry that classifies work and points at a folder. 
 
 ## What it is made of
 
-A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Panels stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
+A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Regular Staff stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
 ## How work is classified
 
@@ -14,7 +14,7 @@ Managers and standalone Tickets each store a Project. A standalone Ticket made w
 
 When the owner adds or changes a repository URL, the home executor can begin filling a missing Git mirror before any Ticket starts. It attempts one local file or plain HTTPS repository at a time. HTTPS preparation can contact the server early and skips Git credential helpers. SSH and joined machines wait for a Ticket.
 
-Each new Ticket refreshes the repository and gets an independent checkout even if the early fetch failed or never ran. A Ticket can name a starting branch. Otherwise Panels uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
+Each new Ticket refreshes the repository and gets an independent checkout even if the early fetch failed or never ran. A Ticket can name a starting branch. Otherwise Regular Staff uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
 
 The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
 

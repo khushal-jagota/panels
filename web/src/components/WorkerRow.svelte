@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import TicketMark from "./TicketMark.svelte";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
 
@@ -27,7 +28,7 @@
 
 {#snippet content()}
   {#if lead}<span class="ticket-row-lead">{@render lead()}</span>{/if}
-  <span class="ticket-row-title">{#if titleMark}{@render titleMark()}{/if}<span class="ticket-row-text">{ticket.title}</span></span>
+  <span class="ticket-row-title">{#if titleMark}{@render titleMark()}{/if}<span class="ticket-row-text">{linkLabels(ticket.title)}</span></span>
   <TicketMark {ticket} />
 {/snippet}
 

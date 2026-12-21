@@ -8,7 +8,7 @@ final class OfflineOperationTests: XCTestCase {
     private static let removedNotes = [
         "Waiting for connection", "Sent", "Queued on server", "Delivery uncertain",
         "Delivery uncertain · check before another attempt", "Sending…", "Approved", "Sent back",
-        "Send again", "Keep waiting", "Check delivery", "Personnel can’t reach the server.",
+        "Send again", "Keep waiting", "Check delivery", "Regular Staff can’t reach the server.",
     ]
     /// Read notes carry the error after their prefix, so they are matched by their start.
     private static let removedReadNotes = ["Couldn’t refresh", "Couldn’t load"]
@@ -32,7 +32,7 @@ final class OfflineOperationTests: XCTestCase {
         // Preload the three proposal cards and their manifests before losing connectivity.
         try await Task.sleep(for: .seconds(3))
         app.openDestination("sidebar-chief")
-        let input = app.textFields["Message"]
+        let input = app.textViews["conversation-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         try await Task.sleep(for: .seconds(2))
 

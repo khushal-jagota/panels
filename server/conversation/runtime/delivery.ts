@@ -1,3 +1,4 @@
+import { default_model_refusal } from '../backend_state.ts';
 import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
@@ -169,6 +170,7 @@ async function ensure_child(
   }
   // A machine normally accepts a prompt command before the start result arrives.
   const require_session_load =
+    !resolved.model ||
     state.interrupted_session !== null ||
     (state.record.vendor_session_cursor !== null &&
       instance.capabilities.sessions.requiresVerifiedResume);
@@ -186,7 +188,7 @@ async function ensure_child(
         child.process_session_identity !== state.interrupted_session.process_identity)
     )
       throw new SessionLoadFailed(
-        'Personnel cannot confirm that the old turn stopped in this workspace and session.',
+        'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
   } catch (error) {
     if (!child.stop_outside_lock || require_session_load) {
@@ -205,7 +207,10 @@ async function ensure_child(
   state.child = child;
   state.child_selection = {
     child,
-    selection: { model: resolved.model, reasoning_effort: resolved.reasoning_effort },
+    selection: {
+      model: resolved.model || child.default_model_ids?.[0] || '',
+      reasoning_effort: resolved.reasoning_effort,
+    },
   };
   state.last_session_load_refusal_detail = null;
   return child;
@@ -242,8 +247,7 @@ export async function deliver_prompt(
   queued: boolean,
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_memory_note);
-  const first = batch[0];
-  const requested = first.selection_change?.model ?? state.record.model;
+  const requested = batch[0].selection_change?.model ?? state.record.model;
   const refusal =
     requested === null
       ? null
@@ -259,6 +263,7 @@ export async function deliver_prompt(
       record_refusal: true,
     });
   }
+  const first = batch[0];
   const recovery_turn_number = reservation.automatic_compaction
     ? undefined
     : reservation.token.turn_number;
@@ -386,6 +391,25 @@ export async function deliver_prompt(
       : { model: state.record.model, reasoning_effort: state.record.reasoning_effort };
   const write = async (target: BackendChild) => {
     const selection = first.selection_change ?? selection_of(target);
+    if (!requested) {
+      // A fresh home first learns the tool's choice from the session, before any prompt.
+      const refusal = host.options.store.start_admission_database.read((sql) =>
+        default_model_refusal(
+          sql,
+          state.record.backend_key,
+          state.record.conversation_id,
+          target.default_model_ids,
+        ),
+      );
+      if (refusal) {
+        await host.discard_child(state, target);
+        return result({
+          refusal_reason: R.model_resolution_failed,
+          refusal_detail: refusal,
+          record_refusal: true,
+        });
+      }
+    }
     const reference = state.retained_child_reference;
     if (target.stop_outside_lock && reference !== null)
       await host.persist(state, () =>
@@ -959,7 +983,7 @@ async function deliver_and_record(
               })
             : new SystemNoticeEventPayload({
                 notice_text:
-                  'Messages remain queued. Personnel could not verify the original session.' +
+                  'Messages remain queued. Regular Staff could not verify the original session.' +
                   (detail ? ' ' + detail : ''),
               });
         const rows = await host.persist(state, () =>
@@ -1112,10 +1136,14 @@ async function deliver_and_record(
         return new PromptDeliveryRefused({ refusal_reason: delivery.refusal_reason });
       }
       const first = survivors[0];
-      const change =
-        first.selection_change === null
-          ? null
-          : new ModelChangedEventPayload({ ...first.selection_change });
+      const selected =
+        first.selection_change ?? (!state.record.model ? state.child_selection?.selection : null);
+      const change = selected?.model
+        ? new ModelChangedEventPayload({
+            model: selected.model,
+            reasoning_effort: selected.reasoning_effort,
+          })
+        : null;
       const owner_bounds = survivors
         .filter((message) => message.owner_read_through_sequence !== null)
         .map((message) => message.owner_read_through_sequence!);

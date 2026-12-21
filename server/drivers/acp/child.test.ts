@@ -283,6 +283,13 @@ test('a prompt whose write began when the wire failed is not handed to a fresh c
 
 // Risk: a model's effort is set against the previous model's options, or before the model.
 test('start sets the model, then the effort the new model offers', async () => {
+  const fresh = scripted({}, ordinary);
+  await fresh.child.start(new ResolvedConversationStart({ ...fresh.resolved, model: '' }), {
+    vendor_session_cursor: null,
+  });
+  expect(fresh.child.default_model_ids).toEqual(['family']);
+  expect(fresh.requests('session/set_config_option')).toEqual([]);
+  await fresh.child.stop();
   const peer = scripted({}, (method) => {
     if (method === 'session/new')
       return {

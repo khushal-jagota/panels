@@ -279,9 +279,16 @@ try {
     ],
     qualifying ? { ...no_node_environment, GH_TOKEN: 'local-qualification' } : no_node_environment,
   );
-  assert.ok(
-    installed.includes('Installed Panels at ' + root + '.'),
-    'The native home installer returned without reporting the installation',
+  // A replay can start on either side of the rename. Its bootstrap comes from
+  // the same revision as the installed home, independently of the success log.
+  const product = qualifying
+    ? /"(Panels|Regular Staff) setup refused:/.exec(await readFile(bootstrap, 'utf8'))?.[1]
+    : 'Regular Staff';
+  assert.ok(product, 'Unrecognized product in the predecessor bootstrap');
+  assert.equal(
+    /^Installed (.+)\. Open /m.exec(installed)?.[1],
+    `${product} at ${root}`,
+    'The native home installer must report its product and installation root',
   );
   if (!qualifying) {
     await absent(join(root, 'data/secrets/update-token'));

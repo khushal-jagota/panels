@@ -7,7 +7,6 @@ import { navigationWindow } from "./navigation/presentation";
 import type { NavigationApplication } from "./navigation/application.svelte";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } from "./ticketsCard";
-import { EXTERNAL_LOCALE } from "./ticketMachines";
 import type { WorkItemTicketGroupKey } from "./workItemPresentation";
 import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
 
@@ -107,22 +106,10 @@ export function readPage(opening: Pick<WorkspaceOpening, "markedTicketId" | "ope
   if (opening.markedTicketId) {
     const id = opening.markedTicketId;
     module(ticketView, "./TicketRoute.svelte");
-    reads.push(queries.workspaceTicket(id), ...artifactReads("ticket", id));
-    // The composer names the model it will send to, so its choices are read with the page.
-    const startValues = queries.ticketConversationStartValues(id);
-    reads.push(startValues);
-    const effective = navigation?.selectors.effective;
-    const masthead = effective ? navigation?.presentationFor(effective).ticketMastheadsById.get(id) : undefined;
-    if (masthead && masthead.locale !== EXTERNAL_LOCALE) {
-      const backends = () => {
-        const values = queryClient.getQueryData<{ body: { workspace_folder?: string; workspace_path_policy?: unknown } }>(startValues.queryKey)?.body;
-        return values?.workspace_folder === undefined ? undefined
-          : queries.ticketBackends(id, [masthead.machine_id, masthead.locale, values.workspace_folder, values.workspace_path_policy]);
-      };
-      const now = backends();
-      waits.push({ ready: now !== undefined && has(now),
-        done: fetched(startValues).then(() => { const read = backends(); return read && fetched(read); }).then(() => undefined), cancel: () => {} });
-    }
+    reads.push(queries.workspaceTicket(id));
+    // Warm the composer and file band without holding the stage behind either.
+    void fetched(queries.ticketConversationStartValues(id));
+    for (const read of artifactReads("ticket", id)) void fetched(read);
   } else if (opening.openManagerId) {
     const id = opening.openManagerId;
     module(managerView, "../components/ManagerWorkspace.svelte");

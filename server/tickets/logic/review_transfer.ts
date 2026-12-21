@@ -1,6 +1,5 @@
 import type { Principal } from '../../core/contracts.ts';
 import type { TicketWorkflowDefinition } from '../../worker_types/contracts.ts';
-import { stage_is_beyond_ceiling } from './rules/review.ts';
 import { stage_definition } from './rules/stages.ts';
 import type { TicketImage } from '../data/images.ts';
 
@@ -26,18 +25,16 @@ export function review_handoff(
     before === null ||
     after === null ||
     before.pending_proposal !== after.pending_proposal ||
+    // Adding an earlier review or advancing automatically does not transfer this one.
+    before.ceiling !== after.ceiling ||
     before.ceiling_holder === after.ceiling_holder
   )
     return null;
   const previous = JSON.parse(before.ceiling_holder) as Principal;
   const next = JSON.parse(after.ceiling_holder) as Principal;
   if (same_principal(previous, next)) return null;
-  // The former holder expected the review at its ceiling, or at the current stage if already past it.
   const workflow = JSON.parse(before.workflow_json) as TicketWorkflowDefinition;
-  const stage = stage_is_beyond_ceiling(before.stage, before.ceiling, workflow)
-    ? before.stage
-    : before.ceiling;
-  const review = stage_definition(workflow, stage);
+  const review = stage_definition(workflow, before.ceiling);
   if (review.is_terminal) return null;
   return { actor, previous, next, stage_label: review.label };
 }

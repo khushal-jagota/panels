@@ -1,8 +1,8 @@
-/** Things that arrive and leave: Svelte `in:` and `out:` transitions, and dialogs, on the springs.
+/** Things that arrive and leave: Svelte `in:` and `out:` transitions, and dialogs, on the timings.
  *  The caller says where the thing comes from or goes to; the engine says how. */
 import type { TransitionConfig } from "svelte/transition";
 import { isMoving, move, release, type MotionValues } from "./engine";
-import type { SpringName } from "./springs";
+import type { TimingName } from "./timings";
 
 /** Where a sheet or a menu waits while it is away: a little above, a little smaller, unseen. */
 export const SHEET_AWAY: MotionValues = { opacity: 0, y: -6, scale: 0.985 };
@@ -20,19 +20,19 @@ function rest(away: MotionValues): MotionValues {
  * element starts its move again from where it is. */
 
 /** `in:arrive={{ from }}`: the node comes from `from` to where CSS puts it. */
-export function arrive(node: Element, { from = POP_AWAY, spring = "move", delay = 0 }: { from?: MotionValues; spring?: SpringName; delay?: number } = {}): () => TransitionConfig {
-  return () => ({ duration: move(node, rest(from), spring, { from: isMoving(node) ? undefined : from, delay }).duration });
+export function arrive(node: Element, { from = POP_AWAY, timing = "move", delay = 0 }: { from?: MotionValues; timing?: TimingName; delay?: number } = {}): () => TransitionConfig {
+  return () => ({ duration: move(node, rest(from), timing, { from: isMoving(node) ? undefined : from, delay }).duration });
 }
 
 /** `out:leave={{ to }}`: the node goes to `to`, from wherever it is, and stays there until Svelte
  *  removes it. */
-export function leave(node: Element, { to = POP_AWAY, spring = "state" }: { to?: MotionValues; spring?: SpringName } = {}): () => TransitionConfig {
-  return () => ({ duration: move(node, to, spring, { hold: true }).duration });
+export function leave(node: Element, { to = POP_AWAY, timing = "state" }: { to?: MotionValues; timing?: TimingName } = {}): () => TransitionConfig {
+  return () => ({ duration: move(node, to, timing, { hold: true }).duration });
 }
 
 const closing = new WeakMap<HTMLDialogElement, number>();
 
-/** Open a dialog (modal unless asked) and bring it and its backdrop in on the move spring. If it
+/** Open a dialog (modal unless asked) and bring it and its backdrop in on the move timing. If it
  *  is still closing, it turns back from where it is. */
 export function openDialog(dialog: HTMLDialogElement, { away = SHEET_AWAY, modal = true }: { away?: MotionValues; modal?: boolean } = {}): void {
   const turning = closing.has(dialog);
@@ -58,7 +58,7 @@ function stopClosing(dialog: HTMLDialogElement): void {
   dialog.removeEventListener("cancel", refuseCancel, { capture: true });
 }
 
-/** Take a dialog away on the move spring, then close it. Resolves true once it has closed, or
+/** Take a dialog away on the move timing, then close it. Resolves true once it has closed, or
  *  false if it was opened again on the way. */
 export function closeDialog(dialog: HTMLDialogElement, { away = SHEET_AWAY }: { away?: MotionValues } = {}): Promise<boolean> {
   if (!dialog.open) return Promise.resolve(true);

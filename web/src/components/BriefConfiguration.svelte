@@ -20,7 +20,7 @@
   }), (next) => mutateJson<TicketDetail>(`/api/tickets/${detail.id}/employee-configuration`, {
     method: "PUT", body: next
   }), (refresh) => ({...queries.ticketBackends(detail.id,
-    [detail.machine_id, detail.locale, workspace.data?.workspace_folder, workspace.data?.workspace_path_policy], refresh),
+    detail.machine_id, detail.locale, workspace.data, refresh),
     enabled: workspace.data?.workspace_folder !== undefined}));
 </script>
 

@@ -111,7 +111,7 @@ import UniformTypeIdentifiers
         let ticket = try APIClient.decoder().decode(TicketDetail.self, from: data)
         let manager = Principal(kind: "manager", id: try XCTUnwrap(ticket.managerId))
         XCTAssertEqual(ticket.holders, [owner, manager])
-        XCTAssertEqual(ticket.holderLabel(manager), ticket.managerTitle)
+        XCTAssertEqual(ticket.reviewerRole(manager), "Manager")
 
         var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         record["manager"] = ["kind": "chief", "id": "chief"]
@@ -120,7 +120,7 @@ import UniformTypeIdentifiers
         record["ceiling_holder"] = ["kind": "manager", "id": manager.id]
         let moved = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: record))
         XCTAssertEqual(moved.holders, [owner, chief])
-        XCTAssertEqual(moved.holderLabel(moved.ceilingHolder), "Manager · \(manager.id)")
+        XCTAssertEqual(moved.reviewerRole, "Manager")
     }
 
     func testScopeChoiceAndReviewerOnlyChangeReadBackWithoutApprovingProposal() async throws {
@@ -138,7 +138,7 @@ import UniformTypeIdentifiers
         decision.revisionDraft = "Keep this proposal note"
         let readCount = ReviewStub.state.scopeTicketReads.count
         // Saving the scope with the same reviewer keeps the proposal number.
-        let current = try await decision.scopeChange.save(api: api, ticket: ticket, ceiling: ticket.stage, holder: ticket.ceilingHolder)
+        let current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.ceilingHolder)
         decision.acceptScopeRead(current)
         XCTAssertEqual(current.ceiling, ticket.stage)
         XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
@@ -151,16 +151,18 @@ import UniformTypeIdentifiers
         let scopeWrite = try XCTUnwrap(ReviewStub.state.writes.last)
         XCTAssertEqual(scopeWrite.httpMethod, "PATCH")
         let scopeBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(scopeWrite.httpBody)) as? [String: Any])
-        XCTAssertEqual(Set(scopeBody.keys), Set(["ceiling", "ceiling_holder"]))
+        XCTAssertEqual(Set(scopeBody.keys), Set(["stage_reviewers", "expected_stage_reviewers"]))
 
         // A handoff keeps the proposal open under a new number and invalidates the old approval.
-        let reviewerOnly = try await decision.scopeChange.save(api: api, ticket: current, ceiling: nil, holder: ticket.manager)
+        let reviewerOnly = try await decision.scopeChange.save(api: api, ticket: current, holder: ticket.manager)
         XCTAssertEqual(reviewerOnly.ceiling, current.ceiling)
         XCTAssertEqual(reviewerOnly.ceilingHolder, ticket.manager)
         let handedOff = try XCTUnwrap(reviewerOnly.pendingProposal)
         XCTAssertEqual(handedOff.proposalID, proposal.proposalID + 1)
         XCTAssertEqual(handedOff.body, proposal.body)
         decision.acceptScopeRead(reviewerOnly)
+        let transferred = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: handedOff) + ":guidance"
+        XCTAssertEqual(LocalStore.shared.draft(server: guidance.server, id: transferred), decision.revisionDraft)
         XCTAssertTrue(decision.changed)
         XCTAssertFalse(decision.ready)
         XCTAssertFalse(decision.resolved)
@@ -185,12 +187,16 @@ import UniformTypeIdentifiers
         XCTAssertEqual(displayed.text, note)
         let draftID = try XCTUnwrap(decision.revisionDraftID)
         decision.revisionDraft = "A newer draft behind the approval sheet"
-        let accepted = await approve(decision, api: api, ceiling: "needs_implementation",
-            holder: Principal(kind: "owner", id: "owner"), captured: captured)
+        let accepted = await decision.approve(captured, api: api)
         XCTAssertTrue(accepted)
         await settle(api)
         let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertNil(command.nextCeiling)
+        XCTAssertNil(command.nextHolder)
+        let plan = try XCTUnwrap(command.expectedStageReviewers)
+        XCTAssertEqual(plan, captured.ticket.stageReviewers)
+        XCTAssertTrue(plan.keys.contains("needs_implementation"))
         XCTAssertEqual(command.message, displayed.text, "Only text shown by the approval sheet enters the request")
         XCTAssertEqual(LocalStore.shared.draft(server: displayed.server, id: draftID), "A newer draft behind the approval sheet")
         XCTAssertTrue(ReviewStub.state.writes.isEmpty, "Approval notes never use a separate chat send")
@@ -215,7 +221,8 @@ import UniformTypeIdentifiers
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
             ticketID: captured.ticket.id, proposal: proposal,
             approval: ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation",
-                nextHolder: .init(kind: "owner", id: "owner")), guidance: note, draftID: draftID)
+                nextHolder: .init(kind: "owner", id: "owner"), expectedStageReviewers: captured.ticket.stageReviewers),
+            guidance: note, draftID: draftID)
         work.decisionAttachments = [piece]
         let frozen = try await Outbox.shared.prepareApproval(work, server: server,
             noteCapturedAt: try XCTUnwrap(captured.guidance?.capturedAt), attachmentsCapturedAt: work.created)
@@ -348,6 +355,21 @@ import UniformTypeIdentifiers
 
     /// Risk: a refused decision's card comes back without the note and pictures the owner
     /// wrote, as when its proposal no longer waits and the card is rebuilt from the refusal.
+    func testSendBackAcceptsAFileAloneButRejectsAnEmptyRequest() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let empty = await decision.sendBack(api: api, message: " ")
+        XCTAssertFalse(empty)
+        let attached = await decision.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertTrue(attached)
+        let saved = await decision.sendBack(api: api, message: "")
+        XCTAssertTrue(saved)
+        await settle(api)
+        let request = try XCTUnwrap(ReviewStub.state.protectedWrites.first)
+        let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(command.decision, "send_back")
+        XCTAssertEqual(command.attachments?.map(\.fileName), ["map.txt"])
+    }
+
     func testRefusedDecisionBringsBackItsNoteAndAttachments() async throws {
         let (decision, api, item) = try await setupDecision()
         let proposal = try XCTUnwrap(decision.proposal)
@@ -648,8 +670,11 @@ private final class ReviewStubState: @unchecked Sendable {
                 recorded.append(request)
                 let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
                 var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
-                if let ceiling = body["ceiling"] { object["ceiling"] = ceiling }
-                if let holder = body["ceiling_holder"] as? [String: String],
+                let changes = body["stage_reviewers"] as! [String: Any]
+                var plan = object["stage_reviewers"] as! [String: Any]
+                plan.merge(changes) { _, new in new }
+                object["stage_reviewers"] = plan
+                if let holder = changes[object["stage"] as! String] as? [String: String],
                    holder != (object["ceiling_holder"] as? [String: String]) {
                     object["ceiling_holder"] = holder
                     bumpProposalID(in: &object)

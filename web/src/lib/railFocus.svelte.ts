@@ -1,4 +1,4 @@
-import { springProgress } from "./motion/springs";
+import { timingProgress } from "./motion/timings";
 import { flushSync } from "svelte";
 
 const KEY = "panels.rail-focus";
@@ -56,5 +56,5 @@ export function focusVisibleGroups<T extends { key: string; cards: FocusRow[] }>
 
 /** Data updates keep the rail's own motion. */
 export function focusSlideMs(): number {
-  return changingSetting && !matchMedia("(prefers-reduced-motion: reduce)").matches ? springProgress("move").duration : 0;
+  return changingSetting && !matchMedia("(prefers-reduced-motion: reduce)").matches ? timingProgress("move").duration : 0;
 }

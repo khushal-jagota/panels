@@ -27,7 +27,7 @@ export function installDelay(state: UpdateLifecycle, now: number, delay: number)
 
 export function serverUpdateNotice(result: PromiseSettledResult<DesktopServerStatus | null>): string | null {
   if (result.status === 'rejected') return result.reason instanceof UpdateConnectionError
-    ? 'Personnel cannot reach its server.' : 'Personnel could not read the server’s update status.';
+    ? 'Regular Staff cannot reach its server.' : 'Regular Staff could not read the server’s update status.';
   const status = result.value;
   switch (status?.state) {
     case 'up_to_date': return null;

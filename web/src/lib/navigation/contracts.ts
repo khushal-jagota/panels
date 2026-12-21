@@ -410,6 +410,7 @@ export interface ViewContentReference {
 
 /** The server's decision about a Ticket goes out with it. A stored record does not hold it. */
 export interface ViewTicketValue extends TicketPresentation {
+  stage_display?: { label: string; mark: string };
   title: string;
   recap: string;
   recap_preview: string;

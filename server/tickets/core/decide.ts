@@ -25,6 +25,7 @@ import {
 } from '../../conversation/http.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { check_expected_reviews } from '../logic/rules/review_plan.ts';
 import { approval_keeps_holder } from '../logic/rules/review.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
@@ -102,7 +103,9 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
     'proposal_id',
     'message',
     'attachments',
-    ...(decision === 'approve' ? ['next_ceiling', 'next_holder', 'kickoff_title'] : []),
+    ...(decision === 'approve'
+      ? ['next_ceiling', 'next_holder', 'kickoff_title', 'expected_stage_reviewers']
+      : []),
   ];
   if (Object.keys(raw).some((key) => !allowed.includes(key)))
     throw validation('unknown decision command fields');
@@ -128,6 +131,11 @@ export function parse_command(raw: Record<string, unknown>): DecisionCommand {
       throw validation(`${name} must be text or null`);
   if (Object.hasOwn(raw, 'attachments')) attachments(raw.attachments);
   if (Object.hasOwn(raw, 'next_holder')) holder(raw.next_holder);
+  if ('expected_stage_reviewers' in raw) {
+    if (!is_record(raw.expected_stage_reviewers))
+      throw validation('expected_stage_reviewers must be a review plan');
+    for (const p of Object.values(raw.expected_stage_reviewers)) holder(p);
+  }
   const command = { ...raw, proposal_id: revision } as DecisionCommand;
   if (typeof command.message === 'string' && !has_revision_attachments(command))
     validate_revision_guidance(command.message);
@@ -178,7 +186,12 @@ function transition(
   let result: Ticket;
   if (command.decision === 'approve') {
     const next_holder = holder(command.next_holder);
-    if (next_holder === null && !approval_keeps_holder(ticket.stage, ticket.workflow))
+    check_expected_reviews(ticket.stage_reviewers, command.expected_stage_reviewers);
+    if (
+      command.next_ceiling != null &&
+      next_holder === null &&
+      !approval_keeps_holder(ticket.stage, ticket.workflow)
+    )
       throw new PlannerError('scope_missing', 'approval requires next_holder', {
         missing: ['next_holder'],
       });

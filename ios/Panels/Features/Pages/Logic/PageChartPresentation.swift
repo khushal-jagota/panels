@@ -33,8 +33,8 @@ enum PageChartPresentation {
         return (bars, bars / 4)
     }
     static func suffix(_ block: PageJSON) -> String {
-        if let explicit = block["format"]["suffix"].string { return explicit }
-        let unit = block["unit"].text
+        if let explicit = block["format"]["suffix"].string { return InlineMarkdown.label(explicit) }
+        let unit = InlineMarkdown.label(block["unit"].text)
         return unit.first?.isLetter == true ? " " + unit : unit
     }
     static func number(_ value: Double, decimals: Int = 0, trim: Bool = false) -> String {

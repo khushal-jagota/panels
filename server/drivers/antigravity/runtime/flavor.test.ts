@@ -3,12 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { afterAll, expect, test } from 'vitest';
-import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { OneShotChildren } from '../../../lifecycle/owned_processes.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
-import { antigravity_manifest } from '../manifest.ts';
 import { ANTIGRAVITY_SIGN_IN_REQUIRED, create_antigravity_flavor } from './flavor.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'antigravity-flavor-'));
@@ -30,21 +28,12 @@ const flavor_for = (executable: string) =>
     },
     new OneShotChildren(),
   );
-/** The registered floor, and the release just below it. */
-const FLOOR = antigravity_manifest.cli_floor!.minimum_version;
-function release_below(version: string): string {
-  const parts = version.split('.').map(Number);
-  const last = parts.findLastIndex((part) => part > 0);
-  return parts
-    .map((part, index) => (index < last ? part : index === last ? part - 1 : 99))
-    .join('.');
-}
-const executable = agy_reporting(FLOOR);
+const executable = agy_reporting('unversioned');
 const flavor = flavor_for(executable);
 const start = new ResolvedConversationStart({
   conversation_id: 'conversation-1',
   backend_key: parse_backend_instance_id('antigravity'),
-  model: 'gemini-4-argon',
+  model: 'sample-default',
   reasoning_effort: 'medium',
   role_materials: null,
   workspace_folder: '/srv/work',
@@ -89,9 +78,8 @@ test('only ACP auth_required means agy needs a sign-in', () => {
   expect(flavor.requires_sign_in!(new Error('Authentication required'))).toBeNull();
 });
 
-// Risk: a conversation starts on an agy older than the floor, because only the card checked it.
-test('a launch refuses an agy older than the CLI floor', async () => {
-  await expect(
-    flavor_for(agy_reporting(release_below(FLOOR))).launch(start),
-  ).rejects.toBeInstanceOf(BackendCliIncompatible);
+// The ACP handshake determines whether the installed tool understands our client.
+test('launch uses the installed executable even with unfamiliar version output', async () => {
+  const local = agy_reporting('custom');
+  expect((await flavor_for(local).launch(start)).argv[0]).toBe(local);
 });

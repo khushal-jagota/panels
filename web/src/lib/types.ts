@@ -1,3 +1,4 @@
+import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
@@ -197,7 +198,7 @@ export type TicketFieldApproval = {
   display_label: string;
 };
 
-export type TicketDetail = LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -211,6 +212,7 @@ export type TicketDetail = LaunchConfiguration<string, string | null> & {
   workflow?: import("./lifecycle").WorkflowManifest;
   employee_configuration_editable: boolean;
   stage: string;
+  stage_reviewers?: Record<string,Principal|null>;
   ceiling: string;
   ceiling_holder: Principal;
   deadline?: string | null;

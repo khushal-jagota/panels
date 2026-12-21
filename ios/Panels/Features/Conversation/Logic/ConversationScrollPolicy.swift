@@ -11,7 +11,7 @@ enum ConversationScrollConfiguration {
     static let stillAtLatestDistance: Double = 1
 }
 
-struct ConversationScrollPolicy {
+struct ConversationScrollPolicy: Equatable {
     private(set) var followsLatest = true
     private(set) var returningToLatest = false
     private(set) var showLatest = false
@@ -20,7 +20,7 @@ struct ConversationScrollPolicy {
     /// A tap stopped following, so that what it opened grows below the tapped row.
     /// It lasts until output finds the newest line in sight, or the reader scrolls.
     private(set) var heldForTap = false
-    private var distance: Double = 0
+    private var newestLineVisible = true
 
     var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest }
 
@@ -40,7 +40,7 @@ struct ConversationScrollPolicy {
     }
 
     mutating func measure(distance: Double) {
-        self.distance = distance
+        newestLineVisible = distance <= ConversationScrollConfiguration.stillAtLatestDistance
         // A following scroll may briefly measure the old offset against new
         // content. That is a layout update, not the reader leaving the bottom.
         guard !shouldFollowContent else { return }
@@ -62,7 +62,7 @@ struct ConversationScrollPolicy {
     /// Output after a tap follows again once the newest line is back in sight, for example
     /// after the row closes. While something opened past the bottom, the reader is reading that.
     mutating func receiveOutput() {
-        if heldForTap && distance <= ConversationScrollConfiguration.stillAtLatestDistance {
+        if heldForTap && newestLineVisible {
             heldForTap = false
             followsLatest = true
             return
@@ -168,6 +168,9 @@ struct ConversationHeldScroll {
         return visible.isEmpty && held.target != nil ? nil : visible
     }
 
+    // The scroll offset and row frames arrive separately within one update.
+    // Publish visibility once both have arrived, never the transient empty set.
+    var visibilityScheduled = false
     var height: CGFloat = 0
     var id: String?
     /// The scroll place as last measured, and the place the hold asked for since then.

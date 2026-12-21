@@ -29,6 +29,7 @@ struct OrchestratorView: View {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
+                            .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                     }
                 }
                 if settled, let detail {
@@ -78,6 +79,7 @@ struct AgentPageTitle: View {
     /// Whose avatar leads the title. It opens the avatar editor.
     let owner: AvatarOwner
     var body: some View {
+        let title = InlineMarkdown.label(self.title)
         let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold)
         HStack(alignment: .top, spacing: 10) {
             // The avatar centres on the title's first line.

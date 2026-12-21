@@ -97,10 +97,11 @@ struct ArtifactMarkdownDocument {
     /// Table cells by block id, header row first.
     let tables: [Int: [[AttributedString]]]
     let media: [ArtifactTarget]
+    let files: [ConversationFileLink]
 
     init(source: String, baseURL: URL) {
         func rich(_ text: String) -> AttributedString {
-            (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace), baseURL: baseURL)) ?? AttributedString(text)
+            InlineMarkdown.render(text, baseURL: baseURL)
         }
         blocks = ArtifactMarkdownBlock.parse(source)
         var inline: [Int: AttributedString] = [:]
@@ -117,7 +118,7 @@ struct ArtifactMarkdownDocument {
         }
         self.inline = inline
         self.tables = tables
-        media = ArtifactInlineMedia.targets(in: prose, baseURL: baseURL)
+        (media, files) = ArtifactInlineMedia.targets(in: prose, baseURL: baseURL)
     }
 }
 
@@ -205,15 +206,20 @@ enum ArtifactInlineMedia {
     }
 
     /// Code and charts never reach here, so literal text cannot load a photo.
-    static func targets(in prose: [AttributedString], baseURL: URL) -> [ArtifactTarget] {
+    static func targets(in prose: [AttributedString], baseURL: URL) -> ([ArtifactTarget], [ConversationFileLink]) {
+        var files: [ConversationFileLink] = []
         var result: [ArtifactTarget] = []
         var seen = Set<String>()
         for rich in prose {
             var link: URL?
             var label = ""
             func appendLink() {
-                guard let link,
-                      let target = ArtifactTarget.from(link, baseURL: baseURL, title: label),
+                guard let link else { return }
+                if let file = ConversationFileLink(link, baseURL: baseURL, label: label) {
+                    if seen.insert(file.id).inserted { files.append(file) }
+                    return
+                }
+                guard let target = ArtifactTarget.from(link, baseURL: baseURL, title: label),
                       isPhoto(target) || isVideo(target), seen.insert(target.id).inserted else { return }
                 result.append(target)
             }
@@ -226,6 +232,6 @@ enum ArtifactInlineMedia {
             }
             appendLink()
         }
-        return result
+        return (result, files)
     }
 }

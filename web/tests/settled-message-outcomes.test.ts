@@ -14,7 +14,7 @@ describe("message-specific settlement", () => {
   it.each([
     "model catalogue unavailable and no last-known-good resolution exists",
     "reasoning effort high is unsupported by the resolved model",
-    "resolved model gpt-6.1-sol is disabled"
+    "resolved model sample-primary is disabled"
   ])("shows a queued model refusal in the composer: %s", (detail) => {
     const event: MessageOutcomeEvent = {
       conversation_id: "settled", sequence: 1, created_at: 1,
