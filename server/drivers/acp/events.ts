@@ -36,7 +36,7 @@ import { normalized_failure_summary } from '../../conversation/backends/failure_
 import { Deferred } from '../../core/deferred.ts';
 import type { AcpRequest } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
-import type { AcpFlavor, AcpPromptOutcomeWatch } from './flavor.ts';
+import { signed_out_text, type AcpFlavor, type AcpPromptOutcomeWatch } from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
 import { permission_choice, permission_scope } from './permission.ts';
 import { acp_error_text } from './session_configuration.ts';
@@ -431,7 +431,7 @@ export class AcpEvents {
   }
   /** The failure text a prompt error carries: the flavor's signed-out text, or the agent's. */
   private failure_text(error: unknown): string {
-    return this.flavor.requires_sign_in?.(error) ?? acp_error_text(error);
+    return signed_out_text(this.flavor, error) ?? acp_error_text(error);
   }
   async report_ending(turn: AcpTurn, facts: AcpEndingFacts): Promise<void> {
     let ending: ConversationTurnEnding = ConversationTurnEnding.completed;

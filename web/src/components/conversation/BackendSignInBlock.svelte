@@ -67,11 +67,13 @@
         data-backend-sign-in-cancel={snapshot.backend_key}
       >Cancel sign-in</button>
     {:else if signIn?.state === "awaiting_return_url"}
+      {@const pastesCode = signIn.paste === "code"}
       <p class="sign-in-step">
         Open
         <a href={signIn.verification_url ?? "#"} target="_blank" rel="noreferrer noopener"
           data-backend-sign-in-url>{signIn.verification_url}</a>
-        and sign in. The browser ends on an address Regular Staff needs: paste it here.
+        and sign in.
+        {pastesCode ? "The page then shows a code: paste it here." : "The browser ends on an address Regular Staff needs: paste it here."}
       </p>
       <form
         class="sign-in-return"
@@ -79,8 +81,9 @@
         data-backend-sign-in-return={snapshot.backend_key}
       >
         <label>
-          Return address
-          <input type="url" required bind:value={returnUrl} data-backend-sign-in-return-url />
+          {pastesCode ? "Code" : "Return address"}
+          <input type={pastesCode ? "text" : "url"} required autocomplete="off" spellcheck="false"
+            bind:value={returnUrl} data-backend-sign-in-return-url />
         </label>
         <div class="sign-in-actions">
           <button type="submit" class="sign-in-action" disabled={signInState.busy || returnUrl.trim() === ""}

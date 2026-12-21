@@ -62,7 +62,7 @@ import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
 import { AcpEvents } from './events.ts';
 import type { AcpTurn } from './events.ts';
-import type { AcpFlavor, AcpLaunch } from './flavor.ts';
+import { signed_out_text, type AcpFlavor, type AcpLaunch } from './flavor.ts';
 import { AcpMessages } from './messages.ts';
 import {
   AcpSessionConfiguration,
@@ -243,7 +243,7 @@ export class AcpBackendChild implements BackendChild {
   }
   /** The signed-out text, or the agent's own with its standard error tail. */
   private start_failure_text(error: unknown): string {
-    const signed_out = this.flavor.requires_sign_in?.(error);
+    const signed_out = signed_out_text(this.flavor, error);
     if (signed_out) return signed_out;
     const why = acp_error_text(error);
     const tail = this.launcher.standard_error_tail()?.trim();

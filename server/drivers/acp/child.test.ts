@@ -395,14 +395,16 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
     .start(at_start.resolved, { vendor_session_cursor: null })
     .catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(BackendSpawnFailed);
-  expect((failure as Error).message).toBe('Scripted is not signed in.');
+  const signed_out_text =
+    'Scripted is not signed in. Or sign in from Settings → Backends in Regular Staff.';
+  expect((failure as Error).message).toBe(signed_out_text);
   vi.restoreAllMocks();
   const mid_session = scripted({ requires_sign_in }, ordinary);
   await mid_session.child.start(mid_session.resolved, { vendor_session_cursor: null });
   await mid_session.prompt();
   mid_session.reply('session/prompt', signed_out);
   const ended = await mid_session.ended;
-  expect([ended.ending, ended.error_summary]).toEqual(['failed', 'Scripted is not signed in.']);
+  expect([ended.ending, ended.error_summary]).toEqual(['failed', signed_out_text]);
   await mid_session.child.stop();
 });
 

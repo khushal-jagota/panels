@@ -142,3 +142,21 @@ export function signInOutcome(signIn: BackendSignIn | null, label: string): stri
   }
   return signIn.detail ?? "The sign-in ended.";
 }
+
+/**
+ * Who a backend is signed in as on one machine, for the line under its row. Null when the
+ * machine does not run the backend, or when its card cannot say either way.
+ */
+export function machineLoginLine(
+  snapshot: BackendSnapshot | undefined,
+  machineName: string,
+  available = true
+): string | null {
+  if (!available) return `${machineName} is away`;
+  if (snapshot === undefined || !snapshot.installed || snapshot.identity === null) return null;
+  if (snapshot.identity.status === "unauthenticated") return `Signed out on ${machineName}`;
+  if (snapshot.identity.status !== "authenticated") return null;
+  return snapshot.identity.account_label
+    ? `Signed in as ${snapshot.identity.account_label} on ${machineName}`
+    : `Signed in on ${machineName}`;
+}

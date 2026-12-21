@@ -5,13 +5,15 @@
   import Button from "../Button.svelte";
   import BackendGuidedSignIn from "../conversation/BackendGuidedSignIn.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
+  import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
+  import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeReSignedIn, backendCanBeSignedIn, backendNeedsGuidedSignIn, signInIsPending } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeSignedIn, backendNeedsGuidedSignIn, machineLoginLine } from "../../lib/conversation/backendSignIn";
   import { BackendSignInSession, type SignInPageState } from "../../lib/conversation/backendSignInSession";
   import { backendLabel } from "../../lib/drivers/presentation";
   import { cardFailureSentence } from "../../lib/conversation/backendCardLine";
@@ -20,6 +22,7 @@
     cancelBackendSignIn,
     readBackendSignIn,
     readBackends,
+    signOutBackend,
     startBackendSignIn,
     submitBackendSignInReturnUrl,
     updateBackend,
@@ -55,6 +58,61 @@
   /** One sign-in session per backend that can be signed in. */
   const signInSessions = new Map<ConversationBackendKey, BackendSignInSession>();
   let signInStates = $state<Partial<Record<ConversationBackendKey, SignInPageState>>>({});
+  /** Every other machine's cards, for the line that says who each backend is signed in as there. */
+  let otherSnapshots = $state<Record<string, BackendSnapshot[]>>({});
+  let sheet: BackendSignInSheet;
+
+  async function readOtherMachine(id: string): Promise<void> {
+    try {
+      otherSnapshots[id] = await readBackends(false, id);
+    } catch {
+      delete otherSnapshots[id];
+    }
+  }
+  /** The machines in their list order, each with its cards. */
+  const machineCards = $derived((machines.data?.machines ?? []).map(machine => ({
+    machine,
+    cards: machine.machine_id === machineId ? snapshots : otherSnapshots[machine.machine_id] ?? []
+  })));
+  $effect(() => {
+    for (const machine of machines.data?.machines ?? [])
+      if (machine.machine_id !== machineId && !(machine.machine_id in otherSnapshots)) void readOtherMachine(machine.machine_id);
+  });
+
+  const sheetPorts: SheetPorts = {
+    machine: id => ({
+      start: key => startBackendSignIn(key, id),
+      read: key => readBackendSignIn(key, id),
+      cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, id),
+      submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
+    }),
+    signOut: (key, id) => signOutBackend(key, id),
+    reloadCards: id => id === machineId ? refresh() : readOtherMachine(id),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
+  };
+
+  /** The machines a sheet can act on for this backend: those that run it and can do the action. */
+  function sheetChoices(key: ConversationBackendKey, action: SheetAction): SheetChoice[] {
+    return machineCards.flatMap(({ machine, cards }) => {
+      const snapshot = cards.find(card => card.backend_key === key);
+      if (!snapshot?.installed) return [];
+      if (action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
+      return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
+    });
+  }
+  function signsOut(key: ConversationBackendKey): boolean {
+    return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
+  }
+  function openSheet(backend: { key: ConversationBackendKey; label: string }, action: SheetAction): void {
+    sheet.open(backend, action, sheetChoices(backend.key, action));
+  }
+  function loginLines(key: ConversationBackendKey): string[] {
+    return machineCards.flatMap(({ machine, cards }) => {
+      const line = machineLoginLine(cards.find(card => card.backend_key === key), machine.name, machine.available);
+      return line === null ? [] : [line];
+    });
+  }
 
   async function refresh() {
     refreshing = true;
@@ -127,16 +185,6 @@
     return isHome && Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
   }
 
-  function offersSignIn(snapshot: BackendSnapshot | undefined, signInState: SignInPageState): boolean {
-    return snapshot !== undefined && backendCanBeSignedIn(snapshot)
-      && snapshot.identity?.status === "unauthenticated" && !signInIsPending(signInState.signIn);
-  }
-
-  /** An expired or unconfirmed saved login: the owner may start a new sign-in. */
-  function offersReSignIn(snapshot: BackendSnapshot | undefined, signInState: SignInPageState): boolean {
-    return snapshot !== undefined && backendCanBeReSignedIn(snapshot) && !signInIsPending(signInState.signIn);
-  }
-
   function failureLine(label: string, snapshot: BackendSnapshot | undefined): string {
     return snapshot?.version ? `The update did not finish. ${label} is still on ${snapshot.version}.` : "The update did not finish.";
   }
@@ -178,16 +226,21 @@
                   {updating[backend.key] ? "Updating…" : "Update"}
                 </Button>
               {/if}
-              {#if offersSignIn(snapshot, signInState)}
-                <Button variant="primary" disabled={signInState.busy} onclick={() => void signInSession(backend.key).start(backend.key)}
-                  data-backend-sign-in-start={backend.key}>{signInState.busy ? "Starting…" : "Sign in"}</Button>
-              {:else if offersReSignIn(snapshot, signInState)}
-                <Button disabled={signInState.busy} onclick={() => void signInSession(backend.key).start(backend.key)}
-                  data-backend-sign-in-start={backend.key}>{signInState.busy ? "Starting…" : "Re-sign in"}</Button>
+              {#if sheetChoices(backend.key, "sign_in").length > 0}
+                <Button variant={snapshot?.identity?.status === "unauthenticated" ? "primary" : "secondary"}
+                  onclick={() => openSheet(backend, "sign_in")} data-backend-sign-in-start={backend.key}>Sign in</Button>
+                {#if signsOut(backend.key)}
+                  <Button onclick={() => openSheet(backend, "sign_out")} data-backend-sign-out={backend.key}>Sign out</Button>
+                  <Button onclick={() => openSheet(backend, "switch")} data-backend-switch-account={backend.key}>Sign in with another account</Button>
+                {/if}
               {/if}
             </div>
           {/snippet}
           {#snippet after()}
+            {@const logins = loginLines(backend.key)}
+            {#if logins.length > 0}
+              <p class="backend-logins" data-backend-logins={backend.key}>{logins.join(" · ")}</p>
+            {/if}
             {#if snapshot?.refresh_failure && !refreshing}
               <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
             {/if}
@@ -215,10 +268,12 @@
     </SettingsSection>
   {/if}
 </SettingsPage>
+<BackendSignInSheet bind:this={sheet} ports={sheetPorts} />
 
 <style>
   .backend-refresh-error { margin:var(--page-block-gap) 0 0; font-size:var(--type-small); color:var(--accent-error); }
   .backend-controls { display:flex; align-items:center; gap:var(--space-2); flex:none; }
+  .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-after { display:grid; gap:var(--space-2); padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }

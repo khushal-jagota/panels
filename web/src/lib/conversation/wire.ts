@@ -2,21 +2,13 @@ import { clientFetch } from "../clientIdentity";
 import type { BackendScopeRequest } from "./modelResolutionWire";
 import type { ProviderOptionDescriptor } from "../usage/contracts/model";
 import type { BackendCardRefreshFailure } from "./backendCardLine";
-export type {
-  BackendScopeRequest,
-  TicketBackendScope,
-  DraftBackendScope,
-} from "./modelResolutionWire";
+export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from "./modelResolutionWire";
 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
-import {
-  BACKEND_READ_LIMIT_MS,
-  BACKEND_SIGN_IN_LIMIT_MS,
-  BACKEND_UPDATE_LIMIT_MS,
-} from "../requestLimit/config";
+import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { subscribeLive } from "../liveSocket";
-import { DiagnosticExpiredError, isDiagnosticExpiry } from "./diagnosticExpiry";
+import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
 import type { CredentialRequestRowBody } from "./view/contracts";
 /** The conversation system's HTTP wire, as the browser speaks it.
  *
@@ -84,14 +76,7 @@ export type PromptDeliveryRefusalReason =
  */
 export type MessagePiece =
   | { piece: "text"; text: string }
-  | {
-      piece: "image";
-      stored_file_id: string;
-      media_type: string;
-      file_name?: string;
-      width?: number;
-      height?: number;
-    }
+  | { piece: "image"; stored_file_id: string; media_type: string; file_name?: string; width?: number; height?: number }
   | {
       piece: "file";
       stored_file_id: string;
@@ -111,8 +96,7 @@ export type MessageContent = MessagePiece[];
  * before a message could be anything else — so nothing already recorded has to be
  * rewritten and an ordinary row never grows. Everything else is stored under `content`.
  */
-export type StoredMessageContent =
-  { text: string } | { content: MessagePiece[] };
+export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
 export type Principal = {
   kind: "owner" | "chief" | "manager" | "ticket" | "unidentified";
@@ -129,9 +113,7 @@ type AddressedMessageFields = {
  * The one place in this browser that knows there are two shapes. Everything above it
  * holds a run of pieces and never asks which form the row was in.
  */
-export function messageContentOf(
-  payload: StoredMessageContent,
-): MessagePiece[] {
+export function messageContentOf(payload: StoredMessageContent): MessagePiece[] {
   if ("content" in payload) return payload.content;
   return [{ piece: "text", text: payload.text }];
 }
@@ -142,12 +124,11 @@ export function messageContentOf(
  * would read as something the sender wrote.
  */
 export function messageContentText(
-  content: readonly (MessagePiece | SentMessagePiece)[],
+  content: readonly (MessagePiece | SentMessagePiece)[]
 ): string {
   return content
     .filter(
-      (piece): piece is Extract<MessagePiece, { piece: "text" }> =>
-        piece.piece === "text",
+      (piece): piece is Extract<MessagePiece, { piece: "text" }> => piece.piece === "text"
     )
     .map((piece) => piece.text)
     .join("\n\n");
@@ -190,19 +171,10 @@ export type UserInputQuestion = {
 };
 
 /** Upload pieces belong to the question whose free-text answer receives their file references. */
-export type UserInputAttachment = Extract<
-  SentMessagePiece,
-  { piece: "image" | "file" | "attachment_upload" | "video_upload" }
->;
-export type UserInputAnswers = Record<
-  string,
-  { answers: string[]; attachments?: UserInputAttachment[] }
->;
+export type UserInputAttachment = Extract<SentMessagePiece, { piece: "image" | "file" | "attachment_upload" | "video_upload" }>;
+export type UserInputAnswers = Record<string, { answers: string[]; attachments?: UserInputAttachment[] }>;
 /** Stored answers refer to managed files rather than browser upload bytes. */
-export type RecordedUserInputAnswers = Record<
-  string,
-  { answers: string[]; attachments?: MessagePiece[] }
->;
+export type RecordedUserInputAnswers = Record<string, { answers: string[]; attachments?: MessagePiece[] }>;
 
 export type PendingUserInput = {
   request_id: string;
@@ -300,22 +272,16 @@ type SenderMintedPromptFields = {
 
 export type ConversationEvent =
   | Row<"agent_turn_started", { turn_number: number; reason: string }>
-  | Row<
-      "background_task_started",
-      { task_id: string; task_description: string }
-    >
-  | Row<
-      "background_task_ended",
-      { task_id: string; task_description: string; task_status: string }
-    >
+  | Row<"background_task_started", { task_id: string; task_description: string }>
+  | Row<"background_task_ended", { task_id: string; task_description: string; task_status: string }>
   | Row<
       "prompt",
       StoredMessageContent & {
         sender_label: string;
         mode: PromptDeliveryMode;
         reconciles_sequence?: number;
-      } & SenderMintedPromptFields &
-        AddressedMessageFields
+      } & SenderMintedPromptFields
+        & AddressedMessageFields
     >
   | Row<
       "prompt_delivery_refused",
@@ -337,11 +303,8 @@ export type ConversationEvent =
     >
   | Row<
       "prompt_discarded",
-      StoredMessageContent & {
-        sender_label: string;
-        sender_message_id?: string;
-        suppression_reason?: string | null;
-      } & AddressedMessageFields
+      StoredMessageContent & { sender_label: string; sender_message_id?: string; suppression_reason?: string | null }
+        & AddressedMessageFields
     >
   | Row<
       "message_to_owner",
@@ -354,12 +317,7 @@ export type ConversationEvent =
   | Row<"agent_message", StoredMessageContent>
   | Row<
       "tool_call_started",
-      {
-        tool_call_id: string;
-        title: string;
-        tool_kind: string;
-        detail: string | null;
-      }
+      { tool_call_id: string; title: string; tool_kind: string; detail: string | null }
     >
   | Row<
       "tool_call_finished",
@@ -375,23 +333,9 @@ export type ConversationEvent =
     >
   | Row<
       "permission_asked",
-      {
-        ask_id: string;
-        title: string;
-        detail: string | null;
-        reason?: string | null;
-        options: PermissionAskOption[];
-      }
+      { ask_id: string; title: string; detail: string | null; reason?: string | null; options: PermissionAskOption[] }
     >
-  | Row<
-      "permission_answered",
-      {
-        ask_id: string;
-        option_id: string;
-        fate?: AnswerFate;
-        answer_id?: string | null;
-      }
-    >
+  | Row<"permission_answered", { ask_id: string; option_id: string; fate?: AnswerFate; answer_id?: string | null }>
   | Row<"answer_applied", { answer_id: string }>
   | Row<
       "user_input_requested",
@@ -399,22 +343,11 @@ export type ConversationEvent =
     >
   | Row<
       "user_input_answered",
-      {
-        request_id: string;
-        answers: RecordedUserInputAnswers;
-        fate?: AnswerFate;
-        answer_id?: string | null;
-      }
+      { request_id: string; answers: RecordedUserInputAnswers; fate?: AnswerFate; answer_id?: string | null }
     >
   | Row<"user_input_failed", { request_id: string; detail: string }>
-  | Row<
-      "credential_request",
-      { request: import("./view/contracts").CredentialRequestRowBody }
-    >
-  | Row<
-      "model_changed",
-      { model: string | null; reasoning_effort: string | null }
-    >
+  | Row<'credential_request', { request: import('./view/contracts').CredentialRequestRowBody }>
+  | Row<"model_changed", { model: string | null; reasoning_effort: string | null }>
   /** What a turn has cost, as its backend counts it. Every field is absent when the
    *  backend did not say — never zero, because a backend silent about cached tokens has
    *  not said there were none. Only claude reports money. */
@@ -433,27 +366,13 @@ export type ConversationEvent =
   /** The backend's own answer to a slash command, such as a refused or inspected goal.
    *  Nothing streams it, so this row is the only place it is shown. */
   | Row<"command_reply", { reply_text: string }>
-  | Row<
-      "safety_check_refused",
-      { tool_call_id: string; tool_name: string; reason: string | null }
-    >
+  | Row<"safety_check_refused", { tool_call_id: string; tool_name: string; reason: string | null }>
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
-  | Row<
-      "proposal_filed",
-      { ticket_id: string; ticket_title: string; field_label: string }
-    >
-  | Row<
-      "proposal_decided",
-      {
-        ticket_id: string;
-        ticket_title: string;
-        field_label: string;
-        decision: "approve" | "send_back";
-      }
-    >
+  | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
+  | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
   /** The agent's plan as it stands now. Each row is the whole plan, not a change to it,
    *  so the newest one is the plan and the ones before it are history. */
   | Row<"plan_updated", { entries: PlanEntry[] }>
@@ -489,11 +408,7 @@ export type PromptDeliveryFate =
   | { fate: "started" }
   | { fate: "queued"; queue_position: number }
   | { fate: "injected" }
-  | {
-      fate: "refused";
-      refusal_reason: PromptDeliveryRefusalReason;
-      reason?: string | null;
-    }
+  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null }
   | { fate: "uncertain" }
   | { fate: "suppressed"; reason: string };
 
@@ -617,18 +532,8 @@ export type SentMessagePiece =
   | { piece: "text"; text: string }
   | { piece: "image"; data: string; media_type: string; file_name?: string }
   | { piece: "file"; data: string; media_type: string; file_name: string }
-  | {
-      piece: "video_upload";
-      upload_id: string;
-      width?: number;
-      height?: number;
-    }
-  | {
-      piece: "attachment_upload";
-      upload_id: string;
-      width?: number;
-      height?: number;
-    };
+  | { piece: "video_upload"; upload_id: string; width?: number; height?: number }
+  | { piece: "attachment_upload"; upload_id: string; width?: number; height?: number };
 
 export type SendPromptBody = {
   content: SentMessagePiece[];
@@ -689,9 +594,7 @@ export type ConversationStartValues = {
  * The id is null when a message that was to make a conversation did not land: there is no
  * conversation then, so there is nothing to open and nothing to hold on to.
  */
-export type DeliveredMessage = PromptDeliveryFate & {
-  conversation_id: string | null;
-};
+export type DeliveredMessage = PromptDeliveryFate & { conversation_id: string | null };
 
 /** What later happened to an accepted owner message, read by its message ID. ``pending`` is
  * accepted and not settled yet, which includes a message the recipient is holding. */
@@ -721,83 +624,38 @@ export class ConversationWireError extends Error {
 
 /** Private owner submission. Error text never includes the submitted request body. */
 export class CredentialRequestWireError extends Error {
-  constructor(
-    message: string,
-    readonly stale: boolean,
-  ) {
-    super(message);
-    this.name = "CredentialRequestWireError";
-  }
+  constructor(message: string, readonly stale: boolean) { super(message); this.name = 'CredentialRequestWireError'; }
 }
 
 export async function mutateCredentialRequest(
   requestId: string,
-  action: "save" | "reject" | "review" | "retry-delivery",
-  body?: {
-    name: string;
-    value: string | Record<string, string>;
-    expected_revision: number | null;
-  },
-): Promise<import("./view/contracts").CredentialRequestRowBody> {
+  action: 'save' | 'reject' | 'review' | 'retry-delivery',
+  body?: { name: string; value: string | Record<string, string>; expected_revision: number | null }
+): Promise<import('./view/contracts').CredentialRequestRowBody> {
   let response: Response;
   try {
-    response = await clientFetch(
-      `/api/credentials/requests/${encodeURIComponent(requestId)}/${action}`,
-      {
-        method: "POST",
-        ...(body === undefined
-          ? {}
-          : {
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            }),
-      },
-    );
+    response = await clientFetch(`/api/credentials/requests/${encodeURIComponent(requestId)}/${action}`, {
+      method: 'POST', ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    });
   } catch (error) {
     // No answer is not a refusal: the server can still save the value.
-    if (error instanceof RequestLimitError)
-      throw new CredentialRequestWireError(
-        "The server did not answer in time. Check the conversation before another attempt.",
-        false,
-      );
-    throw new CredentialRequestWireError(
-      "The server could not be reached.",
-      false,
-    );
+    if (error instanceof RequestLimitError) throw new CredentialRequestWireError('The server did not answer in time. Check the conversation before another attempt.', false);
+    throw new CredentialRequestWireError('The server could not be reached.', false);
   }
   if (!response.ok) {
     let code: unknown;
-    try {
-      code = (await response.json()).error?.code;
-    } catch {
-      /* Never echo arbitrary server payloads into this private form. */
-    }
+    try { code = (await response.json()).error?.code; } catch { /* Never echo arbitrary server payloads into this private form. */ }
     throw new CredentialRequestWireError(
-      action === "save"
-        ? "Could not save. Try again."
-        : "The request could not be completed. Try again.",
-      response.status === 409 && code === "stale_claim",
+      action === 'save' ? 'Could not save. Try again.' : 'The request could not be completed. Try again.',
+      response.status === 409 && code === 'stale_claim'
     );
   }
-  try {
-    return await response.json();
-  } catch {
-    throw new CredentialRequestWireError(
-      "The result could not be read. Check the conversation before another attempt.",
-      false,
-    );
-  }
+  try { return await response.json(); }
+  catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-async function request<T>(
-  path: string,
-  init?: RequestInit,
-  limitMs?: number,
-): Promise<T> {
-  if (
-    init?.method &&
-    !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())
-  ) {
+async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+  if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
@@ -806,8 +664,7 @@ async function request<T>(
     response = await clientFetch(`${CONVERSATION_BASE}${path}`, init, limitMs);
     raw = await response.text();
   } catch (error) {
-    if (error instanceof RequestLimitError)
-      throw new ConversationWireError(error.message, 0);
+    if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);
     throw new ConversationWireError("The server could not be reached.", 0);
   }
   if (response.ok) {
@@ -815,17 +672,11 @@ async function request<T>(
     try {
       return JSON.parse(raw) as T;
     } catch {
-      throw new ConversationWireError(
-        "The server sent something that is not JSON.",
-        response.status,
-      );
+      throw new ConversationWireError("The server sent something that is not JSON.", response.status);
     }
   }
   if (isDiagnosticExpiry(raw)) throw new DiagnosticExpiredError();
-  throw new ConversationWireError(
-    detailSentence(raw, response.status),
-    response.status,
-  );
+  throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
 function detailSentence(raw: string, status: number): string {
@@ -839,10 +690,7 @@ function detailSentence(raw: string, status: number): string {
     // message is the sentence the server meant to send, so it is read the same way.
     if (parsed && typeof parsed === "object" && "error" in parsed) {
       const error = (parsed as { error: unknown }).error;
-      const message =
-        error && typeof error === "object" && "message" in error
-          ? (error as { message: unknown }).message
-          : null;
+      const message = error && typeof error === "object" && "message" in error ? (error as { message: unknown }).message : null;
       if (typeof message === "string" && message !== "") return message;
     }
   } catch {
@@ -855,7 +703,7 @@ function postJson(body: unknown): RequestInit {
   return {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(body)
   };
 }
 
@@ -868,19 +716,15 @@ const readsThisTask = new Map<string, Promise<ConversationView>>();
  * each ask for the record, and before this the Review screen read one conversation four times
  * for one click. No answer can arrive within one task, so a shared answer is never older than
  * the question of any caller. A caller in a later task sends its own request. */
-export function readConversation(
-  conversationId: string,
-): Promise<ConversationView> {
+export function readConversation(conversationId: string): Promise<ConversationView> {
   let read = readsThisTask.get(conversationId);
   if (!read) {
-    read = request<ConversationView>(
-      `/conversations/${encodeURIComponent(conversationId)}`,
-    );
+    read = request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`);
     if (readsThisTask.size === 0) setTimeout(() => readsThisTask.clear(), 0);
     readsThisTask.set(conversationId, read);
   }
   // Each caller gets its own copy, so one caller's changes never reach another.
-  return read.then((view) => structuredClone(view));
+  return read.then(view => structuredClone(view));
 }
 
 /** The composer's typeahead menu, which is read on its own occasions.
@@ -890,31 +734,31 @@ export function readConversation(
  * the conversation gains a row. Watching an agent work for seventy seconds sent the same
  * closed menu 68 times. */
 export async function readComposerCatalog(
-  conversationId: string,
+  conversationId: string
 ): Promise<ComposerCatalogEntry[]> {
   const answer = await request<{ composer_catalog: ComposerCatalogEntry[] }>(
-    `/conversations/${encodeURIComponent(conversationId)}/composer-catalog`,
+    `/conversations/${encodeURIComponent(conversationId)}/composer-catalog`
   );
   return answer.composer_catalog;
 }
 
 export async function advanceOwnerRead(
   conversationId: string,
-  throughSequence: number,
+  throughSequence: number
 ): Promise<number> {
   const answer = await request<{ owner_read_through_sequence: number }>(
     `/conversations/${encodeURIComponent(conversationId)}/owner-read`,
-    postJson({ through_sequence: throughSequence }),
+    postJson({ through_sequence: throughSequence })
   );
   return answer.owner_read_through_sequence;
 }
 
 export async function readEventsAfter(
   conversationId: string,
-  after: number,
+  after: number
 ): Promise<ConversationEvent[]> {
   const answer = await request<{ events: ConversationEvent[] }>(
-    `/conversations/${encodeURIComponent(conversationId)}/events?after=${after}`,
+    `/conversations/${encodeURIComponent(conversationId)}/events?after=${after}`
   );
   return answer.events;
 }
@@ -923,63 +767,51 @@ export async function readEventsAfter(
 export async function readToolCallDetail(
   conversationId: string,
   sequence: number,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<string | null> {
   const answer = await request<{ detail: string | null }>(
-    `/conversations/${encodeURIComponent(conversationId)}/events/${sequence}/detail`,
-    { signal },
+    `/conversations/${encodeURIComponent(conversationId)}/events/${sequence}/detail`, {signal}
   );
   return answer.detail;
 }
 
-export async function interruptConversation(
-  conversationId: string,
-): Promise<void> {
+export async function interruptConversation(conversationId: string): Promise<void> {
   await request<Record<string, never>>(
     `/conversations/${encodeURIComponent(conversationId)}/interrupt`,
-    { method: "POST" },
+    { method: "POST" }
   );
 }
 
 export async function killConversation(conversationId: string): Promise<void> {
   await request<Record<string, never>>(
     `/conversations/${encodeURIComponent(conversationId)}/kill`,
-    { method: "POST" },
+    { method: "POST" }
   );
 }
 
 export function answerPermissionAsk(
   conversationId: string,
   askId: string,
-  optionId: string,
+  optionId: string
 ): Promise<{ fate: AnswerFate }> {
   return request<{ fate: AnswerFate }>(
     `/conversations/${encodeURIComponent(conversationId)}/permission-answers`,
-    postJson({ ask_id: askId, option_id: optionId }),
+    postJson({ ask_id: askId, option_id: optionId })
   );
 }
 
 export async function answerUserInput(
   conversationId: string,
   requestId: string,
-  answers: UserInputAnswers,
+  answers: UserInputAnswers
 ): Promise<{ fate: AnswerFate }> {
   // The same answer draft keeps its identity across a lost response and retry.
-  const identity = JSON.stringify([
-    conversationId,
-    requestId,
-    Object.entries(answers).sort(([left], [right]) =>
-      left.localeCompare(right),
-    ),
-  ]);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(identity),
-  );
+  const identity = JSON.stringify([conversationId, requestId, Object.entries(answers).sort(([left], [right]) => left.localeCompare(right))]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
   const operationId = `answer-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
   return request<{ fate: AnswerFate }>(
     `/conversations/${encodeURIComponent(conversationId)}/user-input-answers`,
-    postJson({ request_id: requestId, answers, operation_id: operationId }),
+    postJson({ request_id: requestId, answers, operation_id: operationId })
   );
 }
 
@@ -993,75 +825,62 @@ export function discardHeldPrompt(
   senderMessageId: string,
   /** The person took the message back into the composer to edit it: the record keeps no
    *  "Discarded" row for it. */
-  operationId?: string,
+  operationId?: string
 ): Promise<{ discarded: boolean }> {
   return request<{ discarded: boolean }>(
-    `/conversations/${encodeURIComponent(conversationId)}` +
-      `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
-    { method: "DELETE" },
+    `/conversations/${encodeURIComponent(conversationId)}`
+      + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
+    { method: "DELETE" }
   );
 }
 
 export function promoteHeldPrompt(
   conversationId: string,
   heldPromptId: string,
-  mode: "send_now" | "steer",
+  mode: "send_now" | "steer"
 ): Promise<HeldPromptPromotionResult> {
   return request<HeldPromptPromotionResult>(
-    `/conversations/${encodeURIComponent(conversationId)}` +
-      `/held-prompts/${encodeURIComponent(heldPromptId)}/promote`,
-    postJson({ mode }),
+    `/conversations/${encodeURIComponent(conversationId)}`
+      + `/held-prompts/${encodeURIComponent(heldPromptId)}/promote`,
+    postJson({ mode })
   );
 }
 
 export async function readScopedBackends(
-  selection: BackendScopeRequest,
-  refresh = false,
+  selection: BackendScopeRequest, refresh = false
 ): Promise<BackendSnapshot[]> {
-  const answer = await request<{ backends: BackendSnapshot[] }>(
-    `/backends${refresh ? "?refresh=true" : ""}`,
-    postJson({ ticket_id: selection.ticket_id }),
-    BACKEND_READ_LIMIT_MS,
+  const answer = await request<{backends: BackendSnapshot[]}>(
+    `/backends${refresh ? "?refresh=true" : ""}`, postJson({ ticket_id: selection.ticket_id }), BACKEND_READ_LIMIT_MS
   );
   return answer.backends;
 }
 
 export function backendMachinePath(path: string, machineId?: string): string {
-  return machineId === undefined
-    ? path
-    : `${path}${path.includes("?") ? "&" : "?"}machine_id=${encodeURIComponent(machineId)}`;
+  return machineId === undefined ? path : `${path}${path.includes("?") ? "&" : "?"}machine_id=${encodeURIComponent(machineId)}`;
 }
 
-export async function readBackends(
-  refresh = false,
-  machineId?: string,
-): Promise<BackendSnapshot[]> {
+export async function readBackends(refresh = false, machineId?: string): Promise<BackendSnapshot[]> {
   const answer = await request<{ backends: BackendSnapshot[] }>(
-    backendMachinePath(`/backends${refresh ? "?refresh=true" : ""}`, machineId),
-    undefined,
-    BACKEND_READ_LIMIT_MS,
+    backendMachinePath(`/backends${refresh ? "?refresh=true" : ""}`, machineId), undefined, BACKEND_READ_LIMIT_MS
   );
   return answer.backends;
 }
 
 export function updateBackend(
   backendKey: ConversationBackendKey,
-  machineId?: string,
+  machineId?: string
 ): Promise<BackendUpdateResult> {
-  return request<BackendUpdateResult>(
-    backendMachinePath(
-      `/backends/${encodeURIComponent(backendKey)}/update`,
-      machineId,
-    ),
-    {
-      method: "POST",
-    },
-    BACKEND_UPDATE_LIMIT_MS,
-  );
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/update`, machineId), {
+    method: "POST"
+  }, BACKEND_UPDATE_LIMIT_MS);
 }
 
 export type BackendSignInState =
-  "pending" | "awaiting_return_url" | "confirmed" | "unconfirmed" | "ended";
+  | "pending"
+  | "awaiting_return_url"
+  | "confirmed"
+  | "unconfirmed"
+  | "ended";
 
 export type BackendSignIn = {
   session_id: string;
@@ -1079,41 +898,31 @@ export type BackendSignIn = {
 
 export function startBackendSignIn(
   backendKey: ConversationBackendKey,
-  machineId?: string,
+  machineId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(
-      `/backends/${encodeURIComponent(backendKey)}/sign-in`,
-      machineId,
-    ),
-    { method: "POST" },
-    BACKEND_SIGN_IN_LIMIT_MS,
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "POST" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 
 export function readBackendSignIn(
   backendKey: ConversationBackendKey,
-  machineId?: string,
+  machineId?: string
 ): Promise<{ sign_in: BackendSignIn | null }> {
   return request<{ sign_in: BackendSignIn | null }>(
-    backendMachinePath(
-      `/backends/${encodeURIComponent(backendKey)}/sign-in`,
-      machineId,
-    ),
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId)
   );
 }
 
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
-  machineId?: string,
+  machineId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(
-      `/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`,
-      machineId,
-    ),
-    { method: "DELETE" },
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
+    { method: "DELETE" }
   );
 }
 
@@ -1123,26 +932,30 @@ export function submitBackendSignInReturnUrl(
   backendKey: ConversationBackendKey,
   sessionId: string,
   returnUrl: string,
-  machineId?: string,
+  machineId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(
-      `/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`,
-      machineId,
-    ),
-    postJson({ return_url: returnUrl }),
-    BACKEND_SIGN_IN_LIMIT_MS,
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
+    postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
+  );
+}
+
+/** Sign the backend out on one machine. */
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+  return request<{ sign_in: null }>(
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 
 export function setBackendModelEnabled(
   backendKey: ConversationBackendKey,
   modelId: string,
-  enabled: boolean,
+  enabled: boolean
 ): Promise<BackendModelEnablementResult> {
   return request<BackendModelEnablementResult>(
     `/backends/${encodeURIComponent(backendKey)}/models/${encodeURIComponent(modelId)}/enablement`,
-    { ...postJson({ enabled }), method: "PUT" },
+    { ...postJson({ enabled }), method: "PUT" }
   );
 }
 
@@ -1163,28 +976,22 @@ export type ConversationTailHandlers = {
 export function openConversationTail(
   conversationId: string,
   after: number,
-  handlers: ConversationTailHandlers,
+  handlers: ConversationTailHandlers
 ): () => void {
   let closed = false;
   const stop = subscribeLive(
-    {
-      kind: "conversation_events",
-      conversationId,
-      params: { after: String(after) },
-    },
+    { kind: "conversation_events", conversationId, params: { after: String(after) } },
     {
       frame: (event, data) => {
-        if (event === COMMITTED_EVENT_STREAM_NAME)
-          handlers.onCommittedEvent(data as ConversationEvent);
-        else if (event === LIVE_FRAME_STREAM_NAME)
-          handlers.onLiveFrame(data as ConversationLiveFrame);
+        if (event === COMMITTED_EVENT_STREAM_NAME) handlers.onCommittedEvent(data as ConversationEvent);
+        else if (event === LIVE_FRAME_STREAM_NAME) handlers.onLiveFrame(data as ConversationLiveFrame);
       },
       lost: (loss) => {
         if (closed) return;
         closed = true;
         handlers.onTrouble(loss === "dropped");
-      },
-    },
+      }
+    }
   );
   return () => {
     closed = true;
