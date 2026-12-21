@@ -204,6 +204,11 @@ class LiveSession {
       }),
     );
     this.#pings = coalesced_change_pings(this.#services.changes, () => {
+      // Remove commits, and the signal reaches every open socket. The removed one closes at once.
+      if (this.#services.database.read((sql) => client_removed(sql, client))) {
+        this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
+        return true;
+      }
       this.#send(null, 'change');
       return true;
     });
