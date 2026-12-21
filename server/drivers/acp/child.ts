@@ -60,7 +60,10 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { AcpLauncher } from './client.ts';
 import type { AcpClient } from './client.ts';
-import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
+import {
+  AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
+  EARLY_COMMAND_UPDATE_SESSION_LIMIT,
+} from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
 import { AcpEvents, is_empty_text_chunk } from './events.ts';
 import type { AcpTurn } from './events.ts';
@@ -110,6 +113,18 @@ export class AcpBackendChild implements BackendChild {
   // The reporter clears events.turn before its final writes. Keep the receipt through Stop.
   private last_prompt: PromptReceipt | null = null;
   private quarantined = false;
+  /**
+   * The session whose inbound updates and permission requests are this child's. For a resume it is
+   * the requested cursor, known before the agent speaks; for a fresh session it stays null until
+   * session/new binds its returned id. An update or ask for any other session is not this child's.
+   */
+  private inbound_session_id: string | null = null;
+  /**
+   * The latest command snapshot per session id seen while a fresh session is still unbound, kept so
+   * the returned session's snapshot can publish after the bind. Bounded; cleared on bind, failure
+   * or shutdown.
+   */
+  private readonly early_command_updates = new Map<string, SessionNotification>();
   private readonly shutdown = new AbortController();
   constructor(
     flavor: AcpFlavor,
@@ -151,6 +166,8 @@ export class AcpBackendChild implements BackendChild {
       launch.inherited_environment,
     );
     const cursor = options.vendor_session_cursor;
+    // A resume routes by the exact requested cursor from the first update, before the agent speaks.
+    if (cursor !== null) this.inbound_session_id = cursor;
     if (cursor !== null && this.flavor.check_resume)
       await check_session_continuity(() =>
         this.flavor.check_resume!(cursor, environment, resolved_start),
@@ -159,6 +176,9 @@ export class AcpBackendChild implements BackendChild {
       const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
         session_update: async (params) => {
           if (this.quarantined || this.stopped) return;
+          // Only the bound session's news reaches the turn, catalog, timers and background tasks.
+          if (!this.is_bound_session(params.sessionId))
+            return this.hold_unbound_session_update(params);
           // session/load replays old schedule calls. Their timers died with the old process.
           if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
           if (await this.events.take_background_update(params.update)) return;
@@ -166,7 +186,9 @@ export class AcpBackendChild implements BackendChild {
           await this.events.session_update(params);
         },
         request_permission: async (params, id) => {
-          if (this.quarantined || this.stopped)
+          // An ask for any other session, or before a fresh session binds, is unverified: answer it
+          // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
+          if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
             return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
           await this.admit_agent_activity('permission');
           return this.events.request_permission(params, id);
@@ -217,6 +239,7 @@ export class AcpBackendChild implements BackendChild {
             null,
             new VendorSessionCursorRebound({ vendor_session_cursor: session_id }),
           );
+          await this.adopt_new_session(session_id);
         } else config.bind(cursor, response);
       } finally {
         binding.resolve();
@@ -261,6 +284,36 @@ export class AcpBackendChild implements BackendChild {
   }
   private require_running(): void {
     if (this.stopped) throw new PromptWriteFailed('this child is being shut down');
+  }
+  /** Whether an inbound session id is this child's. Before a fresh session binds, none is. */
+  private is_bound_session(session_id: string): boolean {
+    return this.inbound_session_id !== null && session_id === this.inbound_session_id;
+  }
+  /**
+   * An update whose session is not this child's bound session. While a fresh session is still
+   * unbound, keep the latest command snapshot for each session id, so the one for the session that
+   * session/new returns can publish after it binds. A different bound session, and every non-command
+   * update, affect nothing: no turn, no catalog, no timer, no background task, no reply.
+   */
+  private hold_unbound_session_update(params: SessionNotification): void {
+    if (this.inbound_session_id !== null) return;
+    if (params.update.sessionUpdate !== 'available_commands_update') return;
+    const held = this.early_command_updates;
+    // Beyond the session limit a further session's snapshot is dropped (bounded overflow). If the
+    // returned session's snapshot was the one dropped, its catalog arrives with the agent's next
+    // advertisement.
+    if (held.has(params.sessionId) || held.size < EARLY_COMMAND_UPDATE_SESSION_LIMIT)
+      held.set(params.sessionId, params);
+  }
+  /**
+   * A fresh session/new bound. Route its inbound news from now on, publish the early command
+   * snapshot that was waiting for exactly this session, and discard every other held snapshot.
+   */
+  private async adopt_new_session(session_id: string): Promise<void> {
+    this.inbound_session_id = session_id;
+    const held = this.early_command_updates.get(session_id);
+    this.early_command_updates.clear();
+    if (held) await this.events.session_update(held);
   }
   /** Session metadata and session/load replay are not fresh agent activity. */
   private async admit_agent_activity(
@@ -632,6 +685,7 @@ export class AcpBackendChild implements BackendChild {
   }
   async stop(options?: StopOptions): Promise<void> {
     this.stopped = true;
+    this.early_command_updates.clear();
     this.shutdown.abort(new Error('this child is being shut down'));
     const turn = this.events.turn;
     this.events.turn = null;
