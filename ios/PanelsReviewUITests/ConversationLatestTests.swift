@@ -48,6 +48,14 @@ final class ConversationLatestTests: XCTestCase {
         app.buttons["conversation-actions"].tap()
         app.buttons["Focus"].tap()
         try await Task.sleep(for: .seconds(1))
+        // Reopen the same Focus thread. Navigation can shrink the viewport without
+        // changing the message heights or the scroll offset.
+        app.backButton.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        try await assertLastLineVisible(app, above: composer, phase: "focus-reopen", text: "Link check closing line.")
+
         proposal.tap()
         XCTAssertTrue(app.buttons["conversation-line"].waitForExistence(timeout: 8), "The proposal did not open its Ticket")
         app.backButton.tap()

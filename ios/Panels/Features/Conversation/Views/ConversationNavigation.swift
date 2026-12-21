@@ -789,7 +789,9 @@ struct ConversationThread: View {
                 }
             }
             .onScrollGeometryChange(for: CGSize.self) {
-                CGSize(width: $0.containerSize.height, height: $0.contentSize.height)
+                // Navigation can shrink the visible rect without resizing the container.
+                // Use the same viewport as distanceFromLatest.
+                CGSize(width: $0.visibleRect.height, height: $0.contentSize.height)
             } action: { _, size in
                 readingRow.height = size.width
                 updateVisibleRows()
