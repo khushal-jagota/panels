@@ -7,15 +7,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 // after that relaunch, before the app opens its first window or starts an update.
 function renameInstalledApp(): boolean {
   const bundle = resolve(process.execPath, '../../..');
-  if (basename(bundle) !== 'Panels.app') return true;
-  const destination = join(dirname(bundle), 'Personnel.app');
-  if (existsSync(destination)) return true;
+  // Only migrate known install names. Leave a user's custom filename alone.
+  if (!['Panels.app', 'Personnel.app'].includes(basename(bundle))) return true;
+  const destination = join(dirname(bundle), app.name + '.app');
+  if (destination === bundle || existsSync(destination)) return true;
 
   app.releaseSingleInstanceLock();
   try {
     execFileSync(join(bundle, 'Contents/Helpers/rename-app'));
   } catch (error) {
-    console.warn('Could not move and reopen Personnel', error);
+    console.warn('Could not move and reopen the app', error);
     if (app.requestSingleInstanceLock()) return true;
   }
   app.exit(0);

@@ -32,6 +32,7 @@ function host({ packaged = true, installed = false, response = 0, move = () => t
     messages,
     moves: () => moves,
     app: {
+      name: 'Fictional Studio',
       isPackaged: packaged,
       isInApplicationsFolder: () => installed,
       moveToApplicationsFolder: () => { moves++; return move(); },
@@ -58,8 +59,8 @@ test('ordinary installed apps, development launches, and other platforms never p
 
 test('a failed move keeps single-instance protection and an existing destination prevents the move', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
-  const original = join(folder, 'Panels.app');
-  const destination = join(folder, 'Personnel.app');
+  const original = join(folder, 'Personnel.app');
+  const destination = join(folder, 'Fictional Studio.app');
   const executable = process.execPath;
   t.after(() => {
     process.execPath = executable;

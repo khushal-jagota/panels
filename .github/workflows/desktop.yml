@@ -113,6 +113,7 @@ jobs:
           BUILD_KIND: ${{ matrix.build }}
         run: |
           set -euo pipefail
+          echo "PRODUCT_NAME=$(node -p "require('./desktop/package.json').productName")" >> "$GITHUB_ENV"
           offset=0
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
@@ -152,7 +153,7 @@ jobs:
           grep -q '^Authority=Developer ID Application: ' "$RUNNER_TEMP/codesign.txt"
           grep -q 'flags=.*runtime' "$RUNNER_TEMP/codesign.txt"
           grep -q '^Identifier=com.khushaljagota.panels.desktop$' "$RUNNER_TEMP/codesign.txt"
-          for bundle in "$app" "$app/Contents/Frameworks/Personnel Helper.app"; do
+          for bundle in "$app" "$app/Contents/Frameworks/${PRODUCT_NAME} Helper.app"; do
             echo "Checking microphone access in $bundle"
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist")" = true
@@ -176,21 +177,21 @@ jobs:
           mkdir "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           trap 'hdiutil detach "$mount"' EXIT
-          test -d "$mount/Personnel.app"
+          test -d "$mount/${PRODUCT_NAME}.app"
           test "$(readlink "$mount/Applications")" = /Applications
-          app="$mount/Personnel.app"
+          app="$mount/${PRODUCT_NAME}.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
           test "$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)" = com.khushaljagota.panels.desktop
           test "$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)" = "$DESKTOP_VERSION"
-          ditto "$app" "$RUNNER_TEMP/dmg-installed/Personnel.app"
-          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/Personnel.app"
+          ditto "$app" "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           shasum -a 256 "$dmg"
       - name: Check the signed icon and process name
         run: |
-          spctl --assess --type execute -vv "$RUNNER_TEMP/dmg-installed/Personnel.app"
-          python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/dmg-installed/Personnel.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
+          spctl --assess --type execute -vv "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
+          python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
       - name: Upload the signed icon proof
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

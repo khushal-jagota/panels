@@ -16,7 +16,9 @@ if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const names = scenario === 'fresh' || scenario === 'upgrade';
-let bundle = scenario === 'upgrade' ? '/Applications/Panels.app' : '/Applications/Personnel.app';
+const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
+const installedPath = join('/Applications', productName + '.app');
+let bundle = scenario === 'upgrade' ? '/Applications/Panels.app' : installedPath;
 const binary = () => join(bundle, 'Contents', 'MacOS', 'Panels');
 const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
@@ -259,7 +261,7 @@ try {
         await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
         await until(() => runningVersions.has(target.version), 'relaunch '+label, 150_000);
         await delay(5500);
-        if (existsSync('/Applications/Personnel.app')) bundle = '/Applications/Personnel.app';
+        if (existsSync(installedPath)) bundle = installedPath;
         assert.equal(processIds().length, 1);
         assert.notEqual(processIds()[0], app.pid);
         if (label !== 'baseline') assert.equal(existsSync('/Applications/Panels.app'), false);

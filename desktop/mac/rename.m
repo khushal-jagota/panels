@@ -27,7 +27,7 @@ static void updatePin(NSURL *source, NSURL *destination) {
         NSString *location = data[@"file-data"][@"_CFURLString"];
         if (!location || ![[NSURL URLWithString:location].path isEqual:source.path]) continue;
         data[@"file-data"] = @{@"_CFURLString":destination.absoluteString, @"_CFURLStringType":@15};
-        data[@"file-label"] = @"Personnel";
+        data[@"file-label"] = destination.lastPathComponent.stringByDeletingPathExtension;
         [data removeObjectForKey:@"book"];
         tile[@"tile-data"] = data;
         NSMutableArray *pins = [tiles mutableCopy];
@@ -49,12 +49,14 @@ static void updatePin(NSURL *source, NSURL *destination) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        // This executable lives at Panels.app/Contents/Helpers/rename-app.
+        // Use the signed product name. The executable and ZIP keep the original updater path.
         NSURL *source = [NSURL fileURLWithPath:@(argv[0])].URLByDeletingLastPathComponent
             .URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
-        if (![source.lastPathComponent isEqualToString:@"Panels.app"] ||
-            ![[NSBundle bundleWithURL:source].bundleIdentifier isEqualToString:@"com.khushaljagota.panels.desktop"]) return 1;
-        NSURL *destination = [source.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Personnel.app" isDirectory:YES];
+        NSBundle *bundle = [NSBundle bundleWithURL:source];
+        if (![bundle.bundleIdentifier isEqualToString:@"com.khushaljagota.panels.desktop"]) return 1;
+        NSString *name = bundle.infoDictionary[@"CFBundleName"];
+        NSURL *destination = [source.URLByDeletingLastPathComponent
+            URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"app"] isDirectory:YES];
         LSSharedFileListRef list = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
         LSSharedFileListItemRef old = list ? loginItem(list, source) : NULL;
         NSError *error = nil;

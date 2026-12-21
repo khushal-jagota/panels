@@ -3,8 +3,11 @@ const { execFileSync } = require('node:child_process');
 const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 
-exports.afterPack = ({ appOutDir, electronPlatformName }) => {
+exports.afterPack = ({ appOutDir, electronPlatformName, packager }) => {
   if (electronPlatformName !== 'darwin') return;
+  // DMG item names do not expand the productName macro.
+  const app = packager.config.dmg.contents.find(item => item.type === 'file');
+  app.name = packager.appInfo.productName + '.app';
   const helpers = join(appOutDir, 'Panels.app', 'Contents', 'Helpers');
   mkdirSync(helpers, { recursive: true });
   execFileSync('xcrun', [

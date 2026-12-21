@@ -32,13 +32,14 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+product = json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['productName']
 metadata = info(app)
 # Check the actual install name and the helper path that Electron derives from it.
-assert app.name == 'Personnel.app'
+assert app.name == product + '.app'
 for key in ['CFBundleName', 'CFBundleDisplayName']:
-    assert metadata[key] == 'Personnel', (key, metadata[key])
+    assert metadata[key] == product, (key, metadata[key])
 assert metadata['CFBundleExecutable'] == 'Panels'
-assert (app / 'Contents/Frameworks/Personnel Helper.app/Contents/MacOS/Personnel Helper').is_file()
+assert (app / f'Contents/Frameworks/{product} Helper.app/Contents/MacOS/{product} Helper').is_file()
 assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
 bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
@@ -78,7 +79,7 @@ def visible_names(pid):
                         + json.dumps(str(app)) + ').js'),
         # A saved Dock tile can keep a different name from the running process.
         'dock': macos('tell application "System Events" to tell list 1 of process "Dock" to '
-                      'get name of first UI element whose name is "Panels" or name is "Personnel"', 'AppleScript'),
+                      f'get name of first UI element whose name is "Panels" or name is {json.dumps(product)}', 'AppleScript'),
         'process': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
     }
     macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(1)')
