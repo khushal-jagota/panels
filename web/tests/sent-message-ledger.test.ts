@@ -143,7 +143,7 @@ describe('where and how a message is drawn', () => {
     const queued = (fate: SentMessageFate) => message(fate, { queueWhilePending: true });
     expect(belongsInQueueTray(queued({ kind: 'sending' }))).toBe(true);
     expect(belongsInQueueTray(queued({ kind: 'accepted' }))).toBe(true);
-    expect(sentMessageNote(queued({ kind: 'accepted' }))).toBe('Accepted for delivery');
+    expect(sentMessageNote(queued({ kind: 'accepted' }))).toBeNull();
     expect(homeHasTheSend(queued({ kind: 'accepted' }))).toBe(true);
     expect(belongsInQueueTray(queued({ kind: 'delivered' }))).toBe(false);
     expect(belongsInQueueTray(message({ kind: 'sending' }))).toBe(false);

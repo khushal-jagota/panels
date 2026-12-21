@@ -26,12 +26,13 @@
   <ul class="review-sent-line" aria-label="Messages still on their way">
     {#each messages as message (message.messageId)}
       {@const shown = uploadPresentation(message)}
-      {@const failed = shown?.failed ?? message.fate.kind === 'refused'}
+      {@const failure = shown?.failed ? shown.note : message.fate.kind === 'refused' ? message.fate.reason : null}
+      {@const failed = failure !== null}
       <li class="review-sent-line-message" class:review-sent-line-message--failed={failed}
         data-review-sent-line={message.messageId} data-review-sent-line-state={failed ? 'failed' : 'waiting'}>
         <span class="review-sent-line-words">{wordsOf(message) || 'Attachment'}</span>
-        <span class="review-sent-line-note">{shown?.note ?? (message.fate.kind === 'refused' ? message.fate.reason : 'Waiting…')}</span>
         {#if failed}
+          <span class="review-sent-line-note">{failure}</span>
           <span class="review-sent-line-actions">
             <button type="button" data-review-sent-line-retry disabled={busy} onclick={() => void act(() => composer.retryInLine(message))}>Try Again</button>
             <button type="button" data-review-sent-line-edit disabled={busy} onclick={() => void act(() => composer.edit(message))}>Edit</button>

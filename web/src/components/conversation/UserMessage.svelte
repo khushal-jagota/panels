@@ -13,7 +13,6 @@
   import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { editableWords, homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
-  import { MACHINE_WAITING_REASON, type MachineWaitingReason } from '../../lib/conversation/heldPrompts';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
   import { refusalOffersResend } from '../../lib/conversation/transcript';
   import { recordedContentCanBeResent, RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
@@ -74,8 +73,6 @@
   // message itself and at rest, not on hover: it is the next step its status line names.
   // Once it has gone out again the button goes, so one press is one more message.
   const resendRecorded = getContext<ResendRecordedMessage | undefined>(RESEND_RECORDED_MESSAGE);
-  const machineWaitingReason = getContext<MachineWaitingReason | undefined>(MACHINE_WAITING_REASON);
-  const waitingReason = $derived(machineWaitingReason?.() ?? null);
   let resent = $state(false);
   let resendFailed = $state(false);
   let edited = $state(false);
@@ -91,19 +88,7 @@
   // the words the person wrote.
   const status = $derived.by((): TranscriptStatus | null => {
     if (row?.kind === 'prompt_refused' || row?.kind === 'prompt_uncertain' || row?.kind === 'prompt_discarded') return promptOutcomeStatus(row, offersResend);
-    if (held) {
-      const place = held.count > 1 ? ` · ${held.position} of ${held.count}` : "";
-      // Nothing can run while the machine is away, so its name is the visible reason.
-      if (waitingReason !== null) return {tone: "neutral", title: `Queued${place} · ${waitingReason}`, detail: null};
-      const reason = held.queueReason === "attachment" ? "Attachments cannot join the running turn."
-        : held.queueReason === "run_change" ? "The run settings will change when it starts."
-        : held.queueReason === "steer_refused" ? "The running turn could not take the message."
-        : held.queueReason === "command_needs_its_own_turn" ? "The command needs its own turn." : null;
-      return {tone: "neutral", title: `Queued${place}`, detail: reason};
-    }
-    if (upload) return {tone: upload.failed ? "error" : "neutral", title: upload.note, detail: null};
-    // A send the server took says nothing: arriving is the normal case.
-    if (local && (local.fate.kind === "delivered" || row?.kind === "prompt") && label === null) return null;
+    if (upload) return upload.failed ? {tone: "error", title: upload.note, detail: null} : null;
     if (row || !local) return null;
     // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
@@ -242,6 +227,8 @@
       <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
+    {:else if hasQueuedActions}
+      {@render heldLineActions()}
     {/if}
   </div></div>
   {#if label === null}<MessageActions {content} createdAt={row?.createdAt ?? null}/>{/if}

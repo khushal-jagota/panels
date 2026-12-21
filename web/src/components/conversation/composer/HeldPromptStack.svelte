@@ -27,15 +27,6 @@
     try { await action(); }
     finally { actionInFlight = null; }
   }
-
-  function queueReason(message: SentMessage): string | undefined {
-    const reason = message.fate.kind === "held" ? message.fate.queueReason : null;
-    if (reason === "attachment") return "Queued because attachments cannot join the running turn";
-    if (reason === "run_change") return "Queued to apply the run change";
-    if (reason === "steer_refused") return "Queued because the running turn could not take it";
-    if (reason === "command_needs_its_own_turn") return "Queued because a command runs as its own turn";
-    return undefined;
-  }
 </script>
 
 <!-- The messages waiting for the agent: one quiet tray on the composer's top edge, one line
@@ -54,7 +45,7 @@
       {@const editable = heldPromptId ? editableWords(message) : null}
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
-      <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined} title={queueReason(message)}>
+      <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
         {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
@@ -87,8 +78,8 @@
             aria-label="Remove this message from the queue" title="Remove from the queue" disabled={!idle}
             onclick={discard}
           ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button>
-        {:else}
-          <span class="chat-qrow-state" role="status">{upload?.note ?? (message.fate.kind === "accepted" ? "Accepted for delivery" : "Sending…")}</span>
+        {:else if upload?.failed}
+          <span class="chat-qrow-state" role="status">{upload.note}</span>
         {/if}
       </li>
     {/each}
