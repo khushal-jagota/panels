@@ -54,15 +54,41 @@ import { create_codex_backend_child_factory } from '../drivers/codex/runtime/ada
 import type { CodexClient } from '../drivers/codex/runtime/adapter.ts';
 import { CodexRequestRejected } from '../drivers/codex/runtime/client.ts';
 import { RememberedCodexLoginRejection } from '../drivers/codex/runtime/login.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { save_machine_model_list, write_model_enablement } from '../conversation/backend_state.ts';
+import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
 // Inventory #8: the provider reports news while its prompt receipt is still withheld.
 // The real scripted process and real record together prove the provider/core/store boundary.
-test('Manager role text appears only on the first prompt in the conversation history', async () => {
+test('a Manager starts on the enabled Claude alias and receives role text only once', async () => {
   const f = setup({
-    role_actor: 'manager',
     behavior: { events: [{ event: { kind: 'TurnEnded', values: { ending: 'completed' } } }] },
   });
-  await f.start();
+  const backend = parse_backend_instance_id('claude');
+  const snapshots = new TicketModelSnapshots();
+  snapshots.models = ['claude-opus-5-6', 'claude-opus-5-5'];
+  const snapshot = await snapshots.snapshot(backend);
+  f.database.write((tx) => {
+    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot);
+    write_model_enablement(tx, backend, snapshots.models[0], false);
+  });
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'core',
+      backend_key: backend,
+      model: 'claude-opus-5-5',
+      reasoning_effort: 'high',
+      workspace_folder: '/workspace',
+      role_materials: new ConversationRoleMaterials({
+        role_text: 'Role',
+        identity_environment_variables: [['PLAN_ACTOR', 'manager']],
+      }),
+    }),
+  );
+  expect(await f.send('blocked', 'blocked')).toBeInstanceOf(PromptDeliveryRefused);
+  expect(f.children).toHaveLength(0);
+  f.database.write((tx) => write_model_enablement(tx, backend, snapshots.models[0], true));
   expect(await f.send('first', 'first')).toBeInstanceOf(PromptDeliveryStarted);
   await f.core.wait_until_quiescent();
   expect([PromptDeliveryStarted, PromptDeliveryQueued]).toContain(
@@ -70,7 +96,12 @@ test('Manager role text appears only on the first prompt in the conversation his
   );
   await f.core.wait_until_quiescent();
   const child = await f.child;
-  const prompts = (await child.inspect()).calls.filter((call) => call.command === 'write_prompt');
+  const { calls } = await child.inspect();
+  const start = calls.find((call) => call.command === 'start');
+  const expected = { model: 'opus', reasoning_effort: 'high' };
+  expect(start?.arguments.resolved_start).toMatchObject(expected);
+  expect(f.store.read_conversation('core')).toMatchObject(expected);
+  const prompts = calls.filter((call) => call.command === 'write_prompt');
   expect(prompts).toHaveLength(2);
   expect(JSON.stringify(prompts[0])).toContain('Role');
   expect(JSON.stringify(prompts[1])).not.toContain('Role');

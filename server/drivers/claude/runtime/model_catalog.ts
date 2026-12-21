@@ -1,4 +1,5 @@
 /** Model choices come from the selected CLI's startup handshake, without a prompt. */
+import { claude_models } from '../models.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -19,19 +20,6 @@ export interface ClaudeModelCatalog {
   readonly default_model_id: string | null;
 }
 
-export function versioned_display_name(resolved_model_id: string): string {
-  const large_context = resolved_model_id.endsWith('[1m]');
-  const identifier = large_context ? resolved_model_id.slice(0, -4) : resolved_model_id;
-  const parts = identifier.split('-');
-  if (parts[0] !== 'claude' || parts.length < 2) return resolved_model_id;
-  const raw_family = parts[1]!;
-  const family = raw_family.charAt(0).toUpperCase() + raw_family.slice(1).toLowerCase();
-  const version_parts = parts.slice(2).filter((part) => !/^\d{8}$/.test(part));
-  if (!version_parts.every((part) => /^\d+$/.test(part))) return resolved_model_id;
-  const shown = version_parts.length === 0 ? family : `${family} ${version_parts.join('.')}`;
-  return large_context ? `${shown} (1M)` : shown;
-}
-
 export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalog {
   if (!object(info) || !Array.isArray(info.models)) {
     throw new ClaudeModelCatalogUnavailable(
@@ -39,6 +27,7 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
     );
   }
   const models: ClaudeModel[] = [];
+  const alias_targets = new Set<string>();
   const efforts_in_listed_order: string[] = [];
   let default_resolves_to: string | null = null;
   for (const entry of info.models) {
@@ -50,6 +39,7 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       default_resolves_to = resolved;
       continue;
     }
+    if (claude_models.variant(resolved) === value) alias_targets.add(resolved);
     const raw_efforts = entry.supportedEffortLevels;
     const efforts = Array.isArray(raw_efforts)
       ? raw_efforts.filter((effort): effort is string => typeof effort === 'string')
@@ -63,19 +53,26 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       display_name:
         typeof entry.displayName === 'string' && entry.displayName
           ? entry.displayName
-          : versioned_display_name(resolved),
+          : (claude_models.readable_name(resolved) ?? resolved),
       resolved_model_id: resolved,
       reasoning_effort_options: efforts,
     });
   }
   if (models.length === 0)
     throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
-  return {
-    models,
-    reasoning_effort_options: efforts_in_listed_order,
-    default_model_id:
-      models.find((model) => model.resolved_model_id === default_resolves_to)?.model_id ?? null,
-  };
+  // The CLI can list an old release first and even report it as the account default.
+  // Choose the same family target for the picker, model checks and a fresh launch.
+  models.sort(
+    (a, b) => Number(alias_targets.has(b.model_id)) - Number(alias_targets.has(a.model_id)),
+  );
+  const default_model_id =
+    default_resolves_to === null
+      ? null
+      : (claude_models.offered_model(
+          claude_models.launch_model(default_resolves_to),
+          models.map((model) => model.model_id),
+        ) ?? null);
+  return { models, reasoning_effort_options: efforts_in_listed_order, default_model_id };
 }
 
 export async function probe_claude_model_catalog(

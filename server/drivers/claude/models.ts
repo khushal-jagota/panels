@@ -7,7 +7,7 @@ import type { SelectionTransitionInput, SelectionTransitionPlan } from '../core/
 const ALIASES = ['opus', 'sonnet', 'haiku', 'fable'];
 const VERSION = /^claude-([a-z][a-z0-9]*)-(\d+(?:[-.]\d+)*)(\[1m\])?$/;
 /** The bare aliases a resolved id can still be, named as they are. */
-const NAMED_ALIAS = /^(opus|sonnet|haiku)(\[1m\])?$/i;
+const NAMED_ALIAS = new RegExp(`^(${ALIASES.join('|')})(\\[1m\\])?$`, 'i');
 const capitalised = (word: string) => word[0].toUpperCase() + word.slice(1);
 
 function variant(model_id: string): string | null {
@@ -16,7 +16,7 @@ function variant(model_id: string): string | null {
   const match = VERSION.exec(model_id);
   return match && match[0] === model_id ? match[1] + (match[3] || '') : null;
 }
-export const claude_models: DriverModelRules = {
+export const claude_models = {
   variant,
   version(model_id) {
     const match = VERSION.exec(model_id);
@@ -27,14 +27,19 @@ export const claude_models: DriverModelRules = {
       .filter((part) => part.length !== 8)
       .map(Number);
   },
-  is_offered(requested, offered) {
-    if (offered.includes(requested)) return true;
+  // These two presets predate family defaults. Claude Code owns the current versions.
+  launch_model(model_id) {
+    return model_id.replace(/^claude-(opus|sonnet)-5-5(\[1m\])?$/, '$1$2');
+  },
+  offered_model(requested, offered) {
+    if (offered.includes(requested)) return requested;
     const base_of = (model: string) => (model.endsWith('[1m]') ? model.slice(0, -4) : model);
     const base = base_of(requested);
-    const listed_bases = new Set(offered.map(base_of));
-    if (listed_bases.has(base)) return true;
-    if (!ALIASES.includes(base)) return false;
-    return [...listed_bases].some((listed) => variant(listed) === base);
+    const same = offered.find((id) => base_of(id) === base);
+    if (same || !ALIASES.includes(base)) return same;
+    // The catalog puts the CLI alias resolution before historical versions. Resolve
+    // before checking enablement so a disabled model cannot hide behind an older one.
+    return offered.find((id) => variant(base_of(id)) === base);
   },
   /** As Claude's versioned display name: claude-opus-5-5 is Opus 5.5. Dates drop; [1m] is (1M). */
   readable_name(model_id) {
@@ -52,7 +57,7 @@ export const claude_models: DriverModelRules = {
     const alias = NAMED_ALIAS.exec(model_id);
     return alias ? capitalised(alias[1]) + large_context : null;
   },
-};
+} satisfies DriverModelRules;
 
 /** How a running Claude child takes a new model or reasoning effort. */
 

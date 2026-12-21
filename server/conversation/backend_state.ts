@@ -337,13 +337,8 @@ export function offered_model_ids(
   if (!snapshot.models_complete || !snapshot.available_models?.length) return null;
   return snapshot.available_models.map((model) => String(model.model_id));
 }
-function is_offered(
-  backend_key: BackendInstanceId,
-  model_id: string,
-  offered: readonly string[],
-): boolean {
-  const rule = built_in_driver_of(backend_key)?.models?.is_offered;
-  return rule === undefined ? offered.includes(model_id) : rule(model_id, offered);
+export function launch_model(backend_key: BackendInstanceId, model: string): string {
+  return built_in_driver_of(backend_key)?.models?.launch_model?.(model) ?? model;
 }
 export function model_refusal(
   sql: ReadSql,
@@ -351,11 +346,16 @@ export function model_refusal(
   model_id: string,
   machine: string,
 ): string | null {
-  if (!model_is_enabled(sql, backend_key, model_id))
-    return `Model "${model_id}" is disabled. Choose an enabled model.`;
-  const offered = offered_model_ids(sql, machine, backend_key);
-  if (offered === null || is_offered(backend_key, model_id, offered)) return null;
+  const target = launch_model(backend_key, model_id);
   const disabled = disabled_models(sql, backend_key);
+  const blocked = [model_id, target].find((id) => disabled.has(id));
+  if (blocked) return `Model "${blocked}" is disabled. Choose an enabled model.`;
+  const offered = offered_model_ids(sql, machine, backend_key);
+  if (offered === null) return null;
+  const resolve = built_in_driver_of(backend_key)?.models?.offered_model;
+  const match = resolve ? resolve(target, offered) : offered.find((id) => id === target);
+  if (match !== undefined)
+    return disabled.has(match) ? `Model "${match}" is disabled. Choose an enabled model.` : null;
   const choices = offered.filter((model) => !disabled.has(model)).join(', ');
   return `Model "${model_id}" is not offered by ${backend_key} on ${machine_name(sql, machine)}. Choose one of: ${choices}.`;
 }

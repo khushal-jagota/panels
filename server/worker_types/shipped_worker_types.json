@@ -527,7 +527,7 @@
     "label": "Product Design",
     "profile": {
       "default_backend": "claude",
-      "default_model": "claude-opus-5-5",
+      "default_model": "opus",
       "default_reasoning_effort": "medium",
       "specialist_skill": "panels-worker-product-design",
       "toolset_profile": "default"
@@ -593,7 +593,7 @@
     "label": "Research",
     "profile": {
       "default_backend": "claude",
-      "default_model": "claude-opus-5-5",
+      "default_model": "opus",
       "default_reasoning_effort": "high",
       "specialist_skill": "panels-worker-research",
       "toolset_profile": "default"
