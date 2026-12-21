@@ -1,4 +1,4 @@
-/** Installer-only entry, run after the new home passes health: the snapshot's full check. */
+/** Installer-only entry, run after the new home passes health: compare with the stopped checksum. */
 import { UpdateSnapshotCheckFailure, verify_update_snapshot } from '../backup/capture.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';
@@ -23,8 +23,16 @@ if (args.length !== 5) {
   }
   const record = new InstallationRecord({ data_directory, attempt_id });
   try {
+    const taken = record.read();
+    if (
+      taken.attempt_id !== attempt_id ||
+      taken.backup !== snapshot ||
+      typeof taken.snapshot_sha256 !== 'string'
+    )
+      throw new Error('Missing stopped database checksum');
     await verify_update_snapshot(snapshot, backup_directory, {
       database,
+      expected_sha256: taken.snapshot_sha256,
       timed: (part, seconds) => record.snapshot_timed({ [part]: seconds }),
     });
     record.record('snapshot_verified');

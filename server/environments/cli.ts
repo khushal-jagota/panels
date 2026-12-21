@@ -1,6 +1,6 @@
 /** Function-only environment commands. No argv parser, installed wrapper or process IO. */
 import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { create_database_backup } from './backup/capture.ts';
 import { restore_database_snapshot } from './backup/restore.ts';
 import { AppManifestValidationFailure } from './command_contracts.ts';
@@ -142,8 +142,9 @@ export async function environment_backup_current(
     }
     // Backup failures do not become manifest warnings.
     try {
-      const source = deps.admit_path(deps.expand_path(args.source_db)),
-        backup = deps.admit_path(deps.expand_path(args.backup_dir));
+      const data = join(dirname(resolve(args.current_app)), 'data');
+      const source = deps.admit_path(deps.expand_path(args.source_db ?? join(data, 'planner.db'))),
+        backup = deps.admit_path(deps.expand_path(args.backup_dir ?? join(data, 'backups')));
       return success(await create_database_backup(source, backup, revision), warning);
     } catch (error) {
       if (!domain_error(error)) throw error;

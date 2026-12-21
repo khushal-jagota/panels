@@ -1,5 +1,13 @@
 # Panels backup and restore runbook
 
+For a full backup on demand, set `ROOT` to the installation directory that contains `app` and `data`. Run this command outside an update.
+
+```sh
+"$ROOT/app/bin/panels" environment backup-current --current-app "$ROOT/app"
+```
+
+The command reads `data/planner.db` online and prints the verified snapshot path under `data/backups`. It includes managed skills and worker settings. It checks the SQLite copy and records file checksums. Use the printed path for the isolated restore proof below. A custom installation can supply both paths explicitly.
+
 The user timer runs a verified live backup every night at 02:30. It invokes the
 deployed application:
 
