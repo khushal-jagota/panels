@@ -76,8 +76,10 @@ export class MachineHostService {
   readonly journal: AsyncCommandJournal;
   readonly child_processes = new ChildProcesses();
   readonly one_shot_children = new OneShotChildren(this.child_processes);
+  // Mac supervision still needs launchctl after both ordinary process owners seal.
+  private readonly supervision_commands = new OneShotChildren();
   readonly worker_supervision = create_worker_supervision_runtime({
-    one_shot_children: this.one_shot_children,
+    one_shot_children: this.supervision_commands,
   });
   readonly files: FilesService;
   readonly update_files: FilesService;
@@ -599,6 +601,8 @@ export class MachineHostService {
         await this.worker_supervision.shutdown_settled;
       })(),
     ]);
+    this.supervision_commands.seal();
+    await this.join([this.supervision_commands.settled()]);
     for (const owner of [this.update_files, this.files, this.journal, this.outbox]) {
       this.begin_stop(owner);
       await this.join([owner.settled()]);
