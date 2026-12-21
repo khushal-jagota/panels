@@ -86,6 +86,7 @@ export interface AcpChildDependencies {
   readonly worker_supervision: WorkerSupervisionRuntime;
 }
 export class AcpBackendChild implements BackendChild {
+  default_model_ids?: string[];
   readonly stop_outside_lock = false;
   private readonly flavor: AcpFlavor;
   private resolved_start: ResolvedConversationStart;
@@ -221,6 +222,7 @@ export class AcpBackendChild implements BackendChild {
       }
       this.require_running();
       if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);
+      if (!resolved_start.model && config.model) this.default_model_ids = [config.model];
       const agent = initialized.agentInfo;
       if (
         this.launcher.stop_requires_empty_group &&

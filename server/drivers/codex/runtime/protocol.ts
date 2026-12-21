@@ -170,7 +170,8 @@ export const Thread = {
 export type Thread = ReturnType<typeof Thread.read>;
 export const ThreadStartResponse = {
   read(value: unknown) {
-    return { thread: Thread.read(object(value).thread) };
+    const item = object(value);
+    return { thread: Thread.read(item.thread), model: optional(item.model, identifier) };
   },
 };
 export type ThreadStartResponse = ReturnType<typeof ThreadStartResponse.read>;
