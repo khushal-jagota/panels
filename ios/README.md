@@ -593,7 +593,11 @@ links retain their actual file owner. Listing, opening, reloading and sharing
 artifacts do not write to the server; sending a message requires an explicit tap.
 
 Artifact links in proposals, messages, Ticket fields and page prose stay inline
-with their authored labels. Only linked photos and videos also display inline.
+with their authored labels. Chief links name a path without an owner ID.
+Direct links and copied previews use the same viewer for Chief, Manager and Ticket files.
+Stored conversation links use the attachment viewer. The row supplies the media type and
+known dimensions. Without a row hint, the app requests headers and reserves a frame.
+A late size cannot resize the visible frame. Only photos and videos display inline.
 The shared media selector excludes code, external links and every other file kind,
 so Review never reads or expands a text file before a tap. Audio stays a link.
 A tap opens the existing native viewer. Conversation text resolves relative links

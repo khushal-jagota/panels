@@ -491,7 +491,7 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(piece: piece, conversationID: model.conversationID,

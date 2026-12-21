@@ -20,11 +20,11 @@ final class ArtifactDocument: Sendable {
 
 extension APIClient {
     func artifactURL(_ target: ArtifactTarget) throws -> URL {
-        guard ArtifactTarget.isSafePath(target.owner.id), !target.owner.id.contains("/"), ArtifactTarget.isSafePath(target.path) else {
+        guard target.owner == .chief || (ArtifactTarget.isSafePath(target.owner.id) && !target.owner.id.contains("/")),
+              ArtifactTarget.isSafePath(target.path) else {
             throw APIError(status: 0, message: "This artifact has an invalid file path.")
         }
-        let collection = target.owner.collection
-        return try url("/files/\(collection)/\(target.owner.id)/\(target.path)")
+        return try url(target.owner.fileRoot + target.path)
     }
 
     /// Reads the file, and keeps a copy of a kind the phone saves.
@@ -100,7 +100,7 @@ extension APIClient {
         let saved = await copies.open(server: server, id: target.id)
         guard let pageChanged = await refreshCopyFile(target, main: page.path, path: page.path, url: page, etag: saved?.files[page.path]?.etag),
               let entry = await copies.open(server: server, id: target.id) else { return nil }
-        let prefix = "/files/\(target.owner.collection)/\(target.owner.id)/"
+        let prefix = target.owner.fileRoot
         let paths = Set(files.compactMap { url -> String? in
             guard url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port,
                   url.path.hasPrefix(prefix), url.path != page.path, ArtifactCopies.keepsPageFile(url.path) else { return nil }

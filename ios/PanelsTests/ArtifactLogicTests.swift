@@ -62,6 +62,34 @@ final class ArtifactLogicTests: XCTestCase {
     /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
     /// Panels screen opens in the app. `#/workspace/…` resolves against the artifact's own
     /// address, where it read as the artifact itself and the tap did nothing.
+    func testChiefLinksKeepTheirEntirePathWithoutAnOwnerID() throws {
+        let url = base.appendingPathComponent("files/chief/taste/raw/Sun rise.jpg")
+        let target = try XCTUnwrap(ArtifactTarget.from(url, baseURL: base))
+        XCTAssertEqual(target.path, "taste/raw/Sun rise.jpg")
+        XCTAssertEqual(try APIClient(baseURL: base).artifactURL(target), url)
+        let copied = target.previewURL(baseURL: base)
+        XCTAssertFalse(copied.absoluteString.contains("&chief="))
+        XCTAssertEqual(ArtifactTarget.from(copied, baseURL: base), target)
+        XCTAssertNil(ArtifactTarget.from(URL(string: "#/preview?source=chief&path=..%2Fprivate", relativeTo: base)!, baseURL: base))
+    }
+
+    func testStoredLinksUseTheRowTypeAndShapeWithoutTrustingTheLabel() throws {
+        let root = "/api/conversation/conversations/studio/files/"
+        let source = "[A](\(root)f_photo?q=1#here) [B](\(root)f_movie) [fake.jpg](\(root)f_doc) [X](https://outside.example\(root)f_photo) [Y](\(root)a%2Fb)"
+        let files = ArtifactMarkdownDocument(source: source, baseURL: base).files
+        XCTAssertEqual(files.map(\.file), ["f_photo", "f_movie", "f_doc"])
+        guard files.count == 3 else { return }
+        let json = """
+        {"kind":"row","key":"message","linked_media":{"\(root)f_photo":{"kind":"image","width":720,"height":480},"\(root)f_movie":{"kind":"video"},"\(root)f_doc":null}}
+        """
+        let row = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
+        let pieces = files.map { $0.piece(row.linkedMedia?[$0.id] ?? nil) }
+        XCTAssertEqual(pieces[0]?.mediaBoxHeight(width: 300), 200)
+        XCTAssertEqual(pieces[1]?.isVideo, true)
+        XCTAssertTrue(row.linkedMedia?.keys.contains(files[2].id) == true)
+        XCTAssertNil(pieces[2])
+    }
+
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
         for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
