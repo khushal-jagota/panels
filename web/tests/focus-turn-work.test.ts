@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
+import { ThreadController } from "../src/components/conversation/viewport/threadController.svelte";
 import type {
   ConversationViewItem,
   ConversationViewPage,
@@ -56,7 +57,7 @@ function draw(options: { later?: boolean; expanded: boolean; settled?: boolean; 
     body: async () => ""
   } as unknown as ConversationViewReader;
   return render(ProjectedTranscript, {
-    props: { reader, models: [], ownSenderLabel: null }
+    props: { reader, controller: new ThreadController(() => reader.lens === "focus"), models: [], ownSenderLabel: null }
   }).body;
 }
 
