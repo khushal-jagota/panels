@@ -78,8 +78,8 @@ function least_used<Key extends string>(catalog: readonly Key[], uses: readonly 
   return catalog.reduce((best, key) => (counts.get(key)! < counts.get(best)! ? key : best));
 }
 
-/** In token order, followed by the two choices reserved for the Chief. */
-export const MANAGER_COLOURS = [
+/** Keep the stored keys and the shared web and iPhone paint order, including retired Violet. */
+export const NUMBERED_COLOURS = [
   'colour-1',
   'colour-2',
   'colour-3',
@@ -94,11 +94,21 @@ export const MANAGER_COLOURS = [
   'colour-12',
   'colour-13',
 ] as const;
-export type ManagerColour = (typeof MANAGER_COLOURS)[number];
-export const AVATAR_COLOURS = [...MANAGER_COLOURS, 'colour-gold', 'colour-steel'] as const;
+export type ManagerColour = (typeof NUMBERED_COLOURS)[number];
+export const AVATAR_COLOURS = [...NUMBERED_COLOURS, 'colour-gold', 'colour-steel'] as const;
 export type AvatarColour = (typeof AVATAR_COLOURS)[number];
+
+/** Stored Violet choices and defaults, and writes from older clients, now mean Purple. */
+export function current_colour(colour: AvatarColour): AvatarColour {
+  return colour === 'colour-7' ? 'colour-13' : colour;
+}
+
+/** The editor and new defaults share the same choices. */
+export const MANAGER_COLOURS = NUMBERED_COLOURS.filter(
+  (colour) => current_colour(colour) === colour,
+);
 
 /** First free colour, then the least shared colour in palette order. */
 export function next_manager_colour(used: readonly AvatarColour[]): ManagerColour {
-  return least_used(MANAGER_COLOURS, used);
+  return least_used(MANAGER_COLOURS, used.map(current_colour));
 }

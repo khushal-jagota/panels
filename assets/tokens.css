@@ -299,7 +299,7 @@
    * gutters. Other steps use OKLCH. Each step is --colour-<name>-<step>. A colour
    * belongs to no one kind of thing: what takes which colour is decided where it is used.
    *
-   * The thirteen numbered families are available to Managers and the Chief. */
+   * The numbered families keep their avatar indices. Violet is retired. */
   /* pink */
   --colour-1-deep: oklch(0.264 0.0945 0.5);
   --colour-1-rest: oklch(0.330 0.1210 1.6);
@@ -558,10 +558,14 @@
   --code-pad-x: 2px;
 }
 
-/* The count takes the same softer cobalt and magenta as the gutter. */
+/* Only the gutter and Review count use these softer deep shades. */
 [data-stage-seams], [data-review-count] {
+  --colour-1-deep: oklch(0.264 0.0650 0.5);
+  --colour-4-deep: oklch(0.240 0.0400 170.0);
   --colour-6-deep: oklch(0.255 0.0850 263.9);
   --colour-9-deep: oklch(0.273 0.0760 311.7);
+  --colour-11-deep: oklch(0.248 0.0440 247.9);
+  --colour-13-deep: oklch(0.242 0.0550 300.8);
 }
 
 /* Touch screens get 16px chat inputs: anything smaller has iOS Safari zoom the
