@@ -33,16 +33,8 @@ export const letta_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Letta Code on the machine that runs it.',
     },
-    // Letta signs in from its terminal setup screen.
-    sign_in: {
-      kind: 'command',
-      arguments: ['setup'],
-      terminal: true,
-      answers: [{ prompt: />\s*Sign in with Letta/, send: '' }],
-      link: /https:\/\/app\.letta\.com\/oauth\/device\S*/,
-      code: /authorization code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
-      keeps_running: true,
-    },
+    // No sign-in recipe. Regular Staff runs Letta in local mode with Ollama, and its card cannot
+    // say whether a Letta account is signed in, so a sign-in could never be confirmed.
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

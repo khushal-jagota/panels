@@ -106,6 +106,16 @@ export function in_terminal(argv: readonly string[], platform: NodeJS.Platform):
   return ['script', '-q', '-e', '-c', `${size} ${argv.map(shell_quote).join(' ')}`, '/dev/null'];
 }
 
+/** An escape sequence that the end of a chunk cut short. */
+const CUT_ESCAPE = /\x1b(?:\][^\x07\x1b]*\x1b?|\[[0-?]*[ -/]*)?$/;
+/** The first match, only when more output follows it, so a chunk boundary did not cut it. */
+function followed(pattern: RegExp, text: string): RegExpExecArray | null {
+  const match = pattern.exec(text);
+  return match !== null && match.index + match[0].length < text.length ? match : null;
+}
+/** How long the agent must stay quiet before a link at the end of its output counts. */
+const QUIET_MS = 500;
+
 /** What the agent printed for the person to open, and the code to type there. */
 export interface Offer {
   readonly link: string;
@@ -119,6 +129,8 @@ export interface Offer {
 export class OutputReader {
   private readonly recipe: Pick<CommandSignInRecipe, 'link' | 'code' | 'answers'>;
   private text = '';
+  /** An escape sequence cut at the end of a chunk, kept until the rest arrives. */
+  private held = '';
   private answered_until = 0;
   private next_answer = 0;
   private link: string | null = null;
@@ -128,7 +140,10 @@ export class OutputReader {
   }
   /** Adds output, and returns the answers it calls for. */
   add(chunk: string): string[] {
-    this.text += plain_output(chunk);
+    const joined = this.held + chunk;
+    const cut = CUT_ESCAPE.exec(joined);
+    this.held = cut !== null && cut[0].length <= 256 ? cut[0] : '';
+    this.text += plain_output(joined.slice(0, joined.length - this.held.length));
     if (this.text.length > OUTPUT_LIMIT_CHARACTERS) {
       const cut = this.text.length - OUTPUT_LIMIT_CHARACTERS;
       this.text = this.text.slice(cut);
@@ -145,12 +160,22 @@ export class OutputReader {
       // `$1` sends what the prompt's first group read, such as a menu number.
       sends.push(answer.send.replace(/\$(\d)/g, (_, group: string) => match[Number(group)] ?? ''));
     }
-    this.link ??= this.recipe.link.exec(this.text)?.[0] ?? null;
-    if (this.recipe.code !== undefined) this.code ??= this.recipe.code.exec(this.text)?.[1] ?? null;
+    this.link ??= followed(this.recipe.link, this.text)?.[0] ?? null;
+    if (this.recipe.code !== undefined)
+      this.code ??= followed(this.recipe.code, this.text)?.[1] ?? null;
     return sends;
   }
-  /** The link and code once the agent has printed all the recipe asks for. */
-  offer(): Offer | null {
+  /**
+   * The link and code once the agent has printed all the recipe asks for. A link or code at the
+   * very end of the output may still be cut, so it counts only once more output follows it, or
+   * once the agent has gone quiet (`quiet`).
+   */
+  offer(quiet = false): Offer | null {
+    if (quiet) {
+      this.link ??= this.recipe.link.exec(this.text)?.[0] ?? null;
+      if (this.recipe.code !== undefined)
+        this.code ??= this.recipe.code.exec(this.text)?.[1] ?? null;
+    }
     if (this.link === null) return null;
     if (this.recipe.code !== undefined && this.code === null) return null;
     return { link: this.link, code: this.code };
@@ -229,6 +254,11 @@ async function start_run(
   const stop = (options?: StopOptions) =>
     (stopping ??= (async () => {
       try {
+        // A login launcher can leave its real agent in its group, deaf to SIGTERM (Cline). Once the
+        // launcher exits, its group is never signalled again, so kill the whole group while the
+        // launcher lives. A login has nothing to save. In a terminal, `script` passes SIGTERM on to
+        // the agent, which runs in a session of its own that a group kill would not reach.
+        if (!terminal) held.owned?.signal('SIGKILL');
         await held.owned?.stop(options);
       } finally {
         await rm(cwd, { recursive: true, force: true }).catch(() =>
@@ -245,7 +275,8 @@ async function start_run(
         on_created: (created) => {
           held.owned = created;
         },
-        environment,
+        // util-linux `script -c` runs its command with $SHELL, and the command is POSIX shell.
+        environment: terminal ? { ...environment, SHELL: '/bin/sh' } : environment,
         working_directory: cwd,
       },
     );
@@ -560,6 +591,8 @@ export class SignInEngine implements DriverSignInController {
     const offered = Promise.withResolvers<Offer>();
     void offered.promise.catch(() => {});
     const answering = new Answering();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    void offered.promise.finally(() => clearTimeout(quiet)).catch(() => {});
     let run: Run;
     const argv = [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)];
     try {
@@ -572,6 +605,11 @@ export class SignInEngine implements DriverSignInController {
           answering.queue(reader.add(text));
           const offer = reader.offer();
           if (offer !== null) offered.resolve(offer);
+          clearTimeout(quiet);
+          quiet = setTimeout(() => {
+            const settled = reader.offer(true);
+            if (settled !== null) offered.resolve(settled);
+          }, QUIET_MS);
         },
       );
       answering.attach(run);
@@ -705,7 +743,9 @@ export class SignInEngine implements DriverSignInController {
     } catch {
       return;
     }
-    if (reading.status === 'unauthenticated') return;
+    // Only a positive reading confirms. A failed status read is `unknown`, and confirming on it
+    // would stop an agent that still waits for the person to approve.
+    if (reading.status !== 'authenticated') return;
     await this.with_lock(async () => {
       if (this.session !== session || session.state !== 'pending') return;
       await this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
@@ -724,13 +764,15 @@ export class SignInEngine implements DriverSignInController {
         `${this.host.label} reported a sign-in, but Regular Staff could not read its status to confirm it.`,
       );
     }
-    return reading.status === 'unauthenticated'
-      ? this.settle(
-          session,
-          'unconfirmed',
-          `${this.host.label} reported a sign-in, but its status still reads signed out.`,
-        )
-      : this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    if (reading.status === 'authenticated')
+      return this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    return this.settle(
+      session,
+      'unconfirmed',
+      reading.status === 'unauthenticated'
+        ? `${this.host.label} reported a sign-in, but its status still reads signed out.`
+        : `${this.host.label} reported a sign-in, but Regular Staff could not confirm it.`,
+    );
   }
   private end_if_waiting(session: Session, detail: string): void {
     void this.with_lock(async () => {

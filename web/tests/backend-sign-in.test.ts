@@ -69,9 +69,9 @@ describe("backendCanBeSignedIn", () => {
     expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
   });
 
-  it("offers nothing for a codex that is not installed, or has no account to sign in to", () => {
+  it("offers nothing for a codex that is not installed, and offers a card that names no account", () => {
     expect(backendCanBeSignedIn(snapshot({ installed: false }))).toBe(false);
-    expect(backendCanBeSignedIn(snapshot({ identity: null }))).toBe(false);
+    expect(backendCanBeSignedIn(snapshot({ identity: null }))).toBe(true);
   });
 });
 

@@ -18,7 +18,7 @@ import {
   SignInUnavailable,
   UnknownSignInSession,
 } from '../core/sign_in.ts';
-import { SignInEngine } from './engine.ts';
+import { OutputReader, SignInEngine } from './engine.ts';
 
 /**
  * A stand-in for `agy` 1.5.10. `acp --login` prints its Google link as the real one does, reads
@@ -194,7 +194,7 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
 });
 
 // Risk: the hidden terminal (`script`) path fails, so the agents that refuse a pipe (Maki,
-// Factory Droid, Letta, Pi) cannot sign in; or a menu answer reads the wrong number; or the
+// Factory Droid, Pi) cannot sign in; or a menu answer reads the wrong number; or the
 // code is read with the terminal's escapes in it; or the agent's own finish is not confirmed.
 test('a device-code agent in a hidden terminal gets its menu answer and finishes by itself', async () => {
   await engine.shutdown();
@@ -225,3 +225,28 @@ test('a device-code agent in a hidden terminal gets its menu answer and finishes
   await expect.poll(() => engine.read()?.state, { timeout: 10_000 }).toBe('confirmed');
   expect(engine.read()).toMatchObject({ account_label: 'ana@example.test', user_code: null });
 }, 15_000);
+
+// Risk: a pipe or terminal read cuts a link, a code or an escape sequence in two, and the
+// person is shown a broken link or a short code.
+test('a link and code cut across output chunks are read whole', () => {
+  const reader = new OutputReader({
+    link: /https:\/\/example\.test\/device\S*/,
+    code: /code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+  });
+  for (const chunk of [
+    'Open https://example.test/dev',
+    'ice?x=1\x1b[3',
+    '9m and enter code: ABCDE-FGH',
+  ])
+    reader.add(chunk);
+  expect(reader.offer()).toBeNull();
+  reader.add('IJ\n');
+  expect(reader.offer()).toEqual({ link: 'https://example.test/device?x=1', code: 'ABCDE-FGHIJ' });
+  // A link at the very end counts once the agent goes quiet.
+  const quiet = new OutputReader({ link: /https:\/\/example\.test\/device\S*/ });
+  quiet.add('Open https://example.test/device');
+  expect([quiet.offer(), quiet.offer(true)]).toEqual([
+    null,
+    { link: 'https://example.test/device', code: null },
+  ]);
+});

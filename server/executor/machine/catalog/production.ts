@@ -82,8 +82,10 @@ export function create_machine_catalog(options: {
   ): Promise<SignInReading> => {
     const card: BackendSnapshot = await snapshots.snapshot(instance_id, { refresh: true, signal });
     const identity = card.identity;
+    // An ACP agent's card names no account. A clean model list is the sign that its login works.
+    const works = card.available_models.length > 0 && card.diagnoses.length === 0;
     return {
-      status: identity?.status ?? 'unknown',
+      status: identity?.status ?? (works ? 'authenticated' : 'unknown'),
       account_label: identity?.account_label ?? null,
     };
   };

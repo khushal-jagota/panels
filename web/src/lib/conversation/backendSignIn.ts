@@ -16,13 +16,12 @@
 
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
-/** Whether Panels can sign this backend in. Everything else keeps the command-line text. */
+/**
+ * Whether Panels can sign this backend in. Everything else keeps the command-line text. The
+ * card need not name an account: an ACP agent's card names none while its login works.
+ */
 export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
-  return (
-    snapshot.can_sign_in === true &&
-    snapshot.installed &&
-    snapshot.identity !== null
-  );
+  return snapshot.can_sign_in === true && snapshot.installed;
 }
 
 /**

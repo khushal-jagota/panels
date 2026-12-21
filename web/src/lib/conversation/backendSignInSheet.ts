@@ -176,7 +176,9 @@ export class BackendSignInSheet {
     this.put({ steps });
   }
 
+  /** A sheet that has left announces nothing, so a late answer cannot draw over the next sheet. */
   private put(change: Partial<SheetState>): void {
+    if (this.left) return;
     this.state = { ...this.state, ...change };
     this.announce(this.state);
   }
