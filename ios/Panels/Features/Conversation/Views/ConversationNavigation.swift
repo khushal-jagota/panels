@@ -533,21 +533,27 @@ private struct ConversationControls: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if !model.heldPrompts.isEmpty {
-                VStack(spacing: 4) {
-                    ForEach(model.heldPrompts, id: \.heldPromptId) { held in
-                        HStack(spacing: 8) {
-                            Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("Steer in") { changeQueue(held, discard: false) }
-                                .fixedSize(horizontal: true, vertical: false)
-                            Button { changeQueue(held, discard: true) } label: {
-                                Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
-                            }.accessibilityLabel("Remove queued message")
-                        }.font(ConversationTypography.body).padding(.horizontal, 12)
-                            .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
+            if isPage, !model.heldPrompts.isEmpty {
+                ScrollView(.vertical) {
+                    VStack(spacing: 4) {
+                        ForEach(model.heldPrompts, id: \.heldPromptId) { held in
+                            HStack(spacing: 8) {
+                                Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button("Steer in") { changeQueue(held, discard: false) }
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Button { changeQueue(held, discard: true) } label: {
+                                    Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
+                                }.accessibilityLabel("Remove queued message")
+                            }.font(ConversationTypography.body).padding(.horizontal, 12)
+                                .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
+                        }
                     }
-                }.disabled(changingQueue).padding(.horizontal, 12)
+                    .disabled(changingQueue)
+                    .padding(.horizontal, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 168)
             }
             if !isPage, let request = model.status?.requests.first {
                 Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
