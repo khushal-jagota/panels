@@ -14,13 +14,33 @@ The page links to them by relative paths. Only the preview tags (`canonical`, `o
 
 "Get Regular Staff" opens the official installation guide. "Regular Staff for iPhone" opens the TestFlight invite.
 
-## Publish on GitHub Pages
+## Publish on Cloudflare Pages
 
-Publish the approved `site/` folder on the `gh-pages` branch with
-`git subtree push --prefix site origin gh-pages`. Set the GitHub Pages source to
-the root of that branch, and set the custom domain to `regularstaff.com`. Check
-the landing page, `privacy.html` and a link preview over HTTPS while signed out.
-Use the privacy page address in TestFlight Test Information.
+The site lives at https://regularstaff.com. It is the Cloudflare Pages project
+`regularstaff` in Khushal's Cloudflare account, which also holds the
+`regularstaff.com` domain. Nothing deploys by itself: each publish is a direct
+upload from an approved revision of `staging`.
 
-Publish from the approved revision that contains the matching links. When the
-public beta opens, publish again so the landing page carries the live invite.
+To publish, copy this folder without `README.md`, then upload it:
+
+```sh
+mkdir -p "$TMPDIR/deploy"
+git archive origin/staging site | tar -x -C "$TMPDIR/deploy"
+rm "$TMPDIR/deploy/site/README.md"
+npx wrangler pages deploy "$TMPDIR/deploy/site" --project-name regularstaff --branch main
+```
+
+Wrangler needs a sign-in with the `pages:write` scope, for example
+`wrangler login --device --scopes account:read user:read pages:write zone:read`.
+
+The domain setup in Cloudflare:
+
+- DNS: `regularstaff.com` and `www` are proxied CNAME records to `regularstaff.pages.dev`.
+- The redirect rule "Redirect www to regularstaff.com" sends every www address to the same path on https://regularstaff.com (301).
+- "Always Use HTTPS" is on.
+- Cloudflare Pages serves `privacy.html` at `/privacy`, and redirects `/privacy.html` there.
+
+After a publish, check the landing page, `/privacy` and a link preview over
+HTTPS while signed out. Use https://regularstaff.com/privacy in TestFlight Test
+Information. When the public beta opens, publish again so the landing page
+carries the live invite.
