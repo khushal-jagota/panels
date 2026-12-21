@@ -59,7 +59,7 @@ struct ConversationItemRow<Details: View>: View {
         .background(alignment: .leading) {
             RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
                              style: compact ? .circular : .continuous)
-                .fill(compact ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
+                .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
                 // Shrink only the surface. The output keeps its line breaks until it disappears.
                 .frame(width: compact ? bubbleWidth : nil)
                 .padding(.horizontal, compact ? 8 : 0)
