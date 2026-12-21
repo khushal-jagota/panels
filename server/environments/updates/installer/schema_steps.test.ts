@@ -180,7 +180,7 @@ it('steps run after the swap and before start', async () => {
   }
 });
 
-it('a staged copy is caught up in the window and fully checked only after health', async () => {
+it('a staged copy is caught up in the window and checked again after health', async () => {
   // The late check must not delay the start or turn a healthy update into a failure.
   const { root, request } = installation('panels-schema-step-staged-', null);
   const staged = join(request.backup_directory, '.backup-staged-scripted');
@@ -603,7 +603,7 @@ it('the installer snapshot children restore a backup, catch up a staged copy, an
       live_stopped: true,
     });
 
-    // The staged route through the same children: rows written after the staged check reach
+    // The staged route through the same children: rows written after the online copy reach
     // the snapshot, which equals the stopped file byte for byte and passes the late check.
     const staged = await stage_database_copy(request.database, request.backup_directory);
     const writer = new BetterSqlite3(request.database);
@@ -622,6 +622,7 @@ it('the installer snapshot children restore a backup, catch up a staged copy, an
     const caught_up = record(root).backup as string;
     const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
     assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
+    assert.equal(record(root).snapshot_sha256, bytes(request.database));
     assert.equal(existsSync(staged), false);
     const release = join(root, '.release-' + FROM, 'server/environments/updates');
     mkdirSync(release, { recursive: true });

@@ -16,16 +16,16 @@ const CREATE: Record<TicketCreateKey, string> = {
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
   brief:
-    'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same ceiling applies to both authors.',
+    'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same review stage applies to both authors.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
   starting_branch:
     'Remote branch for the initial checkout and default pull request target, or null.',
   project: 'Project name. Use project or project_id.',
   project_id: 'Project id.',
   manager:
-    'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: the Chief.',
+    'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
-  ceiling: 'The Stage where proposals start waiting for a person. Default: the brief.',
+  ceiling: 'The first Stage that needs review. Default: Brief.',
   ceiling_holder:
     'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
 };
@@ -41,8 +41,8 @@ const EDIT: Record<TicketEditKey, string> = {
     'Stage result fields to replace: {"FIELD_ID": "text"}. Editing clears the approval.',
   replaced_field_values:
     'Required with field_values: the text each field held when you read it, {"FIELD_ID": "text"}. The edit is refused if a field changed since.',
-  ceiling: 'A new ceiling Stage.',
-  ceiling_holder: 'Who decides at the ceiling: owner, the Chief, or a Manager, as {"kind","id"}.',
+  ceiling: 'A new review stage.',
+  ceiling_holder: 'Reviewer: User, The Boss, or a Manager, as {"kind","id"}.',
 };
 const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
   create: {

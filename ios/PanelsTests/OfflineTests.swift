@@ -333,7 +333,7 @@ import XCTest
         let server = LocalStore.server(api.baseURL)
         defer { try? LocalStore.shared.remove(server: server, kind: "outbox", ids: Outbox.shared.entries(server).map(\.id)) }
         func message(_ id: String, _ state: PendingWork.State, note: String? = nil) -> PendingWork {
-            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · agent could not start" : ""), owner: .chief,
+            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · backend could not start" : ""), owner: .chief,
                 message: ConversationSend(conversationId: "c", content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1))
         }
         try Outbox.shared.save(message("waiting", .waiting), server: server)
@@ -345,7 +345,7 @@ import XCTest
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[0].note, "A waiting message looks sent")
         XCTAssertNil(model.rows[0].retryID)
-        XCTAssertEqual(model.rows[1].note, "Not delivered · agent could not start")
+        XCTAssertEqual(model.rows[1].note, "Not delivered · backend could not start")
         XCTAssertEqual(model.rows[1].retryID, "refused")
         XCTAssertEqual(model.rows[2].note, "Delivery unconfirmed", "An unconfirmed message does not look delivered")
         XCTAssertNil(model.rows[2].retryID, "An unconfirmed message is never resent")
@@ -626,7 +626,7 @@ import XCTest
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · agent could not start")
+        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · backend could not start")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  refused  ")
         store.saveDraft("edited after refusal", server: server, id: draftID)
         XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
@@ -752,7 +752,7 @@ import XCTest
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .failed, "The later refusal reopens it")
         XCTAssertEqual(model.rows.map(\.id), ["late"])
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · agent could not start")
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · backend could not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
         await model.retry("late", to: .ticket("ticket"), using: api)
@@ -794,7 +794,7 @@ import XCTest
         try LocalStore.shared.outgoing.enqueue(message("first", conversation: nil, at: 3), server: shared)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
-        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · agent could not start"), true)
+        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · backend could not start"), true)
         let retried = await Outbox.shared.retry("first", api: api)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 5)
@@ -1126,7 +1126,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "Another waiting ask may hide this one")
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The agent did not take the answer. The question still waits.")
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The staff member did not take the answer. The question still waits.")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  Blue  ")
         store.saveDraft("A newer draft", server: server, id: draftID)
 

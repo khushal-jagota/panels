@@ -1,4 +1,6 @@
 // This shell page uses the ordinary server API. It exposes no native action.
+// This bundled page has no workspace edits or attachments.
+window.__panelsPrepareScreenReplacement = async () => true;
 const status = document.getElementById('status');
 const address = document.getElementById('server-address');
 const errorIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11h.01"/></svg>';
@@ -78,7 +80,7 @@ async function refresh() {
   } else if (answer.attempt && answer.allowed_actions?.includes('retry')) {
     render("The last update didn't install", { error: true, note: 'The server went back to its earlier version.', action: { label: 'Try again', press: true } });
   } else if (answer.available && answer.allowed_actions?.includes('update')) {
-    render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops your agents.' : 'Your agents keep running.', action: { label: 'Update server', press: true } });
+    render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops active work.' : 'Work continues.', action: { label: 'Update server', press: true } });
   } else {
     render('No server update is ready yet.', { quiet: true, note: 'Check again later.', action: { label: 'Check again' } });
   }
@@ -89,6 +91,7 @@ async function press(button) {
   const canUpdateServer = answer.available && answer.allowed_actions?.includes('update');
   if (!answer.allowed_actions?.includes('retry') &&
     (macAvailable || (canUpdateServer && await window.panels.supportsDesktopUpdate()))) {
+    button.disabled = false;
     location.assign('panels://update/');
     return;
   }

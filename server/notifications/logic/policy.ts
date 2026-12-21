@@ -3,9 +3,9 @@ import type { AttentionEdge, NotificationIntent } from '../contracts.ts';
 import { NOTIFICATION_TYPE_BY_ID } from '../contracts.ts';
 import { notification_label } from './preview.ts';
 const REASONS: Record<string, string> = {
-  awaiting_reply: 'has a message for you',
-  awaiting_answer: 'is waiting on your answer',
-  awaiting_approval: 'needs your approval',
+  awaiting_reply: 'has a message for the User',
+  awaiting_answer: 'needs User answer',
+  awaiting_approval: 'needs User review',
   assigned: 'has a Paired stage',
   errored: 'has an error',
 };
@@ -23,14 +23,16 @@ export function decide_notification(
   const approval = edge.key.notification_type === 'awaiting_approval' && edge.stage_label != null;
   return {
     title: message
-      ? message.sender_label
+      ? kind === 'chief'
+        ? 'The Boss'
+        : message.sender_label
       : approval
         ? notification_label(edge.subject_label)
         : 'Personnel',
     body: message
       ? message.preview
       : approval
-        ? `${edge.stage_label} waits for your approval.`
+        ? `${edge.stage_label} needs User review.`
         : `${notification_label(edge.subject_label)} ${REASONS[edge.key.notification_type]}.`,
     reply: message?.reply ?? null,
     route:

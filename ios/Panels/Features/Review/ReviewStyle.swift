@@ -127,14 +127,14 @@ struct DecisionProposalCard: View {
                 Text(fieldLabel).textSelection(.enabled).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                 Spacer(minLength: 0)
                 Button(action: onReviewer) {
-                    HStack(spacing: 4) { Text(reviewer); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
+                    HStack(spacing: 4) { Text("Reviewer \(reviewer)"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(PanelsTheme.lift.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
                         .frame(minHeight: 32)
                 }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
-                    .systemCopyText(reviewer)
+                    .systemCopyText("Reviewer \(reviewer)")
                     .disabled(!reviewerEnabled)
-                    .accessibilityLabel("Reviewer, \(reviewer)")
+                    .accessibilityLabel("Reviewer \(reviewer)")
                     .accessibilityIdentifier("decision.reviewer")
             }.panelsScaledFont(size: 13, weight: .medium)
             PanelsMarkdown(source: text, baseURL: baseURL, emphasizesFirstParagraph: true)
@@ -147,7 +147,7 @@ struct DecisionProposalCard: View {
 }
 
 /// The proposal's controls: the note for the worker with its voice button, then Skip
-/// (in Review), Return and Approve in one equal-width row.
+/// (in Review), Send back and Approve in one equal-width row.
 struct DecisionNoteActions: View {
     @Binding var note: String
     let showsSendBack: Bool
@@ -209,7 +209,7 @@ struct DecisionNoteActions: View {
                     Button {
                         if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { textEntry?.requestFocus(inputID) }
                         else { textEntry?.endEditing(); onSendBack() }
-                    } label: { actionLabel("Return", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
+                    } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
                         .buttonStyle(ReviewButtonStyle())
                         .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
@@ -221,7 +221,7 @@ struct DecisionNoteActions: View {
                     .accessibilityIdentifier("review.approve")
             }
             if showsSendBack && !canReturn {
-                Text("No existing Worker conversation to return it to.").textSelection(.enabled)
+                Text("No Worker conversation exists for this revision.").textSelection(.enabled)
                     .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
@@ -235,7 +235,7 @@ struct DecisionNoteActions: View {
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        TextField("Add a note for the worker…", text: $note, axis: .vertical)
+        TextField("Add a note for the Worker…", text: $note, axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)

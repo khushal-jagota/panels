@@ -626,7 +626,7 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
-            var refusalReason = "The agent did not take the answer. The question still waits."
+            var refusalReason = "The staff member did not take the answer. The question still waits."
             do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"

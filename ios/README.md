@@ -181,16 +181,16 @@ with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points.
 ## Proposal decisions
 
 Review and Ticket share a read-only proposal card, with the stage on the left and
-the reviewer on the right, and a docked note with Return and Approve in one
+the Reviewer on the right, and a docked note with Send back and Approve in one
 equal-width row. Proposal text fades across the scroll viewport above the note,
 into the card background. The dock has a continuous opaque background. Review
 artifact previews use the same fade at their dock boundary.
 Review adds Skip to that row and keeps dictation; its Open ticket
-sits in Review's top bar. An empty Return note focuses the field. Approval captures the displayed note
+sits in Review's top bar. An empty Send back note focuses the field. Approval captures the displayed note
 for that exact server and proposal. Notes retain the existing durable draft keys.
-Approve opens a standard grouped Form sheet. Approved until lists only the stages
-after the waiting one. Then reviews uses the same checkmark rows. Done is listed
-when the Worker type's ceiling range includes it, as on the web. When the next
+Approve opens a standard grouped Form sheet. Review at lists only the stages
+after the waiting one. Reviewer uses the same checkmark rows. No further review appears
+when the Ticket allows review to end, as on the web. When the next
 stage is Done, Approve takes one tap. The approver
 in the card opens a Reviewer sheet with one tap to choose. Both sheets are shared by
 Review and the Ticket page (`DecisionSheets.swift`). Both offer User and the
@@ -199,7 +199,7 @@ even if that reviewer no longer qualifies. Approval shows progress during
 the local save and the Outbox handles delivery. The Reviewer sheet waits for the
 existing PATCH route. Both sheets show failures inline.
 It never enters the Outbox and has no operation receipt. The approval limit of a
-Ticket with no proposal waiting changes in its own sheet. Approve and Return retain protected operations and
+Ticket with no proposal waiting changes in its own sheet. Approve and Send back retain protected operations and
 saved-work recovery. Proposal text, approved steps, and Ticket titles have no phone
 edit controls.
 
@@ -587,7 +587,7 @@ resolves the current conversation ID from the owner and uses the owner send door
 full conversation page keeps the model it opened with, so its draft, tail and read
 point stay one when an artifact docks a composer for the same owner. A Review card docks its own controls on the card's decision, so the
 note or reply is the card's draft: the proposal's note, voice, attachments, Skip,
-Return and Approve with its sheet, or the message's `Reply…`, Skip and Mark read, with
+Send back and Approve with its sheet, or the message's `Reply…`, Skip and Mark read, with
 any refusal. Only the top viewer docks them. Acting there, or the card leaving the
 screen, closes every stacked viewer back to Review, and the queue moves on as if the
 card had acted. Catalog files keep the catalog's conversation owner while managed
@@ -1119,7 +1119,7 @@ receipt, including edits that restore the same text.
 On both Review and the Ticket page the note takes pictures and files through the
 shared attachment menu, paste and attachment tray. They are kept beside the note's words
 under the same draft identity, so a note started in one place opens in the other.
-Approve and Return prepare them first, with the note locked, and the outbox freezes
+Approve and Send back prepare them first, with the note locked, and the outbox freezes
 them into the decision body. An approval with pictures but no words still carries
 the note's draft identity. An applied receipt clears them unless they changed since;
 a refusal keeps them with the note.

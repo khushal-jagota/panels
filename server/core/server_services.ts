@@ -665,7 +665,11 @@ export class ServerServices {
       // External installer writes have no application change signal. Probe retained
       // ownership again even when the attempt and marker files do not change.
       const now = performance.now();
-      if (this.write_admission.writes_closed && now < next_probe) return;
+      // Notice a committed install on the next tick. Keep costly orphan recovery throttled.
+      if (this.write_admission.writes_closed && now < next_probe) {
+        this.write_admission.refresh();
+        if (this.write_admission.writes_closed) return;
+      }
       next_probe = now + 2000;
       this.normal_work_release = Promise.resolve()
         .then(async () => {

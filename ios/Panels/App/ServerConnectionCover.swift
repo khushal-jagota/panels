@@ -200,7 +200,7 @@ private struct HomeCompatibilityCover: View {
         ContentUnavailableView {
             Label(HomeCompatibility.message, systemImage: "arrow.down.circle")
         } description: {
-            MoreUnavailableText(text: "This iPhone app needs a newer home. Your drafts and pending messages stay on this device.", secondary: true)
+            MoreUnavailableText(text: "This iPhone app needs a newer server. Your drafts and pending messages stay on this device.", secondary: true)
         } actions: {
             VStack(spacing: 12) {
                 if let status = store.updateStatus, status.isOffered, store.updateConnected {
@@ -217,7 +217,7 @@ private struct HomeCompatibilityCover: View {
                 if let error = store.updateActions.error ?? store.updateResource.error {
                     MoreUnavailableText(text: error, secondary: true)
                 }
-                Button("Change home address") { editingAddress = true }
+                Button("Change server address") { editingAddress = true }
                     .buttonStyle(.bordered)
             }
         }

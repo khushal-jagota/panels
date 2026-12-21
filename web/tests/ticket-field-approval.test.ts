@@ -19,7 +19,7 @@ describe('Ticket field approval presentation', () => {
       {method: 'auto_accept', principal: null, display_label: 'Auto-accepted'},
       {method: 'unknown', principal: null, display_label: 'Approval unknown'},
     ];
-    const labels = ['Approved by Khushal', 'Approved by Chief', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
+    const labels = ['Approved by User', 'Approved by The Boss', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
     approvals.forEach((approval, index) => {
       const html = field(approval);
       expect(html).toContain('aria-expanded="false"');

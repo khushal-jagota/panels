@@ -292,7 +292,7 @@
       {#if foot}
         <div class="model-picker-summary" data-conversation-picker-feedback aria-live="polite">{foot}</div>
       {/if}
-      Some agents can run tools with the machine account’s permissions without asking you.
+      Some backends can run tools with the machine account’s permissions without User permission.
     </div>
   {/snippet}
 </ListboxPicker>

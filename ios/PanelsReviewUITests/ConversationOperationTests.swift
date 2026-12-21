@@ -157,7 +157,7 @@ final class ConversationOperationTests: XCTestCase {
         capture(app, "recovery-system-rest-line")
         line.tap()
         XCTAssertTrue(app.readableText("Panels deployment recovery").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.readableText("You: Inspect the interrupted work and continue the current authorized step.").exists)
+        XCTAssertFalse(app.readableText("User: Inspect the interrupted work and continue the current authorized step.").exists)
         capture(app, "recovery-system-transcript")
         XCTAssertTrue(app.readableText("Panels deployment recovery").isHittable)
         close.tap()

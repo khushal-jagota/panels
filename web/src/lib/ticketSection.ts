@@ -4,7 +4,7 @@ import type { TicketDetail } from './types';
 import type { WorkflowManifest } from './lifecycle';
 import { buildLifecycle, ticketStageVisualStateFor, type Lifecycle } from './lifecycle';
 import { navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
-import type { TicketPresentation } from '../../../server/tickets/logic/status_presentation';
+import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, type TicketPresentation } from '../../../server/tickets/logic/status_presentation';
 import type { FieldStageVisualState } from './ui';
 
 export type TicketSection = {
@@ -63,8 +63,9 @@ export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNaviga
   const row=section.record.value,facts=ticketSectionFacts(section,view);
   if (row.is_backlogged) return 'Backlogged';
   switch(facts.group) {
-    case 'awaiting_approval': case 'status_awaiting_approval': return 'Awaiting approval';
-    case 'awaiting_answer': return 'Needs your answer';
+    case 'awaiting_approval': return USER_REVIEW;
+    case 'status_awaiting_approval': return MANAGER_REVIEW;
+    case 'awaiting_answer': return USER_ANSWER;
     case 'blocked': return 'Blocked';
     case 'errored': return 'Errored';
     case 'assigned': return 'Paired';

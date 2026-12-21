@@ -122,7 +122,7 @@
     fateNote = null,
     errorNote = null,
     undeliveredReason = null,
-    placeholder = "Message the agent...",
+    placeholder = "Write a message…",
     disabled = false,
     sendAvailable = true,
     showRunPicker = true,
@@ -811,7 +811,7 @@
     const empty = text === "" && !attachments.length && voiceState.phase === "idle";
     if (!empty || inputDisabled || takenOver) {
       void sentMessages.apply({ kind: "update", messageId: message.messageId, changes: {},
-        fate: { kind: "waiting", paused: "Your newer draft is kept. Finish it before editing this message." } });
+        fate: { kind: "waiting", paused: "The newer draft is kept. Finish it before editing this message." } });
       return false;
     }
     if (!attempt) return takeBackSentPieces(message);

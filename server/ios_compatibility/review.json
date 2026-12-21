@@ -1,6 +1,6 @@
 {
   "oldest_supported_build": 21,
   "decision": "compatible",
-  "contract_sha256": "9a785ddc2f0d65865797ac1f9de25cff7167e913f68b50527cd738eb17c131fa",
-  "evidence": "Reviewed 5033bf09ac9e8987300fdce428a7336449ce3361 through 3991a4c8e0a5afb3cadafb43aa1a1a1405c48ed5. Older phones never request the new Ticket deletion preview. The new app requires a successful preview before deletion. The rename changes labels. Draft storage, decision keys and stream frames stay the same. On both fictional homes, simulated builds 21, 24, 26, 32 and 33 passed Review and Ticket reads, approval, send, socket snapshots and reconnect. Build 20 received HTTP 426 and socket close 4001 without a decision receipt or send outcome. Keep build 21 and home level 1. This check excludes physical devices and Apple delivery."
+  "contract_sha256": "2b37db80b21239189b690b5cc3aff138493fcf87441e3cfb78770d342c8ccf20",
+  "evidence": "Compared df089cb2fd63213d99bd806c20bdfa23cf9b0cf2 and 743b2e9483dedfb64e467d8242713e3d03c0dafb on fresh fictional homes. All 58 observations matched. Simulated builds 21, 24, 26, 32, 33 and 34 passed Review and Ticket reads, approval, send, socket snapshots and reconnect. Build 20 received HTTP 426 and socket close 4001 without a decision receipt or send outcome. Focus and Review reuse existing actions. New labels preserve decision keys and outbox formats. Keep build 21 and home level 1. This check excludes physical devices and Apple delivery."
 }

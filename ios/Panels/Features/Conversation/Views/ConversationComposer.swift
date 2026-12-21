@@ -182,7 +182,7 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
                     || model.failedAttachment != nil || (card && replySendDisabled))
-                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -292,11 +292,18 @@ struct ConversationAttachmentTile: View {
     let piece: ConversationSend.Piece
     var preparing = false
     var conversationText = true
+    var focusPicture = false
     var remove: (() -> Void)? = nil
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
+    private var pictureHeight: CGFloat {
+        guard focusPicture else { return side }
+        let image = ConversationBody.Piece(piece: "image", text: nil, fileName: piece.fileName,
+                                           width: piece.width, height: piece.height)
+        return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
+    }
     private var byteCount: Int64 { piece.localVideo?.byteCount ?? Int64((piece.data?.utf8.count ?? 0) / 4 * 3) }
     var body: some View {
         Group {
@@ -305,7 +312,8 @@ struct ConversationAttachmentTile: View {
                     PanelsTheme.raised
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
-                .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: 10))
+                .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
+                .clipShape(RoundedRectangle(cornerRadius: focusPicture ? PanelsTheme.Focus.radius : 10))
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
@@ -326,7 +334,7 @@ struct ConversationAttachmentTile: View {
                 .frame(minHeight: side).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border))
+        .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
         .overlay(alignment: .bottom) {
             if preparing {
                 Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.caption)

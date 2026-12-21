@@ -1,6 +1,6 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
-import { hold, move, valueNow } from "../motion/engine";
+import { move, valueNow } from "../motion/engine";
 import { SPRINGS, springProgress } from "../motion/springs";
 
 /** The review page's Directional Deck.
@@ -113,6 +113,14 @@ function standing(node: HTMLElement): Stood {
   return { onScreen: node.getBoundingClientRect(), contentTop: node.firstElementChild?.getBoundingClientRect().top ?? null };
 }
 
+/** Pin the item at its layout position. The spring already carries the rest of the
+ *  horizontal offset and its velocity into the exit, even halfway through an arrival. */
+function itemStanding(node: HTMLElement): Stood {
+  const stood = standing(node);
+  stood.onScreen.x -= valueNow(node, "x");
+  return stood;
+}
+
 /** What the deck remembers between renders. The page changes it, the transitions read it. */
 export class Deck {
   /** False for the first thing drawn, which has nothing to arrive after. */
@@ -125,22 +133,19 @@ export class Deck {
   #view: string | null = null;
   #leaving: { node: HTMLElement; stood: Stood } | null = null;
 
-  /** Call before the page draws the next state, while the screen still shows the last one.
-   *  The leaving item is measured here: once the next item is in the page, it is too late. */
+  /** Remember the layout if the route gets here first. The keyed view can switch
+   *  first instead, so this measurement must never interrupt an exit. */
   beforeChange(view: string, itemNode: HTMLElement | null): void {
     if (view === this.#view) return;
-    // Nothing is settled first: a card still arriving turns and leaves from where it is. Its
-    // motion is held so that its place is measured without it.
-    if (itemNode) hold(itemNode);
     const previous = this.#view;
     this.#view = view;
     this.hadPrevious = previous !== null;
-    this.#leaving = previous !== null && itemNode ? { node: itemNode, stood: standing(itemNode) } : null;
+    this.#leaving = previous !== null && itemNode ? { node: itemNode, stood: itemStanding(itemNode) } : null;
   }
 
   /** Where the leaving item stood before the page changed. */
   stood(node: HTMLElement): Stood {
-    return this.#leaving?.node === node ? this.#leaving.stood : standing(node);
+    return this.#leaving?.node === node ? this.#leaving.stood : itemStanding(node);
   }
 }
 

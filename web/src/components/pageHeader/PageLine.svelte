@@ -9,7 +9,7 @@
   import type { AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { workspaceAddress } from "../../lib/workspaceAddress";
 
-  let { mark, facts, factOwner = null, nameOwner = null, stateFact = null, controls, foldControls = false }: {
+  let { mark, facts, factOwner = null, nameOwner = null, stateFact = null, controls, width = $bindable(0), foldControls = false }: {
     /** A mark that leads the facts, such as the machine's icon. */
     mark?: Snippet;
     facts: readonly string[];
@@ -20,6 +20,7 @@
     /** A fact that is only sometimes true, such as "Backlogged". It is never cut off. */
     stateFact?: string | null;
     controls?: Snippet;
+    width?: number;
     /** Fold the controls into "•••", last first, when the line is too narrow for them. Off
      *  where the controls are a menu or a dialog's trigger that always fits. */
     foldControls?: boolean;
@@ -30,7 +31,7 @@
 
 <!-- In the wide layout the line stands at the top of the page panel. -->
 <TopLine>
-  <div class="page-line" data-page-line>
+  <div class="page-line" data-page-line bind:clientWidth={width}>
     <div class="page-line-place" data-top-line-place>
       <div class="page-facts">
         {#if mark}<span class="page-facts-mark">{@render mark()}</span>{/if}

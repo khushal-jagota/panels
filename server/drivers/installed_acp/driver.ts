@@ -26,7 +26,7 @@ export const installed_acp_driver: AgentDriver<null> = {
       registry_package_name: null,
       native_path_marker: null,
       native_update_command: null,
-      manual_only_detail: 'Manage the agent on its machine.',
+      manual_only_detail: 'Manage the backend on its machine.',
     },
   },
   home_instructions_file: 'AGENTS.md',

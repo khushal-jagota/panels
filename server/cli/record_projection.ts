@@ -1,14 +1,16 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
+import { approvalLabel } from '../tickets/logic/status_presentation.ts';
+import type { TicketFieldApproval } from '../tickets/contracts.ts';
 import { json } from './http.ts';
 export interface RecordPart {
   value: any;
   proposal: any;
-  approval?: Record<string, any>;
+  approval?: TicketFieldApproval;
 }
 export type RecordParts = Map<string, RecordPart>;
 export function part(
   value: any,
-  options: { proposal?: any; approval?: Record<string, any> | null } = {},
+  options: { proposal?: any; approval?: TicketFieldApproval | null } = {},
 ): RecordPart {
   const result: RecordPart = { value, proposal: options.proposal ?? null };
   if (options.approval !== undefined && options.approval !== null)
@@ -83,7 +85,7 @@ export function render_text(projection: any, part_order: readonly string[]): str
     for (const name of part_order) {
       const entry = projection.manifest[name];
       lines.push(
-        `  ${name}:${entry.approval ? ' # ' + entry.approval.display_label : ''}`,
+        `  ${name}:${entry.approval ? ' # ' + approvalLabel(entry.approval) : ''}`,
         `    character_count: ${String(entry.character_count)}`,
       );
     }
@@ -92,7 +94,7 @@ export function render_text(projection: any, part_order: readonly string[]): str
     for (const name of part_order) {
       const p: RecordPart = projection.parts[name];
       lines.push(`  ${name}:`);
-      append(lines, 'value', p.value, '    ', p.approval ? ' # ' + p.approval.display_label : '');
+      append(lines, 'value', p.value, '    ', p.approval ? ' # ' + approvalLabel(p.approval) : '');
       append(lines, 'proposal', p.proposal, '    ');
     }
   }

@@ -140,7 +140,7 @@
       if (reason instanceof CredentialRequestWireError && reason.stale) {
         const focus = ownsFocus() || ownedBefore && document.activeElement === document.body;
         submittingDraft.clearSecret(); submittingDraft.stale = true; submittingDraft.busy = false;
-        submittingDraft.error = 'This key changed. Review it before you replace it. Your replacement was not saved.';
+        submittingDraft.error = 'This key changed. Review it before replacement. The replacement was not saved.';
         await tick(); if (focus) reviewButton?.focus();
       } else { submittingDraft.error = reason instanceof Error ? reason.message : 'Could not save. Try again.'; submittingDraft.saveFailed = true; }
     } finally { submittingDraft.busy = false; }
@@ -184,9 +184,9 @@
     <div bind:this={result} class="k-row is-still" role="status" tabindex="-1" data-credential-record="">
       {@render sentence(false, settledLabel, current.provider)}
     </div>
-    {#if current.delivery?.status === 'queued'}<p class="k-note k-after">Result queued for the agent.</p>
+    {#if current.delivery?.status === 'queued'}<p class="k-note k-after">Result queued for delivery.</p>
     {:else if current.delivery?.status === 'refused'}
-      <div class="k-after k-delivery"><p class="k-note">Result did not reach the agent.</p>
+      <div class="k-after k-delivery"><p class="k-note">Result delivery failed.</p>
         {#if !readOnly}<button class="k-btn second" type="button" disabled={draft.busy} onclick={() => void action('retry-delivery')}>{draft.busy ? 'Sending…' : 'Retry delivery'}</button>{/if}
       </div>
     {:else if current.delivery?.status === 'uncertain'}<p class="k-note k-after is-caution">Delivery is uncertain. Check the conversation before another attempt.</p>

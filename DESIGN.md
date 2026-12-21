@@ -17,7 +17,7 @@ Pages take a step through `colourStep`, which reads the light step first. The Fe
 the dark steps and fixed ink, so a character looks the same on either ground.
 
 Distilled from `tokens.css`, `PRINCIPLES.md`, and the Vylo conversation reference (no-divider fades,
-bubble-less assistant, recessed composer).
+recessed composer).
 
 ## Surface roles
 
@@ -159,7 +159,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   after the base page, or one reached from another page, only crossfades. The striped count of cards left
   follows the gutter color and its pulse behind the cards, controls and text.
   The final page crossfades to the Chief’s Lit step while new cards wait and Deep when nothing is new.
-  Each visit advances the square through five positions. Portraits cycle independently through active Managers in sidebar order.
+  On each visit, Review picks one of five positions at random. Each position keeps its color and size.
+  Review independently picks a random active Manager’s portrait, or the Chief’s if none are active.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
@@ -204,9 +205,9 @@ a duration (how long the move feels) and a bounce (how far it overshoots).
 ## Applied so far
 
 - **The conversation** (`web/src/components/conversation/`, `web/src/lib/conversation/`,
-  conversation styles in `assets/app.css`) — one right-aligned user pill (the only bubble),
-  bubble-less **worker** prose, compact closed thought and tool details, one persistent
-  status line, explicit permissions, and a recessed composer carrying the model and effort
+  `assets/app.css`) — Web Focus pairs blue owner bubbles on the right with gray replies
+  on the left (`web/src/components/conversation/focus.css`). Team and Full keep plain
+  agent prose. All three share permissions and a recessed composer with the model and effort
   in force plus Steer, Send Now, run-when-free, Stop and New when applicable.
 - **Shared typography across every screen** (`assets/tokens.css` type scale;
   `web/src/routes/*` + the `[data-screen="…"]` blocks in `assets/app.css`) — one

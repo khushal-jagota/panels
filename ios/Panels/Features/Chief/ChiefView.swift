@@ -83,11 +83,11 @@ struct HolderTickets: View {
                 }
                 loadMoreButton(page: active.page, filter: .active)
             }
-            WorkerDisclosure(title: "Backlogged", count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
+            WorkerDisclosure(group: .backlogged, count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
                 WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), markColour: markColour)
                 if let page = backlogged?.page { loadMoreButton(page: page, filter: .backlogged) }
             }
-            WorkerDisclosure(title: "Done", count: done?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(done?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
+            WorkerDisclosure(group: .done, count: done?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(done?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
                 WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(done?.tickets ?? [])), markColour: markColour)
                 if let page = done?.page { loadMoreButton(page: page, filter: .done) }
             }
@@ -108,7 +108,7 @@ struct HolderTickets: View {
                     if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
                 }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
             }.disabled(loadingMore)
-                .accessibilityValue(loadingMore ? "Loading more workers" : "")
+                .accessibilityValue(loadingMore ? "Loading more Tickets" : "")
         }
     }
 

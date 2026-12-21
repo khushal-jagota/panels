@@ -35,6 +35,10 @@
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
+  // Focus moves surrounding messages once, after the caption takes its final size.
+  function statusHeight(node: HTMLElement) {
+    if (!node.closest('[data-conversation-lens="focus"]')) return conversationHeight(node);
+  }
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
   const upload = $derived(!row && local ? uploadPresentation(local) : null);
   const queuedWords = $derived(held?.heldPromptId && local ? editableWords(local) : null);
@@ -224,7 +228,7 @@
   {/each}
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
 {/snippet}
-<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
+<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
     <ConversationItem icon="panels" label="Personnel system" note={panelsMessageWords} data-conversation-message-from="panels"/>
@@ -234,7 +238,7 @@
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
-  <div class="message-status-window" use:conversationHeight><div class="message-status">
+  <div class="message-status-window" use:statusHeight><div class="message-status">
     {#if undelivered}
       {@render undeliveredLine()}
     {:else if status && agentOutcome === null}

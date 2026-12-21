@@ -1,6 +1,6 @@
 # The desktop app
 
-The desktop app is Panels as a Mac app. It is an Electron app that shows the Svelte screens of its server’s release, and it is a window on one Panels server. It does not run a server.
+Personnel is the Mac app for Panels. It uses Electron to show the screens from one Panels server. It does not run a server.
 
 ## What it is made of
 
@@ -61,7 +61,9 @@ A saved copy from another build of the screens is not used, because response sha
 
 ## Mac behavior
 
-The app uses the same Panels app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Panels name to macOS, including the Dock, Finder, About panel, and notifications. The signed, notarized DMG offers the standard drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
+The app uses the same Panels app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Personnel name to macOS.
+
+The signed, notarized DMG offers Personnel.app for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 
@@ -81,17 +83,23 @@ A link pop-up names what the link opens. It says where the link opens when it le
 
 ## App updates
 
+Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Personnel.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the Panels data folder, so the server address and saved screens stay in place.
+
+If the old app has a Login Item, the move transfers that entry. If the Dock has a pin for that copy, the app updates the pin in place and the Dock briefly restarts. The app leaves custom filenames and an existing destination alone.
+
 The Mac app checks the desktop release feed in the background. It checks again while a verified ZIP waits. It checks the ZIP checksum, the bundle version, and the same signing requirement as the running app. A newer ZIP replaces the waiting ZIP after those checks pass. The app gives macOS the exact verified ZIP only when it is ready to install.
 
-Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. When it opens from the workspace, the app keeps a still picture of the window, and the screen asks for confirmation over that picture. Try again on the sidebar card opens the same screen, which retries the failed server update after the confirmation. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
+Check for Updates in the Mac menu, the sidebar and the bundled server update page open the same screen. The app keeps the workspace open and blocks input to it. The bundled page shows a still picture of the workspace while it checks for updates. It asks for confirmation over that picture. Cancel or Escape returns focus to the same workspace without a reload or an install request. Try again on the sidebar card opens the same screen, which retries the failed server update after the confirmation. It checks the Mac release feed and reads the configured server’s update status. It names each failed check and keeps any offer visible. It shows “No update available” only when all required checks succeed and find no update.
 
 Before confirmation, Try again repeats a failed Mac check. If it finds an update, the app asks for confirmation before it installs anything.
 
 One confirmation covers the server, its selected machines and the Mac. The app saves that choice for this server before the first request. Only one app process can own the update. After a quit, the bundled Update page covers the whole window and shows the saved step before the server answers, or “Waiting for the server” when the step needs the server. If the page does not respond within two seconds, the app shows the window and resumes the update anyway. The app checks the same attempt and keeps the cover through the selected machines and Mac install. A failure stays visible with its recovery actions. An expired confirmation or a different server build releases the workspace. A server retry resumes only if the same failed attempt still needs it.
 
+For a press on this Mac, a signed app that can resume the machine checks can restart as soon as the home commits and reopens writes. The new app keeps the cover until each selected machine reports the right build. A machine failure still offers a retry. Older apps wait for the machines before the restart.
+
 A press on the iPhone or in a browser is the same confirmation. The server records it on the attempt, with the device that pressed, an expiry one day later, the selected machines and the bridge that the release needs. The Mac app reads the update status every 15 seconds and after a wake, so it also sees a confirmation that arrived while it could not reach the server. It takes each confirmed attempt once per server, without a second press or install request. It waits until the server admits writes and each selected machine reached its build. While it waits, the workspace shows the server update as a browser does. Then the app checks the Mac feed. With no newer Mac release, it shows nothing and does not restart. With one, it takes the window and runs the Mac part as if it had been pressed here. It ignores an attempt without a confirmation, an expired or failed one, one that a newer server build replaced, and one that it already ran. A newer confirmation replaces a failed run.
 
-Before the Mac app takes over the window, the screens pause edits and save them. Session storage does not survive a restart, so the screens also copy their drafts, unsent messages, saved fields and the keys of saved writes and attachments to the app's IndexedDB. The copy holds no passwords or credential fields. The next screens read it once at startup and delete it. A reload without a restart discards it. If the save fails, the workspace stays open, and the app asks to try again before it updates.
+After confirmation on the Mac or another device, the screens pause edits and save them before the Mac starts the update. Session storage does not survive a restart, so the screens also copy their drafts, unsent messages, saved fields and the keys of saved writes and attachments to the app's IndexedDB. The copy holds no passwords or credential fields. The next screens read it once at startup and delete it. A reload without a restart discards it. If the save fails, the workspace stays open, and the app asks to try again before it updates.
 
 In the Mac app, Update always goes to the bundled update page. If the bridge call fails, the sidebar card says so, and pressing Update again asks the bridge again. It never falls back to the web install, which would leave the Mac app behind. Browsers keep the web install.
 

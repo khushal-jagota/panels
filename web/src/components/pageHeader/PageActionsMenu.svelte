@@ -11,8 +11,9 @@
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
-  let { groups, at = undefined, onclose = undefined }: {
+  let { groups, buttonOpen = $bindable(false), at = undefined, onclose = undefined }: {
     groups: PageMenuEntry[][];
+    buttonOpen?: boolean;
     /** Where a right-click menu opens, or null while it is closed. */
     at?: { x: number; y: number } | null;
     /** A right-click menu closed. `returnFocus` is true when it closed from the keyboard or a choice. */
@@ -22,7 +23,6 @@
   const pointMenu = $derived(at !== undefined);
   let anchor = $state<HTMLElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
-  let buttonOpen = $state(false);
   const open = $derived(pointMenu ? at != null : buttonOpen);
   /** The pointer's place, as Floating UI measures a trigger. */
   const point = $derived(at ? { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) } : null);
@@ -109,7 +109,7 @@
 {#if open}
   <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : "Page actions"} tabindex="-1" popover="manual"
     bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
-    {@attach floatingPanel(pointMenu ? point : anchor, pointMenu ? "bottom-start" : "bottom-end", () => items()[0]?.focus({ preventScroll: true }))}>
+    {@attach floatingPanel(pointMenu ? point : anchor, pointMenu ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}
       {#if index > 0}<hr />{/if}
       {#each group as entry (entry.id)}

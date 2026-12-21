@@ -12,8 +12,6 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
-  import { wideLayout } from "../lib/stage/frame.svelte";
-  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ClampedText from "./ClampedText.svelte";
@@ -207,7 +205,7 @@
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
       const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
       if (fate !== "refused") answered = request.request_id;
-      note = sentence(fate, "The backend did not take those answers. You can try again.");
+      note = sentence(fate, "The backend did not take those answers. Try again.");
       if (fate === "refused") return;
       finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, submitted, key);
       releaseAttachments();
@@ -223,12 +221,7 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <ReviewTopLine card>
-      {#snippet controls()}
-        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)} aria-label="Open conversation">{wideLayout.current ? "Open conversation" : "Open"}</Button>
-        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
-      {/snippet}
-    </ReviewTopLine>
+    <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
     <div class="review-page-head">
       <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
       {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
@@ -281,8 +274,8 @@
                       () => draft.other[question.question_id] ?? "",
                       (text) => editAnswer(withOwnAnswer(draft, question, text), step)
                     }
-                    placeholder={question.options.length ? "Or answer in your own words…" : "Type your answer…"}
-                    label="Your answer"
+                    placeholder={question.options.length ? "Or type an answer…" : "Type an answer…"}
+                    label="User answer"
                     disabled={busy || !available}
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
@@ -309,7 +302,7 @@
       <ErrorLine {error} />
       <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
-      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} waits on you. Open the conversation to see what it asks.</p>
+      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs User input. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
   {#if !embedded}{@render footer?.()}{/if}

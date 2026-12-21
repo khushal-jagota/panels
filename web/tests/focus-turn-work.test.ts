@@ -72,20 +72,21 @@ describe("Focus is focus: no tool activity at all", () => {
     }
   });
 
-  // Risk: the running clock comes back into the thread beside the dock row's clock.
-  it("draws no clock for the newest turn while it runs, its background work or an ask included, and counts at an earlier turn's gap", () => {
+  // The live bubble follows the server activity, including a pause for an ask.
+  it("shows the live clock only in Focus, pauses it for asks and keeps earlier work at its own gap", () => {
     const states: Partial<ConversationViewStatus>[] = [
-      {},
-      { pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
+      { activity: "working" },
+      { activity: "waiting_for_you", pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
     ];
     for (const lens of ["focus", "full"] as const) {
       for (const status of states) {
         const html = draw({ expanded: false, settled: false, running: true, lens, status });
-        expect(html).not.toContain("data-conversation-turn");
-        expect(html).not.toContain("Working");
+        const active = lens === "focus" && status.activity === "working";
+        expect(html.includes("data-conversation-turn")).toBe(active);
+        expect(html.includes("Working")).toBe(active);
       }
       const held = draw({ expanded: false, lens, status: { activity: "background", rest: { background_work: { key: "turn:e1" } } } as Partial<ConversationViewStatus> });
-      expect(held).not.toContain("data-conversation-turn");
+      expect(held.includes("data-conversation-turn")).toBe(lens === "focus");
       // Risk: a later turn's gap opens under an earlier turn whose background work still
       // runs, with no line to say why. That turn counts there until its work ends.
       const html = draw({ expanded: false, lens, later: true, status: { activity: "background", rest: { background_work: { key: "turn:e1", duration_seconds: null } } } as Partial<ConversationViewStatus> });

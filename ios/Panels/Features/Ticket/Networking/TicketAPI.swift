@@ -5,7 +5,7 @@ extension APIClient {
         guard let workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
         let response: TicketWorkerTypes = try await get("/api/worker-types/\(workerType)/manifest")
         guard let manifest = response.workerTypes.first(where: { $0.workerType == workerType }) else {
-            throw APIError(status: 0, message: "This worker type is unavailable.")
+            throw APIError(status: 0, message: "This Worker type is unavailable.")
         }
         return manifest
     }

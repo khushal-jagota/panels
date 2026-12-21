@@ -4,7 +4,7 @@ import type { MessagePiece } from '../wire';
 import type { ViewMessagePiece } from './contracts';
 import type { TranscriptRow } from '../transcript';
 import { messageNotDelivered, refusalSentence } from '../transcript';
-import { whatThisRowSays } from '../whatHappened';
+import { senderOf, whatThisRowSays } from '../whatHappened';
 import type { ConversationViewItem, ConversationViewPage, ViewHistoryScope, ViewPageCursor } from './contracts';
 
 export function transcriptHistoryEdges(pages: readonly Pick<ConversationViewPage, 'scope' | 'items' | 'older' | 'newer'>[], items: readonly ConversationViewItem[]): {
@@ -78,12 +78,12 @@ export function happened(event: ViewRestEvent | null, sender: string): {
     if (event === null)
         return null;
     if ('excerpt' in event)
-        return { who: event.kind === 'prompt' ? (event.sender_label === sender ? 'you' : event.sender_label) : null, text: event.excerpt };
+        return { who: event.kind === 'prompt' && event.sender_label !== null ? senderOf(event.sender_label, sender) : null, text: event.excerpt };
     if (event.kind === 'tool_call')
         return event.body.kind === 'inline' ? whatThisRowSays(rowForBody({ key: 'rest', source_sequence: 0, created_at: 0 }, event.body.value), sender) : { who: null, text: event.title };
     if (event.kind === 'prompt_refused' || event.kind === 'prompt_uncertain' || event.kind === 'prompt_discarded') {
         const text = event.kind === 'prompt_refused' ? messageNotDelivered(refusalSentence(event.refusal_reason!)) : event.kind === 'prompt_uncertain' ? 'delivery uncertain · do not resend' : 'discarded';
-        return { who: event.sender_label === sender ? 'you' : event.sender_label, text };
+        return { who: senderOf(event.sender_label, sender), text };
     }
     if (event.kind === 'turn_ended' || event.kind === 'context_compacted' || event.kind === 'turn_stopped')
         return whatThisRowSays(rowForBody({ key: 'rest', source_sequence: 0, created_at: 0 }, event), sender);

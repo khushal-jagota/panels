@@ -13,6 +13,7 @@
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
   import ConversationComposer from "./ConversationComposer.svelte";
+  import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
@@ -91,7 +92,7 @@
     errorNote = null,
     undeliveredReason = null,
     connectionTrouble = false,
-    composerPlaceholder = "Message the agent...",
+    composerPlaceholder = "Write a message…",
     composerDisabled = false,
     sendAvailable = true,
     showRunPicker = true,
@@ -545,7 +546,7 @@
                   data-conversation-stop={true}
                   data-conversation-menu-stop
                   onclick={stopFromTheMenu}
-                >Stop the agent</button>
+                >Stop the turn</button>
               {/if}
               {#if confirmArmed}
                 <button

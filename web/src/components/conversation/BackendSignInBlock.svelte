@@ -71,7 +71,7 @@
         Open
         <a href={signIn.verification_url ?? "#"} target="_blank" rel="noreferrer noopener"
           data-backend-sign-in-url>{signIn.verification_url}</a>
-        and sign in. Your browser ends on an address Personnel needs: paste it here.
+        and sign in. The browser ends on an address Personnel needs: paste it here.
       </p>
       <form
         class="sign-in-return"

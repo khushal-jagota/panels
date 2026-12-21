@@ -22,7 +22,7 @@ describe("describeLink", () => {
     expect(say("/#/preview?source=ticket&ticket=t_abc123&path=artifacts%2Ffindings.html")).toEqual(expected);
     expect(say("/files/managers/si_one/plan.md")?.detail).toBe("Markdown document in Manager “Artifact viewer”");
     // A file the viewer cannot show leaves it.
-    expect(say("/files/tickets/t_abc123/artifacts/data.zip")?.where).toBe("Opens the file in your browser");
+    expect(say("/files/tickets/t_abc123/artifacts/data.zip")?.where).toBe("Opens the file in the browser");
   });
 
   it("names a Panels screen, and falls back to the id it does not know", () => {
@@ -36,12 +36,12 @@ describe("describeLink", () => {
     expect(say("https://www.github.com/khushal/panels/pull/1")).toEqual({
       what: "github.com", detail: "Outside page", where: "Opens in a new tab", address: "https://www.github.com/khushal/panels/pull/1"
     });
-    expect(say("https://github.com/", true)?.where).toBe("Opens in your browser");
+    expect(say("https://github.com/", true)?.where).toBe("Opens in the browser");
   });
 
   it("says an app link opens its app, an email link opens mail, and a script says nothing", () => {
     expect(say("slack://channel?id=C1")).toMatchObject({ what: "slack link", where: "Opens its app" });
-    expect(say("mailto:someone@example.com")).toMatchObject({ what: "someone@example.com", where: "Opens your email app" });
+    expect(say("mailto:someone@example.com")).toMatchObject({ what: "someone@example.com", where: "Opens the email app" });
     expect(say("javascript:void(0)")).toBeNull();
   });
 });

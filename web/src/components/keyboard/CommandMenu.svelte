@@ -51,7 +51,7 @@
   });
 
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
-    { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send it back" }, { id: "skip", name: "Skip" },
+    { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send back" }, { id: "skip", name: "Skip" },
     { id: "openTicket", name: "Open ticket" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
     { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
@@ -86,7 +86,7 @@
         run: () => { window.location.hash = workspaceAddress({ kind: "manager", id: manager.id }); },
       }))]);
       all.push(["Tickets", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
-        label: ticket.title, detail: ticket.awaiting_approval ? "Needs your approval" : ticket.stage_label ?? ticket.stage,
+        label: ticket.title, detail: ticket.awaiting_approval ? "Needs User review" : ticket.stage_label ?? ticket.stage,
         run: () => { window.location.hash = workspaceAddress({ kind: "ticket", id: ticket.id }); },
       }))]);
     }

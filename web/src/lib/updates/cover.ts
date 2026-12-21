@@ -13,7 +13,7 @@ export type UpdateStep = ServerUpdateStep | "machines" | "mac" | "waiting";
 /** The words under the headline while an update runs. */
 export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   backup: "Saving a backup",
-  pausing: "Pausing agents",
+  pausing: "Pausing work",
   restarting: "Restarting the server",
   machines: "Updating machines",
   mac: "Restarting the Mac app",

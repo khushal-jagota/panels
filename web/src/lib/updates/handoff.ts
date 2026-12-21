@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
@@ -25,10 +25,10 @@ let recovering: Promise<void> | null = null;
 let capture: (() => void) | null = null;
 let session: string | null = null;
 let nextOrder = Date.now();
-let replacing = false;
-export function isUpdateScreenReplacement(): boolean { return replacing; }
+export const replacingScreens = writable(false);
+export function isUpdateScreenReplacement(): boolean { return get(replacingScreens); }
 export function cancelUpdateScreenReplacement(): void {
-  replacing = false;
+  replacingScreens.set(false);
   if (typeof indexedDB !== 'undefined')
     void discardRestartCopy(sessionStorage, indexedRestartCopies, serverScope()).catch(() => undefined);
 }
@@ -95,7 +95,7 @@ export function dismissRecoveredDraft(id: string): void {
 }
 /** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
-  if (replacing) return Promise.resolve();
+  if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
@@ -128,9 +128,9 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
           noteUpdateRefusal(refusal);
           break;
         }
-        addRecovery({ id: entry.id, label: 'Review your action', value: 'Personnel could not finish this action. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Review the action', value: 'Personnel could not finish this action. Check the result before another attempt.\n' + describe(entry) });
       } catch {
-        addRecovery({ id: entry.id, label: 'Check your action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Check the action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
       }
     }
   })().finally(() => { recovering = null; });
@@ -180,7 +180,7 @@ export function startUpdateHandoff(): () => void {
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
     edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector,
-      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Your recent edit' });
+      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit' });
   };
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
@@ -193,7 +193,7 @@ export function startUpdateHandoff(): () => void {
 }
 /** `restart`: the Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
-  replacing = true;
+  replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();

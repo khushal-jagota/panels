@@ -1,6 +1,7 @@
 """Make every Panels app icon file from one master picture.
 
-Usage: python3 scripts/app-icons/make_app_icons.py centered-83-original
+Usage: python3 scripts/app-icons/make_app_icons.py helmet-95
+       python3 scripts/app-icons/make_app_icons.py centered-83-original
        python3 scripts/app-icons/make_app_icons.py side-glance-edge
        python3 scripts/app-icons/make_app_icons.py deadpan-helmet-22
        python3 scripts/app-icons/make_app_icons.py emerald-drape-17
@@ -36,6 +37,7 @@ LANCZOS = Image.Resampling.LANCZOS
 # dark and tinted icons.
 HELMET = {"background": (252, 203, 4)}
 ICONS = {
+    "helmet-95": {"file": "helmet-95.png", **HELMET},
     "centered-83-original": {"file": "centered-83-original.png", **HELMET},
     "side-glance-edge": {"file": "side-glance-edge.png", **HELMET},
     "deadpan-helmet-22": {"file": "deadpan-helmet-22.jpg", **HELMET},
@@ -187,12 +189,16 @@ def main(name):
         append_images=[small(art, 16)],
     )
 
-    # The landing page is one self-contained file: its favicon and masthead mark are inline.
+    # The landing page keeps its icons beside it, for browsers and link previews.
+    for icon in ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon-32.png", "favicon.ico"):
+        (SITE.parent / icon).write_bytes((STATIC / icon).read_bytes())
+
+    # The page itself is one self-contained file: its brand mark is inline.
     page = SITE.read_text()
     picture = BytesIO()
     art.resize((96, 96), LANCZOS).save(picture, format="WEBP", quality=90)
     inline = "data:image/webp;base64," + base64.b64encode(picture.getvalue()).decode()
-    for tag in ('<link rel="icon" href="', '<header class="mast"><img src="'):
+    for tag in ('<a class="brand" href="./"><img src="',):
         page, count = re.subn(
             re.escape(tag) + r"data:image/[a-z]+;base64,[A-Za-z0-9+/=]+",
             tag + inline, page,

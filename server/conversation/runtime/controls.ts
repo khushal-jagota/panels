@@ -222,7 +222,7 @@ export async function cancel_and_end_running_turn(
       state,
       child?.reference
         ? 'Messages are queued until the machine confirms the previous turn and its final report.'
-        : 'The agent finished. Messages are queued until Personnel publishes the final report.',
+        : 'The turn ended. Messages are queued until Personnel publishes the final report.',
     );
 }
 export async function interrupt(

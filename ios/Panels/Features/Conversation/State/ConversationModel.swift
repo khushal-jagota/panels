@@ -573,7 +573,8 @@ import UniformTypeIdentifiers
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus? {
         didSet {
-            if oldValue?.requests != status?.requests { projectionRevision += 1 }
+            if oldValue?.requests != status?.requests || oldValue?.rest.backgroundWork?.key != status?.rest.backgroundWork?.key
+                || oldValue?.activity != status?.activity { projectionRevision += 1 }
         }
     }
     var hasUnread = false
@@ -847,7 +848,8 @@ import UniformTypeIdentifiers
         for item in items where item.kind == "turn" {
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns)
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
+                                                   backgroundKey: status?.activity == .background ? status?.rest.backgroundWork?.key : nil)
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -907,7 +909,7 @@ import UniformTypeIdentifiers
                 // even before its deferred body arrives.
                 if kind == "tool_call", item.workGroupKey != nil || (body != nil && body?.launchesSubagent != true) { return nil }
                 if kind == "agent_message", body?.toOwner == false { return nil }
-                if item.foldRule == "earlier_message", let key = item.turnKey, let turn = map[key],
+                if lens == .team, item.foldRule == "earlier_message", let key = item.turnKey, let turn = map[key],
                    turn.settled == true, turn.latestMessageKey != item.key,
                    !expandedScopes.contains(.init(kind: "turn", key: key)) { return nil }
             }
@@ -961,6 +963,7 @@ import UniformTypeIdentifiers
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
+        if lens == .focus { return combined }
         // An agent message straight after an agent message in the same turn draws a short break
         // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
         // draws none, as the web's live output does.

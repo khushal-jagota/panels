@@ -526,7 +526,7 @@ export class AgentWrites {
             error: {
               code: 'message_admission_timed_out',
               message:
-                'Home did not accept the message to Chief before the deadline. Send it again.',
+                'Home did not accept the message to The Boss before the deadline. Send it again.',
               detail: {},
             },
           },

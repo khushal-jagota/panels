@@ -47,7 +47,7 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(workers.data?.chief_of_staff);
-  let title = $derived(id === null ? "Agents" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
+  let title = $derived(id === null ? "Staff" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
   function modelText(value: EmployeeConfigurationSnapshot | undefined): string {
     return value ? launchModelText(value, backends.data ?? [], drivers.data?.drivers) : "";
@@ -69,9 +69,9 @@
 
 {#snippet value(text: string)}<span class="agent-settings-value">{text}</span>{/snippet}
 
-<SettingsPage {title} parent={id === null ? undefined : { label: "Agents", href: settingsHref("agents") }}>
+<SettingsPage {title} parent={id === null ? undefined : { label: "Staff", href: settingsHref("agents") }}>
   {#if id === null}
-    <ResourceState shape="rows" {...resourceStateForQueries(workers, skillsHome)} loadingText="Loading agents…">
+    <ResourceState shape="rows" {...resourceStateForQueries(workers, skillsHome)} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} rowId="agents:chief-of-staff">
@@ -93,13 +93,13 @@
     {#if dangerousMode.data}
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="Every agent, on every machine, gets full access, and Personnel allows every permission ask without you. Nothing stops a harmful command. An agent that sets its access when it starts changes at its next message."
+          description="All staff get full access on every machine. Personnel grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
           checked={dangerousMode.data.enabled} save={saveDangerousMode}
           failureText="Could not save. Personnel did not change Dangerous mode." />
       </SettingsSection>
     {/if}
   {:else if id === "chief-of-staff"}
-    <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading agent…">
+    <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} onSave={saveChiefLaunchDefaults} />

@@ -17,6 +17,7 @@ import { ticket_argument } from './parser.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
+import { senderName } from '../conversation/logic/sender_name.ts';
 import { ticketStatusLabel as ticket_status_label } from '../tickets/logic/status_presentation.ts';
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
@@ -153,15 +154,19 @@ function approval_holder(inv: Invocation, detail: Body, value: string | null): P
   if (eligible(approver)) return approver;
   return fail_validation(
     inv,
-    `Choose the owner or the direct supervisor with --holder owner or --holder ${scalar(detail.manager.id)}.`,
+    `Choose the User or the direct supervisor with --holder owner or --holder ${scalar(detail.manager.id)}.`,
   );
 }
 const principal_text = (value: Body | null | undefined): string =>
   value == null
     ? 'none'
     : value.kind === 'manager'
-      ? `manager ${scalar(value.id)}`
-      : scalar(value.kind);
+      ? `Manager ${scalar(value.id)}`
+      : value.kind === 'owner'
+        ? 'User'
+        : value.kind === 'chief'
+          ? 'The Boss'
+          : scalar(value.kind);
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
   const facts = `Returned ${scalar(page.return_count)} of ${scalar(page.match_count)} matches. Omitted ${scalar(page.omitted_before)} before and ${scalar(page.omitted_after)} after. Complete: ${scalar(page.complete ? 'yes' : 'no')}.`;
@@ -247,10 +252,11 @@ function ticket_headers(data: Body): [Body, Body] {
   const human: Body = {};
   if ('title' in data) human.title = data.title;
   human.recap = format_recap(data);
-  if ('ticket_status' in data) human.ticket_status = ticket_status_label(data.ticket_status);
+  if ('ticket_status' in data)
+    human.ticket_status = ticket_status_label(data.ticket_status, data.ceiling_holder?.kind);
   if ('agent_state' in data) human.worker = data.agent_state;
   if ('stage' in data) human.stage = data.stage;
-  if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder?.kind);
+  if ('needs' in data) human.needs = need_display(data.needs);
   if ('ceiling' in data) human.ceiling = data.ceiling;
   if ('ceiling_holder' in data) human.ceiling_holder = principal_text(data.ceiling_holder);
   if (data.awaiting_answer && data.needs !== 'owner_answer') human.awaiting_answer = true;
@@ -451,9 +457,9 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
       output.push(
         scalar(ticket.title),
         `  ${format_recap(ticket)}`,
-        `  ticket_status: ${ticket_status_label(ticket.ticket_status)} | Worker: ${scalar(ticket.agent_state)}`,
+        `  ticket_status: ${ticket_status_label(ticket.ticket_status, ticket.ceiling_holder?.kind)} | Worker: ${scalar(ticket.agent_state)}`,
         `  machine_id: ${scalar(ticket.machine_id)} | blocked: ${scalar(ticket.blocked)}`,
-        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs, ticket.ceiling_holder?.kind)}`,
+        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs)}`,
         `  id: ${scalar(ticket.id)}` +
           (ticket.project ? ` | project: ${scalar(ticket.project)}` : ''),
       );
@@ -573,10 +579,10 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the owner.\n');
+  if (!cards.length) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
-      ? 'Chief'
+      ? 'The Boss'
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
   const table = columns(
     cards.map((card, index) => [
@@ -589,8 +595,8 @@ async function review(inv: Invocation): Promise<CommandResult> {
   const total = data.total ?? cards.length;
   const head =
     numeric_value(total) === 1
-      ? '1 card waits on the owner, oldest first.'
-      : `${scalar(total)} cards wait on the owner, oldest first.`;
+      ? '1 card waits on the User, oldest first.'
+      : `${scalar(total)} cards wait on the User, oldest first.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
@@ -654,7 +660,9 @@ function history_text(
       .slice(0, 16)
       .replace('T', ' ');
     const sender =
-      event.kind === 'agent_message' ? 'Worker' : scalar(event.payload.sender_label ?? 'unknown');
+      event.kind === 'agent_message'
+        ? 'Worker'
+        : senderName(scalar(event.payload.sender_label ?? 'unknown'));
     const body = message_text(event.payload).replace(/\n/g, '\n  ');
     const note = history_note(kind, event.payload);
     output.push(`#${sequence} ${time} ${sender}${note}: ${body}`);
@@ -758,11 +766,19 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         result,
         as_json,
         [
-          `Agents working: ${scalar(result.running_conversations)}`,
+          `${scalar(result.running_conversations)} staff working`,
           ...result.agents.flatMap((agent) => [
             [
-              agent.kind ?? 'unknown',
-              agent.title ?? agent.id ?? 'unknown',
+              ...(agent.kind === 'chief'
+                ? ['The Boss']
+                : [
+                    agent.kind === 'ticket'
+                      ? 'Worker'
+                      : agent.kind === 'manager'
+                        ? 'Manager'
+                        : 'unknown',
+                    agent.title ?? agent.id ?? 'unknown',
+                  ]),
               agent.machine_name ?? agent.machine_id ?? 'unknown',
               agent.activity ?? 'unknown',
               `background tasks: ${scalar(agent.background_task_count)}`,
@@ -1269,7 +1285,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit({ ok: true }, as_json, `${scalar(v.manager_id)} has a fresh session`);
     case 'chief reset':
       await send(inv, 'POST', '/api/chief/conversation/reset');
-      return emit({ ok: true }, as_json, 'Chief has a fresh session');
+      return emit({ ok: true }, as_json, 'The Boss has a fresh session');
     case 'manager settle':
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/settled`, {
         json_body: { settled: !v.active },

@@ -305,7 +305,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   // A refused send gives its words back to the box, with the reason under it.
   await expect(field).toHaveValue(failed);
   await expect(field).toBeEnabled();
-  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The agent did not receive it.');
+  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The backend did not receive it.');
   await expect(transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed })).toHaveCount(0);
   await captureSuccess(page, 'ticket-failed-send.png');
   await field.fill('Edited after refusal');

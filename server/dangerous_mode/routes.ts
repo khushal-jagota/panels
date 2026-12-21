@@ -1,4 +1,4 @@
-/** Dangerous mode: every caller can read the switch, and only the owner can change it. */
+/** Dangerous mode: every caller can read the switch, and Only the User can change it. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -22,7 +22,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       // Stricter than the rule for Panels itself: the Chief stands above Panels but not here.
       const caller = services.identity(request).principal;
       if (caller.kind !== 'owner')
-        throw new PlannerError('agent_forbidden', 'only the owner can change Dangerous mode', {
+        throw new PlannerError('agent_forbidden', 'Only the User can change Dangerous mode', {
           principal_kind: caller.kind,
         });
       const { enabled } = request.body as { enabled: boolean };
