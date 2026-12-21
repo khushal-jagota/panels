@@ -69,6 +69,7 @@ function clear_checkout(path: string): void {
     'preparing',
     'initial_commit',
     'checkout_kind',
+    'fresh_copy_notice',
     'temporary',
   ] as const)
     delete marker[key];

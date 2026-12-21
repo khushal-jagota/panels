@@ -145,7 +145,7 @@ async function published_project(files: Record<string, string>) {
 }
 
 // Risk: the selected branch differs from the Project default, and later edits must not move existing work.
-test('new checkout starts from the selected branch and an existing checkout stays put', async () => {
+test('a Ticket keeps its checkout or restores its branch and warns only on a fresh copy', async () => {
   const { remote, project } = await published_project({ 'tracked.txt': 'main' });
   await command(project, ['switch', '-c', 'feature/shared']);
   writeFileSync(join(project, 'tracked.txt'), 'feature');
@@ -166,23 +166,43 @@ test('new checkout starts from the selected branch and an existing checkout stay
     options,
   );
   expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
-  // A missing clone has only its recorded branch. Never restart on the Project default.
+  // Prefer the pushed Ticket branch over the Project default.
   const repository = { repository_url: remote, default_branch: 'main' };
   const branch = await command(checkout, ['branch', '--show-current']);
   const revision = await command(checkout, ['rev-parse', 'HEAD']);
   await command(checkout, ['push', 'origin', 'HEAD']);
   writeFileSync(join(path, 'artifacts', 'keep.txt'), 'evidence');
   rmSync(checkout, { recursive: true });
-  await prepare_workspace(path, ticket, repository, options);
+  const notices: (() => void)[] = [];
+  const resume = { ...options, on_fresh_copy: (delivered: () => void) => notices.push(delivered) };
+  await prepare_workspace(path, ticket, repository, resume);
+  expect(notices).toHaveLength(0);
   expect(await command(checkout, ['branch', '--show-current'])).toBe(branch);
   expect(await command(checkout, ['rev-parse', 'HEAD'])).toBe(revision);
   expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('evidence');
   await command(project, ['push', 'origin', '--delete', branch]);
   rmSync(checkout, { recursive: true });
-  await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
-    'no branch on origin',
-  );
-  expect(existsSync(checkout)).toBe(false);
+  // A clean backlogged Ticket may never have pushed its own branch.
+  // Recovery must use the current starting branch, even on a retry before delivery.
+  writeFileSync(join(project, 'tracked.txt'), 'new feature');
+  await command(project, ['commit', '-am', 'advance the starting branch']);
+  await command(project, ['push', 'origin', 'feature/shared']);
+  const selected = { ...repository, starting_branch: 'feature/shared' };
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(await command(checkout, ['branch', '--show-current'])).toBe(branch);
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('new feature');
+  expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('evidence');
+  expect(notices).toHaveLength(1);
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(notices).toHaveLength(2);
+  notices[1]!();
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(notices).toHaveLength(2);
+  rmSync(checkout, { recursive: true });
+  await prepare_workspace(path, ticket, repository, resume);
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('main');
+  expect(notices).toHaveLength(3);
+  rmSync(checkout, { recursive: true });
   mkdirSync(checkout);
   writeFileSync(join(checkout, 'untracked.txt'), 'local only');
   await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(

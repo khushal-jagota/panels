@@ -9,6 +9,7 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
+import { prefix_message_content_text } from '../../../conversation/message_content.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -86,9 +87,18 @@ async function invoke(
       invoking();
       child.active_turn = turn;
       try {
+        // Resumed sessions do not necessarily receive role text again. Put
+        // the notice in the first delivered prompt without changing chat history.
+        const content = native_content(args.content);
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          native_content(args.content),
+          child.fresh_copy_delivered
+            ? prefix_message_content_text(
+                content,
+                'The old Ticket checkout is gone. This is a fresh copy. Check the work against the Ticket artifacts before the next step.',
+                '\n\n',
+              )
+            : content,
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -98,6 +108,15 @@ async function invoke(
             automatic_compaction: args.automatic_compaction,
           },
         );
+        if (result.composed_content_delivered && child.fresh_copy_delivered) {
+          try {
+            child.fresh_copy_delivered();
+          } catch (error) {
+            // The prompt already reached the backend. Do not retry the turn.
+            console.warn('Cannot clear the fresh checkout notice', error);
+          }
+          delete child.fresh_copy_delivered;
+        }
         if (selection_change !== null) {
           child.model = selection_change.model;
           child.reasoning_effort = selection_change.reasoning_effort;

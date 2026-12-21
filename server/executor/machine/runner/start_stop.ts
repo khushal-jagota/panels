@@ -214,6 +214,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const pending = this.options.workspace_git.pending_mirror?.(repository_url);
         if (pending) await pending;
       }
+      let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
         ticket_id &&
@@ -231,6 +232,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           generation,
           {
             ...this.options,
+            on_fresh_copy: (delivered) => {
+              fresh_copy_delivered = delivered;
+            },
             ...(overlap
               ? {
                   defer_clone: (finish) => {
@@ -295,6 +299,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           launch_input: input,
           localized_start,
           workspace: prepared.workspace,
+          fresh_copy_delivered,
           lock: new FifoLock(),
           active_turn: null,
           pending_agent_turn: null,

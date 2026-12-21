@@ -1,4 +1,5 @@
 import { inspect_workspace_safety } from './safety.ts';
+import { readFileSync } from 'node:fs';
 import { mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { prepare_agent_home } from '../../agent_homes/agent_home.ts';
 import { dirname, join, resolve } from 'node:path';
@@ -17,7 +18,17 @@ import type {
 } from '../contracts.ts';
 import { checkout_record_path, read_checkout_record } from './checkout_record.ts';
 import { link_mirror_packs, with_mirror } from './mirror.ts';
-import { admit, entry_stat, git, json, token, workspace_identity, write_json } from './shared.ts';
+import {
+  admit,
+  entry_stat,
+  git,
+  json,
+  token,
+  workspace_identity,
+  write_json,
+  write_json_sync,
+  read_workspace_identity,
+} from './shared.ts';
 
 async function validate_clone(
   destination: string,
@@ -240,6 +251,28 @@ async function recover_published_checkout(
   await write_json(join(root, OWNERSHIP_FILE), marker);
 }
 
+// A backend can fail to start after Git succeeds. Keep the notice through
+// retries until a prompt actually reaches the Worker.
+async function finish_clone(
+  root: string,
+  marker: WorkspaceMarker,
+  options: WorkspaceOptions,
+): Promise<string> {
+  const path = join(root, OWNERSHIP_FILE);
+  marker.preparing = false;
+  await write_json(path, marker);
+  if (marker.fresh_copy_notice) {
+    options.on_fresh_copy?.(() => {
+      const current = read_workspace_identity(root, marker.ticket_id);
+      if (current.workspace_id !== marker.workspace_id) return;
+      const latest = JSON.parse(readFileSync(path, 'utf8')) as WorkspaceMarker;
+      delete latest.fresh_copy_notice;
+      write_json_sync(path, latest);
+    });
+  }
+  return ticket_worktree(root);
+}
+
 export async function prepare_workspace(
   root: string,
   ticket_id: string,
@@ -258,10 +291,7 @@ export async function prepare_workspace(
   await prepare_agent_home(root, 'worker');
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
-  const default_branch =
-    repository?.published_revision != null
-      ? (repository?.default_branch ?? null)
-      : (repository?.starting_branch ?? repository?.default_branch ?? null);
+  const default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;
   if (default_branch !== null && repository_url === null)
     throw new Error('Cannot prepare Ticket workspace: default_branch requires repository_url');
   if (marker.worktree !== undefined && marker.worktree !== destination)
@@ -287,9 +317,7 @@ export async function prepare_workspace(
     await validate_clone(destination, marker.preparing ? marker.branch : null, options);
     await recover_published_checkout(root, marker, destination, repository, options);
     if (marker.preparing) await prove_complete(destination, options);
-    marker.preparing = false;
-    await write_json(marker_path, marker);
-    return destination;
+    return finish_clone(root, marker, options);
   }
   const selected = marker.repository ?? null;
   if (marker.worktree !== undefined && !missing_clone) {
@@ -373,18 +401,18 @@ export async function prepare_workspace(
           );
         }
         let start = revision;
+        let fresh = false;
         if (revision != null) await fetch_published_revision(temporary, revision, options);
         else if (missing_clone) {
-          const remote = await git(
-            temporary,
-            ['rev-parse', '--verify', `refs/remotes/origin/${branch}^{commit}`],
-            options,
-          );
-          if (remote.returncode)
-            throw new Error(
-              `Cannot restore Ticket branch ${branch}: no branch on origin or saved commit`,
-            );
-          start = remote.stdout.trim();
+          // A full set of remote branch refs came with the clone. Only a
+          // genuinely absent ref permits a fresh start on the configured base.
+          const ref = `refs/remotes/origin/${branch}`;
+          const remote = await git(temporary, ['show-ref', '--verify', '--quiet', ref], options);
+          if (remote.returncode === 0) start = ref;
+          else if (remote.returncode === 1) {
+            start = `refs/remotes/origin/${default_branch ?? 'HEAD'}`;
+            fresh = true;
+          } else throw new Error('Cannot check the Ticket branch on origin');
         }
         // Only this private --no-checkout clone has an empty index to populate.
         const switched = await git(
@@ -394,7 +422,12 @@ export async function prepare_workspace(
             : ['switch', '--discard-changes', '-C', branch, start],
           options,
         );
-        if (switched.returncode) throw new Error('Cannot create the Ticket branch');
+        if (switched.returncode)
+          throw new Error(
+            fresh
+              ? `Cannot restore the Ticket from ${default_branch ?? 'the remote HEAD'}`
+              : 'Cannot create the Ticket branch',
+          );
         await validate_clone(temporary, branch, options);
         Object.assign(marker, {
           repository: null,
@@ -402,6 +435,7 @@ export async function prepare_workspace(
           worktree: destination,
           preparing: true,
           checkout_kind: 'clone',
+          fresh_copy_notice: fresh || undefined,
           recovered_published_revision: repository?.published_revision ?? undefined,
           recovered_published_branch: repository?.published_branch ?? undefined,
           temporary: temporary.slice(root.length + 1),
@@ -413,9 +447,7 @@ export async function prepare_workspace(
       } finally {
         if (!recorded && (await entry_stat(temporary))) await rm(temporary, { recursive: true });
       }
-      marker.preparing = false;
-      await write_json(marker_path, marker);
-      return destination;
+      return finish_clone(root, marker, options);
     }
     Object.assign(marker, {
       repository: null,

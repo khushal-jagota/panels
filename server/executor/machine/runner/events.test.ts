@@ -136,8 +136,10 @@ test('agent turn start waits for its durable receipt and installs the allocated 
   const steer = vi.fn(
     async () => new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
   );
+  const fresh_copy_delivered = vi.fn();
   const child = {
     reference,
+    fresh_copy_delivered,
     active_turn: null,
     pending_agent_turn: null,
     lock: new FifoLock(),
@@ -274,6 +276,19 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(await started).toEqual(token);
     await replacement;
+    // The resumed Worker must receive the notice even when the backend skips role text.
+    expect(write_prompt).toHaveBeenCalledWith(
+      expect.anything(),
+      [
+        {
+          text: expect.stringMatching(
+            /old Ticket checkout is gone.*fresh copy.*artifacts.*\n\nSend now/,
+          ),
+        },
+      ],
+      expect.objectContaining({ sender_content: [{ text: 'Send now' }] }),
+    );
+    expect(fresh_copy_delivered).toHaveBeenCalledOnce();
     expect(cancelled_tokens).toEqual([token]);
     const stale_cancel = await dispatch_command(
       dependencies,

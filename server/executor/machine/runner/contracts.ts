@@ -30,6 +30,7 @@ export interface MachineRunningChild {
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
   readonly lock: FifoLock;
+  fresh_copy_delivered?: () => void;
   active_turn: TurnToken | null;
   /** Turn controls join activation, except named-turn steers. Retirement cancels before source join. */
   pending_agent_turn: { promise: Promise<TurnToken | null>; cancelled: AbortController } | null;
