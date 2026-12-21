@@ -63,12 +63,25 @@ item = '(first UI element whose name is "Panels" or name is "Personnel")'
 
 if action == 'pin':
     bundle = sys.argv[4]
+    stale = len(sys.argv) > 5 and sys.argv[5] == 'stale'
     apple(f'tell application "System Events" to make login item at end with properties {{path:"{bundle}", hidden:false}}')
+    if stale:
+        # A pin saved by an older build keeps the label "Panels" in the Dock preferences.
+        tile = ('<dict><key>tile-data</key><dict><key>bundle-identifier</key><string>' + IDENTIFIER + '</string>'
+                '<key>file-label</key><string>Panels</string><key>file-type</key><integer>41</integer>'
+                '<key>file-data</key><dict><key>_CFURLString</key>'
+                f'<string>file://{bundle}/</string><key>_CFURLStringType</key><integer>15</integer></dict>'
+                '</dict><key>tile-type</key><string>file-tile</string></dict>')
+        run('defaults', 'write', 'com.apple.dock', 'persistent-apps', '-array-add', tile)
+        run('killall', 'Dock')
+        time.sleep(5)
+        print('STATE ' + json.dumps({'pin_method': 'saved pin labeled Panels', 'pins': pins()}), flush=True)
+        sys.exit(0)
     apple(dock + 'perform action "AXShowMenu" of ' + item)
     time.sleep(0.8)
     apple(dock + 'click menu item "Keep in Dock" of menu 1 of menu item "Options" of menu 1 of ' + item)
     apple('tell application "System Events" to key code 53')
-    time.sleep(2)
+    time.sleep(5)
     method = 'Dock menu'
     if not pins():
         # The Dock menu needs Accessibility access. Write the same saved tile and restart the Dock.

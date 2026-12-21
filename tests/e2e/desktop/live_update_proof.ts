@@ -18,7 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type Page } from '@playwright/test';
 import { openOffer } from './update_confirmation.ts';
 
-const [builds, liveRelease, liveVersion, evidence] = process.argv.slice(2);
+const [builds, liveRelease, liveVersion, evidence, startPin = 'menu'] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !builds || !liveRelease || !liveVersion || !evidence)
   throw new Error('Run the live update proof only on the disposable hosted Mac.');
 
@@ -347,10 +347,10 @@ try {
   await page.locator('html[data-panels-ready]').waitFor();
   await page.evaluate(({ key, value }) => localStorage.setItem(key, value), SETTING);
   await page.screenshot({ path: join(evidence, '1-live-window.png') });
-  const pinned = macState('1-live-pin', 'pin', oldBundle);
+  const pinned = macState('1-live-pin', 'pin', oldBundle, startPin);
   const before = macState('1-live', 'probe');
   check('start: one pin in the Dock for Panels.app', before.pins.length === 1 &&
-    before.pins[0].url.replace(/\/$/, '') === 'file:///Applications/Panels.app', { method: pinned.pin_method, pins: before.pins });
+    before.pins[0].url.replace(/\/$/, '') === 'file:///Applications/Panels.app' && (startPin !== 'stale' || before.pins[0].label === 'Panels'), { method: pinned.pin_method, pins: before.pins });
   const loginBefore = ours(before.login_resolved);
   check('start: enabled Login Item for Panels.app', loginBefore.length === 1 && loginBefore[0]!.resolved === oldBundle,
     { system_events: before.login_items, resolved: before.login_resolved });

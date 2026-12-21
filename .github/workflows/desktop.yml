@@ -17,6 +17,14 @@ on:
         required: true
         default: http://127.0.0.1:18769/
         type: string
+      replay_builds_from_run:
+        description: Temporary release proof. Reuse the signed proof builds of this run and run only the live update job.
+        default: ''
+        type: string
+      start_pin:
+        description: Temporary release proof. menu pins through the Dock menu. stale saves a pin labeled Panels, as older builds left it.
+        default: menu
+        type: string
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Pushes do not cancel each other, so that a slow notarization can finish.
@@ -86,7 +94,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.replay_builds_from_run
     runs-on: macos-15
     # Apple's notary service can take long for a team's first submissions.
     timeout-minutes: 120
@@ -252,9 +260,12 @@ jobs:
   live-mac-update-proof:
     name: Signed Mac update from the live release
     needs: signed-mac-app
-    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/' && (needs.signed-mac-app.result == 'success' || inputs.replay_builds_from_run != '') }}
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     env:
       LIVE_MAC_VERSION: 0.0.4212
     steps:
@@ -268,6 +279,8 @@ jobs:
         with:
           pattern: panels-desktop-mac-proof-*
           path: ${{ runner.temp }}/proof-builds
+          run-id: ${{ inputs.replay_builds_from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Download the signed live release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -277,10 +290,12 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP"/live/*
           cat "$RUNNER_TEMP/live/latest-mac.yml"
       - name: Update from the live release through the candidate
+        env:
+          START_PIN: ${{ inputs.start_pin }}
         run: |
           set -euo pipefail
           npm ci --prefix tests/e2e
-          node --experimental-strip-types tests/e2e/desktop/live_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/live" "$LIVE_MAC_VERSION" "$RUNNER_TEMP/live-evidence"
+          node --experimental-strip-types tests/e2e/desktop/live_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/live" "$LIVE_MAC_VERSION" "$RUNNER_TEMP/live-evidence" "$START_PIN"
       - name: Record the native installer state
         if: always()
         run: |
