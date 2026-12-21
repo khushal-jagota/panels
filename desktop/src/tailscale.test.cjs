@@ -44,6 +44,7 @@ const status = {
     b: { DNSName: 'mira-phone.tail3f9c2.ts.net.', Online: true, UserID: 7 },
     c: { DNSName: 'old-mini.tail3f9c2.ts.net.', Online: false, UserID: 7 },
     d: { DNSName: 'sam-server.tail3f9c2.ts.net.', Online: true, UserID: 9 },
+    e: { DNSName: 'shared-runner.tail3f9c2.ts.net.', Online: true, UserID: 7, Tags: ['tag:server'] },
   },
 };
 
@@ -57,9 +58,9 @@ test('only the online devices of this Mac\'s account are asked, and only those t
   });
 });
 
-test('setup cannot look when the status is missing, not running or names no account', async () => {
+test('setup cannot look when the status is missing, not running, names no account or comes from a tagged Mac', async () => {
   const never = async () => assert.fail('no device may be asked');
-  for (const unreadable of [null, 'text', { ...status, BackendState: 'NeedsLogin' }, { ...status, User: {} }, { ...status, Self: {} }]) {
+  for (const unreadable of [null, 'text', { ...status, BackendState: 'NeedsLogin' }, { ...status, User: {} }, { ...status, Self: {} }, { ...status, Self: { ...status.Self, Tags: ['tag:ci'] } }]) {
     assert.deepEqual(await findTailscaleHomes(unreadable, never), { kind: 'unavailable' });
   }
   assert.deepEqual(await findTailscaleHomes({ ...status, Peer: undefined }, never), { kind: 'searched', account: 'mira@example.com', homes: [] });

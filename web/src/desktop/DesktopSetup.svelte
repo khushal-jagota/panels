@@ -80,11 +80,14 @@
     void show("connect");
   }
   function back(): void {
-    if (busy) return;
+    if (busy || findAction?.busy) return;
     void show(step === "tailscale" || step === "join-tailscale" || step === "find" || step === "have" ? "where" : step === "install" ? "have" : have === "no" ? "install" : "have", true);
   }
   function keyboard(event: KeyboardEvent): void {
-    if (busy) return;
+    if (busy || findAction?.busy) return;
+    if (step === "find" && event.key === "Enter" && findAction && !(event.target as HTMLElement).closest("a, .inline-link, .assist-bar")) {
+      event.preventDefault(); findAction.run(); return;
+    }
     if (event.key === "Escape" && stored !== null) { event.preventDefault(); void desktopBridge().returnToServer(); }
     if (event.key === "Enter" && !(event.target as HTMLElement).closest('form, a, .copy, .disclose, .inline-link, .assist-bar')) {
       event.preventDefault(); forward();
@@ -224,9 +227,9 @@
     </div>
   </div>
   <footer class="assist-bar">
-    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
+    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
     <span class="spacer"></span>
-    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy} onclick={back}>Back</button>{/if}
+    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy || findAction?.busy} onclick={back}>Back</button>{/if}
     {#if step === "find"}
       {#if findAction}<button type="button" class="button button--primary button--main" disabled={findAction.busy} onclick={findAction.run}>{#if findAction.busy}<i class="spinner" aria-hidden="true"></i>{/if}{findAction.busy ? "Connecting…" : findAction.label}</button>{/if}
     {:else if step !== "tailscale" && step !== "join-tailscale"}<button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>{/if}

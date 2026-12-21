@@ -27,7 +27,8 @@
 
   const LOOK_AGAIN_MS = 3000;
   let search = $state<TailscaleHomeSearch | null>(null);
-  let chosen = $state<TailscaleHome | null>(null);
+  // The chosen home's address. Svelte wraps state objects, so homes compare by address.
+  let chosen = $state<string | null>(null);
   let connecting = $state(false);
   let problem = $state("");
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,9 +41,9 @@
     if (stopped) return;
     search = result;
     if (result.kind === "searched" && result.homes.length > 0) {
-      chosen = result.homes[0]!;
+      chosen = result.homes[0]!.address;
       await tick();
-      document.querySelector<HTMLElement>('[data-step] [role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
+      document.querySelector<HTMLElement>('[data-step] [role="radio"][aria-checked="true"], .assist-bar .button--primary')?.focus({ preventScroll: true });
     } else timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
   }
   async function connect(): Promise<void> {
@@ -50,7 +51,7 @@
     connecting = true;
     problem = "";
     try {
-      const result = await desktopBridge().useServerAddress(chosen.address);
+      const result = await desktopBridge().useServerAddress(chosen);
       if (!result.ok) problem = result.problem;
     } catch { problem = "The app could not connect. Try again."; }
     finally { connecting = false; }
@@ -59,7 +60,7 @@
     if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(event.key)) return;
     event.preventDefault();
     const next = (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : homes.length - 1)) % homes.length;
-    chosen = homes[next]!;
+    chosen = homes[next]!.address;
     (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
   }
 
@@ -91,8 +92,8 @@
   {:else}
     <div class="homes" role="radiogroup" aria-labelledby="setup-title">
       {#each homes as home, index (home.address)}
-        <button type="button" class="home" role="radio" aria-checked={chosen === home} tabindex={chosen === home ? 0 : -1}
-          onclick={() => chosen = home} ondblclick={() => { chosen = home; void connect(); }} onkeydown={event => homeKeys(event, index)}>
+        <button type="button" class="home" role="radio" aria-checked={chosen === home.address} tabindex={chosen === home.address ? 0 : -1}
+          onclick={() => chosen = home.address} ondblclick={() => { chosen = home.address; void connect(); }} onkeydown={event => homeKeys(event, index)}>
           {@render homeCard(home)}
         </button>
       {/each}
@@ -100,7 +101,7 @@
   {/if}
   <p class="small">Your conversations and work stay there. This Mac shows them.</p>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-  <p class="after"><button type="button" class="inline-link" onclick={onseparate}>Not yours? Start a separate Regular Staff here</button></p>
+  <p class="after"><button type="button" class="inline-link" disabled={connecting} onclick={onseparate}>Not yours? Start a separate Regular Staff here</button></p>
 {:else if search?.kind === "searched"}
   {@render tailscaleMark()}
   <h1 id="setup-title">No Regular Staff found yet</h1>

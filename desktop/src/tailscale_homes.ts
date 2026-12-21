@@ -8,7 +8,7 @@
  */
 import type { TailscaleHome, TailscaleHomeSearch } from './bridge';
 
-type StatusDevice = { DNSName?: unknown; Online?: unknown; UserID?: unknown };
+type StatusDevice = { DNSName?: unknown; Online?: unknown; UserID?: unknown; Tags?: unknown };
 type Status = {
   BackendState?: unknown;
   Self?: StatusDevice;
@@ -25,16 +25,18 @@ export interface TailscaleAccountDevices {
 /**
  * Read `tailscale status --json`. Null when the status is missing, Tailscale is not running,
  * or the status does not name this Mac's account: then setup cannot look.
+ * Tagged devices belong to the tailnet, not to a person, and Serve sends no login for them.
+ * So a tagged Mac cannot look, and a tagged device is never offered as a home.
  */
 export function accountDevices(status: unknown): TailscaleAccountDevices | null {
   if (typeof status !== 'object' || status === null) return null;
   const { BackendState, Self, User, Peer } = status as Status;
-  if (BackendState !== 'Running' || typeof Self?.UserID !== 'number') return null;
+  if (BackendState !== 'Running' || typeof Self?.UserID !== 'number' || isTagged(Self)) return null;
   const account = User?.[String(Self.UserID)]?.LoginName;
   if (typeof account !== 'string' || !account) return null;
   const devices: TailscaleHome[] = [];
   for (const peer of Object.values(Peer ?? {})) {
-    if (peer?.Online !== true || peer.UserID !== Self.UserID || typeof peer.DNSName !== 'string') continue;
+    if (peer?.Online !== true || peer.UserID !== Self.UserID || isTagged(peer) || typeof peer.DNSName !== 'string') continue;
     // The DNS name ends with a dot, for example "mira-server.tail3f9c2.ts.net.".
     const host = peer.DNSName.replace(/\.$/, '');
     if (!host) continue;
@@ -42,6 +44,10 @@ export function accountDevices(status: unknown): TailscaleAccountDevices | null 
   }
   devices.sort((left, right) => left.name.localeCompare(right.name));
   return { account, devices };
+}
+
+function isTagged(device: StatusDevice): boolean {
+  return Array.isArray(device.Tags) && device.Tags.length > 0;
 }
 
 /** Ask each device of the account whether it is a home. `answers` checks one address. */
