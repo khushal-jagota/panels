@@ -556,7 +556,7 @@
     .approved-rail-shell { background:var(--stage-ground); }
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
-    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--spring-frame-duration) var(--spring-frame-easing); }
+    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--timing-move-duration) var(--timing-ease); }
     /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
        in the top layer, above both. */
     .board-workspace-right { z-index:2; }
@@ -625,10 +625,10 @@
      it: the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
      shows on top of the page. Only the top card narrows into the sidebar button. */
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--spring-frame-duration) var(--spring-frame-easing); }
+    .workspace-rail { width:var(--rail-width); transition:width var(--timing-move-duration) var(--timing-ease); }
     .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
-    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--spring-frame-duration) var(--spring-frame-easing); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--spring-frame-duration) var(--spring-frame-easing), visibility 0s linear var(--spring-frame-duration); }
+    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--timing-move-duration) var(--timing-ease); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--timing-move-duration) var(--timing-ease), visibility 0s linear var(--timing-move-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }

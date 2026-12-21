@@ -290,7 +290,7 @@
   /** The box morphs between its shapes (one line, two rows, an ask) rather than jumping: its
    *  height, the words and every control are read before the change and eased from there to
    *  where they land, over one duration. */
-  let springShape = "";
+  let movingShape = "";
   let morphFrom: number | null = null;
   let moversFrom = new Map<Element, DOMRect>();
   function movers(frame: HTMLElement): HTMLElement[] {
@@ -324,8 +324,8 @@
       if (frame === null || from === null || !frame.isConnected) return;
       if (asking && !animateAsk) return;
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-      // The box and everything in it move on the move spring, from where each one is now
-      // and at its current speed, so a change halfway turns around.
+      // The box and everything in it move on the move timing, from where each one is now,
+      // so a change halfway turns around.
       frame.style.overflow = "clip";
       for (const element of [frame, ...movers(frame)]) hold(element);
       const to = frame.getBoundingClientRect().height;
@@ -339,8 +339,8 @@
         if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
       }
       const shape = askKey + String(compact) + String(asking);
-      springShape = shape;
-      void Promise.all(plays).then(() => { if (springShape === shape) frame.style.removeProperty("overflow"); });
+      movingShape = shape;
+      void Promise.all(plays).then(() => { if (movingShape === shape) frame.style.removeProperty("overflow"); });
       if (askArrived && animateAsk) { const ask = frame.querySelector<HTMLElement>(".chat-ask"); if (ask) move(ask, { opacity: 1 }, "state", { from: { opacity: 0 } }); }
     });
   });

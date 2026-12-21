@@ -271,14 +271,14 @@ function expectOneSlideUp(frames: DockedFrame[]): void {
   // On screen, the message holds near the bottom while the pane opens, then slides up. It never
   // moves down after it first shows, except for the few pixels that the sent message's own top
   // inset adds in the first frame of the slide (4 px measured).
-  // The slide runs on the move spring (0.32 s, no bounce), so a slow frame moves it further. A
-  // step is judged against the time it covers: at most 1.5 times the spring's top speed, which is
-  // the whole distance times ω/e per second, ω = 2π/0.32 s. The longer of the last two frame times
+  // The slide runs on the move timing (0.25 s on cubic-bezier(0, 0, 0.58, 1)), so a slow frame
+  // moves it further. A step is judged against the time it covers: at most 1.5 times the curve's
+  // top speed, at its start, which is the whole distance / 0.58 per 0.25 s. The longer of the last two frame times
   // counts, because the page's own move and this reader can run in either order within a frame.
   // A slide that jumped in one frame would be many times that speed.
   // While a just-opened thread is too short for the message, the message also goes up with the
   // thread's top edge, which starts faster than the slide. Such a step is no longer than the edge's.
-  const slideSpeed = ((frames[0].top - frames.at(-1)!.top) * (2 * Math.PI / 0.32)) / Math.E / 1000;
+  const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 0.58 / 0.25 / 1000;
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);
     if (index < 2) continue;

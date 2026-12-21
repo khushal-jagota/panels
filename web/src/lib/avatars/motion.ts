@@ -3,7 +3,7 @@
  * the entrance after a change and the editor's idle glances are all here, and nowhere else.
  *
  * Every duration comes from a Panels motion token, read once (TIMING below). The easing is an
- * exponential approach per frame. To move onto a shared spring system, replace `step` (one
+ * exponential approach per frame. To move onto the shared timings, replace `step` (one
  * avatar's pose for one frame) and TIMING; the registration and frame loop stay as they are.
  *
  * One frame request serves every avatar. An avatar moves only while something drives it:

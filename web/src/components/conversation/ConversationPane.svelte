@@ -533,7 +533,7 @@
         </svg>
       </button>
       {#if menuOpen}
-        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, spring: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}

@@ -1,8 +1,8 @@
 # DESIGN.md — the planner's visual language
 
 The *values* live in `assets/tokens.css` (the only place a colour, radius, spacing step,
-or type size is written — never hardcode one). The pace of every move is written once, as four
-springs in `web/src/lib/motion/springs.ts`, and a script copies them into `tokens.css`. This file is the *how*: the
+or type size is written — never hardcode one). The pace of every move is written once, as three
+timings in `web/src/lib/motion/timings.ts`, and a script copies them into `tokens.css`. This file is the *how*: the
 principles those tokens serve. Warm near-black surfaces, one accent — the soft steel
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
@@ -149,7 +149,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
 - **Every change crossfades.** A new colour or step is drawn underneath and the old one fades
-  off the top on the colour spring, never darker or brighter on the way. The first paint and
+  off the top on the colour timing, never darker or brighter on the way. The first paint and
   reduced motion show at once.
 - **One pulse.** The seams and count in Review share a pulse with the Focus switch. Each
   comes in over `--pulse-in` (160ms), holds `--pulse-hold` (80ms) and goes over `--pulse-out`
@@ -173,23 +173,25 @@ character lives in the frame (the seams, the dark ground between the panels) and
 
 ## Motion
 
-Every move in the app runs on one of four springs, owned by `web/src/lib/motion`. A spring has
-a duration (how long the move feels) and a bounce (how far it overshoots).
+Every move in the app takes one of three timings, owned by `web/src/lib/motion`. A timing is a
+fixed duration on one plain curve, CSS's `ease-out` (`cubic-bezier(0, 0, 0.58, 1)`): the move
+starts at speed and slows to a stop on its target.
 
-| Spring | Duration | Bounce | For |
-|---|---|---|---|
-| state | 0.18 s | 0 | a small change in place: a menu, a count, a row that fades out |
-| move | 0.32 s | 0 | content that moves or changes size: cards, rows, sheets, the composer, Review |
-| frame | 0.40 s | 0.12 | the sidebar and its cards |
-| colour | 0.50 s | 0 | colour over a large area: the gutter |
+| Timing | Duration | For |
+|---|---|---|
+| state | 150 ms | a small change in place: a menu, a count, a row that fades out |
+| move | 250 ms | anything that moves or changes size: the sidebar and its cards, rows, sheets, the composer, Review |
+| colour | 350 ms | colour over a large area: the gutter |
 
-- **One owner.** A caller says where a thing goes and names a spring. It never writes a duration
-  or a curve. CSS moves (hover, colour, the sidebar) use `--spring-*` tokens made from the same
-  springs. A web test refuses a timing written anywhere else.
-- **Content never bounces.** Only the frame, the sidebar around the work, has a little spring.
-- **A move can change its mind.** A new target starts from where the thing is and how fast it
-  moves, so a move stopped or turned halfway never jumps and never stops dead.
-- **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a spring. Moves use
+- **One owner.** A caller says where a thing goes and names a timing. It never writes a duration
+  or a curve. CSS moves (hover, colour, the sidebar) use the `--timing-*` tokens made from the
+  same timings. A web test refuses a timing written anywhere else.
+- **Nothing bounces.** No move overshoots its target or creeps in at the end. The sidebar, its
+  cards and their rows share one timing, so a row keeps its place in its card as both move.
+- **A move can change its mind.** A new target starts a fresh move from where the thing is, so a
+  move stopped or turned halfway never jumps. It does not keep its old speed, so it never swings
+  past the new target.
+- **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a timing. Moves use
   transform and opacity where they can, so they run on the compositor at the display's rate.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the

@@ -9,11 +9,11 @@ type FoldOptions = {
 };
 
 /** A row that opens into a card: the fold below it grows to its content and closes to nothing,
- *  on the move spring. Pressed again halfway, it turns around from where it is.
+ *  on the move timing. Pressed again halfway, it turns around from where it is.
  *
  *  A fold the reader opened follows its content until it closes. Rows that arrive after it
- *  opened, such as a list that loads behind its placeholder, grow it from where it is, at the
- *  speed it has, so it never stops at the placeholder's height and then jumps. A change of width
+ *  opened, such as a list that loads behind its placeholder, grow it from where it is, so it
+ *  never stops at the placeholder's height and then jumps. A change of width
  *  only re-wraps the content, so a fold at rest follows that at once. Initially open folds stay still
  *  while the page loads unless they also need to follow replacements, like a Ticket stage. */
 export function fold(node: HTMLElement, options: FoldOptions) {
@@ -71,7 +71,7 @@ export function fold(node: HTMLElement, options: FoldOptions) {
       } else {
         unwatch();
         // Approval can remove the content before this update. Keep the last visible
-        // height at rest. In flight the spring already owns both height and velocity.
+        // height at rest. In flight the engine already owns the height.
         const from = contentKey !== undefined && seen && !isMoving(node) ? { height: seen.height } : undefined;
         void move(node, { height: 0, opacity: 0 }, "move", { from, hold: true }).finished.then(() => { if (!open) onclosed?.(); });
       }

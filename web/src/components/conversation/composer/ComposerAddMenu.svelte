@@ -32,7 +32,7 @@
     </svg>
   </button>
   {#if open}
-    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")} in:arrive={{ from: POP_AWAY, spring: "state" }} out:leave={{ to: POP_AWAY }}>
+    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")} in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}>
       <button
         type="button"
         class="chat-add-item"

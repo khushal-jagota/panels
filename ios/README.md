@@ -469,9 +469,9 @@ motion, or physical haptic behavior is claimed as verified.
 ## Motion
 
 The iPhone app, Share extension and Live Activity share the four springs in
-[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). SwiftUI takes the duration
-and bounce from [the web definitions](../web/src/lib/motion/springs.ts).
-The [motion test](../web/tests/motion.test.ts) checks both copies of each pair.
+[PanelsSpring.swift](Panels/Core/Theme/PanelsSpring.swift). The web and desktop apps
+no longer use springs: they use plain timed curves in
+[timings.ts](../web/src/lib/motion/timings.ts). No test ties the iPhone values to the web.
 UIKit takes its physical parameters from the same SwiftUI springs.
 
 Small changes use state. Content, charts, the composer and Review cards use move.

@@ -166,7 +166,7 @@
      and its line add up to that. */
   /* Like every placeholder, it shows only for a wait of a second or more (--skeleton-delay). */
   .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
-    animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--spring-ease) var(--skeleton-delay) both; }
+    animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease) var(--skeleton-delay) both; }
   @media (prefers-reduced-motion:reduce) { .skeleton { animation:none; } }
   .skeleton-head { display:flex; align-items:center; height:28px; padding:0 var(--space-3); }
   .page-line.skeleton-ticket { height:var(--cv-s6); padding-block:0; cursor:default; }

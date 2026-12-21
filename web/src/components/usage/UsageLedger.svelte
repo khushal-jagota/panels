@@ -87,8 +87,8 @@
   .plan { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .state { margin-left:auto; padding-left:var(--space-3); flex:none; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
   .state.is-failed { color:var(--accent-error); white-space:normal; text-align:right; flex:0 1 auto; }
-  /* "Updated" stays a moment to be read, then fades on the colour spring. */
-  .state.is-updated { --usage-updated-stay: 1.2s; animation:usage-fade var(--spring-colour-duration) var(--spring-ease) var(--usage-updated-stay) forwards; }
+  /* "Updated" stays a moment to be read, then fades on the colour timing. */
+  .state.is-updated { --usage-updated-stay: 1.2s; animation:usage-fade var(--timing-colour-duration) var(--timing-ease) var(--usage-updated-stay) forwards; }
   @keyframes usage-fade { to { opacity:0; } }
   .spinner { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--border-color); border-top-color:var(--tone-secondary); animation:panels-spin var(--motion-loop-spin) linear infinite; }
 
@@ -104,12 +104,12 @@
   .fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); }
   .is-spent .fill { background:var(--accent-error); }
   /* A bar shows nothing while its account is checked, then its figure appears once. */
-  .fill.is-new { animation:usage-appear var(--spring-move-duration) var(--spring-ease); }
+  .fill.is-new { animation:usage-appear var(--timing-move-duration) var(--timing-ease); }
   @keyframes usage-appear { from { opacity:0; } }
   .is-reading .meter::after { content:""; position:absolute; inset:0; width:36%; background:linear-gradient(90deg, transparent, rgb(var(--lift-rgb) / 16%), transparent); animation:usage-sweep 1.2s var(--motion-ease) infinite; }
   @keyframes usage-sweep { from { transform:translateX(-100%); } to { transform:translateX(280%); } }
   .is-reading .left { color:var(--tone-tertiary); }
-  .left .is-new { display:inline-block; animation:usage-land var(--spring-colour-duration) var(--spring-ease); }
+  .left .is-new { display:inline-block; animation:usage-land var(--timing-colour-duration) var(--timing-ease); }
   @keyframes usage-land { from { opacity:0; transform:translateY(3px); } }
   .placeholder { display:block; width:64px; height:10px; border-radius:var(--radius-sm); background:var(--surface-raised); }
   @media (prefers-reduced-motion: reduce) {
