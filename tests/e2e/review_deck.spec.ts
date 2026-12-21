@@ -27,7 +27,7 @@ const LONG_PROPOSAL = Array.from(
   (_, index) => `Paragraph ${index + 1} of a long proposal that makes the card taller than the page.`,
 ).join('\n\n');
 
-async function waitingTicket(server: ServerHandle, projectId: string, title: string, body: string): Promise<string> {
+async function reviewTicket(server: ServerHandle, projectId: string, title: string, body?: string): Promise<string> {
   const ticket = await api.post(server, '/api/tickets', {
     title,
     worker_type: 'coding',
@@ -41,7 +41,7 @@ async function waitingTicket(server: ServerHandle, projectId: string, title: str
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
-  await proposeAsWorker(server, id, body);
+  if (body) await proposeAsWorker(server, id, body);
   return id;
 }
 
@@ -54,9 +54,9 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Deck proof' });
   // All three cards are tall, so the first can scroll in any queue order.
-  await waitingTicket(server, String(project.id), 'Card A', LONG_PROPOSAL);
-  await waitingTicket(server, String(project.id), 'Card B', LONG_PROPOSAL);
-  await waitingTicket(server, String(project.id), 'Card C', LONG_PROPOSAL);
+  await reviewTicket(server, String(project.id), 'Card A', LONG_PROPOSAL);
+  await reviewTicket(server, String(project.id), 'Card B', LONG_PROPOSAL);
+  await reviewTicket(server, String(project.id), 'Card C', LONG_PROPOSAL);
   const queue = await api.get(server, '/api/review/queue');
   const [, next, slow] = queue.entries as { id: string; title: string }[];
   const context = await newContext();
@@ -157,6 +157,8 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   }
   // Its first drawn frame is where it stood, before any slide has taken it away.
   expect(Math.abs(leaving[0].left - before.left)).toBeLessThan(4);
+  expect(leaving.at(-1)!.left).toBeLessThan(before.left - 24);
+  expect(leaving.at(-1)!.opacity).toBeLessThan(0.05);
 
   const arriving = frames.filter((frame) => frame.arriving).map((frame) => frame.arriving!);
   for (const frame of arriving) {
@@ -224,10 +226,13 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   // below it only moves when the gap closes. Only a real browser lays this out.
   const server = signalServer;
   const project = await api.post(server, '/api/projects', { name: 'Deck part proof' });
-  const id = await waitingTicket(server, String(project.id), 'Mixed card', 'A short proposal.');
-  await post(server, '/api/test/signals/deck-part/start');
-  await bindConversation(server, 'ticket', id, 'deck-part');
-  await connectedMessage(server, 'deck-part', ticketPrincipal(id), 'A message that waits for the owner.');
+  const id = await reviewTicket(server, String(project.id), 'Mixed card', 'A short proposal.');
+  async function addMessage(ticket: string, conversation: string) {
+    await post(server, `/api/test/signals/${conversation}/start`);
+    await bindConversation(server, 'ticket', ticket, conversation);
+    await connectedMessage(server, conversation, ticketPrincipal(ticket), 'A message that waits for the owner.');
+  }
+  await addMessage(id, 'deck-part');
 
   const page = await openReviewPass(await newContext(), server, '[data-review-item-type="message"]');
   page.setDefaultTimeout(WAIT_MS);
@@ -300,6 +305,72 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   // The gap has closed at the end: the keys line sits higher than it did.
   const after = await page.evaluate(() => document.querySelector('.review-keys')!.getBoundingClientRect().top);
   expect(after).toBeLessThan(before.keysTop);
+
+  // Approval normally measures before the switch. A reply can switch first. Follow each
+  // actual node until removal, since two cards can leave together after a quick Skip.
+  for (const title of ['Harbour', 'Orchard']) {
+    await addMessage(await reviewTicket(server, String(project.id), title), title.toLowerCase());
+  }
+  await expect(page.locator('[data-review-count]')).toHaveText('3');
+  const front = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const moves = await page.evaluateHandle(() => {
+    type Sample = { left: number; opacity: number; leaving: boolean };
+    const cards = new Map<Element, Sample[]>();
+    const read = (node: Element): Sample => ({
+      left: node.getBoundingClientRect().left,
+      opacity: Number(getComputedStyle(node).opacity),
+      leaving: node.hasAttribute('data-deck-leaving'),
+    });
+    let skipped = false;
+    const tick = () => {
+      for (const node of document.querySelectorAll('[data-deck-item]:not(.deck-item--final)')) {
+        const samples = cards.get(node) ?? [];
+        cards.set(node, samples);
+        const frame = read(node);
+        samples.push(frame);
+        if (cards.size === 3 && !skipped && !frame.leaving && frame.opacity > 0.35) {
+          // Sample both sides of the switch in the same frame, before the next spring step.
+          skipped = true;
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            // Let the layout settle before paint.
+            queueMicrotask(() => samples.push(read(node)));
+          });
+          observer.observe(node, { attributeFilter: ['data-deck-leaving'] });
+          document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
+        }
+      }
+      if (!skipped || document.querySelector('[data-deck-item][data-deck-leaving]')) requestAnimationFrame(tick);
+    };
+    tick();
+    return cards;
+  });
+  await front.locator('[data-accept]').click();
+  await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
+  await page.locator('[data-scope-holder="owner"]:visible').click();
+  await front.locator('[data-review-reply]').fill('Please go ahead.');
+  await front.locator('[data-review-send]').click();
+  await expect(front.locator('[data-review-empty]')).toBeVisible();
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+
+  const tracks = await moves.evaluate(cards => [...cards.values()]);
+  expect(tracks).toHaveLength(3);
+  const rest = tracks[0][0].left;
+  for (const [index, samples] of tracks.entries()) {
+    const action = ['Approve', 'Reply', 'Rapid Skip'][index];
+    const exit = samples.filter(sample => sample.leaving);
+    expect(exit.length, action).toBeGreaterThan(3);
+    if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
+    if (index === 2) {
+      const start = samples.findLast(frame => !frame.leaving)!;
+      expect(start.opacity).toBeLessThan(0.95);
+      expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
+      expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
+    }
+    expect(exit.some(frame => frame.left < rest - 2 && frame.opacity > 0.05 && frame.opacity < 0.9), action).toBe(true);
+    expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
+    expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
+  }
 });
 
 // The artifact footer is bottom anchored. A large paste must not lift its decisions while
