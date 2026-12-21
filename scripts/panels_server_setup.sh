@@ -1,0 +1,191 @@
+#!/bin/sh
+# Put a Regular Staff home on a Linux server and reach it over Tailscale.
+#
+# Run as root, or with sudo, on a Linux x86_64 server with systemd:
+#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+#
+# It does what ops/mac-home/installation.md asks of a person: a `panels` user, the home
+# install, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
+# A step that is already done is skipped, so the command can run again after a failure.
+#
+# Lines that start with "regular-staff-setup " report progress to the Mac app:
+#   regular-staff-setup step installing|tailscale|serve
+#   regular-staff-setup open sign-in|https <address>   (the person must open the address)
+#   regular-staff-setup done <https origin>
+#
+# Options:
+#   --time-zone ZONE      IANA time zone for the home. The default is the server's zone.
+#   --login-server URL    A self-hosted Tailscale control server, such as Headscale.
+set -eu
+
+INSTALLER_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py'
+HOME_USER=panels
+HOME_SERVICE=com.panels.home.service
+HOME_PORT=8767
+WAIT_SECONDS=900
+
+# The whole script is one function, so that the shell reads all of it before it starts.
+# A command below then cannot read the rest of a piped script as its input.
+main() {
+  exec </dev/null
+  time_zone=''
+  login_server=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --time-zone) time_zone="${2:?--time-zone needs a value}"; shift 2 ;;
+      --login-server) login_server="${2:?--login-server needs a value}"; shift 2 ;;
+      *) echo "Regular Staff setup refused: unknown option $1" >&2; exit 2 ;;
+    esac
+  done
+
+  fail() {
+    echo "Regular Staff setup refused: $*" >&2
+    exit 1
+  }
+  report() {
+    echo "regular-staff-setup $*"
+  }
+
+  [ "$(id -u)" = 0 ] || fail "run this command as root, or with sudo."
+  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || fail "use a Linux x86_64 server."
+  [ -d /run/systemd/system ] || fail "this server does not run systemd."
+  command -v curl >/dev/null || fail "install curl, then run this command again."
+
+  work=''
+  cleanup() { [ -z "$work" ] || rm -rf -- "$work"; }
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM
+
+  # A process that prints an address the person must open, then waits for them.
+  # Usage: wait_for_address KIND COMMAND...  The command's output goes to the log.
+  wait_for_address() {
+    kind=$1; shift
+    log="$work/$kind.log"
+    "$@" >"$log" 2>&1 &
+    pid=$!
+    shown=''
+    waited=0
+    while kill -0 "$pid" 2>/dev/null; do
+      if [ -z "$shown" ]; then
+        # Tailscale puts the address on the line after "To authenticate, visit:" or "To enable,
+        # visit:". Other addresses in its output, such as Serve's own, are not for the person.
+        address=$(awk '/visit:/ { seen = 1; next }
+          seen && match($0, /https?:\/\/[^[:space:]]+/) { print substr($0, RSTART, RLENGTH); exit }' "$log")
+        if [ -n "$address" ]; then
+          report open "$kind" "$address"
+          shown=1
+        fi
+      fi
+      if [ "$waited" -ge "$WAIT_SECONDS" ]; then
+        kill "$pid" 2>/dev/null || true
+        fail "Tailscale waited $WAIT_SECONDS seconds for its address to be opened. Run this command again."
+      fi
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if ! wait "$pid"; then
+      cat "$log" >&2
+      fail "Tailscale stopped: $(tail -n 1 "$log")"
+    fi
+  }
+
+  # The account that runs the home. Lingering keeps its services up without a login.
+  if ! id "$HOME_USER" >/dev/null 2>&1; then
+    echo "Make the $HOME_USER user."
+    useradd --create-home --shell /bin/bash "$HOME_USER"
+  fi
+  home_uid=$(id -u "$HOME_USER")
+  home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
+  home_root="$home_dir/.local/share/panels-home"
+  loginctl enable-linger "$HOME_USER"
+  systemctl start "user@$home_uid.service"
+  as_home() {
+    runuser -u "$HOME_USER" -- env -i HOME="$home_dir" USER="$HOME_USER" LOGNAME="$HOME_USER" \
+      PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$home_uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$home_uid/bus" "$@"
+  }
+  # Work on disk, in the home account. Debian 13 keeps /tmp in memory, at half the RAM, and the
+  # release download alone needs about 2 GB.
+  work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
+
+  # The supported releases (Debian 13, Ubuntu 24.04) ship a Python that the installer accepts.
+  python=$(command -v python3 || true)
+  [ -n "$python" ] || fail "install python3, then run this command again."
+
+  report step installing
+  if [ -e "$home_root" ]; then
+    echo "Regular Staff is already installed in $home_root."
+  else
+    as_home curl --disable --fail --silent --show-error --location --proto '=https' \
+      --proto-redir '=https' --output "$work/panels_install.py" "$INSTALLER_URL"
+    if [ -n "$time_zone" ]; then
+      as_home env TMPDIR="$work" "$python" "$work/panels_install.py" home --time-zone "$time_zone"
+    else
+      as_home env TMPDIR="$work" "$python" "$work/panels_install.py" home
+    fi
+  fi
+
+  report step tailscale
+  if ! command -v tailscale >/dev/null; then
+    echo "Install Tailscale with Tailscale's own script."
+    curl -fsSL https://tailscale.com/install.sh | sh
+  fi
+  tailscale_state() {
+    tailscale status --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("BackendState", ""))' || true
+  }
+  if [ "$(tailscale_state)" != Running ]; then
+    if [ -n "$login_server" ]; then
+      wait_for_address sign-in tailscale up --login-server "$login_server" --timeout "${WAIT_SECONDS}s"
+    else
+      wait_for_address sign-in tailscale up --timeout "${WAIT_SECONDS}s"
+    fi
+  fi
+  [ "$(tailscale_state)" = Running ] || fail "Tailscale is not running after sign-in."
+  # The login that approved this server becomes the home's owner, and the server's name is
+  # its address. From now on only that Tailscale login is the owner, also on loopback.
+  tailscale status --json >"$work/status.json"
+  as_home "$python" - "$work/status.json" "$home_root/data/config.yaml" >"$work/identity" <<'EOF'
+import json, os, sys
+status_path, settings_path = sys.argv[1:]
+with open(status_path) as file:
+    status = json.load(file)
+me = status["Self"]
+login = status["User"][str(me["UserID"])]["LoginName"]
+origin = "https://" + me["DNSName"].rstrip(".")
+with open(settings_path) as file:
+    settings = json.load(file)
+settings.update(
+    trusted_ingress_provider="tailscale",
+    trusted_ingress_allowed_login=login,
+    trusted_ingress_canonical_origin=origin,
+)
+with open(settings_path + ".new", "w") as file:
+    file.write(json.dumps(settings) + "\n")
+os.chmod(settings_path + ".new", 0o600)
+os.replace(settings_path + ".new", settings_path)
+print(login)
+print(origin)
+EOF
+  owner_login=$(sed -n 1p "$work/identity")
+  origin=$(sed -n 2p "$work/identity")
+  echo "The owner is $owner_login. The address is $origin."
+  as_home systemctl --user restart "$HOME_SERVICE"
+  # The owner-only route must refuse a loopback caller once the settings apply.
+  waited=0
+  while :; do
+    code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+      --header 'Content-Type: application/json' --data '{}' \
+      "http://127.0.0.1:$HOME_PORT/api/machines/join-command" || true)
+    [ "$code" = 000 ] || break
+    [ "$waited" -lt 300 ] || fail "the home did not answer on port $HOME_PORT after its restart."
+    sleep 2
+    waited=$((waited + 2))
+  done
+  [ "$code" = 403 ] || fail "the home still treats loopback callers as the owner (HTTP $code). Serve stays off."
+
+  report step serve
+  wait_for_address https tailscale serve --bg "http://127.0.0.1:$HOME_PORT"
+  report done "$origin"
+}
+
+main "$@"
