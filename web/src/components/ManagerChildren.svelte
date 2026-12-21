@@ -125,7 +125,9 @@
                   </div>
                 {:else}
                   {#each group.tickets as ticket (ticket.id)}
-                    <a class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id} data-unread={ticket.conversation_signal?.message_for_owner === true}>
+                    <a class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id}
+                      data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
+                      data-unread={ticket.conversation_signal?.message_for_owner === true}>
                       <span class="page-name">{linkLabels(ticket.title)}</span>
                       <span class="page-slot"><TicketMark {ticket} /></span>
                     </a>

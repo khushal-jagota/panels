@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { type MenuPoint } from "../lib/contextMenu";
   /* The Ticket's own page controls, at the right end of its top line: a machine move's
    * status while there is one, and the ••• menu. What became of an action is bound out,
    * so the page can show it under the recap. The sidebar's right-click menu on a Ticket
@@ -15,7 +16,7 @@
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
-  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, buttonOpen = $bindable(false), lead = [] }: {
+  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
     ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch">;
     terminal: boolean;
     machineId?: string;
@@ -25,7 +26,7 @@
     /** A right-click menu's place; see PageActionsMenu. */
     at?: { x: number; y: number } | null;
     onclose?: (returnFocus: boolean) => void;
-    buttonOpen?: boolean;
+    menuState?: boolean | MenuPoint;
     /** Extra rows from the sidebar or Review, put first. */
     lead?: PageMenuEntry[];
   } = $props();
@@ -79,4 +80,4 @@
 </script>
 
 <WorkMoveDialog bind:this={move} owner={{ kind: "ticket", id: ticket.id }} currentMachineId={machineId} trigger="status" />
-<PageActionsMenu groups={[lead, ...groups]} {at} {onclose} bind:buttonOpen />
+<PageActionsMenu groups={[lead, ...groups]} {at} {onclose} bind:menuState />

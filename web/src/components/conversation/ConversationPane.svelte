@@ -3,6 +3,7 @@
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
@@ -261,6 +262,7 @@
   let placementReady = $state(false);
   let entryPresentationPending = $state(true);
   let paneElement = $state<HTMLDivElement | null>(null);
+  let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
   let confirmArmed = $state(false);
   let menuElement = $state<HTMLDivElement | null>(null);
@@ -405,6 +407,7 @@
     : latestUnreadReply(rows, ownerReadThroughSequence)));
 
   function closeMenu(): void {
+    point = null;
     menuOpen = false;
     confirmArmed = false;
   }
@@ -515,7 +518,7 @@
      page's ••• menu (stageOptions). -->
 {#snippet optionsMenu()}
   {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
-    <div class="chat-overflow" bind:this={menuElement}>
+    <div class="chat-overflow" bind:this={menuElement} {@attach contextMenu("[data-conversation-pane]", (at) => { point = at; menuOpen = true; })}>
       <button
         type="button"
         class="cv-icon-button"
@@ -533,7 +536,7 @@
         </svg>
       </button>
       {#if menuOpen}
-        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : menuButton, point ? "bottom-start" : "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}

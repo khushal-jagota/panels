@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
 
@@ -11,6 +12,7 @@
     /** Where commands exist (a conversation), the menu offers to write one too. */
     onCommand?: () => void;
   } = $props();
+  let point = $state<MenuPoint | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
 </script>
 
@@ -19,20 +21,21 @@
     type="button"
     class="chat-image chat-add-btn"
     bind:this={trigger}
+    {@attach contextMenu(".chat-add", (at) => { if (!disabled) { point = at; open = true; } })}
     data-conversation-add
     aria-haspopup="menu"
     aria-expanded={open}
     aria-label={onCommand ? "Attach a file or add a command" : "Attach a file"}
     title={onCommand ? "Attach a file or add a command" : "Attach a file"}
     disabled={disabled}
-    onclick={() => (open = !open)}
+    onclick={() => { point = null; open = !open; }}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
     </svg>
   </button>
   {#if open}
-    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")} in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}>
+    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-start")} in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}>
       <button
         type="button"
         class="chat-add-item"

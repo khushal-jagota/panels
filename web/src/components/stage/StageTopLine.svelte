@@ -9,6 +9,7 @@
    *  `data-top-line-place` on its place, `data-top-line-actions` on the element that holds the
    *  actions that may fold. Each button, link or disclosure in there is one action. */
   import { tick, untrack } from "svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { foldedActionCount } from "../../lib/stage/topLineFold";
   import { TOP_LINE_GAP_PX, TOP_LINE_NAME_CLEARANCE_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../../lib/stage/config";
@@ -22,6 +23,7 @@
   let moreButton = $state<HTMLButtonElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
   let folded = $state.raw<HTMLElement[]>([]);
+  let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
   const shown = $derived(shownTopLine());
 
@@ -128,8 +130,9 @@
     if (focusButton) moreButton?.focus();
   }
 
-  async function toggleMenu(): Promise<void> {
-    menuOpen = !menuOpen;
+  async function toggleMenu(at: MenuPoint | null = null): Promise<void> {
+    point = at;
+    menuOpen = Boolean(at) || !menuOpen;
     if (!menuOpen) return;
     await tick();
     menu?.querySelector<HTMLElement>("[role='menuitem']:not(:disabled)")?.focus();
@@ -166,11 +169,11 @@
   <div class="stage-top-line-content" bind:this={content}>
     {#if shown}{@render shown()}{/if}
   </div>
-  <button bind:this={moreButton} type="button" class="button button--ghost stage-top-line-more" class:stage-top-line-more--shown={folded.length > 0}
+  <button bind:this={moreButton} {@attach contextMenu(".stage-top-line-more", (at) => void toggleMenu(at))} type="button" class="button button--ghost stage-top-line-more" class:stage-top-line-more--shown={folded.length > 0}
     aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} tabindex={folded.length > 0 ? 0 : -1} aria-hidden={folded.length > 0 ? undefined : "true"}
     onclick={() => void toggleMenu()}>•••</button>
   {#if menuOpen && folded.length > 0}
-    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(moreButton, "bottom-end")}>
+    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
       {#each folded as control}
         <button type="button" role="menuitem" class="stage-top-line-menu-item" disabled={disabled(control)} onclick={() => choose(control)}>{label(control)}</button>
       {/each}

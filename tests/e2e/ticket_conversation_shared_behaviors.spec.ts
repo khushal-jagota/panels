@@ -213,6 +213,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
     (response) =>
       response.url().endsWith(`/held-prompts/${discardId}`) && response.request().method() === 'DELETE',
   );
+  // The message must win over the conversation and the page. Escape leaves the inline controls usable.
+  await queue.locator('[data-conversation-held-row]').filter({ hasText: 'queued message 1' }).click({ button: 'right' });
+  await expect(queue.locator(`[data-conversation-held-menu] [data-conversation-held-discard="${discardId}"]`)).toBeVisible();
+  await expect(page.locator('[data-page-actions-menu], [data-conversation-options-menu]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // A queued line carries its own actions.
   const discardControl = page.locator(`[data-conversation-held-discard="${discardId}"]`);
   await discardControl.click();
