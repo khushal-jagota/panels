@@ -81,8 +81,16 @@ export interface RetirementOptions extends WorkspaceOptions {
   retired_root?: string;
   identity?: WorkspaceIdentity;
 }
-export interface WorkspaceMarker extends WorkspaceIdentity {
+export interface CheckoutHeads {
+  branch: string;
+  revision: string;
+  tips: string[];
+}
+export interface RecoveredMove {
   recovered_published_revision?: string;
+  recovered_published_branch?: string;
+}
+export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   checkout_kind?: 'clone';
   temporary?: string;
   ticket_id: string;

@@ -16,6 +16,8 @@ When the owner adds or changes a repository URL, the home executor can begin fil
 
 Each new Ticket refreshes the repository and gets an independent checkout even if the early fetch failed or never ran. A Ticket can name a starting branch. Otherwise Regular Staff uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
 
+When a Ticket resumes or reopens without its checkout, the machine restores its branch before the Worker starts. [Cleanup](environments.md#ticket-scratch) records the branch and commit so the machine can recover even a deleted branch from a pull request. If only the branch name remains, the machine uses that branch on origin. If recovery fails, the launch error explains why. Existing files, artifacts and chat stay in place.
+
 The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
 
 ## Where it shows up

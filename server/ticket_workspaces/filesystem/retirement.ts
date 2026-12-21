@@ -1,9 +1,11 @@
 import { constants, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { constants as os_constants } from 'node:os';
 import { setTimeout } from 'node:timers/promises';
 import { open, mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { basename, dirname, join } from 'node:path';
+import { record_checkout } from './checkout_record.ts';
 import { clean_mirrors } from './mirror.ts';
 import { clean_npm_dependency_cache } from '../npm_dependency_cache.ts';
 import { flock } from '../../core/locks/flock.ts';
@@ -19,6 +21,7 @@ import {
 } from '../../files/logic/ticket_folder.ts';
 import type {
   CleanupResult,
+  CheckoutHeads,
   DirectoryIdentity,
   WorkspaceIdentity,
   MaybePromise,
@@ -51,7 +54,8 @@ import {
   reason_to_keep,
   remove_throwaway_files,
   remove_anchored,
-  unpublished_work,
+  published_checkout,
+  checkout_heads,
   workspace_ticket_owners,
 } from './safety.ts';
 
@@ -301,21 +305,21 @@ function in_place(
  * Within seven days of a Ticket's end, the checkout goes when origin holds its commits.
  * Otherwise its code and history wait for day seven.
  */
-async function done_checkout_problem(
+async function done_checkout(
   path: string,
   ticket_id: string,
   states: ReadonlyMap<string, WorkspaceState>,
   active: ReadonlySet<string>,
   options: WorkspaceCleanupOptions,
-): Promise<string | null> {
+): Promise<string | CheckoutHeads> {
   const checkout = ticket_worktree(path);
   if (!(await entry_stat(join(checkout, '.git')))) return 'Ticket artifacts remain for seven days';
   if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
     return 'mixed Ticket ownership requires User review';
   const kept = await reason_to_keep(checkout, states, active, options, 'discard');
   if (kept) return kept;
-  const unpublished = await unpublished_work(path, options);
-  return unpublished && `${unpublished}; the code waits for day seven`;
+  const published = await published_checkout(path, options);
+  return typeof published === 'string' ? `${published}; the code waits for day seven` : published;
 }
 export async function retry_retired_workspaces(
   retired: string,
@@ -409,6 +413,7 @@ async function cleanup_pass(
       path: string;
       served_files: boolean;
       checkout_only: boolean;
+      published?: CheckoutHeads;
       workspace: DirectoryIdentity;
       identity?: WorkspaceIdentity;
       keep: boolean;
@@ -431,6 +436,7 @@ async function cleanup_pass(
         state = states.get(ticket_id ?? ''),
         eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
         expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
+      let published: CheckoutHeads | undefined;
       let cache: DirectoryIdentity | undefined;
       let identity: WorkspaceIdentity | undefined;
       let cache_outcome = 'absent';
@@ -481,9 +487,12 @@ async function cleanup_pass(
           if (state.is_backlogged) reason = 'Ticket is backlogged';
           else {
             await remove_own_throwaway_files(path, ticket_id!, states, active, options);
-            reason = expired
-              ? await reason_to_keep(path, states, active, options, 'discard')
-              : await done_checkout_problem(path, ticket_id!, states, active, options);
+            if (expired) reason = await reason_to_keep(path, states, active, options, 'discard');
+            else {
+              const result = await done_checkout(path, ticket_id!, states, active, options);
+              reason = typeof result === 'string' ? result : null;
+              if (typeof result !== 'string') published = result;
+            }
           }
         }
       } catch (error) {
@@ -510,6 +519,7 @@ async function cleanup_pass(
           path,
           served_files,
           checkout_only: !expired,
+          published,
         });
     }
   }
@@ -557,11 +567,33 @@ async function cleanup_pass(
         ? []
         : await (options.snapshot_ticket_scratch ?? snapshot_ticket_scratch)(state.ticket_id);
       let target: string | undefined;
+      let heads = item.published;
       // Recheck the contents under the start lock after any Worker stop. The
       // same inode can gain a repository while the initial inventory waits.
       const inspect = async () => {
-        if (!cache) return null;
         if (!same_directory(path, item.workspace)) return 'Ticket directory changed';
+        const checkout = ticket_worktree(path);
+        if (item.published) {
+          if (
+            !(await entry_stat(checkout))?.isDirectory() ||
+            !isDeepStrictEqual(await checkout_heads(checkout, options), item.published)
+          )
+            return 'Ticket branches changed before cleanup';
+          const status = await git(checkout, ['status', '--porcelain'], options);
+          if (status.returncode || status.stdout.trim())
+            return 'Ticket checkout contains uncommitted work';
+        } else if (
+          !keep &&
+          !state.deleted &&
+          !checkout_only &&
+          (await entry_stat(checkout))?.isDirectory() &&
+          (await entry_stat(join(checkout, '.git')))
+        ) {
+          // The first pass can be after day seven. Keep local recovery information
+          // when available, without requiring remote access to expire files.
+          heads = (await checkout_heads(checkout, options)) ?? undefined;
+        }
+        if (!cache) return null;
         if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';
         return cache_hold(cache_path, state);
       };
@@ -584,6 +616,7 @@ async function cleanup_pass(
         }
         if (!keep) {
           target = record_retirement(path, retired, state, identity, scratch, checkout_only);
+          if (heads) record_checkout(path, heads);
           detach_workspace(path, target, checkout_only);
         }
       };
