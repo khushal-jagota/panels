@@ -55,18 +55,15 @@ import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
-// Menus and the About panel say Personnel. The data folder keeps the Panels name, so an updated
-// app keeps its server address and saved screens.
-const panelsUserData = app.getPath('userData');
-app.setName('Personnel');
-app.setPath('userData', panelsUserData);
+// The package supplies the visible name. Keep the original data folder across renames.
+const packagedMac = app.isPackaged && process.platform === 'darwin';
+if (packagedMac) app.setPath('userData', join(app.getPath('appData'), 'Panels'));
 
 // Tests give each run its own data folder, so runs share no stored address or window place.
 if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
-const packagedMac = app.isPackaged && process.platform === 'darwin';
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
 
 registerAppScheme();

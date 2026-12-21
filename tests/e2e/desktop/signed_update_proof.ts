@@ -15,7 +15,8 @@ if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-
   !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
-const bundle = '/Applications/Panels.app';
+const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
+const bundle = join('/Applications', productName + '.app');
 const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
 const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
@@ -186,7 +187,10 @@ try {
     peer.once('error', reject);
     peer.listen(18769, '127.0.0.1', resolve);
   });
-  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, '/Applications']);
+  // The ZIP retains the legacy verification path. Install A with the name on the DMG.
+  const extracted = join(builds, 'initial');
+  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, extracted]);
+  execFileSync('/bin/mv', [join(extracted, 'Panels.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
