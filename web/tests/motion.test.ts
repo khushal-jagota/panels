@@ -17,15 +17,13 @@ const sources: Record<string, string> = Object.fromEntries([
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the motion module", () => {
-  it("keeps the CSS timings in sync with timings.ts", () => {
+  it("keeps CSS and iPhone timings in sync with timings.ts", () => {
     const lines = tokens.split("\n");
     const begin = lines.findIndex((line) => line.includes("timings: begin"));
     const block = lines.slice(begin + 1, lines.findIndex((line) => line.includes("timings: end"))).join("\n");
     expect(begin).toBeGreaterThan(0);
     expect(block, "Run node web/scripts/write-timing-tokens.ts").toBe(timingTokens());
-  });
 
-  it("keeps the iPhone durations and native ease-out curve in sync with the web", () => {
     const swift = read("../../ios/Panels/Core/Theme/PanelsTiming.swift");
     const durations = [...swift.matchAll(/static let (\w+) = PanelsTiming\(duration: ([\d.]+)\)/g)];
     expect(Object.fromEntries(durations.map(([, name, seconds]) => [name, { duration: Number(seconds) }]))).toEqual(TIMINGS);
