@@ -179,7 +179,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       // Its right-click menu runs the Ticket page menu's Backlog.
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
-      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup']);
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup', 'delete']);
       await shoot('row-menu-ticket');
       await rowMenu.locator('[data-page-action="backlog"]').click();
       await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
