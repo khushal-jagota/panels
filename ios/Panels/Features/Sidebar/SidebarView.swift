@@ -96,7 +96,7 @@ struct SidebarView: View {
         let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
-        return SidebarChoice(copy: title, usesNativeHold: true, action: { select(destination) }) {
+        return SidebarChoice(copy: title, action: { select(destination) }) {
             Text(title)
         }
         .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
@@ -628,13 +628,12 @@ private struct SidebarPortraitStyle: ButtonStyle {
 /// A long press opens Copy, and the release after it does not open the page.
 private struct SidebarChoice<Label: View>: View {
     let copy: String
-    var usesNativeHold = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @State private var gate = SidebarChoiceGate()
     var body: some View {
         Button(action: { if gate.opens() { action() } }, label: label)
-            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: usesNativeHold)
+            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: true)
             .environment(\.sidebarChoicePressChanged) { pressed in
                 if pressed { gate.pressBegan() }
                 // The release's action, if any, runs in this turn. The mark goes after it, so a
