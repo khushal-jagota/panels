@@ -29,6 +29,8 @@ export interface AgentDriver<Config> {
   plan_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan;
   /** The file this agent reads from its start folder for standing instructions. */
   readonly home_instructions_file: string;
+  /** Startup also resolves a saved explicit model outside the discovery menu. */
+  readonly resolves_saved_models?: boolean;
   readonly config: { parse(raw: unknown): Config; defaults(host: DriverHost): Config };
   /** A throw becomes an unavailable registry entry. */
   create(
@@ -38,10 +40,6 @@ export interface AgentDriver<Config> {
   ): Promise<DriverInstance>;
   /** Loads the executor, or null when this machine has no configuration for it. */
   executor(machine_id?: string): Promise<ExecutorDriver | null>;
-  /** Pure rules over model ids. On the driver, so they hold while an instance is unavailable. */
-  readonly models?: DriverModelRules;
-  /** Why this driver cannot launch the model, or null. */
-  launch_model_refusal?(model: string): string | null;
   /** Readable form of a stored tool-call detail, or null when it holds nothing readable. Absent: as stored. */
   readable_tool_call_detail?(detail: string): string | null;
   /** Direct subagent evidence already retained in the home conversation record. */
@@ -53,18 +51,6 @@ export interface AgentDriver<Config> {
    * so the server reads transcripts without a live instance. Absent: the driver keeps none.
    */
   transcript_usage?(environment: DriverHost['environment']): Promise<TranscriptUsageSource>;
-}
-export interface DriverModelRules {
-  /** The model family a card shows as selected_variant, or null. */
-  variant(model_id: string): string | null;
-  /** The numerical version this driver reads from its own model ids. Empty: none. */
-  version(model_id: string): readonly number[];
-  /** Replace a retired saved model when the next child starts. */
-  launch_model?(model_id: string): string;
-  /** Which catalog entry a request selects. Absent: exact match. */
-  offered_model?(requested: string, offered: readonly string[]): string | undefined;
-  /** A readable name for a model id its catalog does not label well, or null. Absent: none. */
-  readable_name?(model_id: string): string | null;
 }
 /** Each driver decodes its own config, so a list of drivers erases it. */
 export type AnyAgentDriver = AgentDriver<any>;

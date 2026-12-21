@@ -85,7 +85,7 @@ function publishInit() {
     session_id: session,
     uuid: 'script-init',
     cwd: process.cwd(),
-    model: 'haiku',
+    model: 'sample-small',
     tools: ['Write', 'AskUserQuestion'],
     mcp_servers: [],
     slash_commands: [],
@@ -129,7 +129,7 @@ function assistant(content: unknown[]) {
     message: {
       id: `script-message-${assistantNumber}`,
       role: 'assistant',
-      model: 'haiku',
+      model: 'sample-small',
       content,
       type: 'message',
       container: null,
@@ -195,7 +195,7 @@ function streamedAnswer(value: string, pieces: string[]) {
       id: `synthetic-api-${resultNumber}`,
       type: 'message',
       role: 'assistant',
-      model: 'haiku',
+      model: 'sample-small',
       content: [],
       usage: {},
     },
@@ -280,9 +280,9 @@ input.on('line', (line) => {
         commands: [],
         models: [
           {
-            value: 'haiku',
-            resolvedModel: 'haiku',
-            displayName: 'Haiku',
+            value: 'sample-small',
+            resolvedModel: 'sample-small',
+            displayName: 'Sample Small',
             supportedEffortLevels: ['low'],
           },
         ],
@@ -376,7 +376,7 @@ input.on('line', (line) => {
     emit({
       type: 'assistant',
       session_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-      message: { model: 'haiku', content: [{ type: 'text' }] },
+      message: { model: 'sample-small', content: [{ type: 'text' }] },
     });
     return;
   }

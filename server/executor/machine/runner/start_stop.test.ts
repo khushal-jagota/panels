@@ -56,7 +56,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
     resolved_start: {
       conversation_id: reference.conversation_id,
       backend_key: 'claude',
-      model: 'haiku',
+      model: 'sample-small',
       reasoning_effort: null,
       access: 'full',
       workspace_folder: root,
@@ -214,7 +214,7 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
         resolved_start: {
           conversation_id: reference.conversation_id,
           backend_key: 'claude',
-          model: 'haiku',
+          model: 'sample-small',
           reasoning_effort: null,
           access: 'full',
           workspace_folder: root,

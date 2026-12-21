@@ -1,3 +1,4 @@
+import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 /** Snapshot service ordering does not need a provider process or an HTTP host. */
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test, vi } from 'vitest';
@@ -242,17 +243,17 @@ const card = (version = '1.0.0'): BackendSnapshot => ({
   },
   available_models: [
     {
-      model_id: 'gpt-6.1-sol',
+      model_id: 'sample-primary',
       display_name: null,
       detail: null,
       reasoning_effort_options: ['high'],
-      selected_variant: 'sol',
+      selected_variant: 'primary',
       version: [6, 1],
-      resolved_model_id: 'gpt-6.1-sol',
+      resolved_model_id: 'sample-primary',
     },
   ],
   reasoning_effort_options: ['high'],
-  default_model_id: 'gpt-6.1-sol',
+  default_model_id: 'sample-primary',
   default_reasoning_effort: 'high',
   update_advisory: null,
   diagnoses: [],
@@ -319,6 +320,27 @@ test('ordinary readers keep the complete card while one forced refresh serves co
   expect(await shared).toBe(updated);
   expect(count).toBe(2);
   expect(updated.available_models).toEqual(initial.available_models);
+  // A transient failure can retain a card, but auth_required must clear the old menu.
+  const refused = {
+    ...updated,
+    models_complete: false,
+    available_models: [],
+    identity: {
+      status: 'unauthenticated' as const,
+      account_label: null,
+      detail: null,
+      login_command: null,
+    },
+  };
+  expect(with_previous_catalog(refused, initial).available_models).toEqual([]);
+  const changed = {
+    ...refused,
+    identity: initial.identity,
+    available_models: [{ ...initial.available_models[0]!, model_id: 'future' }],
+  };
+  expect(with_previous_catalog(changed, initial).available_models).toEqual(
+    changed.available_models,
+  );
   expect(updated.update_advisory?.update_available).toBe(true);
 });
 test('an update uses only its recording environment and distinguishes changed, unchanged, and failed commands', async () => {
@@ -473,7 +495,6 @@ test('test compositions cannot acquire production catalogs, login, updates, or u
       refresh: true,
       discover_update_advisory: false,
       now: new Date(0),
-      model_version: () => [],
     });
     expect([card.installed, card.available_models, card.models_complete]).toEqual([
       true,
@@ -546,8 +567,8 @@ const recorded = (standard_output: string, exit_code = 0): CommandOutcome => ({
 const recorded_codex_catalog = (complete: boolean): CodexModelCatalog => ({
   models: [
     {
-      model_id: 'gpt-6.1-sol',
-      display_name: 'Sol',
+      model_id: 'sample-primary',
+      display_name: 'Primary',
       reasoning_effort_options: ['medium', 'high'],
       default_reasoning_effort: 'medium',
       is_default: true,
@@ -555,8 +576,8 @@ const recorded_codex_catalog = (complete: boolean): CodexModelCatalog => ({
     ...(complete
       ? [
           {
-            model_id: 'gpt-6-luna',
-            display_name: 'Luna',
+            model_id: 'sample-secondary',
+            display_name: 'Secondary',
             reasoning_effort_options: ['medium'],
             default_reasoning_effort: 'medium',
             is_default: false,
@@ -565,7 +586,7 @@ const recorded_codex_catalog = (complete: boolean): CodexModelCatalog => ({
       : []),
   ],
   reasoning_effort_options: ['medium', 'high'],
-  default_model_id: 'gpt-6.1-sol',
+  default_model_id: 'sample-primary',
   default_reasoning_effort: 'medium',
   complete,
 });
@@ -614,20 +635,20 @@ function recorded_probe_cases() {
       claude_catalog: {
         models: [
           {
-            model_id: 'opus',
-            display_name: 'Opus 5 (1M)',
-            resolved_model_id: 'claude-opus-5[1m]',
+            model_id: 'full',
+            display_name: 'Full (1M)',
+            resolved_model_id: 'provider-full[1m]',
             reasoning_effort_options: ['high', 'max'],
           },
           {
-            model_id: 'haiku',
-            display_name: 'Haiku 4.5',
-            resolved_model_id: 'claude-haiku-4-5-20251001',
+            model_id: 'compact',
+            display_name: 'Compact',
+            resolved_model_id: 'provider-small-20251001',
             reasoning_effort_options: [],
           },
         ],
         reasoning_effort_options: [],
-        default_model_id: 'claude-opus-5[1m]',
+        default_model_id: 'provider-full[1m]',
       },
     },
     {

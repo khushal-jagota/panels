@@ -74,7 +74,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   const manager_id = 'si_remote_mgr';
   database.write((tx) => {
     tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','gpt-6.1-sol',?,?)",
+      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','sample-primary',?,?)",
       [manager_id, 'Manager', project.id, now, now],
     );
   });

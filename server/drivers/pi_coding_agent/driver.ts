@@ -44,7 +44,6 @@ export const pi_driver: AgentDriver<null> = {
     },
   },
   config: NO_DRIVER_CONFIG,
-  models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: turn_scoped_selection_transition,
   async create(input, host) {
     return (await import('./runtime.ts')).create_instance(input, host);

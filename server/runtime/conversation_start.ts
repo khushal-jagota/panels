@@ -12,7 +12,7 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** Route-owned start/send/reset phases. No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
@@ -260,7 +260,7 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id, pick === null);
   return values;
 }
 /** The Chief's saved choice. */
@@ -314,8 +314,25 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
-function start_request(id: string, values: ConversationStartValues): ConversationStartRequest {
-  return new ConversationStartRequest({ conversation_id: id, ...values });
+async function start_request(
+  database: Database,
+  id: string,
+  values: ConversationStartValues,
+  explicit: boolean,
+): Promise<ConversationStartRequest> {
+  const model =
+    explicit && values.model
+      ? values.model
+      : await discover_model(database, values.machine_id, values.backend_key, values.model);
+  if (!model)
+    throw new PlannerError(
+      'validation',
+      'The tool reports no default model. Choose a model before launch.',
+    );
+  database.read((sql) =>
+    require_usable_model(sql, values.backend_key, model, values.machine_id, !explicit),
+  );
+  return new ConversationStartRequest({ conversation_id: id, ...values, model });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
@@ -324,11 +341,17 @@ export async function start_ticket_conversation(
   values: ConversationStartValues,
   options: {
     conversation_id: string;
+    explicit_pick?: boolean;
     signal?: AbortSignal;
     now: number;
   },
 ): Promise<LinkedConversation> {
-  const request = start_request(options.conversation_id, values);
+  const request = await start_request(
+    database,
+    options.conversation_id,
+    values,
+    options.explicit_pick === true,
+  );
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
@@ -463,6 +486,7 @@ export async function send_to_ticket_conversation(
     });
     const linked = await start_ticket_conversation(system, database, ticket, values, {
       conversation_id: making,
+      explicit_pick: options.pick != null,
       now: options.now,
       signal: options.signal,
     });
@@ -620,14 +644,18 @@ export async function start_agent_conversation(
   values: ConversationStartValues,
   options: {
     conversation_id: string;
+    explicit_pick?: boolean;
     signal?: AbortSignal;
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
-  await observe_conversation_operation(
-    () => system.start_conversation(start_request(options.conversation_id, values)),
-    options.signal,
+  const request = await start_request(
+    database,
+    options.conversation_id,
+    values,
+    options.explicit_pick === true,
   );
+  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
       tx.run(
@@ -733,6 +761,7 @@ export async function send_to_agent_conversation(
     const making = options.created_conversation_id ?? new_conversation_id();
     const linked = await start_agent_conversation(system, database, agent_key, values, {
       conversation_id: making,
+      explicit_pick: pick !== null,
       required_manager_id: options.required_manager_id,
       signal: options.signal,
     });

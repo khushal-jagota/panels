@@ -191,10 +191,6 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly stop_operations = new Set<Promise<void>>();
   private readonly coordinator: CatalogCoordinator;
   constructor(options: ChildOptions) {
-    if (options.resolved_start.model === 'sol')
-      throw new B.BackendSpawnFailed(
-        'The legacy Codex model "sol" cannot run. Choose an explicit Codex model in the model settings before you retry.',
-      );
     this.launch = options.launch;
     this.resolved_start = options.resolved_start;
     this.sink = options.event_sink;

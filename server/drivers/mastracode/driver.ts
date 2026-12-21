@@ -48,7 +48,6 @@ export const mastracode_driver: AgentDriver<null> = {
     },
   },
   config: NO_DRIVER_CONFIG,
-  models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: ({ current, target }) =>
     current.model === target.model ? { type: 'apply_on_next_turn' } : { type: 'restart_session' },
   async create(input, host) {

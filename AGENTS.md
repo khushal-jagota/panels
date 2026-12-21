@@ -64,7 +64,6 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
 - **Brief a sub-agent to stand alone.** Give the goal, the decisions already made, the files to read, and the scope. A sub-agent does not invent shapes, does not modify contracts, and does not touch files outside its brief.
 - **On Codex, start a sub-agent with `fork_turns="none"`.** The default, `all`, copies the whole parent conversation into the child, and that multiplies cost. Pass the full history only when the child truly needs it, and say why in one line of the brief. Claude sub-agents already start from their brief, so this asks nothing new of Claude.
 - **Large or risky work can use a staged pipeline.** Write the plan, have it reviewed, implement, review the diff, then integrate serially. Use only the steps that the risk justifies, and record why.
-- **Pick the model, then brief to it.** Opus is the default. Sonnet is for speed on a specific, well-bounded job, so brief it tightly. Fable is for large orchestrations and is rare.
 - Spot-check the load-bearing code yourself even when reviews pass: the proposal resolver, the Step Attempt transitions, planning-date math, and the migration parser.
 - Work is done when its named checks pass and any review reports no unresolved violations.
 
@@ -91,7 +90,7 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
   ```sh
   npm ci --prefix server
   npm ci --prefix web
-  npm ci --prefix agent_backends
+  npm install --prefix agent_backends --no-package-lock
   ```
 
   In a Worker, `npm ci` can hard-link `node_modules` from the machine's shared npm
@@ -104,7 +103,7 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
 
   ```sh
   scripts/dev npm --prefix web ci
-  scripts/dev npm --prefix agent_backends ci
+  scripts/dev npm --prefix agent_backends install --no-package-lock
   scripts/dev npm --prefix server run check
   scripts/dev npm --prefix web run check
   ```

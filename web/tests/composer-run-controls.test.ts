@@ -10,7 +10,7 @@ function runInput(overrides: Partial<ComposerRunControlsInput>): ComposerRunCont
     backendKey: "claude",
     conversationExists: true,
     running: false,
-    current: { backendKey: "claude", model: "opus", reasoningEffort: "high" },
+    current: { backendKey: "claude", model: "sample-large", reasoningEffort: "high" },
     models: [],
     backends: [],
     drivers: [],
@@ -37,30 +37,30 @@ describe("a pick is whole", () => {
 
   it("carries no run keys without a pick, the first message of a new conversation included", () => {
     expect(runKeysAfter(runInput({}), [])).toEqual({});
-    expect(runKeysAfter(runInput({ conversationExists: false, startsOnModel: "opus", startsOnReasoningEffort: "high" }), [])).toEqual({});
+    expect(runKeysAfter(runInput({ conversationExists: false, startsOnModel: "sample-large", startsOnReasoningEffort: "high" }), [])).toEqual({});
   });
 
   it("carries the backend and current model with an effort-only change", () => {
-    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "opus", reasoningEffort: "low" }]))
-      .toEqual({ backend_key: "claude", model: "opus", reasoning_effort: "low" });
+    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "sample-large", reasoningEffort: "low" }]))
+      .toEqual({ backend_key: "claude", model: "sample-large", reasoning_effort: "low" });
   });
 
   it("carries a chosen model default effort as null, with the backend and model", () => {
-    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "sonnet", reasoningEffort: null }]))
-      .toEqual({ backend_key: "claude", model: "sonnet", reasoning_effort: null });
+    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "sample-medium", reasoningEffort: null }]))
+      .toEqual({ backend_key: "claude", model: "sample-medium", reasoning_effort: null });
   });
 
   it("carries nothing, and cannot send, for a backend switched to with no model to run it on", () => {
     const codex: BackendSnapshot = { backend_key: "codex", installed: true, executable_path: null, version: null, identity: null,
       available_models: [], reasoning_effort_options: [], default_model_id: null, cached_usage: null, update_advisory: null, diagnoses: [] };
-    const input = runInput({ conversationExists: false, backends: [codex], current: { backendKey: "claude", model: "opus", reasoningEffort: "high" } });
+    const input = runInput({ conversationExists: false, backends: [codex], current: { backendKey: "claude", model: "sample-large", reasoningEffort: "high" } });
     expect(runKeysAfter(input, [{ intent: "choose_backend", backendKey: "codex" }])).toEqual({});
     const selection = applyComposerRunSelectionIntent(input, { intent: "choose_backend", backendKey: "codex" });
     expect(resolveComposerRunControls({ ...input, selection }).submit).toMatchObject({ disabled: true, title: "Choose a model first" });
   });
 
   it("carries nothing for a pick equal to what runs now", () => {
-    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "opus", reasoningEffort: "high" }])).toEqual({});
+    expect(runKeysAfter(runInput({}), [{ intent: "choose_model", model: "sample-large", reasoningEffort: "high" }])).toEqual({});
   });
 });
 

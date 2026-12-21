@@ -4,7 +4,7 @@ import { orderedComposerAttachments } from "../src/components/conversation/compo
 
 function draft(): ComposerDraft {
   return {
-    text: "keep the draft", runSelection: {backendKey: "claude", model: "sonnet", reasoningEffort: "high"}, compositionRevision: 4,
+    text: "keep the draft", runSelection: {backendKey: "claude", model: "sample-medium", reasoningEffort: "high"}, compositionRevision: 4,
     pendingImages: [1, 2].map(id => ({id, fileName: `image-${id}.png`, mediaType: "image/png", byteCount: 1,
       data: "YQ==", previewUrl: `blob:old-${id}`, previewUrlNeedsRevoking: true})),
     pendingFiles: [{id:1,fileName:"notes.md",mediaType:"text/markdown",byteCount:1,data:"YQ=="}],
@@ -14,7 +14,7 @@ function draft(): ComposerDraft {
 
 describe("ordered attachments after a refused send", () => {
   it("restores the same mixed draft with fresh identities and retained run choices", () => {
-    const pick = {backendKey: "claude", model: "sonnet", reasoningEffort: null};
+    const pick = {backendKey: "claude", model: "sample-medium", reasoningEffort: null};
     const attempt = beginComposerSend({...draft(), runSelection: pick}, pick);
     expect(attempt.draftAfterSend.attachmentOrder).toEqual([]);
     const result = restoreRefusedComposerSend(attempt.draftAfterSend, attempt, 8, 12, 0);

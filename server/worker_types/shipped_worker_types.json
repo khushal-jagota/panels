@@ -21,8 +21,8 @@
     "label": "Coding",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-coding",
       "toolset_profile": "default"
     },
@@ -91,8 +91,8 @@
     "label": "Debugging",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-debugging",
       "toolset_profile": "default"
     },
@@ -176,8 +176,8 @@
     "label": "New Worker",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-new-worker",
       "toolset_profile": "default"
     },
@@ -275,8 +275,8 @@
     "label": "Exploration",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-exploration",
       "toolset_profile": "default"
     },
@@ -370,8 +370,8 @@
     "label": "Initiative Planning",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-initiative-planning",
       "toolset_profile": "default"
     },
@@ -454,8 +454,8 @@
     "label": "Initiative Review",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6-astra",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-initiative-review",
       "toolset_profile": "default"
     },
@@ -527,8 +527,8 @@
     "label": "Product Design",
     "profile": {
       "default_backend": "claude",
-      "default_model": "opus",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-product-design",
       "toolset_profile": "default"
     },
@@ -593,8 +593,8 @@
     "label": "Research",
     "profile": {
       "default_backend": "claude",
-      "default_model": "opus",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-research",
       "toolset_profile": "default"
     },
@@ -675,8 +675,8 @@
     "label": "Release Prep",
     "profile": {
       "default_backend": "claude",
-      "default_model": "sonnet",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-release-prep",
       "toolset_profile": "default"
     },

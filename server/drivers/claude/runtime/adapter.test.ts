@@ -65,7 +65,7 @@ it('clears a failed reader and disconnects once across repeated stop calls', asy
   const start = new ResolvedConversationStart({
     conversation_id: 'failed-reader',
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: 'sample-small',
     reasoning_effort: 'low',
     role_materials: null,
     workspace_folder: '/synthetic/workspace',
@@ -132,7 +132,7 @@ it('classifies only the native SDK initialization-timeout discriminator before r
   const start = new ResolvedConversationStart({
     conversation_id: 'initialize-retry',
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: 'sample-small',
     reasoning_effort: null,
     role_materials: null,
     workspace_folder: '/synthetic/workspace',
@@ -251,7 +251,7 @@ async function live_child(
   const start = new ResolvedConversationStart({
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: 'sample-small',
     reasoning_effort: 'low',
     role_materials: options.worker
       ? {
@@ -308,7 +308,7 @@ async function live_child(
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      selection_change: { model: 'haiku', reasoning_effort: reasoning_effort_change },
+      selection_change: { model: 'sample-small', reasoning_effort: reasoning_effort_change },
     });
   return {
     child,
@@ -340,7 +340,7 @@ it('applies a live effort change and refuses a change only a fresh child can car
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      selection_change: { model: 'opus', reasoning_effort: 'high' },
+      selection_change: { model: 'sample-large', reasoning_effort: 'high' },
     }),
   ).rejects.toBeInstanceOf(NeedsRebind);
   expect(apply_reasoning_effort).toHaveBeenCalledTimes(1);
@@ -557,7 +557,11 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
     uuid: 'answer',
     session_id: null,
     parent_tool_use_id: null,
-    message: { role: 'assistant', model: 'haiku', content: [{ type: 'text', text: 'Done.' }] },
+    message: {
+      role: 'assistant',
+      model: 'sample-small',
+      content: [{ type: 'text', text: 'Done.' }],
+    },
   });
   result('prompt-result', [prompt_uuid!], { usage: { input_tokens: 7, output_tokens: 3 } });
   await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
@@ -626,7 +630,7 @@ it.each([null, 'existing-session'])(
     const start = new ResolvedConversationStart({
       conversation_id: 'permission-mode',
       backend_key: parse_backend_instance_id('claude'),
-      model: 'haiku',
+      model: 'sample-small',
       reasoning_effort: null,
       role_materials: null,
       workspace_folder: '/synthetic/workspace',
@@ -1468,7 +1472,7 @@ it('records a timer fire as one agent turn and stops a fire that Panels refuses'
     {
       type: 'assistant',
       message: {
-        model: 'haiku',
+        model: 'sample-small',
         content: [{ type: 'tool_use', id: `${command_uuid}-bash`, name: 'Bash', input: {} }],
       },
     },
@@ -1476,7 +1480,7 @@ it('records a timer fire as one agent turn and stops a fire that Panels refuses'
       type: 'user',
       message: { content: [{ type: 'tool_result', tool_use_id: `${command_uuid}-bash` }] },
     },
-    { type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } },
+    { type: 'assistant', message: { model: 'sample-small', content: [{ type: 'text', text }] } },
     {
       type: 'result',
       subtype: 'success',

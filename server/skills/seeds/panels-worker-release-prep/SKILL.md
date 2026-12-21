@@ -20,7 +20,7 @@ The sequence is **Brief → Prep Plan → Readiness → Consequences → Done**.
 - **Reuse, then keep.** Use the existing gates and the scripts in `scripts/release-prep/`. Put a new or changed release script there, not only in the Ticket folder. The Ticket folder clears seven days after the Ticket ends.
 - **Mac work goes to a Mac Ticket.** Workers cannot create Tickets. Send the Chief an exact brief and wait for the result.
 - **The GitHub budget is shared.** Use one wait with `--interval 300`. Never rerun only the failed jobs of a qualification run. Rerun the whole run.
-- **Hard pieces go to a subagent.** You run on Sonnet. Hand the rehearsal analysis, a failure diagnosis, or a tangled byte-for-byte trace to an Opus subagent with a self-contained brief. Check what comes back before you use it. Ask the Chief for a restart on Opus only if the subagent is not enough.
+- **Hard pieces go to a subagent.** Hand the rehearsal analysis, a failure diagnosis, or a tangled byte-for-byte trace to a subagent with a self-contained brief. Check what comes back before you use it. Ask the Chief for a restart only if the subagent is not enough.
 - **Automatic gates.** If a manual check could become an automatic gate, note the option in the evidence. Do not build it.
 
 Follow `panels-worker` for the shared ownership, proposal, approval and communication rules. This skill defines only the release prep work.

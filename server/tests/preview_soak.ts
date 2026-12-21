@@ -503,7 +503,7 @@ function makeTicket(machine: string, title: string) {
       worker_type: 'coding',
       machine_id: machine,
       employee_backend: 'codex',
-      employee_launch_model: 'gpt-6.1-sol',
+      employee_launch_model: 'sample-primary',
       employee_launch_reasoning_effort: null,
       model_source_is_historical: true,
     }),
@@ -517,7 +517,7 @@ async function addWorker(peer: Companion, ordinal: number) {
     new ConversationStartRequest({
       conversation_id: conversation,
       backend_key: parse_backend_instance_id('codex'),
-      model: 'gpt-6.1-sol',
+      model: 'sample-primary',
       reasoning_effort: null,
       role_materials: new ConversationRoleMaterials({
         role_text: 'Private scripted preview soak.',
@@ -535,7 +535,7 @@ async function addWorker(peer: Companion, ordinal: number) {
     apply(tx, 'conversation_started', ticket.id, {
       conversation_id: conversation,
       backend: 'codex',
-      model: 'gpt-6.1-sol',
+      model: 'sample-primary',
       reasoning_effort: null,
       now: context.clock.nowUnix(),
     }),

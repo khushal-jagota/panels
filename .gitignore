@@ -11,6 +11,7 @@ playwright-report/
 *.egg-info/
 .gstack/
 agent_backends/node_modules
+agent_backends/package-lock.json
 web/dist/
 web/node_modules
 # The one place the web browser tests build their throwaway Svelte hosts. A killed run
