@@ -187,13 +187,42 @@ private struct ReviewMessageContent: View {
             ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                 if let text = piece.text {
                     PanelsMarkdown(source: text, baseURL: store.baseURL)
-                } else if let id = piece.storedFileId,
-                          let url = try? store.client.url("/api/conversation/conversations/\(conversationID)/files/\(id)") {
-                    if piece.piece == "image" {
-                        AsyncImage(url: url) { image in image.resizable().scaledToFit() } placeholder: { RingSpinner() }
-                            .accessibilityLabel(piece.fileName ?? "Message image")
-                    } else { Link(piece.fileName ?? "File", destination: url).systemCopyText(piece.fileName ?? url.lastPathComponent) }
+                } else if let id = piece.storedFileId {
+                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece)
                 }
+            }
+        }
+    }
+}
+
+private struct ReviewAttachment: View {
+    let conversationID: String
+    let id: String
+    let piece: ReviewMessageEvent.Piece
+    @Environment(AppStore.self) private var store
+    @State private var showing = false
+    private var isImage: Bool { piece.piece == "image" }
+    private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
+
+    var body: some View {
+        Button { showing = true } label: {
+            if isImage {
+                AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
+                    switch phase {
+                    case .empty: RingSpinner()
+                    case .success(let image): image.resizable().scaledToFit()
+                    case .failure: Label("Image unavailable", systemImage: "photo")
+                    @unknown default: EmptyView()
+                    }
+                }
+            } else {
+                Text(name).systemCopyText(piece.fileName ?? id)
+            }
+        }
+        .accessibilityLabel(isImage ? "Open \(name) full screen" : "Open \(name)")
+        .fullScreenCover(isPresented: $showing) {
+            ConversationMediaViewer(name: name, isImage: isImage, isVideo: piece.mediaType?.hasPrefix("video/") == true) {
+                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name)
             }
         }
     }

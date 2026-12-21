@@ -117,15 +117,8 @@ private struct PageTable: View {
     @State private var sortColumn: Int?
     @State private var ascending = true
     private var rows: [(Int, PageJSON)] {
-        let indexed = Array(cells.enumerated()).map { ($0.offset, $0.element) }
-        guard let sortColumn else { return indexed }
-        return indexed.sorted { a, b in
-            let left = a.1.array.indices.contains(sortColumn) ? a.1.array[sortColumn].text : ""
-            let right = b.1.array.indices.contains(sortColumn) ? b.1.array[sortColumn].text : ""
-            let result = InlineMarkdown.label(left).compare(InlineMarkdown.label(right), options: [.numeric, .caseInsensitive])
-            if result == .orderedSame { return a.0 < b.0 }
-            return ascending ? result == .orderedAscending : result == .orderedDescending
-        }
+        guard let sortColumn else { return cells.enumerated().map { ($0.offset, $0.element) } }
+        return PagePresentation.sortedRows(cells, column: sortColumn, ascending: ascending)
     }
     private var readingColumn: Int? {
         block["columns"].array.indices.dropFirst().last { index in

@@ -34,6 +34,8 @@ struct SheetForm<Content: View>: View {
     let title: String
     var confirmTitle: String? = nil
     var canConfirm = true
+    var hasUnsavedChanges = false
+    @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
     @ViewBuilder let content: Content
@@ -50,7 +52,14 @@ struct SheetForm<Content: View>: View {
             .disabled(action.busy)
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(action.busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") {
+                    if hasUnsavedChanges { confirmDiscard = true }
+                    else { dismiss() }
+                }.disabled(action.busy)
+                    .confirmationDialog("Discard edit?", isPresented: $confirmDiscard) {
+                        Button("Discard edit", role: .destructive) { dismiss() }
+                        Button("Keep editing", role: .cancel) {}
+                    } }
                 ToolbarItem(placement: .confirmationAction) {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
@@ -60,7 +69,7 @@ struct SheetForm<Content: View>: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(action.busy)
+        .interactiveDismissDisabled(action.busy || hasUnsavedChanges)
     }
 }
 
