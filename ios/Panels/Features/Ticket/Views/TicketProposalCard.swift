@@ -194,7 +194,7 @@ struct TicketProposalCard: View {
 
     var body: some View {
         DecisionProposalCard(fieldLabel: label, reviewer: presentation.holderLabel(presentation.ticket.ceilingHolder),
-            text: proposal.body, baseURL: store.baseURL, dock: .conversation(.ticket(presentation.ticket.id))) {
+            text: proposal.body, baseURL: store.baseURL) {
                 guard !decision.pending, decision.busyAction == nil else { return }
                 _ = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                 decision.sheet = .reviewer

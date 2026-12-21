@@ -42,7 +42,7 @@ struct ReviewProposalCard: View {
                 }
                 if let proposal = decision.proposal {
                     DecisionProposalCard(fieldLabel: decision.fieldLabel(item.field), reviewer: reviewer, text: proposal.body,
-                                         baseURL: store.baseURL, dock: .reviewProposal(itemID: item.id), reviewerEnabled: actionable && busyAction == nil) {
+                                         baseURL: store.baseURL, reviewerEnabled: actionable && busyAction == nil) {
                         if actionable && busyAction == nil { sheet = .reviewer }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
@@ -61,6 +61,7 @@ struct ReviewProposalCard: View {
             ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
                                sheet: $sheet, busyAction: $busyAction, onSkip: { onSkip(nil) }, onHold: onHold, onResolve: onResolve)
         }
+        .modifier(ProseLinkNavigation(dock: .reviewProposal(itemID: item.id)))
         // The Ticket's record stays in the view while this card is on screen, so a move
         // to another reviewer can say who reviews it now.
         .navigationDemand("review.card:\(item.id)", selected: ViewOwner(kind: "ticket", id: item.ticketId))

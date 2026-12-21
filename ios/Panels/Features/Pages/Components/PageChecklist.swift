@@ -36,7 +36,7 @@ struct PageChecklist: View {
                             .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: allDone)
                     }.frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist")
+                        Text(InlineMarkdown.label(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist"))
                             .id(allDone).panelsScaledFont(size: 17, weight: .medium).foregroundStyle(PanelsTheme.strong).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
                         Text("\(doneCount) of \(items.count) done").id(doneCount).panelsScaledFont(size: 12).foregroundStyle(PanelsTheme.PageKit.faint)
                             .transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
@@ -44,7 +44,7 @@ struct PageChecklist: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up").font(.system(size: 12)).rotationEffect(.degrees(opened ? 0 : 180)).foregroundStyle(PanelsTheme.PageKit.faint).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: opened)
                 }.padding(supplementary ? 16 : 24).contentShape(Rectangle())
-            }.buttonStyle(.plain).systemCopyText(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist").accessibilityValue(opened ? "Expanded" : "Collapsed")
+            }.buttonStyle(.plain).systemCopyText(InlineMarkdown.label(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist")).accessibilityValue(opened ? "Expanded" : "Collapsed")
             if opened {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(remaining, id: \.id) { item in row(item, filed: false).transition(.opacity) }
@@ -79,19 +79,19 @@ struct PageChecklist: View {
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation.delay(PanelsTheme.PageKit.tickDelay), value: done)
                 }.frame(width: 36, height: 44).contentShape(Rectangle())
             }.buttonStyle(ChecklistPressStyle()).disabled(preview || session.busy)
-                .accessibilityLabel(item["label"].text).accessibilityValue(done ? "Done" : "Not done")
+                .accessibilityLabel(InlineMarkdown.label(item["label"].text)).accessibilityValue(done ? "Done" : "Not done")
                 .accessibilityIdentifier("page-check-\(item.id)")
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Button {
                         withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded = expanded == item.id ? nil : item.id }
                     } label: {
-                        Text(item["label"].text).panelsScaledFont(size: 13, weight: .medium)
+                        Text(InlineMarkdown.label(item["label"].text)).panelsScaledFont(size: 13, weight: .medium)
                             .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.PageKit.faint).frame(height: 1).scaleEffect(x: done ? 1 : 0, y: 1, anchor: .leading).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done) }
                             .foregroundStyle(done ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
                             .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: done)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }.buttonStyle(.plain).systemCopyText(item["label"].text).disabled(filed)
+                    }.buttonStyle(.plain).systemCopyText(InlineMarkdown.label(item["label"].text)).disabled(filed)
                     PageDateControl(value: item["deadline"].string, label: "Item deadline", tone: PagePresentation.deadlineTone(item["deadline"].string, completed: done, today: session.statusDate), revision: session.revision) { date, revision in
                         await session.updateBlock(block.id, revision: revision) { old in
                             old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("deadline", date.map(PageJSON.string) ?? .null) : $0 }))
@@ -101,10 +101,10 @@ struct PageChecklist: View {
                 }
                 if current {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let detail = item["detail"].string, !detail.isEmpty { Text(detail).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if let detail = item["detail"].string, !detail.isEmpty { InlineProse(detail).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint) }
                         if item["state"].text == "blocked", !done { Text("Blocked").textSelection(.enabled).font(.system(size: 12)).foregroundStyle(PanelsTheme.PageKit.attention) }
                         if let action = item["action"].string, !action.isEmpty {
-                            Button { tick(item, done: true) } label: { Label(action, systemImage: "arrow.right") }.font(.system(size: 13)).disabled(preview || session.busy)
+                            Button { tick(item, done: true) } label: { Label(InlineMarkdown.label(action), systemImage: "arrow.right") }.font(.system(size: 13)).disabled(preview || session.busy)
                         }
                     }.padding(.bottom, 16).transition(.opacity)
                 }
