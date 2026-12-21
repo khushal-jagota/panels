@@ -12,11 +12,11 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['names', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
-const bundle = '/Applications/Panels.app';
-const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
+const bundle = '/Applications/Personnel.app';
+const executable = join(bundle, 'Contents', 'MacOS', 'Personnel');
 const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
 mkdirSync(evidence, { recursive: true });
@@ -40,7 +40,7 @@ function release(build: 'a' | 'b' | 'c') {
   return { manifest, archive: join(dir, archiveName), version };
 }
 
-const releases = { a: release('a'), b: release('b'), c: release(scenario === 'names' ? 'b' : 'c') };
+const releases = { a: release('a'), b: release('b'), c: release('c') };
 log(`A=${releases.a.version} B=${releases.b.version} C=${releases.c.version}`);
 let badRelease: typeof releases.c | undefined;
 if (scenario === 'failed-signature') {
@@ -186,7 +186,10 @@ try {
     peer.once('error', reject);
     peer.listen(18769, '127.0.0.1', resolve);
   });
-  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, '/Applications']);
+  // The ZIP retains the legacy verification path. Install A with the name on the DMG.
+  const extracted = join(builds, 'initial');
+  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, extracted]);
+  execFileSync('/usr/bin/ditto', [join(extracted, 'Panels.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
@@ -214,21 +217,6 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
-  if (scenario === 'names') {
-    function inspect(label: string) {
-      execFileSync('python3', ['tests/e2e/desktop/app_names.py', evidence!, label, String(processIds()[0])], { stdio: 'inherit' });
-    }
-    await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
-    inspect('old');
-    await page.reload();
-    await page.getByRole('button', { name: 'Update', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true }).click();
-    await until(() => runningVersions.has(releases.b.version), 'relaunch B', 150_000);
-    await delay(5000);
-    assert.equal(installedVersion(), releases.b.version);
-    execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
-    inspect('updated');
-  } else {
   async function reopen() {
     const original = app.pid;
     assert(app.kill('SIGTERM'));
@@ -432,7 +420,6 @@ try {
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
-  }
 } finally {
   console.log(readFileSync(logPath, 'utf8'));
   for (const pid of processIds()) process.kill(pid, 'SIGTERM');

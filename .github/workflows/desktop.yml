@@ -152,7 +152,7 @@ jobs:
           grep -q '^Authority=Developer ID Application: ' "$RUNNER_TEMP/codesign.txt"
           grep -q 'flags=.*runtime' "$RUNNER_TEMP/codesign.txt"
           grep -q '^Identifier=com.khushaljagota.panels.desktop$' "$RUNNER_TEMP/codesign.txt"
-          for bundle in "$app" "$app/Contents/Frameworks/Panels Helper.app"; do
+          for bundle in "$app" "$app/Contents/Frameworks/Personnel Helper.app"; do
             echo "Checking microphone access in $bundle"
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist")" = true
@@ -175,19 +175,21 @@ jobs:
           mkdir "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           trap 'hdiutil detach "$mount"' EXIT
-          test -d "$mount/Panels.app"
+          test -d "$mount/Personnel.app"
           test "$(readlink "$mount/Applications")" = /Applications
-          app="$mount/Panels.app"
+          app="$mount/Personnel.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
           test "$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)" = com.khushaljagota.panels.desktop
           test "$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)" = "$DESKTOP_VERSION"
-          ditto "$app" "$RUNNER_TEMP/dmg-installed/Panels.app"
-          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/Panels.app"
+          ditto "$app" "$RUNNER_TEMP/dmg-installed/Personnel.app"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/Personnel.app"
           shasum -a 256 "$dmg"
       - name: Check the signed icon and process name
-        run: python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/check/Panels.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
+        run: |
+          spctl --assess --type execute -vv "$RUNNER_TEMP/dmg-installed/Personnel.app"
+          python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/dmg-installed/Personnel.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
       - name: Upload the signed icon proof
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -242,45 +244,6 @@ jobs:
           path: ${{ runner.temp }}/update-evidence
           if-no-files-found: error
           retention-days: 30
-
-  name-diagnosis:
-    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
-    permissions:
-      contents: read
-      actions: read
-    runs-on: macos-15
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50398922795
-          name: panels-desktop-mac-proof-a
-          path: ${{ runner.temp }}/names/panels-desktop-mac-proof-a
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50723327782
-          name: panels-desktop-mac-proof-b
-          path: ${{ runner.temp }}/names/panels-desktop-mac-proof-b
-
-      - run: |
-          npm ci --prefix tests/e2e
-          node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/names" "$RUNNER_TEMP/name-evidence" names
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: mac-names
-          path: ${{ runner.temp }}/name-evidence
-          if-no-files-found: error
 
   publish:
     name: Publish the Mac app as a GitHub Release

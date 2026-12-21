@@ -57,7 +57,8 @@ import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog 
 
 // Menus and the About panel say Personnel. The data folder keeps the Panels name, so an updated
 // app keeps its server address and saved screens.
-const panelsUserData = app.getPath('userData');
+const packagedMac = app.isPackaged && process.platform === 'darwin';
+const panelsUserData = packagedMac ? join(app.getPath('appData'), 'Panels') : app.getPath('userData');
 app.setName('Personnel');
 app.setPath('userData', panelsUserData);
 
@@ -66,7 +67,6 @@ if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PA
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
-const packagedMac = app.isPackaged && process.platform === 'darwin';
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
 
 registerAppScheme();

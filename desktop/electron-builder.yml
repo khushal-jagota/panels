@@ -1,5 +1,7 @@
 appId: com.khushaljagota.panels.desktop
-productName: Panels
+productName: Personnel
+# Older clients verify Panels.app inside the ZIP. Keep that archive path.
+executableName: Panels
 files:
   - build/**
   - package.json
@@ -14,16 +16,11 @@ mac:
   extraResources:
     - from: resources/Assets.car
       to: Assets.car
-    - from: resources/en.lproj
-      to: en.lproj
-  # The visible name is Personnel, from the localized strings in resources/en.lproj.
-  # productName stays Panels: installed updaters look for Panels.app in each update, and the
-  # settings folder keeps its name. CFBundleName stays Panels, because Electron finds its
-  # "<CFBundleName> Helper.app" helpers by it. CFBundleDisplayName stays Panels, because
-  # macOS shows a localized name only when the bundle's file name matches it.
+  # Squirrel uses the new executable name to rename an existing Panels.app.
+  # productName also names Electron's helpers, which must match CFBundleName.
   extendInfo:
+    CFBundleExecutable: Personnel
     CFBundleIconName: Panels
-    LSHasLocalizedDisplayName: true
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity
@@ -38,6 +35,10 @@ mac:
   entitlementsInherit: resources/entitlements.mac.plist
   notarize: true
 dmg:
+  title: Personnel
+  contents:
+    - { x: 130, y: 220, type: file, name: Personnel.app }
+    - { x: 410, y: 220, type: link, path: /Applications }
   artifactName: Panels-mac-${arch}.${ext}
   sign: true
   # The signed workflow notarizes and staples the container after packaging.

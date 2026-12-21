@@ -1,3 +1,0 @@
-/* Finder, Spotlight and the Dock show this name. The bundle file stays Panels.app for installed updaters. */
-CFBundleDisplayName = "Personnel";
-CFBundleName = "Personnel";
