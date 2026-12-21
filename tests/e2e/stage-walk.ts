@@ -36,7 +36,11 @@ for (const mode of ['web','desktop']) test(mode, async ({signalServer: server,ne
  await expect(rail).toHaveCount(15,{timeout:15000});
  await page.mouse.move(900,40);
  await page.evaluate(()=>{
-  const state=(window as any).proof={records:[] as string[],models:[] as any[]};
+  const state=(window as any).proof={crossed:[] as string[],records:[] as string[],models:[] as any[]};
+  document.addEventListener('pointerover',e=>{
+   const id=(e.target as Element).closest('a[data-ticket-id]')?.getAttribute('data-ticket-id');
+   if(id&&!state.crossed.includes(id))state.crossed.push(id);
+  });
   const real=window.fetch;
   window.fetch=async (input,init)=>{
    const path=decodeURIComponent(String(input));
@@ -59,6 +63,8 @@ for (const mode of ['web','desktop']) test(mode, async ({signalServer: server,ne
  await page.waitForTimeout(300);
  const state=()=>page.evaluate(()=>(window as any).proof);
  console.log('cross',await state());
+ expect((await state()).crossed).toHaveLength(13);
+ expect((await state()).models).toHaveLength(0);
  expect((await state()).records).toHaveLength(0);
  const results=[];
  for(let i=0;i<2;i++){
