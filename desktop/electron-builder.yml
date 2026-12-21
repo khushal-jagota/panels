@@ -23,6 +23,7 @@ mac:
   # macOS shows a localized name only when the bundle's file name matches it.
   extendInfo:
     CFBundleIconName: Panels
+    PanelsResumesMachineUpdates: true
     LSHasLocalizedDisplayName: true
   # The ZIP and latest-mac.yml serve updates. The DMG serves first installation.
   artifactName: Panels-mac-${arch}.${ext}

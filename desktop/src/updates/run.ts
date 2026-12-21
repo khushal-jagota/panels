@@ -28,6 +28,7 @@ export function desktopUpdateRun({
   let offerRequest = 0;
   let serverAnswers = false;
   let adopting = false;
+  let installedVersion: string | null = null;
   let operation = new AbortController();
 
   // A failed write only risks a second adoption, which starts no second server install.
@@ -79,20 +80,24 @@ export function desktopUpdateRun({
     catch (error) { console.warn('Could not save update failure', error); }
   }
 
-  function restore(installedVersion: string): void {
+  function restore(version: string): void {
+    installedVersion = version;
     const record = store.load(address());
     if (!record) return;
     const age = Date.now() - record.savedAt;
     const expired = age < 0 || age >= CONFIRMATION_MAX_AGE_MS ||
       Date.parse(record.server?.expiresAt ?? record.server?.deadline ?? '') <= Date.now();
     const installed = !!record.macTarget && installedAtLeast(installedVersion, record.macTarget);
-    if (expired || installed) {
+    if (expired || (installed && !record.awaitMachines)) {
       clear(record, installed && !expired);
       return;
     }
     run = record;
     serverAnswers = false;
-    if (record.macTarget && !record.failure) {
+    if (installed && record.awaitMachines && !record.failure) {
+      record.step = 'machines';
+      progress(record);
+    } else if (record.macTarget && !record.failure) {
       fail(record, `The Mac app restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
     } else progress(record);
   }
@@ -146,6 +151,7 @@ export function desktopUpdateRun({
   async function followServer(record: ConfirmedUpdate, target: Target, api: DesktopUpdateServer,
     retry: Retry, signal: AbortSignal): Promise<boolean> {
     let stepTimeout = Date.now() + UPDATE_WAIT_MS;
+    let triedOverlap = false;
     for (;;) {
       const current = await reachableStatus(api, target, signal);
       signal.throwIfAborted();
@@ -175,7 +181,7 @@ export function desktopUpdateRun({
         finish(record);
         return false;
       }
-      if (record.step === 'mac' && current.app_sha === target.to && receipt.state === 'done') return true;
+      if (record.step === 'mac' && !record.awaitMachines && current.app_sha === target.to && receipt.state === 'done') return true;
       if (receipt.state === 'failed') {
         const canRetry = current.allowed_actions.includes('retry') && current.writes_admitted;
         fail(record, receipt.detail || 'The server update failed.', canRetry ? 'server' : null);
@@ -190,6 +196,12 @@ export function desktopUpdateRun({
       }
       progress(record);
       if (complete) {
+        const confirmation = receipt.confirmation;
+        // The confirmation records the actual selection at the press. The offer can be older.
+        if (confirmation?.mac && !target.expiresAt) {
+          target.machines = [...confirmation.machines];
+          target.minimumBridge = confirmation.minimum_bridge_version ?? target.minimumBridge;
+        }
         const rows = target.machines.map(machine => current.machines.find(row =>
           row.attempt_id === receipt.attempt_id && row.machine_id === machine.machine_id));
         const failed = rows.filter(row => row?.state === 'failed' || row?.state === 'unavailable');
@@ -206,6 +218,25 @@ export function desktopUpdateRun({
         }
         if (rows.every((row, index) => row?.state === 'current' &&
           (!target.machines[index]!.target_build_id || row.build_id === target.machines[index]!.target_build_id))) return true;
+        // Only a local press with a matching, unexpired confirmation can restart early.
+        // Another device still waits for all machines before the Mac takes its window.
+        if (!triedOverlap && !target.expiresAt && !record.macTarget && confirmation?.mac &&
+          Date.parse(confirmation.expires_at) > Date.now() && rows.every(Boolean)) {
+          triedOverlap = true;
+          const restarting = await installMac(target.minimumBridge, version => {
+            signal.throwIfAborted();
+            if (address() !== record.address || Date.parse(confirmation.expires_at) <= Date.now())
+              throw new Error('The Mac update confirmation changed or expired.');
+            record.step = 'mac';
+            record.macTarget = version;
+            record.awaitMachines = true;
+            target.expiresAt = confirmation.expires_at;
+            store.save(record);
+            progress(record);
+          }, true);
+          if (restarting) return false;
+          signal.throwIfAborted();
+        }
       }
       // A reachable server can keep reporting an offline machine indefinitely.
       const until = complete ? stepTimeout : Date.parse(target.deadline ?? '') || stepTimeout;
@@ -231,7 +262,7 @@ export function desktopUpdateRun({
         store.save(record);
       }
       progress(record);
-      if (target && (record.step !== 'mac' || action === 'resume')) {
+      if (target && (record.awaitMachines || record.step !== 'mac' || action === 'resume')) {
         const api = server()!;
         if (action === 'confirm') {
           const offer = status!;
@@ -241,6 +272,10 @@ export function desktopUpdateRun({
         signal.throwIfAborted();
       }
       if (record.failure) return;
+      if (record.awaitMachines && record.macTarget && installedVersion && installedAtLeast(installedVersion, record.macTarget)) {
+        finish(record, true);
+        return;
+      }
       if (record.step !== 'mac') {
         record.step = 'mac';
         store.save(record);
