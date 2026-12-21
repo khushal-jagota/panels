@@ -172,7 +172,7 @@ The ledger lives as long as the tab, so it owns the uploads of the messages it h
 
 On web and desktop, one controller per open conversation orders the rows and chooses the scroll target, motion and Latest together. A local send stays after history until its saved row supplies the order. The queue and the thread each show only their own messages. A saved reply replaces its live text in one frame.
 
-An explicit open shows the end. A new question can stay at the top with space for its reply. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
+An explicit open shows the end. In Full, a new question slides to the top once, with space for its reply. The chat keeps the previous question’s reply space until it measures the new question, so history does not jump down. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
 
 What happens to a Worker step after each fate belongs to [Worker steps](worker-steps.md).
 

@@ -403,8 +403,12 @@
     cancelTextRestoration();
     viewAnchor = null;
     retirementOwner = null;
-    reservedSpacePixels = 0;
-    retainedTopInset = null;
+    // In Full, replace the previous reply space and inset when we measure the
+    // new question. A shorter layout here clamps scrollTop before the slide.
+    if (lens === 'focus') {
+      reservedSpacePixels = 0;
+      retainedTopInset = null;
+    }
     controller.send(messageId);
     requestReconciliation();
   }
