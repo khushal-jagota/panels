@@ -290,14 +290,21 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
     );
 
     const refreshed = await call('POST', '/refresh');
+    // The live scripted driver has no reader, so its refresh confirms unsupported, not unavailable.
     expect(refreshed.body.usage_outcomes).toEqual([
       { backend_key: 'claude', outcome: 'succeeded', detail: null },
       {
         backend_key: 'scripted',
-        outcome: 'unavailable',
-        detail: 'Scripted scripted does not expose usage to Regular Staff.',
+        outcome: 'unsupported',
+        detail: 'Scripted scripted does not report allowance.',
       },
     ]);
+    // Its card carries no refresh warning and still lists its models.
+    const scripted_card = (
+      refreshed.body.backends as { cached_usage: unknown; available_models: unknown }[]
+    )[1];
+    expect(scripted_card.cached_usage).toBeNull();
+    expect(Array.isArray(scripted_card.available_models)).toBe(true);
     expect((refreshed.body.backends as { cached_usage: unknown }[])[0].cached_usage).toEqual({
       observed_at: '2026-11-17T10:00:00Z',
       windows: [

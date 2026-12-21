@@ -24,6 +24,7 @@ import {
   save_machine_model_list,
 } from '../conversation/backend_state.ts';
 import { createBackendRoutes, refresh_backend_usage } from '../conversation/snapshot/routes.ts';
+import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -358,6 +359,23 @@ test('machine allowance outcomes stay distinct and an unsupported backend never 
   expect(machine_state.read_failed_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
   expect(machine_state.read_usage(claude_key, ORIGINAL_MAC_MACHINE_ID)).toBeNull();
   expect(machine_state.read_failed_usage(claude_key, HOME_MACHINE_ID)?.outcome).toBe('unavailable');
+  // The no-registry path lists built-in placeholders, not verified sources. A placeholder, even
+  // for a backend that normally reports allowance, stays unavailable, so no stale failure clears.
+  const placeholder_db = fixture();
+  const no_registry = create_backend_runtime({
+    database: placeholder_db,
+    config: loadConfig(undefined, {
+      PLAN_TEST_MODE: '1',
+      PLAN_DB_PATH: fixture_path(placeholder_db),
+    }),
+    now: () => new Date(),
+    environment: new RecordingBackendProbeEnvironment(),
+  });
+  try {
+    expect((await no_registry.backend_usage.refresh(key)).outcome).toBe('unavailable');
+  } finally {
+    await no_registry.shutdown?.({ deadline: performance.now() / 1000 + 5 });
+  }
 });
 
 test.each(['unavailable', 'unauthenticated', 'failed'] as const)(

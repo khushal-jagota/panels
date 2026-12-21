@@ -140,8 +140,8 @@ export class BackendStateStore {
     failed_at = new Date(),
     account?: BackendUsageAccount,
   ): void {
-    if (result.outcome === 'succeeded')
-      throw new Error('a successful usage result is not a failure');
+    if (result.outcome === 'succeeded' || result.outcome === 'unsupported')
+      throw new Error('only a refresh that failed is kept as a failure');
     this.database.write((tx) => {
       const row = tx.get<{ usage_json: string | null }>(
         'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
