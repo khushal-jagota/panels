@@ -3,23 +3,13 @@ import { net, session } from 'electron';
 import { desktopIdentityHeaders, forgetDesktopIdentity } from './client_identity';
 import { forgetLastSession } from './last_session';
 import { forgetServerAddress } from './server_address';
+import { savedHomeRemovedThisMac } from './removal_check';
 
-/** The code in server/client_versions/contracts.ts. */
-const DEVICE_REMOVED_CODE = 'device_removed';
-
-/** Ask the home itself, so that a page cannot erase the app on its own word. */
-export async function homeRemovedThisMac(address: string): Promise<boolean> {
-  try {
-    const response = await net.fetch(`${address}/api/meta`, {
-      headers: desktopIdentityHeaders(),
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (response.status !== 410) return false;
-    const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
-    return body?.error?.code === DEVICE_REMOVED_CODE;
-  } catch {
-    return false;
-  }
+/** Ask the saved home itself, so that a page cannot erase the app on its own word. */
+export function homeRemovedThisMac(address: string): Promise<boolean> {
+  return savedHomeRemovedThisMac(address, desktopIdentityHeaders(), (input, init) =>
+    net.fetch(input as string, init),
+  );
 }
 
 /** Forget the home's address, the screens' saved data, drafts and outbox, and this installation's id. */

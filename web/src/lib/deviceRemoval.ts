@@ -18,9 +18,13 @@ export function removedAnswer(): Response {
   return new Response(JSON.stringify({ error: { code: DEVICE_REMOVED_CODE, message: "This browser was removed from your Regular Staff.", detail: {} } }), { status: 410, headers: { "content-type": "application/json" } });
 }
 
-/** The home's refusal of an installation that the owner removed on the Devices list. */
+/** The home's refusal of an installation that the owner removed on the Devices list. Only this
+ *  page's own home can remove it: an answer from another address, also after a redirect, cannot. */
 export async function isDeviceRemoved(response: Response): Promise<boolean> {
   if (response.status !== 410) return false;
+  try {
+    if (response.url && new URL(response.url).origin !== location.origin) return false;
+  } catch { return false; }
   try {
     return ((await response.clone().json()) as { error?: { code?: unknown } })?.error?.code === DEVICE_REMOVED_CODE;
   } catch { return false; }

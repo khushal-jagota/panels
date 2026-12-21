@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 
 // A reload must report the same device. An external artifact must not receive that ID.
 // A removed browser must erase itself on the home's refusal and come back as a new device;
-// any other refusal leaves it alone.
+// any other refusal, or one from another address, leaves it alone.
 it('retains browser identity across module reloads, keeps it on Panels requests, and drops it on device removed', async () => {
   const values = new Map<string, string>();
   // Plain HTTP exposes getRandomValues, but not the secure-context randomUUID API.
@@ -35,6 +35,16 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   values.set('draft', 'unsent words');
   request.mockImplementation(async () => refusal('gone'));
   expect((await second.clientFetch('/api/tickets')).status).toBe(410);
+  expect(get(browserRemoved)).toBe(false);
+  expect(values.get('draft')).toBe('unsent words');
+  // Only this page's own home can remove it: not an answer that a redirect fetched elsewhere.
+  for (const url of ['https://elsewhere.example/api/tickets', 'http://panels.example.evil/api/tickets']) {
+    request.mockImplementation(async () => Object.defineProperties(refusal('device_removed'), {
+      url: { value: url }, redirected: { value: true },
+    }));
+    expect((await second.clientFetch('/api/tickets')).status).toBe(410);
+  }
+  await Promise.resolve();
   expect(get(browserRemoved)).toBe(false);
   expect(values.get('draft')).toBe('unsent words');
   request.mockImplementation(async () => refusal('device_removed'));
