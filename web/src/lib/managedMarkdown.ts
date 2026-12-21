@@ -334,7 +334,7 @@ export function createManagedMarkdownSurface(
       const label = isImage
         ? renderedTarget.getAttribute("alt") || href
         : renderedTarget.textContent || href;
-      const resolvedHref = isImage ? href : resolveMarkdownHref(href, baseHref);
+      const resolvedHref = resolveMarkdownHref(href, baseHref);
       if (!isImage && resolvedHref !== href) renderedTarget.setAttribute("href", resolvedHref);
       const target = targetFromHref(resolvedHref, label);
       // Inside an artifact, an unknown format opens the viewer's download view. The
@@ -344,18 +344,17 @@ export function createManagedMarkdownSurface(
         renderedTarget.setAttribute("href", previewHashHref(target));
         continue;
       }
-      // Links are claimed when they name a managed ticket, Manager or Chief file. Other
-      // links stay the anchor Markdown rendered. Images are claimed wherever the preview
-      // renders one, except inside a link that was left standing.
+      // Conversation files have no extension. The preview checks the type once visible.
+      // Keep images inside a link with their original anchor.
       const claimed = isImage
-        ? !withinLink(renderedTarget, root) && resolvePreview(target).kind === "image"
-        : isManagedFile(target);
+        ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
+        : target.kind !== "external-link";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
           const stop = observeVisibleContent(image, visible => {
-            if (visible) image.src = href;
+            if (visible) image.src = resolvedHref;
             else image.removeAttribute("src");
           });
           imageObservers.set(image, () => { stop(); image.removeAttribute("src"); });
@@ -365,7 +364,7 @@ export function createManagedMarkdownSurface(
       const slot = document.createElement("span");
       slot.className = "file-preview-slot";
       const previewKind = resolvePreview(target).kind;
-      if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
+      if (previewKind === "image" || previewKind === "video" || (isImage && target.kind === "conversation-file")) slot.dataset.mediaSlot = "";
       if (mode === "editable") {
         slot.contentEditable = "false";
         slot.dataset.markdownAtomicSlot = "true";
@@ -384,7 +383,7 @@ export function createManagedMarkdownSurface(
           // A bare URL's text is the URL itself, so only written words are kept.
           props: { target, depth, visited: [...visited],
             chatMedia: mode === "read-only" && presentsCodeBlocks(host),
-            linkText: !isImage && label !== href ? label : undefined }
+            linkText: label !== href ? label : undefined }
         }),
         unmounted: false
       };

@@ -15,6 +15,7 @@
   import { readManagedFile } from "../lib/managedFileRead";
   import { mediaFrame, type MediaSize } from "../lib/mediaFrame";
 
+  import { linkedMediaKind } from "../lib/chatMediaPreview";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
   let {
@@ -57,7 +58,22 @@
 
   let text = $state<string | null>(null);
   let error = $state("");
-  let resolved = $derived(resolvePreview(target));
+  const original = $derived(resolvePreview(target));
+  const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
+  let media = $state<{ href: string; kind: "image" | "video" } | null>(null);
+  const resolved = $derived(linked && media?.href === original.href
+    ? { ...original, kind: media.kind, label: linkText || original.label }
+    : original);
+
+  $effect(() => {
+    if (!linked || !visible) return;
+    const href = original.href;
+    const controller = new AbortController();
+    void linkedMediaKind(href, controller.signal).then(kind => {
+      if (kind && !controller.signal.aborted) media = { href, kind };
+    }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
+    return () => controller.abort();
+  });
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
   // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
   // is one press away, so nothing is fetched or framed here.
@@ -242,7 +258,7 @@
       preload="none"
       onerror={onMediaError}
     ></audio>
-  {:else if error}
+  {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
     {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
   {:else if resolved.kind === "pdf"}
@@ -273,6 +289,8 @@
         {#if text !== null}<pre class="conversation-text-preview">{text}</pre>{/if}
       </SkeletonRegion>
     </article>
+  {:else if linked}
+    <a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if resolved.kind === "download"}
     <a class="file-preview-link" href={resolved.href} download="">Download {resolved.label}</a>
   {:else}
