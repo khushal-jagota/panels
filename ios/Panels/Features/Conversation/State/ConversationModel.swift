@@ -140,7 +140,7 @@ import UniformTypeIdentifiers
     private(set) var scopeRevision = 0
     var retainedRanges: [ConversationRetainedRange] {
         scopeKeys.compactMap { scope, keys in
-            let orders = items.filter { keys.contains($0.key) }.compactMap(\.order)
+            let orders = items.compactMap { keys.contains($0.key) ? $0.order : nil }
                 .sorted { ($0.sequence, $0.slot) < ($1.sequence, $1.slot) }
             guard let first = orders.first, let last = orders.last else { return nil }
             return ConversationRetainedRange(scope: scope, first: first, last: last)
@@ -584,8 +584,9 @@ import UniformTypeIdentifiers
     private(set) var bodyErrors: [String: String] = [:]
     var status: ConversationStatus? {
         didSet {
-            if oldValue?.requests != status?.requests || oldValue?.rest.backgroundWork?.key != status?.rest.backgroundWork?.key
-                || oldValue?.activity != status?.activity { projectionRevision += 1 }
+            // Requests and connection state update their controls directly.
+            // Only a change to the background turn moves rows in the layout.
+            if backgroundTurnKey(oldValue) != backgroundTurnKey(status) { projectionRevision += 1 }
         }
     }
     var hasUnread = false
@@ -849,6 +850,10 @@ import UniformTypeIdentifiers
     /// Where each row stands in the thread, built with the rows, not on every redraw.
     var threadLayout: ConversationThreadLayout { refreshProjection(); return projectedLayout }
 
+    private func backgroundTurnKey(_ status: ConversationStatus?) -> String? {
+        status?.activity == .background ? status?.rest.backgroundWork?.key : nil
+    }
+
     /// Rebuilds the rows and what the rows look up (layout, command names, turn durations)
     /// once per change, so a redraw reads them instead of walking the items.
     private func refreshProjection() {
@@ -860,7 +865,7 @@ import UniformTypeIdentifiers
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
         projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
-                                                   backgroundKey: status?.activity == .background ? status?.rest.backgroundWork?.key : nil)
+                                                   backgroundKey: backgroundTurnKey(status))
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -1151,7 +1156,10 @@ import UniformTypeIdentifiers
             return
         }
         if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
-        guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
+        // Localizing a timeout can load a system bundle on the main thread.
+        // Skip that work when the visible transcript suppresses the error.
+        guard items.isEmpty || (error as NSError).domain != NSURLErrorDomain,
+              let note = ServerReadFailure.note(error) else { return }
         self.error = note
     }
 
@@ -1376,7 +1384,9 @@ import UniformTypeIdentifiers
             if !sameWindow { visibleRows = [] }
             if !sameWindow { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
             settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
-            for incoming in snapshot.page.items {
+            // A reconnect can resend the whole window during a drag. Only
+            // expanded messages have a cached body to invalidate.
+            for incoming in snapshot.page.items where expandedBodies[incoming.key] != nil {
                 if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
                     expandedBodies[incoming.key] = nil
                 }

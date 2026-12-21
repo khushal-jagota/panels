@@ -2500,6 +2500,38 @@ import SwiftUI
 import os
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
+    // The ordinary picture test measures an eager row. A virtual row can
+    // silently clip the final native line if the two text engines disagree.
+    func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
+        let first = "Read the **north** pier report and [map](/map)."
+        let last = "The tide returns at six. 🐚"
+        let source = first + "\n\n" + last
+        let thread = ConversationThreadLayout(rows: [.init(id: "pier", text: source, own: false, note: nil)], lens: .focus)
+        let home = try XCTUnwrap(URL(string: "https://harbor.example"))
+        var layouts = FocusReplyLayouts()
+        var heights: [CGFloat] = []
+        for (width, scale) in [(430.0, 1.0), (340.0, 1.5)] {
+            let request = FocusReplyLayouts.Request(sources: thread.replySources, baseURL: home,
+                                                    conversationID: "harbor", width: width, scale: scale)
+            let result = await layouts.prepare(request, layout: thread)
+            layouts = try XCTUnwrap(result)
+            let slice = try XCTUnwrap(layouts.documents[source]?.measured[0])
+            XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
+            let link = (slice.text.string as NSString).range(of: "map").location
+            let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
+            XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
+            let native = UITextView()
+            native.isScrollEnabled = false
+            native.textContainerInset = .zero
+            native.textContainer.lineFragmentPadding = 0
+            native.attributedText = slice.text
+            let needed = native.sizeThatFits(.init(width: slice.size.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(slice.size.height, ceil(needed.height), accuracy: 1)
+            heights.append(slice.size.height)
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+    }
+
     func testPicturesKeepRowHeightAcrossLoadFailureAndRebuild() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [PreviewProtocol.self]

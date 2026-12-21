@@ -30,6 +30,8 @@ struct AttachmentMenu<Trigger: View>: View {
     @State private var pickPicture = false
     @State private var picture: PhotosPickerItem?
     @State private var camera = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var cameraAvailable = false
 
     var body: some View {
         Menu {
@@ -37,7 +39,7 @@ struct AttachmentMenu<Trigger: View>: View {
                 textEntry?.endEditing()
                 pickPicture = true
             }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if cameraAvailable {
                 Button("Camera", systemImage: "camera") {
                     textEntry?.endEditing()
                     camera = true
@@ -55,6 +57,11 @@ struct AttachmentMenu<Trigger: View>: View {
             trigger()
         }
         .menuOrder(.fixed)
+        // A hardware query can block a scroll when the transcript refreshes.
+        // Check on entry and when the app returns from Settings.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
+        }
         .photosPicker(isPresented: $pickPicture, selection: $picture, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: picture) { _, selected in
             guard let selected else { return }

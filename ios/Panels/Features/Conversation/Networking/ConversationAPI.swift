@@ -93,7 +93,9 @@ extension APIClient {
         }
         return params
     }
-    func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) -> AsyncThrowingStream<ConversationTailFrame, Error> {
+    // A reconnect serializes every retained range. Keep that work off the
+    // scroll view's executor, just like the frame decoding in liveEvents.
+    func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) async -> AsyncThrowingStream<ConversationTailFrame, Error> {
         let params: [String: String]
         do { params = try conversationTailParams(lens: lens, transcript: transcript, ranges: ranges, after: after) }
         catch { return AsyncThrowingStream { $0.finish(throwing: error) } }

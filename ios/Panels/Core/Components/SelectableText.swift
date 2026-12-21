@@ -6,10 +6,37 @@ extension EnvironmentValues {
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
+/// The builder hands the main thread an immutable copy. TextKit's layout
+/// manager, storage and mutable attributes never leave the measurement task.
+struct PreparedSelectableText: @unchecked Sendable {
+    let text: NSAttributedString
+    let size: CGSize
+
+    /// Code and table cells scroll horizontally without wrapping.
+    init(line: AttributedString, font: UIFont, color: UIColor) {
+        let value = PanelsSelectableText.nativeText(line, font: font, color: color)
+        self.init(value, width: ceil(value.size().width) + 1)
+    }
+
+    init(_ value: NSAttributedString, width: CGFloat) {
+        text = NSAttributedString(attributedString: value)
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: .init(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+        let bounds = manager.usedRect(for: container)
+        size = CGSize(width: min(width, ceil(bounds.width)), height: ceil(bounds.height))
+    }
+}
+
 /// Read-only native text, with the system's selection handles, Copy menu, and link actions.
 /// Callers supply their existing font so selection does not change the type scale.
 struct PanelsSelectableText: UIViewRepresentable {
     let text: AttributedString
+    private var prepared: PreparedSelectableText?
     var font: UIFont
     var color: UIColor
     var lineSpacing: CGFloat
@@ -36,6 +63,11 @@ struct PanelsSelectableText: UIViewRepresentable {
         self.lineLimit = lineLimit; self.tracking = tracking; self.onSelectionChanged = onSelectionChanged
     }
 
+    init(prepared: PreparedSelectableText, onSelectionChanged: @escaping (Bool) -> Void) {
+        self.init("", onSelectionChanged: onSelectionChanged)
+        self.prepared = prepared
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITextView {
@@ -58,7 +90,11 @@ struct PanelsSelectableText: UIViewRepresentable {
             selectionChanged(active)
         }
         context.coordinator.openURL = { url in openURL(url) }
-        let value = attributedText()
+        // UIKit adds its own attributes during selection. Reapplying the
+        // same prepared text would clear the native range and menu.
+        if let prepared, context.coordinator.applied === prepared.text { return }
+        context.coordinator.applied = prepared?.text
+        let value = prepared?.text ?? attributedText()
         if !view.attributedText.isEqual(to: value) {
             context.coordinator.updating = true
             view.attributedText = value
@@ -77,6 +113,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        if let prepared { return prepared.size }
         // Unproposed (code that scrolls sideways): the whole line, rounded up, so it never breaks at a hyphen.
         let width = proposal.width ?? ceil(uiView.attributedText.size().width) + 1
         guard width.isFinite, width > 0 else { return .zero }
@@ -168,7 +205,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     /// The text exactly as the view draws it, so a caller can measure it before it is drawn.
-    static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
+    nonisolated static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
                            tracking: CGFloat = 0, alignment: NSTextAlignment = .natural) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         for run in text.runs {
@@ -207,6 +244,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var onSelectionChanged: (Bool) -> Void = { _ in }
         var openURL: (URL) -> Void = { _ in }
+        var applied: NSAttributedString?
         var updating = false
         private var selected = false
 

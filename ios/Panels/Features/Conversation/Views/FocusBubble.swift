@@ -43,6 +43,9 @@ private struct FocusReveal: Shape {
         set { progress = newValue }
     }
     func path(in rect: CGRect) -> Path {
+        // Once open, the background already draws the rounded corners. Keep
+        // the padded content inside a rectangular clip instead of a tall mask.
+        if progress == 1 { return Path(rect) }
         let width = min(rect.width, start.width + (rect.width - start.width) * progress)
         let height = min(rect.height, start.height + (rect.height - start.height) * progress)
         return RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
@@ -64,7 +67,7 @@ struct FocusBubble<Content: View>: View {
         FocusWidth {
             content()
                 .opacity(progress)
-                .padding(.horizontal, 13).padding(.vertical, 9)
+                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
                     if failed { shape.strokeBorder(PanelsTheme.Item.failure, lineWidth: 1.5) }

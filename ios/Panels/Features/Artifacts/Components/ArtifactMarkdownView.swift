@@ -57,8 +57,8 @@ struct PanelsMarkdown: View {
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
     var chatMedia = false
-    /// Only the artifact page, a scroll view of its own, lays blocks out lazily. A row in a lazy
-    /// list keeps a plain stack, so its height stays stable for Latest and the read point.
+    /// Only the artifact page uses a lazy stack. Focus reserves measured space
+    /// for each slice so the reply height stays stable for Latest and the read point.
     var lazy = false
     var linkedMedia: [String: ConversationItem.LinkedMedia?]? = nil
     @Environment(\.openURL) private var openURL
@@ -71,6 +71,7 @@ struct PanelsMarkdown: View {
         if let value = linkedMedia?[file.id] { return value }
         return detected[file.id] ?? nil
     }
+    @Environment(\.focusDocuments) private var focusDocuments
     @State private var memo = PanelsMarkdownMemo()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var size: CGFloat { textSize.paragraph }
@@ -79,7 +80,8 @@ struct PanelsMarkdown: View {
     @ScaledMetric(relativeTo: .body) private var firstParagraphLineSpacing: CGFloat = 4
 
     var body: some View {
-        let document = memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus)
+        let prepared = focus == .agent ? focusDocuments[source] : nil
+        let document = prepared ?? memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus)
         Group {
             if lazy {
                 LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
@@ -115,69 +117,91 @@ struct PanelsMarkdown: View {
 
     @ViewBuilder private func content(_ document: PanelsMarkdownMemo.Styled) -> some View {
         ForEach(document.blocks) { block in
-            switch block.kind {
-            case .rule: Divider().overlay(PanelsTheme.Web.border)
-            case .code:
-                if let chart = block.chart { ArtifactChartView(chart: chart) }
-                else if let focus {
+            if let layout = document.measured[block.id] {
+                switch block.kind {
+                case .code:
                     ScrollView(.horizontal) {
-                        PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.vertical, 10).padding(.horizontal, 12)
+                        FocusTextSlice(layout: layout).padding(.vertical, 10).padding(.horizontal, 12)
                     }
-                    .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
-                } else if textSize == .conversation {
-                    // A code block in the conversation: the well, radius 12, 12.5-point mono,
-                    // and an icon-only copy button at its top right.
-                    ScrollView(.horizontal) {
-                        PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: PanelsTheme.Item.codeSize * scale, weight: .regular), color: UIColor(PanelsTheme.Web.text))
-                            .padding(.vertical, PanelsTheme.Space.md).padding(.leading, PanelsTheme.Space.lg).padding(.trailing, 40)
-                            .fixedSize(horizontal: true, vertical: false)
+                    .background(FocusMarkdown.agent.well, in: RoundedRectangle(cornerRadius: 10))
+                case .quote:
+                    HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
+                        Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2, height: layout.size.height)
+                        FocusTextSlice(layout: layout)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
-                    .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
-                } else {
-                    ScrollView(.horizontal) {
-                        PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
-                    }.background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                case .heading:
+                    FocusTextSlice(layout: layout).accessibilityAddTraits(.isHeader)
+                        .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
+                default: FocusTextSlice(layout: layout)
                 }
-            case .heading(let level):
-                text(document.inline[block.id], pointSize: (size + 1) * scale,
-                     weight: level == 2 || level == 3 ? .semibold : .bold, color: textSize.headingColor).accessibilityAddTraits(.isHeader)
-                    .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
-            case .quote:
-                HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
-                    Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2)
-                    text(document.inline[block.id], pointSize: size * scale, color: PanelsTheme.Web.secondary, lineSpacing: bodyLineSpacing)
-                }.fixedSize(horizontal: false, vertical: true)
-            case .paragraph, .list:
-                if let rows = document.tables[block.id] { table(rows) }
-                else {
-                    let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
-                    text(document.inline[block.id], pointSize: (lead ? size + 1 : size) * scale, weight: lead ? .medium : .regular,
-                         color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
-                }
+            } else {
+                normalBlock(block, document)
             }
         }
         ForEach(document.files) { file in
             let pending = linkedMedia?[file.id] == nil && detected[file.id] == nil
-            LinkedConversationMedia(file: file, media: media(for: file), pending: pending)
+            LinkedConversationMedia(file: file, media: media(for: file), pending: pending, nearbyOnly: focus == .agent)
                 .id(baseURL)
         }
-        ForEach(document.media) {
-            ArtifactInlineMediaPreview(target: $0, chat: chatMedia || textSize == .conversation)
-                .id(baseURL)
+        ForEach(document.media) { target in
+            let tile = ArtifactInlineMediaPreview(target: target, chat: chatMedia || textSize == .conversation).id(baseURL)
+            if focus == .agent { FocusMediaSlice { tile } }
+            else { tile }
+        }
+    }
+
+    @ViewBuilder private func normalBlock(_ block: ArtifactMarkdownBlock, _ document: PanelsMarkdownMemo.Styled) -> some View {
+        switch block.kind {
+        case .rule: Divider().overlay(PanelsTheme.Web.border)
+        case .code:
+            if let chart = block.chart { ArtifactChartView(chart: chart) }
+            else if let focus {
+                ScrollView(.horizontal) {
+                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.vertical, 10).padding(.horizontal, 12)
+                }
+                .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
+            } else if textSize == .conversation {
+                // A code block in the conversation: the well, radius 12, 12.5-point mono,
+                // and an icon-only copy button at its top right.
+                ScrollView(.horizontal) {
+                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: PanelsTheme.Item.codeSize * scale, weight: .regular), color: UIColor(PanelsTheme.Web.text))
+                        .padding(.vertical, PanelsTheme.Space.md).padding(.leading, PanelsTheme.Space.lg).padding(.trailing, 40)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
+                .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
+            } else {
+                ScrollView(.horizontal) {
+                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
+                }.background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+            }
+        case .heading(let level):
+            text(document.inline[block.id], pointSize: (size + 1) * scale,
+                 weight: level == 2 || level == 3 ? .semibold : .bold, color: textSize.headingColor).accessibilityAddTraits(.isHeader)
+                .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
+        case .quote:
+            HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
+                Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2)
+                text(document.inline[block.id], pointSize: size * scale, color: PanelsTheme.Web.secondary, lineSpacing: bodyLineSpacing)
+            }.fixedSize(horizontal: false, vertical: true)
+        case .paragraph, .list:
+            if let rows = document.tables[block.id] {
+                PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : 13) * scale,
+                                    focus: focus, measured: document.measuredTables[block.id])
+            } else {
+                let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
+                text(document.inline[block.id], pointSize: (lead ? size + 1 : size) * scale, weight: lead ? .medium : .regular,
+                     color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
+            }
         }
     }
 
     private func text(_ value: AttributedString?, pointSize: CGFloat, weight: UIFont.Weight = .regular, color: Color, lineSpacing: CGFloat = 0) -> some View {
         PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : 2 * scale)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func table(_ rows: [[AttributedString]]) -> some View {
-        PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : 13) * scale, focus: focus)
     }
 }
 
@@ -188,29 +212,32 @@ private struct PanelsMarkdownTable: View {
     let rows: [[AttributedString]]
     let pointSize: CGFloat
     let focus: FocusMarkdown?
+    let measured: [[PreparedSelectableText]]?
     @State private var available: CGFloat = 0
     private var padding: CGFloat { PanelsTheme.Space.sm }
 
     var body: some View {
         let columnCount = rows.map(\.count).max() ?? 0
-        let grid = rows.enumerated().map { index, cells in
+        let widths: [CGFloat] = if let measured {
             (0..<columnCount).map { column in
-                PanelsSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
-                                                font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                (measured.compactMap { $0.indices.contains(column) ? $0[column].size.width : nil }.max() ?? 0) + 14
             }
+        } else {
+            columnWidths(count: columnCount)
         }
-        // One point spare, so rounding never leaves a column a hair narrower than its longest word.
-        let minimum = (0..<columnCount).map { column in (grid.map { longestWord($0[column]) }.max() ?? 0) + 1 }
-        let natural = (0..<columnCount).map { column in grid.map { ceil($0[column].size().width) }.max() ?? 0 }
-        let widths = focus != nil ? natural.map { $0 + 14 } : MarkdownTableColumns.widths(minimum: minimum.map { Double($0 + 2 * padding) },
-                                                 natural: natural.map { Double($0 + 2 * padding) },
-                                                 available: Double(available)).map { CGFloat($0) }
         ScrollView(.horizontal) {
             MarkdownTableLayout(widths: widths) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
                     ForEach(0..<columnCount, id: \.self) { column in
-                        PanelsSelectableText(column < cells.count ? cells[column] : AttributedString(),
-                                             font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                        Group {
+                            if let measured {
+                                if column < cells.count { FocusTextSlice(layout: measured[index][column]) }
+                                else { Color.clear.frame(height: 0) }
+                            } else {
+                                PanelsSelectableText(column < cells.count ? cells[column] : AttributedString(),
+                                                     font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                            }
+                        }
                             .padding(.vertical, focus == nil ? padding : 5)
                             .padding(.leading, focus == nil ? padding : 0)
                             .padding(.trailing, focus == nil ? padding : 14)
@@ -225,6 +252,21 @@ private struct PanelsMarkdownTable: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+    }
+
+    private func columnWidths(count: Int) -> [CGFloat] {
+        let grid = rows.enumerated().map { index, cells in
+            (0..<count).map { column in
+                PanelsSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
+                                                font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+            }
+        }
+        let natural = (0..<count).map { column in grid.map { ceil($0[column].size().width) }.max() ?? 0 }
+        if focus != nil { return natural.map { $0 + 14 } }
+        let minimum = (0..<count).map { column in (grid.map { longestWord($0[column]) }.max() ?? 0) + 1 }
+        return MarkdownTableColumns.widths(minimum: minimum.map { Double($0 + 2 * padding) },
+                                           natural: natural.map { Double($0 + 2 * padding) },
+                                           available: Double(available)).map { CGFloat($0) }
     }
 
     private func font(row: Int) -> UIFont { .systemFont(ofSize: pointSize, weight: row == 0 ? .semibold : .regular) }
@@ -283,9 +325,11 @@ private struct LinkedConversationMedia: View {
     let file: ConversationFileLink
     let media: ConversationItem.LinkedMedia?
     let pending: Bool
+    let nearbyOnly: Bool
     @State private var initial: ConversationItem.LinkedMedia?
 
-    init(file: ConversationFileLink, media: ConversationItem.LinkedMedia?, pending: Bool) {
+    init(file: ConversationFileLink, media: ConversationItem.LinkedMedia?, pending: Bool, nearbyOnly: Bool) {
+        self.nearbyOnly = nearbyOnly
         self.file = file
         self.media = media
         self.pending = pending
@@ -294,7 +338,9 @@ private struct LinkedConversationMedia: View {
 
     var body: some View {
         if let media, let piece = file.piece(.init(kind: media.kind, width: initial?.width, height: initial?.height)) {
-            ConversationMediaTile(piece: piece, conversationID: file.conversation)
+            let tile = ConversationMediaTile(piece: piece, conversationID: file.conversation)
+            if nearbyOnly { FocusMediaSlice(piece: piece) { tile } }
+            else { tile }
         } else if pending {
             ConversationMediaBox { RingSpinner(size: .compact) }
         }
@@ -303,9 +349,11 @@ private struct LinkedConversationMedia: View {
 
 /// One parse per source, kept by the view: a redraw, such as another row's reply streaming in,
 /// reads the stored blocks and styled text instead of parsing again.
-@MainActor private final class PanelsMarkdownMemo {
+final class PanelsMarkdownMemo {
     struct Styled {
-        let blocks: [ArtifactMarkdownBlock]
+        var blocks: [ArtifactMarkdownBlock]
+        var measured: [Int: PreparedSelectableText] = [:]
+        var measuredTables: [Int: [[PreparedSelectableText]]] = [:]
         let inline: [Int: AttributedString]
         let tables: [Int: [[AttributedString]]]
         let media: [ArtifactTarget]

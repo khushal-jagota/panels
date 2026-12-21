@@ -160,9 +160,9 @@ enum TicketMachine {
         default: true
         }
     }
-    static func conversationActivityUnknown(_ locale: String?, owner: ConversationOwner, health: ExecutorHealth?) -> Bool {
+    static func conversationActivityUnknown(_ locale: String?, owner: ConversationOwner, health: @autoclosure () -> ExecutorHealth?) -> Bool {
         guard case .ticket = owner else { return false }
-        return activityUnknown(locale, health: health)
+        return activityUnknown(locale, health: health())
     }
     enum DockActivity: Equatable { case known, unknown, notReadYet }
     /// What the conversation dock may say about activity. "Unknown" is only for a failed
