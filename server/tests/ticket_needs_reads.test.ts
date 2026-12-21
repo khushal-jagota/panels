@@ -182,9 +182,12 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
       'ready_new:ready',
     ]);
     expect(active.page.not_shown).toBeUndefined();
-    expect(f.names(await f.get(`${base}&is_backlogged=true&${holder}`))).toEqual([
-      'backlog:backlog',
+    const backlog = await f.get(`${base}&is_backlogged=true&${holder}`);
+    expect(f.names(backlog)).toEqual(['backlog:backlog']);
+    expect(active.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([
+      90, 100, 200, 300, 400,
     ]);
+    expect(backlog.tickets[0].activity_at).toBe(500);
     const done = await f.get(`${base}&include_terminal=true&stage=done&${holder}`);
     expect(f.names(done)).toEqual(['both:done', 'done:done']);
     expect(done.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([550, 500]);
