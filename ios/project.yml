@@ -21,7 +21,11 @@ targets:
       - Panels
       - LiveActivity
       - MessageSending
-      # The Felt 2 avatar artwork, read from the web app's copy so both apps use one.
+      # Both apps use the same Poster, avatar and storybook artwork.
+      - path: ../assets/poster
+        type: folder
+        buildPhase: resources
+        group: Artwork
       - path: ../web/src/lib/avatars/felt
         type: folder
         buildPhase: resources

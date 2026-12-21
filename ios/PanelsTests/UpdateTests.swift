@@ -55,6 +55,42 @@ import XCTest
         XCTAssertFalse(older.needsAttention)
         XCTAssertEqual(older.allowedActions, ["update", "retry"], "An older server still offers its presses")
     }
+    func testSidebarInterruptionDismissalAndCompletionAcrossOpenings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let queue = SidebarCards(defaults: defaults)
+        let cleanup = SidebarCard(id: "old", kind: .cleanup, size: .slim, title: "Remove Old iPhone")
+        var other = SidebarCard(id: "mac", kind: .otherDevice, size: .medium, title: "Add computer")
+        let local = SidebarCard(id: "notify", kind: .setup, size: .slim, title: "Turn on notifications")
+        let waiting = [cleanup, other, local]
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        queue.show(waiting + [offer, problem])
+        XCTAssertEqual(queue.visible?.action, .retryMachines)
+        queue.dismiss()
+        XCTAssertEqual(queue.visible, problem)
+        queue.show(waiting + [offer])
+        XCTAssertEqual(queue.visible?.action, .install)
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        queue.dismiss()
+        XCTAssertNil(queue.visible)
+
+        let next = SidebarCards(defaults: defaults)
+        next.show(waiting)
+        XCTAssertEqual(next.visible, other)
+        other.phase = .done
+        next.show([cleanup, other])
+        XCTAssertEqual(next.confirmation, other.id)
+        next.expire(other.id)
+        next.show([])
+        next.show([cleanup, other])
+        XCTAssertNil(next.visible)
+    }
+
     func testForegroundStatusReadsContinueAfterUnchangedAnswers() async throws {
         let idle: [String: Any] = ["state": "up_to_date", "allowed_actions": [], "app_sha": "running",
                                   "machines": [], "available_machines": [], "client_versions": [],
@@ -92,6 +128,18 @@ import XCTest
         XCTAssertEqual(actions.cover(failed, connected: true)?.lead, "", "An older server without a settled outcome cannot assert restoration")
         actions.proceed(failed)
         XCTAssertNil(actions.cover(failed, connected: true))
+        let finished: [String: Any] = ["state": "up_to_date", "writes_admitted": true,
+            "attempt": ["attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+                        "completed_at": "1970-01-01T00:01:52Z"]]
+        let done = try status(finished)
+        XCTAssertNil(done.sidebarReceipt(observed: nil, now: after))
+        XCTAssertEqual(done.sidebarReceipt(observed: nil, now: before)?.expiresAt, after)
+        actions.observe(try status(["state": "updating", "attempt": ["attempt_id": "new-attempt", "state": "installing"]]))
+        XCTAssertEqual(done.sidebarReceipt(observed: actions.observedAttempt, now: after)?.phase, .done)
+        var pending = finished
+        pending["machines"] = [["machine_id": "mac", "name": "Studio", "state": "updating",
+                                "attempt_id": "new-attempt", "can_retry": false]]
+        XCTAssertNil(try status(pending).sidebarReceipt(observed: actions.observedAttempt))
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()

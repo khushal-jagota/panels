@@ -357,3 +357,24 @@ extension PanelsTheme.Web {
         static let pressWash = PanelsTheme.lift.opacity(0.06)
     }
 }
+
+extension PanelsTheme.Web {
+    enum Poster {
+        static let problem = Color(hex: 0xd8401c)
+        static let track = Color(hex: 0xf2b600)
+        static let check = Color(hex: 0xffa3c4)
+        static let base = Color(hex: 0x121212)
+        static let done = base.mix(with: Color(hex: 0x0b6b3a), by: 0.7, in: .perceptual)
+        static let radius: CGFloat = 14
+
+        static func background(_ card: SidebarCard) -> Color {
+            if card.phase == .done { return done }
+            let color: Color = switch card.picture {
+            case "iphone": Color(hex: 0xe3186a)
+            case "computer": Color(hex: 0xff5a1f)
+            default: reviewerPressed
+            }
+            return base.mix(with: card.kind == .problem ? problem : color, by: 0.22, in: .perceptual)
+        }
+    }
+}

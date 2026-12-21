@@ -70,6 +70,7 @@ struct SidebarView: View {
                 .clipped()
                 .allowsHitTesting(drawer != nil)
                 .accessibilityHidden(drawer == nil)
+                SidebarCardSlot()
                 bottomRow
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)

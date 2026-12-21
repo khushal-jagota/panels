@@ -27,6 +27,7 @@ struct PanelsUpdateStatus: Decodable, Sendable {
     struct Attempt: Decodable, Sendable {
         let attemptId: String
         let toSha: String?
+        let completedAt: String?
         let state: String
         let deadlineAt: String?
         let detail: String?
@@ -39,6 +40,9 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         let attemptId: String?
         let detail: String?
         let canRetry: Bool
+        let changed: Bool?
+        let buildId: String?
+        let targetBuildId: String?
         /// The server's words for this row. Only card rows carry them.
         let label: String?
         var id: String { machineId }
@@ -128,11 +132,14 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         return build < minimum
     }
     static func passedDeadline(_ deadlineAt: String?, now: Date) -> Bool {
-        guard let deadlineAt else { return false }
+        timestamp(deadlineAt).map { now >= $0 } ?? false
+    }
+
+    static func timestamp(_ value: String?) -> Date? {
+        guard let value else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let deadline = formatter.date(from: deadlineAt) ?? ISO8601DateFormatter().date(from: deadlineAt)
-        return deadline.map { now >= $0 } ?? false
+        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
     }
 }
 

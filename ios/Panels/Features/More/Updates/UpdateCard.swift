@@ -83,14 +83,23 @@ struct UpdatesView: View {
     }
 }
 
-struct HomeInstallButton: View {
+struct HomeInstallButton<Label: View>: View {
+    let label: Label
+    let identifier: String
+    init(store: AppStore, status: PanelsUpdateStatus, identifier: String, @ViewBuilder label: () -> Label) {
+        self.identifier = identifier
+        self.store = store
+        self.status = status
+        self.label = label()
+    }
+
     let store: AppStore
     let status: PanelsUpdateStatus
     @State private var offer: PanelsUpdateStatus?
 
     var body: some View {
-        Button(status.copy.phone.update) { offer = status }
-            .accessibilityIdentifier("updates.install")
+        Button { offer = status } label: { label }
+            .accessibilityIdentifier(identifier)
             .disabled(!store.updateConnected || store.updateActions.busy(status))
             .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
                 get: { offer != nil }, set: { if !$0 { offer = nil } }
@@ -100,6 +109,12 @@ struct HomeInstallButton: View {
             } message: { status in
                 Text(status.confirmationMessage)
             }
+    }
+}
+
+extension HomeInstallButton where Label == Text {
+    init(store: AppStore, status: PanelsUpdateStatus) {
+        self.init(store: store, status: status, identifier: "updates.install") { Text(status.copy.phone.update) }
     }
 }
 
