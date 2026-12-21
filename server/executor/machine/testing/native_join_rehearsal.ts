@@ -199,7 +199,7 @@ try {
   // The same command again must refuse before it changes the installation.
   const second = await bootstrap(grant.command + local_release, grant.credential, 'again.log');
   assert.notEqual(second.code, 0, second.output);
-  assert.match(second.output, /This machine already has Panels machine code/);
+  assert.match(second.output, /This machine already has Regular Staff machine code/);
   await run(['codesign', '--verify', '--strict', paths.app]);
   steps.second_join_refused = 'passed';
 

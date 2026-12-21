@@ -14,7 +14,7 @@ export const antigravity_manifest: DriverManifest = {
   cli_floor: {
     minimum_version: '1.5.1',
     // Older releases required the `zed` client name.
-    feature: "an ACP server that accepts Panels' own client name",
+    feature: "an ACP server that accepts Regular Staff's own client name",
     // `agy --version` prints the bare version, as `1.5.10`.
     version_pattern: /^(\d+(?:\.\d+)+)$/,
   },

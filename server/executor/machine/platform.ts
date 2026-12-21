@@ -895,9 +895,9 @@ export function mac_launcher_bundle() {
     CFBundlePackageType: 'APPL',
     CFBundleVersion: '1',
     LSUIElement: true,
-    NSDesktopFolderUsageDescription: 'Panels accesses your selected files on Desktop.',
-    NSDocumentsFolderUsageDescription: 'Panels accesses your selected files in Documents.',
-    NSDownloadsFolderUsageDescription: 'Panels accesses your selected files in Downloads.',
+    NSDesktopFolderUsageDescription: 'Regular Staff accesses your selected files on Desktop.',
+    NSDocumentsFolderUsageDescription: 'Regular Staff accesses your selected files in Documents.',
+    NSDownloadsFolderUsageDescription: 'Regular Staff accesses your selected files in Downloads.',
   });
   const launcher = `/* Keep the signed requester alive while its Node child runs. */
 #include <errno.h>

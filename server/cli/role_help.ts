@@ -102,7 +102,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
   const lines = [
-    `Panels commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? 'The Boss' : 'a Manager'}.`,
+    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? 'The Boss' : 'a Manager'}.`,
   ];
   for (const [job, paths] of card) {
     lines.push('', `${job}:`);

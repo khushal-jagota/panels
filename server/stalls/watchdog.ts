@@ -55,7 +55,7 @@ export function due_alarms(reading: WatchdogReading, now_ms: number): readonly S
       heartbeat === null ? 'has never run' : `has not run since ${since_utc(heartbeat)} UTC`;
     alarms.push({
       alarm_key: `checker_heartbeat_stale:${heartbeat === null ? 'None' : heartbeat}`,
-      text: `Panels: the stall checker ${stopped}, so nothing is checked for stalls. The Panels server may be stuck or stopped.`,
+      text: `Regular Staff: the stall checker ${stopped}, so nothing is checked for stalls. The Regular Staff server may be stuck or stopped.`,
       ticket_id: null,
     });
   }

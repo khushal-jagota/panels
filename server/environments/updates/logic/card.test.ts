@@ -188,24 +188,27 @@ test('keeps old card fields readable and only promises restoration after the pre
     previous_version_available: true,
   });
   expect(restored).toMatchObject({ title: "Update didn't install", machines: [], warnings: [] });
-  const current = restored.experience!.copy.failed;
+  const copy = restored.experience!.copy;
+  const current = copy.failed;
   const previous = {
     ...current,
     title: "The update didn't install",
     restored: 'Panels is back on the version you had.',
     not_restored: undefined,
   };
-  expect(installed_update_labels(previous)).toEqual({
+  expect(installed_update_labels({ ...copy, failed: previous })).toEqual({
     install: 'Update',
     dialog: "The update didn't install",
     heading: "The update didn't install",
   });
-  expect(installed_update_labels(current)).toEqual({
+  expect(installed_update_labels(copy)).toEqual({
     install: 'Update Regular Staff',
     dialog: 'Not updated.',
     heading: 'Not updated. Regular Staff is back as it was.',
   });
-  expect(() => installed_update_labels({ ...previous, title: current.title })).toThrow();
+  expect(() =>
+    installed_update_labels({ ...copy, failed: { ...previous, title: current.title } }),
+  ).toThrow();
   for (const facts of [
     { ...running, app_sha: failed.to_sha },
     { ...running, writes_admitted: false },

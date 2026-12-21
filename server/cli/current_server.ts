@@ -4,7 +4,7 @@ import { CliFailure } from './errors.ts';
 import { json } from './http.ts';
 
 const MESSAGE =
-  'The Panels server is older than this command. It is being updated. Run the command again in a few minutes.';
+  'The Regular Staff server is older than this command. It is being updated. Run the command again in a few minutes.';
 export function require_current_server(inv: Invocation, present: boolean): void {
   if (present) return;
   throw new CliFailure({
