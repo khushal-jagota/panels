@@ -20,7 +20,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
-  import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
+  import { RAIL_HOVER_ENTER_MS, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
@@ -207,16 +207,28 @@
       railHiddenBefore = hidden;
     });
   });
-  // A page draws its body once it has what it reads (lib/pageReads). Start the reads when the
-  // pointer or the focus reaches a link to it, so a click usually finds the page whole.
-  function readPageAhead(event: Event): void {
+  // The preview can switch instantly across rows. Full reads still need a pause on each link.
+  let ticketReadTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(ticketReadTimer));
+  function readPageAhead(event: PointerEvent | FocusEvent): void {
     const target = event.target as Element;
-    const ticketId = target.closest?.<HTMLElement>("a[data-ticket-id]")?.dataset.ticketId;
-    const head = target.closest?.(".item-head");
+    const link = target.closest<HTMLAnchorElement>("a[data-ticket-id]");
+    const ticketId = link?.dataset.ticketId;
+    if (link && ticketId) {
+      if (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
+      clearTimeout(ticketReadTimer);
+      const read = () => readPage({ markedTicketId: ticketId, openManagerId: null, chiefMarked: false }, navigation);
+      if (event.type === "focusin") read();
+      if (event.type === "pointerover") ticketReadTimer = setTimeout(() => {
+        if (link.isConnected) read();
+      }, RAIL_HOVER_ENTER_MS);
+      return;
+    }
+    if (event.type === "pointerout") return;
+    const head = target.closest(".item-head");
     const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
-    const opening = { view: address.view, openManagerId: ticketId ? null : managerId ?? null, markedManagerId: null,
-      markedTicketId: ticketId ?? null, chiefMarked: !ticketId && head?.hasAttribute("data-chief-destination") === true };
-    if (opening.markedTicketId || opening.openManagerId || opening.chiefMarked) readPage(opening, navigation);
+    const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
+    if (managerId || chiefMarked) readPage({ markedTicketId: null, openManagerId: managerId ?? null, chiefMarked }, navigation);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -437,7 +449,7 @@
 <TicketDeletionDialog bind:this={deletion} />
 <!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
+<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
       <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
