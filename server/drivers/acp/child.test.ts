@@ -707,7 +707,9 @@ test('a zero-length text chunk opens no turn and does not delay the next prompt'
   await peer.ended;
   const ended_count = peer.events.filter((event) => event instanceof TurnEnded).length;
   // Both markers of the memory extraction request: its start and, 1,856 ms later, its end.
+  // A zero-length thought chunk is metadata in the same way and opens no turn either.
   peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
+  peer.update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '' } });
   peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
   await tick();
   expect(start_agent_turn).not.toHaveBeenCalled();
@@ -721,8 +723,9 @@ test('a zero-length text chunk opens no turn and does not delay the next prompt'
 });
 
 // Risk: a zero-length chunk before or between real chunks drops the real content or delivers it
-// twice. The markers must vanish while the real text still arrives once.
-test('an empty chunk is ignored and real content around it still delivers once', async () => {
+// twice, or the filter catches whitespace too. A marker must vanish, while real text, whitespace
+// included, still arrives once. Whitespace is content: only the empty string is metadata.
+test('an empty chunk is ignored and real content, whitespace included, still delivers once', async () => {
   const start_agent_turn = vi.fn(async () => ({ conversation_id: 'scripted', turn_number: 2 }));
   const peer = scripted({}, ordinary, { start_agent_turn });
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
@@ -732,11 +735,12 @@ test('an empty chunk is ignored and real content around it still delivers once',
   expect(start_agent_turn).not.toHaveBeenCalled();
   peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello' } });
   await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
-  // A second marker inside the open turn delivers nothing between the real pieces.
+  // A marker inside the open turn delivers nothing. A whitespace chunk is real content.
   peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } });
-  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' world' } });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' ' } });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'world' } });
   await vi.waitFor(() =>
-    expect(peer.events.filter((event) => event instanceof AgentMessageDelta)).toHaveLength(2),
+    expect(peer.events.filter((event) => event instanceof AgentMessageDelta)).toHaveLength(3),
   );
   peer.end();
   await peer.ended;
@@ -744,7 +748,7 @@ test('an empty chunk is ignored and real content around it still delivers once',
     peer.events
       .filter((event) => event instanceof AgentMessageDelta)
       .map((event) => event.text_delta),
-  ).toEqual(['Hello', ' world']);
+  ).toEqual(['Hello', ' ', 'world']);
   expect(peer.events.filter((event) => event instanceof AgentMessageCompleted)).toEqual([
     new AgentMessageCompleted({ content: text_message_content('Hello world') }),
   ]);
@@ -768,22 +772,6 @@ test('a zero-length chunk during a prompt turn resets no clock', async () => {
   expect(turn_ended(peer)).toBe(true);
   expect((await peer.ended).ending).toBe('failed');
   await expect(peer.prompt('next', null, 2)).rejects.toBeInstanceOf(NeedsRebind);
-  await peer.child.stop();
-});
-
-// Risk: the filter catches more than a zero-length chunk and drops real whitespace. Only the empty
-// string is metadata; a whitespace chunk is content that opens a turn and delivers once.
-test('a whitespace-only chunk is real content and opens a turn', async () => {
-  const start_agent_turn = vi.fn(async () => ({ conversation_id: 'scripted', turn_number: 2 }));
-  const peer = scripted({}, ordinary, { start_agent_turn });
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
-  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' ' } });
-  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
-  peer.end();
-  await peer.ended;
-  expect(peer.events.filter((event) => event instanceof AgentMessageCompleted)).toEqual([
-    new AgentMessageCompleted({ content: text_message_content(' ') }),
-  ]);
   await peer.child.stop();
 });
 
