@@ -247,6 +247,58 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Temporary release proof: the signed live release, pinned and a Login Item, updates to
+  # signed candidate B and then to C. Both updates run through private stand-ins.
+  live-mac-update-proof:
+    name: Signed Mac update from the live release
+    needs: signed-mac-app
+    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      LIVE_MAC_VERSION: 0.0.4212
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: panels-desktop-mac-proof-*
+          path: ${{ runner.temp }}/proof-builds
+      - name: Download the signed live release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "desktop-v$LIVE_MAC_VERSION" --repo "$GITHUB_REPOSITORY" --pattern Panels-mac-arm64.dmg --pattern latest-mac.yml --dir "$RUNNER_TEMP/live"
+          shasum -a 256 "$RUNNER_TEMP"/live/*
+          cat "$RUNNER_TEMP/live/latest-mac.yml"
+      - name: Update from the live release through the candidate
+        run: |
+          set -euo pipefail
+          npm ci --prefix tests/e2e
+          node --experimental-strip-types tests/e2e/desktop/live_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/live" "$LIVE_MAC_VERSION" "$RUNNER_TEMP/live-evidence"
+      - name: Record the native installer state
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/live-evidence"
+          ls -la /Applications | grep -iE 'panels|personnel' || true
+          cp "$HOME"/Library/Caches/com.khushaljagota.panels.desktop.ShipIt/*.log "$RUNNER_TEMP/live-evidence/" || true
+          tail -80 "$HOME"/Library/Caches/com.khushaljagota.panels.desktop.ShipIt/*.log || true
+          ls "$HOME"/Library/Logs/DiagnosticReports || true
+          screencapture -x "$RUNNER_TEMP/live-evidence/end.png" || true
+      - name: Upload the live update evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: live-mac-update-proof
+          path: ${{ runner.temp }}/live-evidence
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish the Mac app as a GitHub Release
     needs: [app-checks, signed-mac-app]
