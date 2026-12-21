@@ -30,8 +30,8 @@ function draw(lens: "focus" | "full"): string {
 }
 
 /** A refused opener as the live pane draws a message row. */
-function drawRefused(): string {
-  const value = { ...opener, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusal_detail: "backend_did_not_start: link to the home timed out" };
+function drawRefused(step = opener.worker_step): string {
+  const value = { ...opener, worker_step: step, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusal_detail: "backend_did_not_start: link to the home timed out" };
   const item = { kind: "row", key: "e4", row_kind: "prompt_refused", source_sequence: 4, created_at: 4, body: { kind: "inline", value } };
   const reader = { lens: "focus", id: "c", restorationAnchor: null };
   return render(ProjectedMessage, { props: { item, local: null, reader, ownSenderLabel: null } as never }).body;
@@ -65,6 +65,10 @@ describe("a Worker step opener", () => {
     expect(html).not.toContain(">backend_did_not_start");
     expect(html).not.toContain("This turn failed");
     expect(html).not.toContain("Try again");
+    // One recorded before refused openers kept their decisions shows its brief, so its line has context.
+    const older = drawRefused({ ...opener.worker_step, decisions: [], brief: "Whole opener" });
+    expect(older).toContain("Worker brief");
+    expect(older).toContain("the Worker did not start");
 
     // Ticket page: who decided what, never "your note", and the repeat warning only when it may have arrived.
     const bossApproval = (status: UnresolvedDecisionFeedback["status"]): UnresolvedDecisionFeedback => ({

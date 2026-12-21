@@ -3,7 +3,8 @@
    *  own item, and the Worker brief after them is one folded item, "Worker brief", that opens
    *  to its words. Focus shows the decisions the server marks for it, and no brief; Full shows
    *  every decision and the brief. A step that did not reach the Worker shows every decision,
-   *  and the thread's "Not delivered" line under them, whose Try again restarts the Worker. */
+   *  or its brief when it has none, and the thread's "Not delivered" line under them. Its Try
+   *  again restarts the Worker. */
   import ConversationItem from "./items/ConversationItem.svelte";
   import StepDecisionItem from "./items/StepDecisionItem.svelte";
   import MessageWords from "./items/MessageWords.svelte";
@@ -38,7 +39,8 @@
 
 <article class="chat-system" data-conversation-row="prompt" data-conversation-worker-step="">
   {#each decisions as decision, index (index)}<StepDecisionItem {decision} {conversationId} />{/each}
-  {#if lens === "full" && briefPieces.length}
+  <!-- A step with no decision to show, such as one recorded before decisions were kept, shows its brief so its line has context. -->
+  {#if (lens === "full" || (failure && decisions.length === 0)) && briefPieces.length}
     <ConversationItem icon="panels" label="Worker brief" {preview} {open} onToggle={() => (open = !open)}
       details={briefWords} copyText={() => brief} data-conversation-worker-brief="" />
   {/if}
