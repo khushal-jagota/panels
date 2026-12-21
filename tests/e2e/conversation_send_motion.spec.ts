@@ -546,7 +546,7 @@ test('a message taller than the thread settles once at its top (390 px)', async 
   await field.fill([marker, ...Array.from({ length: 14 }, (_, index) => `Line ${index + 2} of a long message that wraps on a narrow screen and keeps going.`)].join('\n'));
   // The composer grows to the draft's height before the send is read.
   await settleAnimations(page);
-  // The server takes the send 3 s late, so "Sending…" shows, then the status changes.
+  // The server takes the send 3 s late, so the local message settles before the server answers.
   await page.route('**/conversation/send', async (route) => { await new Promise((done) => setTimeout(done, 3000)); await route.continue(); });
   await page.evaluate((marker) => {
     const frames: { time: number; top: number; height: number; threadHeight: number; sending: boolean }[] = [];

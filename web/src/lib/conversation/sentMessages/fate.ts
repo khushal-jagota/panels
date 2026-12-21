@@ -77,12 +77,12 @@ export const NOT_DELIVERED = "The message did not reach the backend.";
 export function sentMessageNote(message: SentMessage): string | null {
   switch (message.fate.kind) {
     case "waiting": return message.fate.paused ?? null;
-    case "sending": return message.request ? "Sending…" : null;
-    case "checking": return null;
-    case "no_answer": return "No response from Regular Staff";
-    case "accepted": return "Accepted for delivery";
-    case "held": return "Queued";
+    case "sending":
+    case "checking":
+    case "accepted":
+    case "held":
     case "delivered": return null;
+    case "no_answer": return "No response from Regular Staff";
     case "refused": return message.fate.reason;
     case "uncertain": return AGENT_DID_NOT_CONFIRM;
   }
