@@ -41,21 +41,21 @@ extension Color {
 /// Colors shared by the app and its share sheet, from assets/tokens.css.
 enum PanelsTheme {
     static let lift = Color(dark: 0xffffff, light: 0x282014)
-    static let ink = Color(dark: 0x111318, light: 0xfaf9f6)
-    static let accent = Color(dark: 0x9aadd2, light: 0x4c67a6)
+    static let ink = Color(dark: 0x111318, light: 0xfaefe3)
+    static let accent = Color(dark: 0x9aadd2, light: 0x4761a0)
 
     enum Web {
-        static let surface = Color(dark: 0x121212, light: 0xfaf9f6)
-        static let surface2 = Color(dark: 0x1a1a1a, light: 0xf2f0ea)
-        static let composer = Color(dark: 0x2a2a2a, light: 0xffffff)
-        static let strong = Color(dark: 0xececec, light: 0x1f1e1c)
-        static let text = Color(dark: 0xdadada, light: 0x34322e)
-        static let secondary = Color(dark: 0xa7a7a7, light: 0x625e57)
-        static let tertiary = Color(dark: 0x8c8c8c, light: 0x716c64)
+        static let surface = Color(dark: 0x121212, light: 0xfaefe3)
+        static let surface2 = Color(dark: 0x1a1a1a, light: 0xf2e6d7)
+        static let composer = Color(dark: 0x2a2a2a, light: 0xfefaf5)
+        static let strong = Color(dark: 0xececec, light: 0x1a1611)
+        static let text = Color(dark: 0xdadada, light: 0x312c25)
+        static let secondary = Color(dark: 0xa7a7a7, light: 0x61584d)
+        static let tertiary = Color(dark: 0x8c8c8c, light: 0x6f6559)
         static let border = lift.opacity(0.08)
         static let errorSurface = Color(dark: 0x382226, light: 0xf6e2df)
-        static let errorText = Color(dark: 0xf0c9c6, light: 0xb2483f)
-        static let error = Color(dark: 0xc97c77, light: 0xb2483f)
+        static let errorText = Color(dark: 0xf0c9c6, light: 0xac423a)
+        static let error = Color(dark: 0xc97c77, light: 0xac423a)
         static let accent = PanelsTheme.accent
     }
 }

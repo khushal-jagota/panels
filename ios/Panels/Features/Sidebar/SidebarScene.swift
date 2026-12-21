@@ -138,14 +138,14 @@ private final class StorySVG: NSObject, XMLParserDelegate {
             let c = zip(steps[step], FeltPainter.sRGBBytes(base)).map { ($0 * weight + $1 * (1 - weight)) / 255 }
             return CGColor(red: c[0], green: c[1], blue: c[2], alpha: 1)
         }
-        let mist = mix(4, 0.76, light ? "#625e57" : "#a7a7a7")
-        let ink = mix(3, 0.65, light ? "#a29d93" : "#626262")
+        let mist = mix(4, 0.76, light ? "#61584d" : "#a7a7a7")
+        let ink = mix(3, 0.65, light ? "#a19585" : "#626262")
         paint = mix(2, 1, "#000000").copy(alpha: 0.64)!
         palette = [
-            "var(--depth)": mix(0, 0.64, light ? "#f0eee7" : "#0e0e0e"),
+            "var(--depth)": mix(0, 0.64, light ? "#f1e4d4" : "#0e0e0e"),
             "var(--dusk)": mix(0, 1, "#000000"),
-            "var(--cream)": mix(4, 0.3, light ? "#34322e" : "#dadada"),
-            "var(--shadow)": mix(0, 0, light ? "#e9e6dd" : "#090909"),
+            "var(--cream)": mix(4, 0.3, light ? "#312c25" : "#dadada"),
+            "var(--shadow)": mix(0, 0, light ? "#eadcca" : "#090909"),
             "var(--ink)": ink, "var(--aqua)": ink,
             "var(--gleam)": mist, "var(--honey)": mist, "var(--coral)": mist,
         ]
