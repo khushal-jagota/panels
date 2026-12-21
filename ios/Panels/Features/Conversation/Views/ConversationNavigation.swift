@@ -539,7 +539,6 @@ private struct ConversationControls: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
                             HStack {
-                                Text(held.note).textSelection(.enabled).foregroundStyle(PanelsTheme.faint)
                                 Spacer(minLength: 8)
                                 Button("Steer in") { changeQueue(held, discard: false) }
                                 Button { changeQueue(held, discard: true) } label: {
@@ -982,7 +981,9 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if let note = row.note, row.own || row.body?.workerStep != nil { messageNote(row, note: note) }
+            if let note = row.note, row.body?.workerStep != nil || (row.own && note != ConversationDelivery.unconfirmedNote) {
+                messageNote(row, note: note)
+            }
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
