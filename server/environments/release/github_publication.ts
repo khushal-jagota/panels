@@ -25,6 +25,8 @@ export async function publish_github_release(options: GitHubPublicationOptions):
   const json = async (path: string) => record(JSON.parse(await readFile(path, 'utf8')));
   const receipt = await json(join(root, 'receipt/publication.json'));
   const audit = await json(join(root, 'receipt/publication-audit.json'));
+  const checks = audit.release_checks;
+  if (!Array.isArray(checks)) throw new Error('Missing release checks in publication audit');
   const publisher = record(audit.publishing_run) as unknown as PublicationSourceRun;
   require_publication_run(publisher);
   const source = record(audit.source_run) as unknown as PublicationSourceRun;
@@ -125,8 +127,9 @@ export async function publish_github_release(options: GitHubPublicationOptions):
   for (const name of [
     'build.zip',
     'mac-home-build.zip',
-    'machine-compatibility-linux.zip',
-    'machine-compatibility-darwin.zip',
+    ...(checks.includes('machine-compatibility')
+      ? ['machine-compatibility-linux.zip', 'machine-compatibility-darwin.zip']
+      : []),
   ]) {
     const path = join(root, 'inputs', name);
     const sha256 = await sha256_file(path);

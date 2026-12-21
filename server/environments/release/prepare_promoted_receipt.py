@@ -22,6 +22,8 @@ for key, fields in {
         "machine-compatibility-darwin": ("machine_compatibility_darwin_zip", "machine_compatibility_darwin_artifact_id"),
         "machine-compatibility-linux": ("machine_compatibility_linux_zip", "machine_compatibility_linux_artifact_id"),
 }.items():
+    if key.startswith("machine-compatibility-") and "machine-compatibility" not in qualified["checks"]:
+        continue
     target = inputs / f"{key}.zip"
     with target.open("xb") as output:
         subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{ids[key]}/zip"],

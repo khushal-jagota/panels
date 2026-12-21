@@ -139,7 +139,8 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
   resulting revision, and push the branch. Wait for fresh passes of all three required checks,
   merge the pull request explicitly, and verify that it merged.
 - Open a `staging` → `main` pull request only when the user explicitly requests a
-  release. Deployment from `main` remains a later user action.
+  release. Include the release Ticket’s [chosen checks](scripts/release-prep/README.md#choose-checks-for-the-release-pull-request)
+  and reasons in the PR description. Deployment from `main` remains a later user action.
 
 ## Conduct
 - Integrate only after the final checks pass; investigate failures rather than advancing over them. Do not use repeated broad verification as the implementation loop.
