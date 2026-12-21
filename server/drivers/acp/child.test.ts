@@ -10,6 +10,7 @@ import {
   BackendStreamEnded,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  ComposerCatalogReported,
   PermissionAskRaised,
   BackendSpawnFailed,
   NativeTimersReported,
@@ -176,21 +177,21 @@ function scripted(
       if (!request || !('id' in request)) throw new Error(`no ${method} request`);
       input.enqueue({ jsonrpc: '2.0', id: request.id, ...outcome });
     },
-    update(update: Record<string, unknown>) {
+    update(update: Record<string, unknown>, sessionId: string = SESSION) {
       input.enqueue({
         jsonrpc: '2.0',
         method: 'session/update',
-        params: { sessionId: SESSION, update },
+        params: { sessionId, update },
       });
     },
     /** The agent asks permission to run the tool call `tool_call_id`. Its ask id is `<id>:<n>`. */
-    ask(tool_call_id: string, paths: string[] = [tool_call_id]) {
+    ask(tool_call_id: string, paths: string[] = [tool_call_id], sessionId: string = SESSION) {
       input.enqueue({
         jsonrpc: '2.0',
         id: `ask-${tool_call_id}`,
         method: 'session/request_permission',
         params: {
-          sessionId: SESSION,
+          sessionId,
           toolCall: {
             toolCallId: tool_call_id,
             title: 'Edit file',
@@ -533,12 +534,53 @@ test('a tool call is open only while the agent runs it', async () => {
 test('unsolicited ACP activity and permission share an admitted turn until explicit cancellation', async () => {
   const token = { conversation_id: 'scripted', turn_number: 2 };
   const start_agent_turn = vi.fn(async (_reason: string, _signal?: AbortSignal) => token);
-  const peer = scripted({}, ordinary, { start_agent_turn });
+  const peer = scripted({ schedules_native_timer: antigravity_schedules_native_timer }, ordinary, {
+    start_agent_turn,
+  });
   await peer.child.start(peer.resolved, { vendor_session_cursor: null });
   peer.update({ sessionUpdate: 'usage_update', used: 12, size: 100 });
   peer.update({ sessionUpdate: 'available_commands_update', availableCommands: [] });
+  // An update or ask for another session on this one wire reaches nothing: not this turn, the
+  // catalog, a native timer or approvals. A subagent or an unrelated session cannot speak here, and
+  // its ask is cancelled once. The bound session below still speaks and asks, so progress is kept.
+  const other = 'other-session';
+  peer.update(
+    {
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [{ name: 'leak', description: '' }],
+    },
+    other,
+  );
+  peer.update(
+    { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'not mine' } },
+    other,
+  );
+  // A call that would schedule a native timer on the bound session: from another session it does not.
+  peer.update(
+    {
+      sessionUpdate: 'tool_call',
+      status: 'in_progress',
+      toolCallId: 'other-timer',
+      title: 'Run schedule',
+      kind: 'other',
+      rawInput: { CronExpression: '* * * * *', IsDaemon: true, Prompt: 'FIRE' },
+    },
+    other,
+  );
+  peer.ask('other-edit', ['other-edit'], other);
+  // Exactly one response, and it is the cancellation; the ask reaches no approval.
+  await vi.waitFor(() => expect(responses_to(peer, 'ask-other-edit')).toHaveLength(1));
+  expect(cancelled_reply(peer, 'ask-other-edit')).toBe(true);
   await tick();
   expect(start_agent_turn).not.toHaveBeenCalled();
+  // The bound session's own empty command update is published; the other session's never is.
+  expect(
+    peer.events
+      .filter((event): event is ComposerCatalogReported => event instanceof ComposerCatalogReported)
+      .flatMap((event) => event.composer_catalog.map((entry) => entry.display_text)),
+  ).not.toContain('/leak');
+  expect(peer.events.some((event) => event instanceof NativeTimersReported)).toBe(false);
+  expect(peer.events.some((event) => event instanceof PermissionAskRaised)).toBe(false);
   peer.update({
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: 'I woke up.' },
