@@ -20,8 +20,12 @@ async function checkFrame(page: Page, evidence: string, name: string, reference:
   assert.equal(await page.locator('[data-update-cover][open], [data-update-pause][open]').count(), 0, name);
   assert.equal(await source.locator('[data-update-cover][open]').count(), 0, name);
   const frame = await source.screenshot({ path: join(evidence, name + '.png'), scale: 'css' });
-  const difference = await page.evaluate(async ({ reference, frame, dim }) => {
+  const dialog = dim ? await source.locator('[data-update-confirm][open]').boundingBox() : null;
+  if (dim) assert(dialog);
+  const difference = await page.evaluate(async ({ reference, frame, dialog }) => {
     const square = document.querySelector('[data-final-square]')!.getBoundingClientRect();
+    const width = Math.min(square.right, innerWidth) - square.left;
+    const height = Math.min(square.bottom, innerHeight) - square.top;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 32;
     const ctx = canvas.getContext('2d')!;
@@ -30,18 +34,28 @@ async function checkFrame(page: Page, evidence: string, name: string, reference:
       const image = new Image();
       image.src = 'data:image/png;base64,' + data;
       await image.decode();
-      ctx.drawImage(image, square.left, square.top, Math.min(square.right, innerWidth) - square.left,
-        Math.min(square.bottom, innerHeight) - square.top, 0, 0, 32, 32);
+      ctx.drawImage(image, square.left, square.top, width, height, 0, 0, 32, 32);
       if (shade) {
         ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--scrim').trim();
         ctx.fillRect(0, 0, 32, 32);
       }
       return ctx.getImageData(0, 0, 32, 32).data;
     }
-    const before = await pixels(reference, dim);
+    const before = await pixels(reference, !!dialog);
     const after = await pixels(frame, false);
-    return after.reduce((sum, value, i) => sum + Math.abs(value - before[i]!), 0) / (32 * 32 * 3);
-  }, { reference, frame: frame.toString('base64'), dim });
+    // Some portrait positions fall partly under the dialog. Only its exposed tiles show the dim.
+    let sum = 0, channels = 0;
+    for (let tile = 0; tile < 32 * 32; tile++) {
+      const x = square.left + (tile % 32 + 0.5) * width / 32;
+      const y = square.top + (Math.floor(tile / 32) + 0.5) * height / 32;
+      if (dialog && x >= dialog.x && x <= dialog.x + dialog.width && y >= dialog.y && y <= dialog.y + dialog.height) continue;
+      for (let i = 4 * tile; i < 4 * tile + 3; i++) {
+        sum += Math.abs(after[i]! - before[i]!);
+        channels++;
+      }
+    }
+    return sum / channels;
+  }, { reference, frame: frame.toString('base64'), dialog });
   assert(difference < 14, name + ': blank or changed portrait, mean channel difference ' + difference);
 }
 
