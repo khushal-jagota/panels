@@ -17,6 +17,17 @@ export type ServerAddressResult =
   | { ok: true; address: string }
   | { ok: false; problem: string };
 
+/** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
+export interface TailscaleHome {
+  name: string;
+  address: string;
+}
+
+/** What setup found on Tailscale. `unavailable`: this Mac could not read its Tailscale devices. */
+export type TailscaleHomeSearch =
+  | { kind: 'unavailable' }
+  | { kind: 'searched'; account: string; homes: TailscaleHome[] };
+
 /** The desktop wire shape of server/client_versions/contracts.ts. */
 export interface DesktopClientIdentity {
   kind: 'desktop';
@@ -63,6 +74,13 @@ export interface PanelsBridge {
    * where setup skips its Tailscale step.
    */
   tailscaleIsOn?(): Promise<boolean>;
+  /**
+   * Setup only: the Regular Staff homes on this Mac's Tailscale account. Missing in apps before
+   * bridge version 5, where setup does not offer to find a home.
+   */
+  findTailscaleHomes?(): Promise<TailscaleHomeSearch>;
+  /** Setup only: open the Tailscale app, so that the person can switch accounts. Bridge version 5. */
+  openTailscaleApp?(): Promise<void>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
 }

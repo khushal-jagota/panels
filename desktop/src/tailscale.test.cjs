@@ -30,3 +30,37 @@ test('any interface with a Tailscale address counts as on', () => {
   assert.equal(hasTailscaleAddress({ en0: [entry('192.168.1.20')], utun4: [entry('fe80::1', 'IPv6'), entry('100.101.1.2')] }), true);
   assert.equal(hasTailscaleAddress({}), false);
 });
+
+// Finding a home. A wrong answer either offers another person's device as "your" home or never
+// finds the home. The devices and account are fictional.
+const { findTailscaleHomes } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale_homes.js'));
+
+const status = {
+  BackendState: 'Running',
+  Self: { DNSName: 'mira-air.tail3f9c2.ts.net.', Online: true, UserID: 7 },
+  User: { 7: { LoginName: 'mira@example.com' }, 9: { LoginName: 'sam@example.com' } },
+  Peer: {
+    a: { DNSName: 'mira-server.tail3f9c2.ts.net.', Online: true, UserID: 7 },
+    b: { DNSName: 'mira-phone.tail3f9c2.ts.net.', Online: true, UserID: 7 },
+    c: { DNSName: 'old-mini.tail3f9c2.ts.net.', Online: false, UserID: 7 },
+    d: { DNSName: 'sam-server.tail3f9c2.ts.net.', Online: true, UserID: 9 },
+  },
+};
+
+test('only the online devices of this Mac\'s account are asked, and only those that answer are homes', async () => {
+  const asked = [];
+  const result = await findTailscaleHomes(status, async (address) => { asked.push(address); return address.includes('server'); });
+  assert.deepEqual(asked.sort(), ['https://mira-phone.tail3f9c2.ts.net', 'https://mira-server.tail3f9c2.ts.net']);
+  assert.deepEqual(result, {
+    kind: 'searched', account: 'mira@example.com',
+    homes: [{ name: 'mira-server', address: 'https://mira-server.tail3f9c2.ts.net' }],
+  });
+});
+
+test('setup cannot look when the status is missing, not running or names no account', async () => {
+  const never = async () => assert.fail('no device may be asked');
+  for (const unreadable of [null, 'text', { ...status, BackendState: 'NeedsLogin' }, { ...status, User: {} }, { ...status, Self: {} }]) {
+    assert.deepEqual(await findTailscaleHomes(unreadable, never), { kind: 'unavailable' });
+  }
+  assert.deepEqual(await findTailscaleHomes({ ...status, Peer: undefined }, never), { kind: 'searched', account: 'mira@example.com', homes: [] });
+});

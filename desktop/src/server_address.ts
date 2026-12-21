@@ -48,7 +48,7 @@ function normalize(typed: string): string | null {
 }
 
 /** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
-async function checkServer(address: string): Promise<ServerAddressResult> {
+export async function checkServer(address: string): Promise<ServerAddressResult> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),

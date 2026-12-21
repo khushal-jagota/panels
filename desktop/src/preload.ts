@@ -32,6 +32,8 @@ const bridge: PanelsBridge = {
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
   tailscaleIsOn: () => call('tailscaleIsOn'),
+  findTailscaleHomes: () => call('findTailscaleHomes'),
+  openTailscaleApp: () => call('openTailscaleApp'),
   useServerAddress: (address) => call('useServerAddress', address),
 };
 

@@ -9,8 +9,11 @@
 import { execFile } from 'node:child_process';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 
+/** The Tailscale app. Setup opens it so that the person can switch accounts. */
+export const TAILSCALE_APP = '/Applications/Tailscale.app';
+
 /** The command-line tool inside the Tailscale app. With `TAILSCALE_BE_CLI=1` it acts as the CLI. */
-export const TAILSCALE_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
+export const TAILSCALE_CLI = `${TAILSCALE_APP}/Contents/MacOS/Tailscale`;
 
 /** How long one status read may take before it counts as "not on". */
 const STATUS_TIMEOUT_MS = 3000;
@@ -38,16 +41,33 @@ export function hasTailscaleAddress(
   return Object.values(interfaces).some((entries) => entries?.some((entry) => isTailscaleAddress(entry.address)));
 }
 
-function statusRunning(): Promise<boolean> {
+/**
+ * The text that `tailscale status --json` prints, or '' when it prints nothing.
+ * `PANELS_TAILSCALE_CLI` names a stand-in tool, so that tests never read this Mac's real account.
+ */
+function statusOutput(): Promise<string> {
   return new Promise((resolve) => {
     execFile(
-      TAILSCALE_CLI,
+      process.env.PANELS_TAILSCALE_CLI ?? TAILSCALE_CLI,
       ['status', '--json'],
       { env: { ...process.env, TAILSCALE_BE_CLI: '1' }, timeout: STATUS_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
       // `status` exits non-zero when it is not running, but still prints the state.
-      (_error, stdout) => resolve(statusSaysRunning(String(stdout ?? ''))),
+      (_error, stdout) => resolve(String(stdout ?? '')),
     );
   });
+}
+
+async function statusRunning(): Promise<boolean> {
+  return statusSaysRunning(await statusOutput());
+}
+
+/** The parsed output of `tailscale status --json`, or null when the tool cannot be run or read. */
+export async function readTailscaleStatus(): Promise<unknown> {
+  try {
+    return JSON.parse(await statusOutput()) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether Tailscale is on. A missing app, a failed read or a timeout all count as not on. */
