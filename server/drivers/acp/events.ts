@@ -68,6 +68,11 @@ export interface AcpTurn {
   readonly outcome_watch: AcpPromptOutcomeWatch | null;
   /** ACP has no prompt response for an unsolicited turn. Only explicit termination settles it. */
   readonly agent_outcome: Deferred<PromptResponse> | null;
+  /**
+   * Stop has begun for this turn. Its outstanding asks are answered cancelled, and a later ask is
+   * answered cancelled at once, so the agent can confirm the cancellation without a new grant.
+   */
+  stopping: boolean;
 }
 /** How the ending reporter reads and changes the child's state. */
 export interface AcpEndingFacts {
@@ -303,6 +308,9 @@ export class AcpEvents {
   ): Promise<{ answer: Promise<RequestPermissionResponse> }> {
     const turn = this.turn;
     if (!turn) return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' } }) };
+    // Stop is settling this turn. A new ask cannot be parked, or it holds the cancellation open
+    // and a late answer could still grant access. Answer it cancelled at once.
+    if (turn.stopping) return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' } }) };
     this.heard_from_agent(turn);
     const tool = params.toolCall;
     const ask_id = `${tool.toolCallId}:${++this.asks_raised}`;
@@ -373,6 +381,7 @@ export class AcpEvents {
       limits_held_by_tool_calls: 0,
       outcome_watch,
       agent_outcome,
+      stopping: false,
     };
     this.turn = turn;
     this.heard_from_agent(turn);
@@ -552,6 +561,16 @@ export class AcpEvents {
     for (const parked of turn.parked_asks.values())
       parked.answer.resolve({ outcome: { outcome: 'cancelled' } });
     turn.parked_asks.clear();
+  }
+  /**
+   * Begin Stop for the given turn. Mark it stopping and answer every outstanding ask cancelled, so
+   * the agent can confirm the cancellation while the wire is open. The caller runs this before its
+   * first await, so a racing answer finds the ask already settled and grants no access. An answer
+   * that already settled keeps its outcome, because `settle_asks` does not override a settled reply.
+   */
+  start_stop(turn: AcpTurn): void {
+    turn.stopping = true;
+    this.settle_asks(turn);
   }
   /** Stop the clocks of a turn that ends without its reporter, as at shutdown. */
   abandon(turn: AcpTurn): void {
