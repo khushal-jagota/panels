@@ -937,6 +937,17 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
     }
 
+    /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
+    /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
+    func testOnlyLastingNotesAreDrawnUnderTheUsersMessage() {
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered · no longer applicable").drawnNote,
+                       "Not delivered · no longer applicable")
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
+    }
+
     /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
     func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
         let blankModel = ConversationModel()

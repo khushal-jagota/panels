@@ -221,8 +221,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// After each layout pass rows may have moved or grown without a scroll.
         private func laidOut() {
             for (id, viewport) in viewports { place(viewport, id: id) }
+            laidOutDistance = distanceFromLatest
             measure()
         }
+
+        /// How far the newest line was at the end of the last layout pass. A resize reads it before
+        /// its own pass: a scroll callback during the resize already sees the new height.
+        private var laidOutDistance: Double = 0
 
         /// How far the newest line is, for Latest and for following again after a tap.
         private func measure() {
@@ -311,9 +316,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
             let remaining = arrivalEnds - CACurrentMediaTime()
-            let holdsBottom = scroll?.policy.holdsBottomOnResize ?? true
             guard remaining > 0, UIView.inheritedAnimationDuration == 0, layout.followsBottom() else {
-                layout.keepPlace(bottom: holdsBottom)
+                if scroll?.policy.holdsBottomEdgeOnResize == true { layout.keepBottomEdge(distance: laidOutDistance) } else { layout.keepPlace() }
                 return
             }
             let shown = view.layer.presentation()?.bounds.origin.y ?? view.contentOffset.y
@@ -591,10 +595,18 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         }
     }
 
-    /// The visible height changed: hold the newest line while following, or when `bottom` says
-    /// the newest line was in sight.
-    func keepPlace(bottom: Bool = false) {
-        guard let view = collectionView, bottom || followsBottom() else { return }
+    /// The visible height changed at the bottom: what was at the bottom edge stays there. The
+    /// newest line stays `distance` points below it, as it was, within the content's limits.
+    func keepBottomEdge(distance: Double) {
+        guard let view = collectionView else { return }
+        build()
+        let bottom = offset(for: .bottom)
+        view.contentOffset.y = max(bottom - CGFloat(distance), -view.adjustedContentInset.top)
+    }
+
+    /// The visible height changed: hold the newest line while following.
+    func keepPlace() {
+        guard let view = collectionView, followsBottom() else { return }
         build()
         view.contentOffset.y = offset(for: .bottom)
     }

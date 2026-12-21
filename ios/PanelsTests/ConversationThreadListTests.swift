@@ -272,8 +272,9 @@ import XCTest
     }
 
     // F8 of "Find iPhone regressions and faults". Risk: a tap on a step stops following, so the
-    // keyboard opening hides the newest line. A reader in history still keeps their row.
-    func testKeyboardAfterATapKeepsTheNewestLineInSight() async throws {
+    // keyboard opening covers the newest line, or the end of the step the tap opened. A reader in
+    // history still keeps their row.
+    func testKeyboardAfterATapCoversNothingAtTheBottom() async throws {
         let thread = try await thread(rows("r", 60))
         XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5)
         thread.scroll.tap()
@@ -284,6 +285,21 @@ import XCTest
         thread.rows.composer = 0                          // and closes
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r59") + 80, thread.visibleBottom, accuracy: 0.5, "and so does closing it")
+
+        thread.scroll.tap()                               // a step near the bottom opens below its top
+        thread.rows.opened.insert("r58")
+        try await settle(thread.view)
+        let opened = thread.top("r58")
+        XCTAssertEqual(opened, thread.visibleBottom - 160, accuracy: 0.5, "The tapped step keeps its top and opens below")
+        let below = opened + 180 - thread.visibleBottom   // the opened step's end, 20 points below the bottom
+        thread.rows.composer = 300
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("r58") + 180 - thread.visibleBottom, below, accuracy: 0.5,
+                       "The keyboard covers none of what was at the bottom")
+        thread.rows.composer = 0
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("r58"), opened, accuracy: 0.5, "Closing the keyboard puts it back")
+
         try await read(thread, at: "r20", top: 100)
         thread.scroll.update { $0.endGesture(distance: 2000) }
         thread.rows.composer = 300

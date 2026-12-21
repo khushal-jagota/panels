@@ -23,9 +23,10 @@ struct ConversationScrollPolicy: Equatable {
     private var newestLineVisible = true
 
     var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest }
-    /// A keyboard or composer change keeps the newest line at the bottom: while following, and
-    /// after a tap that left the newest line in sight (F8).
-    var holdsBottomOnResize: Bool { shouldFollowContent || returningToLatest || (heldForTap && newestLineVisible && !userScrolling) }
+    /// After a tap, a keyboard or composer change holds the bottom edge, so it never covers what
+    /// was there: the newest line, or the end of what the tap opened (F8). While following, the
+    /// newest line stays at the bottom anyway. A reader in history keeps their row.
+    var holdsBottomEdgeOnResize: Bool { heldForTap && !userScrolling }
 
     mutating func beginGesture() {
         userScrolling = true
