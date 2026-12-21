@@ -32,7 +32,7 @@ final class OfflineOperationTests: XCTestCase {
         // Preload the three proposal cards and their manifests before losing connectivity.
         try await Task.sleep(for: .seconds(3))
         app.openDestination("sidebar-chief")
-        let input = app.textFields["Message"]
+        let input = app.textViews["conversation-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         try await Task.sleep(for: .seconds(2))
 

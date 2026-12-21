@@ -97,7 +97,7 @@ final class TextSelectionTests: XCTestCase {
         let unread = readable("First unread message", in: app)
         XCTAssertTrue(unread.waitForExistence(timeout: 8), "The ordinary Review swipe must remain available")
         copy(unread, in: app, capture: "review-message-system-menu")
-        let reply = app.textFields["conversation-input"].firstMatch
+        let reply = app.textViews["conversation-input"].firstMatch
         paste(into: reply, expected: "First unread message", in: app)
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
@@ -126,7 +126,7 @@ final class TextSelectionTests: XCTestCase {
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
         copy(message, in: app, capture: "conversation-message-system-menu")
-        let composer = app.textFields["conversation-input"].firstMatch
+        let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         paste(into: composer, expected: "Plain update 59", in: app)
         capture(app, "conversation-message-copied-and-pasted")
@@ -142,7 +142,7 @@ final class TextSelectionTests: XCTestCase {
         XCTAssertTrue(server.waitForExistence(timeout: 8))
         copy(server, in: app, capture: "settings-list-text-system-menu")
         app.openDestination("sidebar-chief")
-        let chiefInput = app.textFields["conversation-input"].firstMatch
+        let chiefInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(chiefInput.waitForExistence(timeout: 8))
         paste(into: chiefInput, expected: "Regular Staff server", in: app)
         capture(app, "settings-list-text-copied-and-pasted")

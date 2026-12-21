@@ -652,6 +652,10 @@ working state. The phone keeps no rule of its own for this; against an older ser
 sends no activity, the status decoder reads it from the turn, its asks and background tasks.
 Unknown connection or machine activity replaces that claim with an explicit unknown state.
 
+The conversation and Review share a native multiline editor. When the outbox saves
+a conversation message, the editor clears that draft in place and keeps focus.
+A failed save keeps the draft. Review replies keep their height until the card exits.
+
 The empty composer is at least 48 points tall with a plus and microphone. Text
 opens a card with the input above the controls. At accessibility text sizes the
 model choice stacks above the action row, and icon sizes stay within

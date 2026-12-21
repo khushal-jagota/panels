@@ -69,7 +69,7 @@ final class ArtifactDockTests: XCTestCase {
             XCTAssertTrue(viewer.waitForExistence(timeout: 8))
             if online { XCTAssertTrue(markdown.waitForExistence(timeout: 8)) }
             else { drawsFromCopy(markdown, "The conversation's artifact") }
-            XCTAssertTrue(app.textFields["conversation-input"].firstMatch.waitForExistence(timeout: 5), "The conversation's composer docks below")
+            XCTAssertTrue(app.textViews["conversation-input"].firstMatch.waitForExistence(timeout: 5), "The conversation's composer docks below")
         }
         func closeConversationArtifact() {
             app.backButton.tap(); XCTAssertTrue(evidence.waitForExistence(timeout: 8))
@@ -109,7 +109,7 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "The HTML page falls back to its saved copy")
         XCTAssertTrue(screenshot.waitForExistence(timeout: 3), "The page's screenshot comes from its copy")
         XCTAssertFalse(postLanded.exists, "The copy forwards nothing, so the page's write does not land")
-        XCTAssertTrue(app.textFields["conversation-input"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["conversation-input"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["review.markRead"].exists)
         noCover("Message artifact"); capture("offline-message-artifact-dock")
         // Back online, the same viewer returns to the server's page though the copy is unchanged.
