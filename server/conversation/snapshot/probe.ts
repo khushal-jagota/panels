@@ -1,9 +1,7 @@
 /** One card probe for every driver: its recipe, executable rule, identity and catalog readers. */
 import type { BackendIdentity, CatalogReader, CommandOutcome } from './contracts.ts';
-import type { DriverModelRules } from '../../drivers/core/driver.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendSnapshotDraft, StatusProbeContext } from '../../drivers/core/status.ts';
-import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { parse_version } from './logic/versions.ts';
 import { update_advisory } from './advisory.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS, IDENTITY_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
@@ -14,18 +12,9 @@ export interface CardProbeParts {
   readonly driver_kind: string;
   /** Its executable rule and status recipe. */
   readonly manifest: DriverManifest;
-  readonly models?: DriverModelRules;
   /** Reads the answer to the recipe's identity command. Null: no command; the catalog may tell. */
   readonly read_identity: ((outcome: CommandOutcome) => BackendIdentity) | null;
   readonly read_catalog: CatalogReader;
-}
-/** The first non-empty numerical version any built-in driver reads from the model id. */
-export function built_in_model_version(model_id: string): readonly number[] {
-  for (const driver of BUILT_IN_MANIFESTS) {
-    const version = driver.models?.version(model_id) ?? [];
-    if (version.length) return version;
-  }
-  return [];
 }
 export async function probe_card(
   parts: CardProbeParts,
@@ -97,8 +86,6 @@ export async function probe_card(
     const resolved = model.resolved_model_id || model.model_id;
     return {
       ...model,
-      selected_variant: parts.models?.variant(resolved) ?? null,
-      version: context.model_version(resolved),
       resolved_model_id: resolved,
     };
   });

@@ -146,7 +146,7 @@ export async function agentHeaders(
     const answer = await post(server, "/api/conversation/conversations", {
       conversation_id: conversation,
       backend_key: "codex",
-      model: "gpt-6.1-sol",
+      model: "sample-primary",
     });
     expect(answer.status).toBe(201);
   }
@@ -190,7 +190,7 @@ export async function startConversation(
 ): Promise<void> {
   await post(server, "/api/conversation/conversations", {
     conversation_id: conversationId,
-    model: "gpt-6.1-sol",
+    model: "sample-primary",
     backend_key: "codex",
   });
 }

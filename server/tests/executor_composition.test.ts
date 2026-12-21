@@ -508,7 +508,7 @@ test('Ticket creation and launch require the provider in the latest machine repo
       create(database, {
         machine_id,
         employee_backend: 'claude',
-        employee_launch_model: 'sonnet',
+        employee_launch_model: 'sample-medium',
       });
     expect(create_claude).toThrow(/Mac.*claude/);
     store_lease([]);

@@ -19,11 +19,6 @@ export const claude_manifest: DriverManifest = {
     leave_unset_on_macos: true,
   },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
-  cli_floor: {
-    minimum_version: '2.1.326',
-    feature: 'MCP configuration delivery through the SDK initialization handshake',
-    version_pattern: /^(\S+) \(Claude Code\)$/,
-  },
   install: {
     admission_environment: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
     npm_packages: ['@anthropic-ai/claude-code'],

@@ -60,7 +60,7 @@ import { AcpLauncher } from './client.ts';
 import type { AcpClient } from './client.ts';
 import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
-import { AcpEvents } from './events.ts';
+import { AcpEvents, is_empty_text_chunk } from './events.ts';
 import type { AcpTurn } from './events.ts';
 import type { AcpFlavor, AcpLaunch } from './flavor.ts';
 import { AcpMessages } from './messages.ts';
@@ -152,7 +152,7 @@ export class AcpBackendChild implements BackendChild {
           // session/load replays old schedule calls. Their timers died with the old process.
           if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
           if (await this.events.take_background_update(params.update)) return;
-          await this.admit_agent_activity(params.update.sessionUpdate);
+          await this.admit_agent_activity(params.update);
           await this.events.session_update(params);
         },
         request_permission: async (params, id) => {
@@ -254,9 +254,10 @@ export class AcpBackendChild implements BackendChild {
   }
   /** Session metadata and session/load replay are not fresh agent activity. */
   private async admit_agent_activity(
-    kind: SessionNotification['update']['sessionUpdate'] | 'permission',
+    activity: SessionNotification['update'] | 'permission',
   ): Promise<void> {
     if (!this.ready || this.stopped || this.quarantined || this.events.turn !== null) return;
+    const kind = activity === 'permission' ? 'permission' : activity.sessionUpdate;
     if (
       ![
         'agent_message_chunk',
@@ -268,6 +269,8 @@ export class AcpBackendChild implements BackendChild {
       ].includes(kind)
     )
       return;
+    // A zero-length text chunk is metadata, not agent activity: it opens no turn.
+    if (activity !== 'permission' && is_empty_text_chunk(activity)) return;
     const client = this.client;
     const config = this.configuration;
     if (!client || !config || config.wire_ended) return;

@@ -81,7 +81,7 @@ function workspace(rows: ManagerWorkspaceTicket[]): ManagerWorkspace {
       conversation_id: null,
       launch_configuration: {
         employee_backend: "codex",
-        employee_launch_model: "gpt-5.6-sol",
+        employee_launch_model: "sample-primary",
         employee_launch_reasoning_effort: "medium"
       }
     },

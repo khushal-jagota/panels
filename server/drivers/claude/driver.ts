@@ -5,19 +5,18 @@ import type { AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { claude_client } from './client.ts';
 import { claude_manifest } from './manifest.ts';
-import { claude_models } from './models.ts';
 import { claude_readable_tool_call_detail } from './tool_detail.ts';
 
 export const claude_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('claude'),
   client: claude_client,
+  resolves_saved_models: true,
   manifest: claude_manifest,
   home_instructions_file: 'CLAUDE.md',
   capabilities: CLAUDE_CAPABILITIES,
   plan_selection_transition: claude_selection_transition,
   config: NO_DRIVER_CONFIG,
   recorded_subagent_launches: { kind: 'completed_tool', titles: ['Agent', 'Task'] },
-  models: claude_models,
   readable_tool_call_detail: claude_readable_tool_call_detail,
   async transcript_usage(environment) {
     return (await import('./runtime/transcript_usage.ts')).claude_configured_transcript_usage(

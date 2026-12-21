@@ -1,5 +1,5 @@
-// Launch Claude once through the Claude Agent SDK, with the MCP server that the candidate's Claude
-// adapter adds (`panels mcp`, stdio), and keep the session open as a Panels conversation does.
+// Launch Claude once through the Claude Agent SDK. Omit MODEL to use the installed tool's default.
+// MCP=1 also probes the historical `panels mcp` command. Its status is separate from the turn result.
 // Samples this process's descendants every 200 ms during the turn and for HOLD_S seconds after it,
 // and reports any process whose command line holds "mcp", the MCP server status from the init
 // message, the answer and the turn time. Run once with MCP=1 and once with MCP=0 to compare.
@@ -54,7 +54,7 @@ const timer = setInterval(() => sample(phase), 200);
 const options = {
   pathToClaudeCodeExecutable: process.env.CLAUDE,
   systemPrompt: { type: 'preset', preset: 'claude_code' },
-  model: process.env.MODEL || 'claude-haiku-5-5',
+  ...(process.env.MODEL ? { model: process.env.MODEL } : {}),
   permissionMode: 'default',
   cwd: process.env.TMPDIR,
   env: { ...process.env },

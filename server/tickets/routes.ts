@@ -20,6 +20,9 @@ import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
+import { discover_model } from '../conversation/backend_state.ts';
+import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import { resolve_destination } from '../machines/data.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
 import type { WorkflowDefinition } from '../worker_types/contracts.ts';
@@ -300,8 +303,35 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
     const { principal, conversationId } = services.identity(request);
+    const type = body_opt_str(raw, 'worker_type');
+    const registry = configured_worker_type_registry();
+    const profile =
+      type && registry.supported_worker_types().includes(type)
+        ? registry.require(type).worker_profile
+        : undefined;
+    const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
+    const preference =
+      'employee_launch_model' in raw
+        ? body_str(raw, 'employee_launch_model')
+        : key === profile?.default_backend
+          ? profile?.default_model
+          : undefined;
+    let body = raw;
+    if (key && preference !== undefined) {
+      const backend = require_conversation_backend_key(key);
+      const destination = services.database.read((sql) =>
+        resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
+      );
+      const model = await discover_model(
+        services.database,
+        destination.machine_id,
+        backend,
+        preference,
+      );
+      if (!preference && model) body = { ...raw, employee_launch_model: model };
+    }
     const create = (tx: TransactionSql) =>
-      write_create_ticket(tx, raw, principal, services.clock.nowUnix());
+      write_create_ticket(tx, body, principal, services.clock.nowUnix());
     return write_with_chat_rows(
       services.conversationSystem,
       conversationId,

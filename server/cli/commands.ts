@@ -397,6 +397,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
 
   group('machine', 'Read and register named execution destinations.', 'data');
+  command('machine models', 'List enabled models from the installed tools on a machine.', [
+    argument('machine_id', '<MACHINE_ID>', text, {}),
+    json_output(),
+  ]);
   command('machine list', 'List destination machines and whether each is available.', [
     json_output(),
   ]);

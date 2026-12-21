@@ -862,10 +862,10 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       });
     f.database.write((tx) => {
       tx.run(
-        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-settled','project_vylo','Settling Manager','codex','gpt-6.1-sol',0,0,1,1)",
+        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-settled','project_vylo','Settling Manager','codex','sample-primary',0,0,1,1)",
       );
       tx.run(
-        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-live','project_vylo','Live Manager','codex','gpt-6.1-sol',0,1,1,1)",
+        "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m-live','project_vylo','Live Manager','codex','sample-primary',0,1,1,1)",
       );
     });
     const childMsg = create(f.database, {

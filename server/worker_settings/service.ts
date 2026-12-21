@@ -217,18 +217,16 @@ export function save_worker_type_definition(
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
-      const definition = resolve_preset_save(
-        find_definition(tx, submitted.worker_type),
-        edited_from,
-        submitted,
-        skill !== null,
-      );
+      const stored = find_definition(tx, submitted.worker_type);
+      const definition = resolve_preset_save(stored, edited_from, submitted, skill !== null);
       const profile = definition.worker_profile;
       require_usable_model(
         tx,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         HOME_MACHINE_ID,
+        stored?.worker_profile.default_backend === profile.default_backend &&
+          stored.worker_profile.default_model === profile.default_model,
       );
       const name = profile.specialist_skill;
       const patch = skill === null ? null : normalize_skill_patch(name, skill);

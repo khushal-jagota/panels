@@ -28,7 +28,7 @@ type SeedRequest = (
 ) => Promise<Json>;
 
 const backend_key = DEFAULT_LAUNCH.employee_backend;
-const model = DEFAULT_LAUNCH.employee_launch_model;
+const model = 'scripted-model';
 const proposal = { body: 'Navigation proof proposal' };
 const ticket = (title: string, project_id: string, extra: Json = {}) => ({
   title,

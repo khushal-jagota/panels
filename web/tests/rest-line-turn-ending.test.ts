@@ -20,7 +20,7 @@ describe("the rest line after a turn ends", () => {
     expect(whatThisRowSays(turnEnded("interrupted", null), "you")).toBeNull();
     expect(whatThisRowSays(turnEnded("failed", "codex app-server exited with code 1"), "you"))
       .toEqual({ who: null, text: "The turn stopped because the backend process exited." });
-    expect(whatThisRowSays(turnEnded("failed", "stream disconnected before completion: rate limit reached for gpt-6.1-sol"), "you"))
+    expect(whatThisRowSays(turnEnded("failed", "stream disconnected before completion: rate limit reached for sample-primary"), "you"))
       .toEqual({ who: null, text: "The turn stopped because the model's rate limit was reached." });
     expect(whatThisRowSays(turnEnded("failed", null), "you")).toEqual({ who: null, text: "The turn stopped because of an error." });
   });

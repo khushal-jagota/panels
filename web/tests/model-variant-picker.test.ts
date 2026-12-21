@@ -12,7 +12,7 @@ function reasoning(efforts: string[]): ProviderOptionDescriptor[] {
   }] : [];
 }
 
-function picker(models: BackendModel[], model = "gpt-6.1-sol") {
+function picker(models: BackendModel[], model = "north-star") {
   return resolveModelPicker({
     backendKey: "codex", model, reasoningEffort: "medium", backends: [], drivers: DRIVERS,
     // Deliberate fixture shape: models carry the server's option_descriptors. These label
@@ -37,12 +37,12 @@ describe("current model variants in the shared picker", () => {
 
   it("keeps an alias as the selection while it shows the server's name for the resolution", () => {
     const view = picker([{
-      model_id: "opus", display_name: "Opus", enabled: true,
-      selected_variant: "opus", resolved_model_id: "claude-opus-5-5", resolved_display_name: "Opus 5.5"
-    }], "opus");
-    expect(view.modelValue).toBe("opus");
-    expect(view.face).toBe("Opus 5.5 medium");
-    expect(view.models).toEqual([{ value: "opus", name: "Opus 5.5" }]);
+      model_id: "full", display_name: "Full", enabled: true,
+      selected_variant: "full", resolved_model_id: "provider-current", resolved_display_name: "Full Plus"
+    }], "full");
+    expect(view.modelValue).toBe("full");
+    expect(view.face).toBe("Full Plus medium");
+    expect(view.models).toEqual([{ value: "full", name: "Full Plus" }]);
   });
 
   it("preserves catalogue labels when the backend supplies no variant metadata", () => {
@@ -54,21 +54,21 @@ describe("current model variants in the shared picker", () => {
   });
 
   it.each([
-    { resolved: null, readable: null, expected: "Opus medium" },
-    { resolved: "opus", readable: null, expected: "Opus medium" },
-    { resolved: "unrecognized-model-vNext", readable: null, expected: "unrecognized-model-vNext medium" },
-    { resolved: "claude-haiku-4-5-20251001", readable: "Haiku 4.5", expected: "Haiku 4.5 medium", efforts: [] }
-  ])("names the resolution from the server, else the raw id: $expected", ({
+    { resolved: null, readable: null, expected: "Full medium" },
+    { resolved: "full", readable: null, expected: "Full medium" },
+    { resolved: "unrecognized-model-vNext", readable: null, expected: "Full medium" },
+    { resolved: "provider-compact", readable: "Compact Plus", expected: "Compact Plus medium", efforts: [] }
+  ])("names the resolution from the server, else the provider label: $expected", ({
     resolved, readable, expected, efforts
   }) => {
     const view = picker([{
-      model_id: "opus", display_name: "Opus", enabled: true,
-      selected_variant: "opus", resolved_model_id: resolved, resolved_display_name: readable,
+      model_id: "full", display_name: "Full", enabled: true,
+      selected_variant: "full", resolved_model_id: resolved, resolved_display_name: readable,
       ...(efforts ? { option_descriptors: reasoning(efforts) } : {})
-    }], "opus");
+    }], "full");
     expect(view.face).toBe(expected);
-    expect(view.modelValue).toBe("opus");
-    expect(view.models).toEqual([{ value: "opus", name: expected.replace(/ medium$/, "") }]);
+    expect(view.modelValue).toBe("full");
+    expect(view.models).toEqual([{ value: "full", name: expected.replace(/ medium$/, "") }]);
   });
 });
 
@@ -94,7 +94,14 @@ describe("drivers, marks and reasoning in the picker", () => {
     expect(view.backendName).toBe("Codex");
     expect(view.backendMark).toEqual(view.backends[0].mark);
     const locked = resolveModelPicker({ ...input, backends, backendKey: "local", backendLocked: true });
-    expect(locked.backends.map(b => b.key)).toEqual(["local"]);
+    expect(locked.backends.map(b => b.key)).toEqual(["codex", "local"]);
+    expect(locked.backendLocked).toBe(true);
+    const executor = card({backend_key:"antigravity", available_models:installed.available_models});
+    const pickerFor = (status: "authenticated" | "unauthenticated") => resolveModelPicker({
+      ...input, backendLocked:true, backends:[codex,{...executor,identity:{status, account_label:null,detail:null,login_command:null}}]
+    }).backends.map(b=>b.key);
+    expect(pickerFor("authenticated")).toEqual(["codex","antigravity"]);
+    expect(pickerFor("unauthenticated")).toEqual(["codex"]);
     const signedOut = resolveModelPicker({ ...input, backends, backendKey: "signed-out" });
     expect(signedOut.models).toEqual([]);
     expect(signedOut.emptyReason).toBe("Signed-out is not signed in.");
@@ -102,7 +109,7 @@ describe("drivers, marks and reasoning in the picker", () => {
 
   it("names a saved Hermes choice without offering an absent agent", () => {
     const view = resolveModelPicker({
-      backendKey: "hermes", model: "anthropic:sonnet", reasoningEffort: null, backends: [], drivers: DRIVERS
+      backendKey: "hermes", model: "anthropic:sample-medium", reasoningEffort: null, backends: [], drivers: DRIVERS
     });
     expect(view.backends).toEqual([]);
     expect(view.backendName).toBe("Hermes");
@@ -128,15 +135,15 @@ describe("drivers, marks and reasoning in the picker", () => {
 
   it("keeps a stored effort word while no catalogue has been read", () => {
     const view = resolveModelPicker({
-      backendKey: "codex", model: "gpt-6.1-sol", reasoningEffort: "high", backends: [], drivers: DRIVERS
+      backendKey: "codex", model: "north-star", reasoningEffort: "high", backends: [], drivers: DRIVERS
     });
     expect(view.offersReasoning).toBe(true);
-    expect(view.face).toBe("gpt-6.1-sol high");
+    expect(view.face).toBe("North Star high");
   });
 
   it("takes the effort rows from the model's reasoning descriptor", () => {
     const view = picker([{
-      model_id: "gpt-6.1-sol", display_name: "GPT 6.1 Sol", enabled: true,
+      model_id: "north-star", display_name: "Sample Primary", enabled: true,
       option_descriptors: reasoning(["low", "high"])
     }]);
     expect(view.offersReasoning).toBe(true);
@@ -144,17 +151,15 @@ describe("drivers, marks and reasoning in the picker", () => {
   });
 });
 
-it("offers the highest enabled version of each variant and keeps older exact choices reachable", () => {
+it("keeps all enabled models in provider order, even with cached version metadata", () => {
   const view = picker([
-    {model_id:"gpt-6-sol", display_name:"GPT-6 Sol", enabled:true, selected_variant:"sol", version:[6]},
-    {model_id:"gpt-6.1-sol", display_name:"GPT-6.1 Sol", enabled:true, selected_variant:"sol", version:[6,1]},
-    {model_id:"gpt-6-astra", display_name:"GPT-6 Astra", enabled:true, selected_variant:"astra", version:[6]},
-    {model_id:"gpt-7-sol", display_name:"GPT-7 Sol", enabled:false, selected_variant:"sol", version:[7]},
-    {model_id:"unversioned", display_name:"Next model", enabled:true, selected_variant:"sol", version:[]}
-  ], "gpt-6-sol");
-  expect(view.models.map(row => row.value)).toEqual(["gpt-6.1-sol", "gpt-6-astra", "unversioned"]);
-  expect(view.olderModels).toEqual([{value:"gpt-6-sol", name:"GPT-6 Sol"}]);
-  expect(view.modelValue).toBe("gpt-6-sol");
+    {model_id:"first", display_name:"First", enabled:true, selected_variant:"sample", version:[1]},
+    {model_id:"next", display_name:"Next", enabled:true, selected_variant:"sample", version:[2]},
+    {model_id:"disabled", display_name:"Disabled", enabled:false},
+    {model_id:"custom-route", display_name:null, enabled:true}
+  ], "first");
+  expect(view.models.map(row => row.name)).toEqual(["First", "Next", "Custom Route"]);
+  expect(view.modelValue).toBe("first");
 });
 
 describe("the picker's model list", () => {
@@ -162,7 +167,7 @@ describe("the picker's model list", () => {
 
   it("lists only the catalogue's models, with no extra row for the current model", () => {
     const view = resolveModelPicker({
-      backendKey: "claude", drivers: [], model: "claude-opus-5-5", reasoningEffort: "high",
+      backendKey: "claude", drivers: [], model: "provider-current", reasoningEffort: "high",
       backends: [], backendLocked: true, models: [model("other-model")]
     });
     expect(view.models.map((choice) => choice.value)).toEqual(["other-model"]);

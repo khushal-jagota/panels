@@ -8,7 +8,6 @@ import type {
 } from '../../../drivers/codex/runtime/contracts.ts';
 import { CodexModelCatalogUnavailable } from '../../../drivers/codex/runtime/contracts.ts';
 import { ClaudeModelCatalogUnavailable } from '../../../drivers/claude/runtime/contracts.ts';
-import { built_in_model_version } from '../probe.ts';
 import type { DriverStatus } from '../../../drivers/core/status.ts';
 import { create_claude_status } from '../../../drivers/claude/runtime/status.ts';
 import { create_codex_status } from '../../../drivers/codex/runtime/status.ts';
@@ -100,7 +99,6 @@ export async function run(cases: readonly Case[]) {
       refresh: true,
       discover_update_advisory: true,
       now: new Date('2026-11-12T12:00:00Z'),
-      model_version: built_in_model_version,
     });
     const card = { backend_key: fixture.backend, ...draft };
     cards.push({
@@ -113,7 +111,13 @@ export async function run(cases: readonly Case[]) {
   }
   return {
     cards,
-    versions: ['codex-cli v1.2.3 (synthetic)', '1.2.3.4'].map(parse_version),
+    versions: [
+      'codex-cli v1.2.3 (synthetic)',
+      'GitHub Copilot CLI 1.0.125.',
+      '1.2.3.4',
+      '1.2.3.4.',
+      '192.168.0.1',
+    ].map(parse_version),
     ordering: [
       ['1.2.10', '1.2.9'],
       ['1.2', '1.2.0'],

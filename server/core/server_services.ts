@@ -32,6 +32,7 @@ import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
+import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
@@ -324,6 +325,11 @@ export class ServerServices {
         one_shot_children,
       });
     this.backend.own(backendServices);
+    bind_model_source(database, (machine) =>
+      backendServices.machine_backends
+        ? backendServices.machine_catalog(machine)
+        : backendServices.backend_snapshots,
+    );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
     const usage =

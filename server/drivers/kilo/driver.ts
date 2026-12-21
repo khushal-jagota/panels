@@ -36,7 +36,6 @@ export const kilo_driver: AgentDriver<null> = {
     sessions: { ...ACP_CHILD_CAPABILITIES.sessions, requiresVerifiedResume: true },
   },
   config: NO_DRIVER_CONFIG,
-  models: { variant: (id) => id, version: () => [] },
   plan_selection_transition: acp_selection_transition,
   async create(input, host) {
     return (await import('./runtime.ts')).create_instance(input, host);
