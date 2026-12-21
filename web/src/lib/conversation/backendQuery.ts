@@ -15,7 +15,10 @@ export function backendQuery(queryKey: readonly unknown[], ticketId?: string, re
     meta: { resourceBody: true, resourceKey: key },
     staleTime: Infinity,
     retry: false,
-    queryFn: async ({ signal }) => {
+    queryFn: async (context) => {
+      // The preview can unmount before the composer subscribes. Let their shared Ticket read
+      // finish across that gap. Reading TanStack's signal opts into cancellation on unmount.
+      const signal = ticketId === undefined ? context.signal : undefined;
       const discover = refreshNextRead;
       refreshNextRead = false;
       const metadata: { decodedBytes?: number } = {};

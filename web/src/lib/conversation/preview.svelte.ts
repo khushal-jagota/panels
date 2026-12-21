@@ -35,7 +35,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     const query = target?.kind === "ticket" ? queries.ticketConversationStartValues(target.id)
       : target?.kind === "manager" ? queries.managerConversationStartValues(target.id)
       : queries.chiefConversationStartValues();
-    return { ...query, enabled: current.visible && target !== null && (current.conversationId === null
+    return { ...query, enabled: current.visible && target !== null && (target.kind === "ticket" || current.conversationId === null
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
   const health = createQuery(() => ({ ...queries.executorHealth(source().machineId), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
@@ -44,8 +44,14 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     const current = source();
     // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
     const unreachableMachine = current.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data));
+    if (current.target?.kind === "ticket") {
+      return {
+        ...queries.ticketBackends(current.target.id, current.machineId, current.locale, start.data),
+        enabled: current.visible && start.data?.workspace_folder !== undefined && !unreachableMachine
+      };
+    }
     return {
-      ...(current.target?.kind === "ticket" ? queries.ticketBackends(current.target.id) : queries.backends()),
+      ...queries.backends(),
       enabled: current.visible && current.target !== null && !unreachableMachine
     };
   });

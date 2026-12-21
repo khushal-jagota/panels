@@ -171,7 +171,7 @@
   const healthQuery = createQuery(() => ({...queries.executorHealth(machineId), enabled:remote}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
   const pickerQuery = createQuery(() => ({
-    ...queries.ticketBackends(pickerTicketId ?? "", [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy]),
+    ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
     enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
@@ -183,7 +183,7 @@
   async function retryScopedChoices(): Promise<void> {
     if (pickerTicketId === null) return;
     await queryClient.fetchQuery({...queries.ticketBackends(pickerTicketId,
-      [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy], true), staleTime: 0});
+      machineId, locale, startValues, true), staleTime: 0});
   }
 
   // The record says why messages wait for the machine, so it is read again when the
