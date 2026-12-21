@@ -7,7 +7,7 @@ import SwiftUI
     @State private var store = AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
-    @State private var firstConnection = FirstConnection()
+    @State private var firstConnection = FirstConnection(resume: AppStore.configuredBaseURL == nil)
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
@@ -44,31 +44,20 @@ import SwiftUI
         }
     }
 
-    /// A connect link from the Camera. Before any home, it starts the first connection.
-    /// A link for another home asks first.
+    /// A connect link from the Camera or a code from the scanner. A new home asks first, with
+    /// the home it would replace. Before any home is saved, Connect starts the first connection.
     private func opened(_ home: URL) {
-        guard let store else { return firstConnection.connect(to: home) }
-        guard NotificationRouting.origin(store.baseURL.absoluteString) != NotificationRouting.origin(home.absoluteString) else { return }
-        let alert = UIAlertController(
-            title: "Switch to another Regular Staff?",
-            message: "This iPhone will use the Regular Staff at \(home.host() ?? home.absoluteString) instead of \(store.baseURL.host() ?? "the current one").",
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Switch", style: .default) { _ in store.configure(baseURL: home) })
-        // The "can't reach" cover is its own window above the app, and a sheet can be open,
-        // so ask from the top of the key window.
-        let key = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first(where: \.isKeyWindow)
-        var top = key?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        top?.present(alert, animated: true)
+        guard case .ask(let current) = ConnectLink.decide(home, saved: store?.baseURL, pending: firstConnection.pendingHome) else { return }
+        ConnectQuestion.ask(home: home, replacing: current) {
+            if let store { store.configure(baseURL: home) } else { firstConnection.connect(to: home) }
+        }
     }
 
     @ViewBuilder private var home: some View {
         if let store {
             AppShell().environment(store)
         } else {
-            FirstConnectionView(connection: firstConnection)
+            FirstConnectionView(connection: firstConnection, scanned: opened)
                 .onChange(of: firstConnection.connectedHome) { _, home in
                     guard let home else { return }
                     SettingsServerAddress.save(home)

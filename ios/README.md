@@ -7,10 +7,13 @@ Serve address after `#`. The iPhone's Camera opens that link in the app through 
 associated domain `regularstaff.com`. Without the app, the page sends the person to
 TestFlight, and the new app scans the same code. "Type an address instead", under the
 scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
+Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
+own window above the "can't reach" cover, because anyone's link can reach the app.
 The app saves the address only after the home answers `/api/meta`. Until then it shows
-the Tailscale step: "Get Tailscale" and a line that it is waiting. It checks again every
-three seconds and carries on by itself. A connect link for another home asks before it
-switches. The app keeps that address for later launches.
+the Tailscale step: "Get Tailscale" and a line that it is waiting, with "Edit the address"
+for a typing mistake. It checks again every three seconds and carries on by itself. The
+home being tried stays on disk apart from the saved address, so the step resumes after
+iOS ends the app. The app keeps the saved address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 

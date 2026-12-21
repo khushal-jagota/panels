@@ -5,7 +5,8 @@ import Observation
 ///
 /// The address is saved only once the home answers, so the app never opens on a home it
 /// cannot reach. A phone cannot tell "Tailscale is off" from "Tailscale is missing", so one
-/// waiting step covers both.
+/// waiting step covers both. The home being tried stays on disk, apart from the saved home,
+/// so the step carries on after iOS ends the app.
 @MainActor @Observable final class FirstConnection {
     enum Phase: Equatable {
         case scanning
@@ -19,15 +20,32 @@ import Observation
     private var attempt: Task<Void, Never>?
     private let answers: @Sendable (URL) async -> Bool
     private let retryInterval: Duration
+    private let defaults: UserDefaults
+    static let pendingKey = "panels.pendingHome"
 
-    init(answers: @escaping @Sendable (URL) async -> Bool = FirstConnection.homeAnswers,
-         retryInterval: Duration = .seconds(3)) {
+    /// `resume` is false when a home is already saved, so a left-over attempt never runs.
+    init(resume: Bool,
+         answers: @escaping @Sendable (URL) async -> Bool = FirstConnection.homeAnswers,
+         retryInterval: Duration = .seconds(3),
+         defaults: UserDefaults = .standard) {
         self.answers = answers
         self.retryInterval = retryInterval
+        self.defaults = defaults
+        if !resume { defaults.removeObject(forKey: Self.pendingKey) }
+        else if let text = defaults.string(forKey: Self.pendingKey), let home = SettingsServerAddress.validated(text) { connect(to: home) }
+    }
+
+    /// The home being tried, if any.
+    var pendingHome: URL? {
+        switch phase {
+        case .scanning: nil
+        case .connecting(let home), .waitingForTailscale(let home): home
+        }
     }
 
     func connect(to home: URL) {
         attempt?.cancel()
+        defaults.set(home.absoluteString, forKey: Self.pendingKey)
         phase = .connecting(home)
         attempt = Task { [weak self] in
             guard let self else { return }
@@ -35,6 +53,7 @@ import Observation
             while !Task.isCancelled {
                 if await answers(home) {
                     guard !Task.isCancelled else { return }
+                    defaults.removeObject(forKey: Self.pendingKey)
                     connectedHome = home
                     return
                 }
@@ -47,6 +66,7 @@ import Observation
 
     func scanAgain() {
         attempt?.cancel(); attempt = nil
+        defaults.removeObject(forKey: Self.pendingKey)
         phase = .scanning
     }
 

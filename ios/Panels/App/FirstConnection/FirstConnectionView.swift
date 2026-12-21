@@ -4,27 +4,36 @@ import VisionKit
 
 /// The first screen before any home is saved: the scanner, then Connecting, then the Tailscale
 /// waiting step when the home does not answer. "Type an address instead" stays in reach on the
-/// scanner, for a technical person or a phone without camera access.
+/// scanner, for a technical person or a phone without camera access. A scanned code goes to
+/// `scanned`, which asks before it connects. A typed address connects at once.
 struct FirstConnectionView: View {
     let connection: FirstConnection
-    @State private var typing = false
+    let scanned: (URL) -> Void
+    /// The address form, empty from the scanner or holding the address being tried.
+    @State private var typing: TypedAddress?
+
+    private struct TypedAddress: Identifiable {
+        let initial: String
+        var id: String { initial }
+    }
 
     var body: some View {
         Group {
             switch connection.phase {
             case .scanning:
-                ScanCodeScreen(found: { connection.connect(to: $0) }, typeAddress: { typing = true })
+                ScanCodeScreen(found: scanned, typeAddress: { typing = TypedAddress(initial: "") })
             case .connecting(let home):
                 ConnectingScreen(home: home)
             case .waitingForTailscale(let home):
-                TailscaleWaitingScreen(home: home, scanAgain: connection.scanAgain)
+                TailscaleWaitingScreen(home: home, scanAgain: connection.scanAgain,
+                                       editAddress: { typing = TypedAddress(initial: home.absoluteString) })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelsTheme.surface.ignoresSafeArea())
         .foregroundStyle(PanelsTheme.text)
-        .sheet(isPresented: $typing) {
-            ServerAddressSheet(initialAddress: "") { connection.connect(to: $0) }
+        .sheet(item: $typing) { typed in
+            ServerAddressSheet(initialAddress: typed.initial) { connection.connect(to: $0) }
         }
     }
 }
@@ -49,14 +58,15 @@ private struct ScanCodeScreen: View {
             Color.black.aspectRatio(1, contentMode: .fit).overlay {
                 switch camera {
                 case .ready:
-                    CodeScanner { text in
+                    CodeScanner(read: { text in
                         if let home = ConnectLink.homeAddress(fromScanned: text) {
                             Haptics.play(.success)
+                            notACode = false
                             found(home)
                         } else {
                             notACode = true
                         }
-                    }
+                    }, failed: { camera = .unavailable })
                 case .unknown:
                     Color.black.task { camera = await CameraAccess.request() }
                 case .denied:
@@ -69,7 +79,11 @@ private struct ScanCodeScreen: View {
                     }
                     .padding(24)
                 case .unavailable:
-                    Text("The camera is not available here. Type the address instead.").multilineTextAlignment(.center).padding(24)
+                    VStack(spacing: 12) {
+                        Text("The camera is not available here.").multilineTextAlignment(.center)
+                        Button("Type an address", action: typeAddress).buttonStyle(.bordered)
+                    }
+                    .padding(24)
                 }
             }
             .foregroundStyle(.white)
@@ -120,6 +134,7 @@ private struct ConnectingScreen: View {
 private struct TailscaleWaitingScreen: View {
     let home: URL
     let scanAgain: () -> Void
+    let editAddress: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
@@ -141,10 +156,17 @@ private struct TailscaleWaitingScreen: View {
             .buttonStyle(.borderedProminent)
             .foregroundStyle(PanelsTheme.ink)
             .accessibilityIdentifier("first-connection.get-tailscale")
-            Button("Scan a different code", action: scanAgain)
-                .buttonStyle(.plain)
+            Text("Waiting for \(home.host() ?? home.absoluteString)")
+                .font(.footnote)
                 .foregroundStyle(PanelsTheme.muted)
-                .frame(minHeight: 44)
+            HStack(spacing: 24) {
+                Button("Scan a different code", action: scanAgain)
+                Button("Edit the address", action: editAddress)
+                    .accessibilityIdentifier("first-connection.edit-address")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(PanelsTheme.muted)
+            .frame(minHeight: 44)
         }
         .multilineTextAlignment(.center)
         .padding(24)
@@ -173,9 +195,11 @@ private enum CameraAccess: Equatable {
     }
 }
 
-/// VisionKit's live scanner, reading QR codes only. It reports each code's text once.
+/// VisionKit's live scanner, reading QR codes only. It reports a code each time it comes into view.
 private struct CodeScanner: UIViewControllerRepresentable {
     let read: (String) -> Void
+    /// The scanner could not start, so the screen offers typing instead of a black square.
+    let failed: () -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
@@ -187,11 +211,11 @@ private struct CodeScanner: UIViewControllerRepresentable {
         return scanner
     }
 
-    /// The scanner starts once it is in the view tree. The screen checked `isAvailable` first,
-    /// and "Type an address instead" stays below it.
+    /// The scanner starts once it is in the view tree.
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.read = read
-        if !scanner.isScanning { try? scanner.startScanning() }
+        guard !scanner.isScanning else { return }
+        do { try scanner.startScanning() } catch { DispatchQueue.main.async(execute: failed) }
     }
 
     static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
@@ -202,14 +226,12 @@ private struct CodeScanner: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         var read: (String) -> Void
-        private var seen: Set<String> = []
 
         init(read: @escaping (String) -> Void) { self.read = read }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             for case .barcode(let code) in addedItems {
-                guard let text = code.payloadStringValue, seen.insert(text).inserted else { continue }
-                read(text)
+                if let text = code.payloadStringValue { read(text) }
             }
         }
     }

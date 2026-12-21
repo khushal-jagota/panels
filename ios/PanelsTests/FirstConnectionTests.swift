@@ -2,8 +2,23 @@ import XCTest
 @testable import Panels
 
 /// The connect link decides which home the app talks to, and any link can reach the app.
-/// The waiting step must move on by itself once the home answers.
+/// Every new home asks first. The waiting step must move on by itself once the home answers,
+/// also after iOS ends the app.
 final class FirstConnectionTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private let suite = "FirstConnectionTests"
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults().removePersistentDomain(forName: suite)
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
     func testConnectLinkGivesOnlyAnHTTPSHomeOrigin() {
         let link = { (text: String) in ConnectLink.homeAddress(from: URL(string: text)!)?.absoluteString }
         XCTAssertEqual(link("https://regularstaff.com/connect#mira-server.tail3f9c2.ts.net"), "https://mira-server.tail3f9c2.ts.net")
@@ -27,7 +42,7 @@ final class FirstConnectionTests: XCTestCase {
     @MainActor func testWaitsForTailscaleThenConnectsByItself() async throws {
         let home = URL(string: "https://home.example.ts.net")!
         let replies = Replies([false, false, true])
-        let connection = FirstConnection(answers: { _ in await replies.next() }, retryInterval: .milliseconds(10))
+        let connection = FirstConnection(resume: false, answers: { _ in await replies.next() }, retryInterval: .milliseconds(10), defaults: defaults)
         connection.connect(to: home)
         XCTAssertEqual(connection.phase, .connecting(home))
         let deadline = ContinuousClock.now + .seconds(5)
@@ -43,13 +58,48 @@ final class FirstConnectionTests: XCTestCase {
 
     @MainActor func testScanAgainStopsWaiting() async throws {
         let home = URL(string: "https://home.example.ts.net")!
-        let connection = FirstConnection(answers: { _ in false }, retryInterval: .milliseconds(5))
+        let connection = FirstConnection(resume: false, answers: { _ in false }, retryInterval: .milliseconds(5), defaults: defaults)
         connection.connect(to: home)
         try await Task.sleep(for: .milliseconds(50))
         connection.scanAgain()
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(connection.phase, .scanning)
         XCTAssertNil(connection.connectedHome)
+        XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
+    }
+
+    func testEveryNewHomeAsksAndTheSameHomeDoesNot() {
+        let home = URL(string: "https://home.example.ts.net")!
+        let other = URL(string: "https://other.example.ts.net")!
+        XCTAssertEqual(ConnectLink.decide(home, saved: nil, pending: nil), .ask(replacing: nil), "A fresh phone asks too")
+        XCTAssertEqual(ConnectLink.decide(home, saved: URL(string: "https://HOME.example.ts.net/")!, pending: nil), .alreadyThere)
+        XCTAssertEqual(ConnectLink.decide(home, saved: other, pending: nil), .ask(replacing: other))
+        XCTAssertEqual(ConnectLink.decide(home, saved: nil, pending: home), .alreadyThere, "The home being waited for")
+        XCTAssertEqual(ConnectLink.decide(home, saved: nil, pending: other), .ask(replacing: other), "A link during the wait")
+    }
+
+    @MainActor func testTheQuestionSitsAboveTheCantReachCover() {
+        XCTAssertGreaterThan(ConnectionWindowLevel.question.rawValue, ConnectionWindowLevel.cover.rawValue)
+    }
+
+    @MainActor func testRelaunchCarriesOnWithThePendingHome() async throws {
+        let home = URL(string: "https://home.example.ts.net")!
+        let waiting = FirstConnection(resume: false, answers: { _ in false }, retryInterval: .seconds(60), defaults: defaults)
+        waiting.connect(to: home)
+        XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home.absoluteString)
+
+        // iOS ends the app. The next launch has no saved home and finds the pending one.
+        let relaunched = FirstConnection(resume: true, answers: { _ in true }, retryInterval: .milliseconds(5), defaults: defaults)
+        XCTAssertEqual(relaunched.phase, .connecting(home))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while relaunched.connectedHome == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(relaunched.connectedHome, home)
+        XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
+
+        // A launch with a saved home drops a left-over pending home.
+        defaults.set(home.absoluteString, forKey: FirstConnection.pendingKey)
+        XCTAssertEqual(FirstConnection(resume: false, answers: { _ in true }, defaults: defaults).phase, .scanning)
+        XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
     }
 }
 

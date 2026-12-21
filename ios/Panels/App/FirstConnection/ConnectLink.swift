@@ -20,4 +20,19 @@ enum ConnectLink {
     static func homeAddress(fromScanned text: String) -> URL? {
         URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap(homeAddress(from:))
     }
+
+    enum Decision: Equatable {
+        /// The link names the home that the app uses or is waiting for.
+        case alreadyThere
+        /// Ask "Connect to <host>?" before using it, naming the home it would replace.
+        case ask(replacing: URL?)
+    }
+
+    /// What a scanned code or an opened link does. Every new home asks first, because anyone's
+    /// link can reach the app.
+    static func decide(_ home: URL, saved: URL?, pending: URL?) -> Decision {
+        guard let current = saved ?? pending else { return .ask(replacing: nil) }
+        let same = NotificationRouting.origin(current.absoluteString) == NotificationRouting.origin(home.absoluteString)
+        return same ? .alreadyThere : .ask(replacing: current)
+    }
 }

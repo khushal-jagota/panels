@@ -242,6 +242,7 @@
 		DD9D526D86B2253F5CEBA5BD /* LiveSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5621767610EA3533014393CC /* LiveSocket.swift */; };
 		DE4550E09997382CFE236EF6 /* TicketTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5B65B958CE406314A52A4AB /* TicketTests.swift */; };
 		DF98D89CF003C17DFD2322F9 /* ArtifactViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E71530843F077BD7F076F6B /* ArtifactViewerView.swift */; };
+		DFD04861FEC65F1051A7AAE7 /* ConnectQuestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5371FB9B19D955994FE11AC5 /* ConnectQuestion.swift */; };
 		E35A1895B54E6D5DBF6A4A7B /* TextSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A317523C555E0ECE8986785 /* TextSelectionTests.swift */; };
 		E4B0A41971112C41D1ED69EB /* PageResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = E320F4FC3E12D274F19738A5 /* PageResources.swift */; };
 		E5EC13BF835201BFF232F0FA /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05A00A4488AC1102ACEA2F66 /* Appearance.swift */; };
@@ -410,6 +411,7 @@
 		5132416BEB05BE495C8EAE55 /* ReviewDecisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDecisionTests.swift; sourceTree = "<group>"; };
 		51F1D37A92177C0CC5A9828C /* FirstConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstConnection.swift; sourceTree = "<group>"; };
 		52E741F2E59216A7A4F358E8 /* ConnectLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectLink.swift; sourceTree = "<group>"; };
+		5371FB9B19D955994FE11AC5 /* ConnectQuestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectQuestion.swift; sourceTree = "<group>"; };
 		549448AD09CCEF252F90368A /* ReviewActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewActivityAttributes.swift; sourceTree = "<group>"; };
 		54C5828FE0524EFA9DF41F5D /* FocusBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusBubble.swift; sourceTree = "<group>"; };
 		553A3E0BDBEBD9E55F5BF477 /* Avatars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Avatars.swift; sourceTree = "<group>"; };
@@ -888,6 +890,7 @@
 			isa = PBXGroup;
 			children = (
 				52E741F2E59216A7A4F358E8 /* ConnectLink.swift */,
+				5371FB9B19D955994FE11AC5 /* ConnectQuestion.swift */,
 				51F1D37A92177C0CC5A9828C /* FirstConnection.swift */,
 				2FF8F52D5F0BE1A209BF1097 /* FirstConnectionView.swift */,
 			);
@@ -1655,6 +1658,7 @@
 				E8EB97A1681A6EAEA0322130 /* ChiefModels.swift in Sources */,
 				2B76A62CFB6F9FF7119EBA2B /* ChiefView.swift in Sources */,
 				0F7748FB690D3063115669E4 /* ConnectLink.swift in Sources */,
+				DFD04861FEC65F1051A7AAE7 /* ConnectQuestion.swift in Sources */,
 				4F167F6EBFB6825747E88F2A /* ConversationAPI.swift in Sources */,
 				3B018BE831D27833AEF08A4C /* ConversationComposer.swift in Sources */,
 				66BD8ED02BC7D0693ABC694D /* ConversationContracts.swift in Sources */,

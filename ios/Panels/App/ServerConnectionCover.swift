@@ -102,7 +102,7 @@ import UIKit
             let hosting = UIHostingController(rootView: root)
             hosting.view.accessibilityViewIsModal = true
             let window = UIWindow(windowScene: scene)
-            window.windowLevel = .alert + 1
+            window.windowLevel = ConnectionWindowLevel.cover
             window.rootViewController = hosting
             window.accessibilityViewIsModal = true
             self.hosting = hosting
