@@ -97,6 +97,7 @@ test('background history survives task removal and completion wakes only a drive
       new BackgroundTaskStarted({
         task_id: 'first',
         task_description: 'First task',
+        parent_task_id: 'parent',
         run_id: 'r1',
         tool_call_id: 'launch',
       }),
@@ -141,6 +142,7 @@ test('background history survives task removal and completion wakes only a drive
     ]);
     expect(events.find((row) => row.kind === 'background_task_started')?.payload).toMatchObject({
       tool_call_id: 'launch',
+      parent_task_id: 'parent',
       run_id: 'r1',
     });
     expect(

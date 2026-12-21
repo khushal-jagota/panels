@@ -1,5 +1,5 @@
 import type { ThreadItem } from '../../../lib/conversation/threadLayout';
-import type { ConversationViewItem, ViewOrder } from '../../../lib/conversation/view/contracts';
+import type { ConversationViewItem, ConversationViewRow, ViewOrder } from '../../../lib/conversation/view/contracts';
 import { MessageExits } from '../../../lib/conversation/messageExits';
 import {
   isMessageOutcomeRowKind,
@@ -94,10 +94,23 @@ export class ThreadController {
     }
     const everyItem = new Map<string, ConversationViewItem>();
     for (const page of reader.pages) for (const item of page.items) everyItem.set(item.key, item);
+    // Keep a task on the timeline until its parent's page arrives. Collect the
+    // card contents in transcript order, even when a later page supplies the link.
+    const runSteps = new Map<string, ConversationViewRow[]>();
     const items = [...everyItem.values()]
+      .sort(compareItems)
       .filter((item) => {
         if (item.kind === 'work_group') return reader.lens === 'full';
         if (item.kind !== 'row') return true;
+        const parent = item.parent_task_key && everyItem.get(item.parent_task_key);
+        const linked = parent && parent.kind === 'row' && parent.row_kind === 'background_task_started';
+        const key = linked ? parent.key : item.row_kind === 'tool_call' ? item.work_group_key : null;
+        if (key) {
+          const steps = runSteps.get(key) ?? [];
+          steps.push(item);
+          runSteps.set(key, steps);
+        }
+        if (linked) return false;
         if (item.row_kind === 'tool_call') {
           if (
             reader.lens !== 'full' &&
@@ -119,14 +132,13 @@ export class ThreadController {
           turn.latest_message_key === item.key ||
           reader.isExpanded({ kind: 'turn', key: turn.key })
         );
-      })
-      .sort(compareItems);
+      });
     const previous = this.previous.filter((slot) => !hidden.has(slot.key));
     const next = reconcileDisplaySlots(previous, items, viewSlotItem, outgoing, hidden, reader.coverage);
     this.previous = this.exits.retain(next, previous, () => {
       this.revision++;
     });
-    return { everyItem, items, slots: orderTurns(this.previous), liveOutput: selectThreadOutput(reader) };
+    return { everyItem, items, runSteps, slots: orderTurns(this.previous), liveOutput: selectThreadOutput(reader) };
   }
 
   get history() {

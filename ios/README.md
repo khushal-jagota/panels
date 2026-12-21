@@ -704,6 +704,8 @@ to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
 Focus includes messages between agents in both directions, blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
+When the server names a parent row, its card holds the task and outcome.
+A task stays visible on its own until the parent page arrives.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
 A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.

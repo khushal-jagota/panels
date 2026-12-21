@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setContext } from 'svelte';
+  import { setContext, type Snippet } from 'svelte';
   import { messageMedia } from '../../../lib/chatMediaPreview';
   import SkeletonRegion from "../../SkeletonRegion.svelte";
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
@@ -16,7 +16,8 @@
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
   let { activityUncertain = false,
-    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, nested = false }: {
+    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, taskDetails, nested = false }: {
+      taskDetails?: Snippet;
       activityUncertain?: boolean;
     destinationName?: string;
       item: ConversationViewRow;
@@ -118,7 +119,7 @@
   <ConversationCredentialRequestCard request={row.request}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} rows={[]} visibleRows={[]} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
   {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}

@@ -16,6 +16,7 @@ export interface Source {
   tool_status: 'completed' | 'failed' | null;
   changed_sequence: number;
   removed: boolean;
+  parent_task_key?: string;
   skipped_calls?: number;
   first_finish?: number;
 }
@@ -229,6 +230,8 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
         turn.changed_sequence = changed;
       }
     }
+    // A task outcome opens the turn above but has no separate line, even in Full.
+    if (row_kind === 'agent_turn_started' && !effect.focus_visible) continue;
     candidates.push({
       kind: 'row',
       changes_focus: effect.focus_visible || row_kind === 'tool_call',

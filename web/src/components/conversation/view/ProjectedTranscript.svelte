@@ -11,7 +11,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
-  import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
+  import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
   import ProjectedRow from './ProjectedRow.svelte';
@@ -45,14 +45,7 @@
   const items = $derived(frame.items);
   const drawnSlots = $derived(frame.slots);
   const liveOutput = $derived(frame.liveOutput);
-  /** Each run's steps, in order, for its card. */
-  const runSteps = $derived.by(() => {
-      const steps = new Map<string, (ConversationViewItem & { kind: 'row' })[]>();
-      for (const item of [...everyItem.values()].sort(compareItems))
-          if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null)
-              steps.set(item.work_group_key, [...(steps.get(item.work_group_key) ?? []), item]);
-      return steps;
-  });
+  const runSteps = $derived(frame.runSteps);
   /** What the server counted of a closed run's calls, for its line before they are at hand. */
   function countedRun(group: ConversationViewItem & { kind: 'work_group' }): ToolRunCounts | null {
       const counted = group.call_summary;
@@ -282,6 +275,18 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
+{#snippet activityRow(item: ConversationViewRow, nested: boolean)}
+  {@const tasks = runSteps.get(item.key)}
+  {#snippet children()}
+    <div class="task-children">
+      {#each tasks ?? [] as child (child.key)}
+        {@render activityRow(child, true)}
+      {/each}
+    </div>
+  {/snippet}
+  <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
+    {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
@@ -319,7 +324,7 @@
           {/if}
         </div>
       {:else}
-        <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+        {@render activityRow(item, false)}
       {/if}
     </ViewItem>
     {/if}
@@ -346,4 +351,5 @@
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
 </div>
-<style>.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>
+<style>.task-children { padding: var(--cv-s1) 0 var(--cv-s1) var(--cv-s6); }
+.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>

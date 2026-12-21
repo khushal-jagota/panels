@@ -38,6 +38,14 @@ final class ConversationThreadLayout: RandomAccessCollection {
     /// including a turn whose head is not drawn: the server places a turn at the row that opens
     /// it, and that row belongs to it.
     init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:], backgroundKey: String? = nil) {
+        // Preserve the row until its parent page arrives. Each new page or live
+        // update rebuilds the card from the server's exact parent row key.
+        let parents = Set(rows.compactMap { $0.item?.rowKind == "background_task_started" ? $0.id : nil })
+        let rows = rows.filter { row in
+            guard let key = row.item?.parentTaskKey, parents.contains(key) else { return true }
+            steps[key, default: []].append(row)
+            return false
+        }
         if lens == .focus {
             focus(rows, backgroundKey: backgroundKey)
             for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {

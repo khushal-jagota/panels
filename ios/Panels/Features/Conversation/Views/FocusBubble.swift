@@ -98,14 +98,19 @@ struct FocusBubble<Content: View>: View {
 /// Only Ticket, Subagent and Background task use the compact item shape.
 struct FocusItemBubble: View {
     let line: ConversationItemLine
+    var turning = true
 
     var body: some View {
         FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
             HStack(spacing: 8) {
-                ConversationItemIcon(mark: line.mark, size: 16)
+                if line.status == .running { ConversationItemRing(turning: turning) }
+                else { ConversationItemIcon(mark: line.mark, size: 16) }
                 Text(line.displayLabel).layoutPriority(1)
                 if let name = line.displayPreview {
                     Text(name).font(.caption).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
+                }
+                if let ended = line.ended {
+                    Text(ended).font(.caption).foregroundStyle(PanelsTheme.Item.system).fixedSize()
                 }
             }
             .font(.subheadline).foregroundStyle(PanelsTheme.strong)

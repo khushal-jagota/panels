@@ -5,6 +5,7 @@
    * Text still arriving is drawn at the
    * end and disappears the moment its finished row lands.
    */
+  import type { Snippet } from "svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
   import ViewItem from "./view/ViewItem.svelte";
@@ -58,6 +59,7 @@
     narration = null,
     commandName = null,
     taskGone = false,
+    taskDetails, nested = false,
     outgoingMessages = [], onStopDrawingMessage, onSendAgain
   }: {
     outgoingMessages?: readonly SentMessage[];
@@ -70,6 +72,8 @@
     commandName?: string | null;
     /** A background task with no ending that the conversation no longer runs. */
     taskGone?: boolean;
+    taskDetails?: Snippet;
+    nested?: boolean;
     /** v6: whether an agent message is the turn's narration (not its final message, or any
      *  message while the turn is live), when the caller knows its turn. Null: told by toOwner. */
     narration?: boolean | null;
@@ -175,6 +179,7 @@
       {@const taskStatus = item.row.taskStatus}
       <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null && !taskGone ? "running" : "done"} turning={!activityUncertain}
         label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
+        {nested} details={taskDetails} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
         data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? (taskGone ? "gone" : "running")}/>
     {:else if item.row.kind === "message_to_agent"}
       <MessageSentItem {lens} row={item.row} {conversationId}/>

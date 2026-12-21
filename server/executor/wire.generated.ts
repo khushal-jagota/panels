@@ -130,6 +130,7 @@ export type BackendUpdateAdvisory = {
 export type BackendUserInputRequest = { questions: UserInputQuestion[]; request_id: string };
 export type BackgroundTaskEnded = { run_id?: string; task_id: string; task_status: string };
 export type BackgroundTaskStarted = {
+  parent_task_id?: string;
   run_id?: string;
   task_description: string;
   task_id: string;
