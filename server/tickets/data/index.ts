@@ -98,7 +98,7 @@ function review_holder(
   if (!review.eligible_holder(p, manager_kind, manager_id))
     throw new PlannerError(
       'validation',
-      "ceiling holder must be the user or the Ticket's direct manager; name an eligible holder explicitly",
+      "The Reviewer must be the User or the Ticket's direct supervisor (a Manager or The Boss).",
       { holder: p, ticket_id: id },
     );
 }
@@ -230,11 +230,11 @@ export function read_ticket_by_conversation_id(sql: ReadSql, id: string): Ticket
     [id],
   );
   if (!rows.length)
-    throw new PlannerError('not_found', 'no ticket owns this Employee session', {
+    throw new PlannerError('not_found', 'no ticket owns this Worker conversation', {
       conversation_id: id,
     });
   if (rows.length > 1)
-    throw new PlannerError('validation', 'multiple tickets own this Employee session', {
+    throw new PlannerError('validation', 'multiple tickets own this Worker conversation', {
       conversation_id: id,
       ticket_ids: rows.map((r) => r.id),
     });
@@ -394,7 +394,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   if (!p)
     throw new PlannerError(
       'validation',
-      "Set ceiling_holder to the owner or the Ticket's direct supervisor.",
+      "Set ceiling_holder to the User or the Ticket's direct supervisor.",
       { missing: ['ceiling_holder'] },
     );
   review_holder(tx, p, id, kind, m);
@@ -950,7 +950,7 @@ export function write_employee_configuration(
   if (!employee_configuration_editable(t))
     throw new PlannerError(
       'already_running',
-      'Employee configuration is frozen while a conversation or a worker step holds it',
+      'Worker configuration is frozen while a conversation or a Worker step holds it',
       { ticket_id: id },
     );
   tx.run(

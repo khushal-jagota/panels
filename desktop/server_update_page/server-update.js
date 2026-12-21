@@ -80,7 +80,7 @@ async function refresh() {
   } else if (answer.attempt && answer.allowed_actions?.includes('retry')) {
     render("The last update didn't install", { error: true, note: 'The server went back to its earlier version.', action: { label: 'Try again', press: true } });
   } else if (answer.available && answer.allowed_actions?.includes('update')) {
-    render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops your agents.' : 'Your agents keep running.', action: { label: 'Update server', press: true } });
+    render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops active work.' : 'Work continues.', action: { label: 'Update server', press: true } });
   } else {
     render('No server update is ready yet.', { quiet: true, note: 'Check again later.', action: { label: 'Check again' } });
   }

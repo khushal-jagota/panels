@@ -34,7 +34,7 @@ export async function notify_chief(
       );
     } catch (error) {
       if (is_shutdown_business_cancellation(error)) throw error;
-      console.error('Could not tell Chief about a broken Ticket', error);
+      console.error('Could not tell The Boss about a broken Ticket', error);
     }
   }
 }

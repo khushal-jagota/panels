@@ -54,8 +54,6 @@ export type WorkspaceRail = {
   chiefGroups: WorkspaceTicketGroup[];
 };
 
-/** The Manager and Chief pages name a Ticket with no status "Other". */
-export const workspaceGroupLabel = (key: string, label: string): string => key === "empty" ? "Other" : label;
 /** The server decides the rail's membership. The card orders its rows by the mark each row
  *  shows, newest activity first within a mark. */
 export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]): WorkspaceTicketGroup[] {
@@ -117,18 +115,18 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   if (ticket.terminal || ticket.group === "done") return { current: "Done", approval: "" };
   if (!stage) return { current: "", approval: "" };
   const holder = ticket.ceiling_holder;
-  const reviewer = holder?.kind === "owner" ? "you" : holder?.kind === "chief" ? "the Boss" : ticket.ceiling_holder_name ?? "Manager";
+  const reviewer = holder?.kind === "owner" ? "User" : holder?.kind === "chief" ? "The Boss" : ticket.ceiling_holder_name ?? "Manager";
   if (ticket.group === "awaiting_approval" || ticket.group === "status_awaiting_approval")
-    return { current: holder?.kind === "owner" ? `Waiting for your review of ${stage}` : `Waiting for ${reviewer} to review ${stage}`, approval: "" };
+    return { current: holder?.kind === "owner" ? `Needs User review at ${stage}` : `Needs Manager review at ${stage} · Reviewer ${reviewer}`, approval: "" };
   const limit = ticket.ceiling_label && ticket.ceiling === ticket.stage ? "this stage" : ticket.ceiling_label;
-  const approval = limit ? `Approved through ${limit}${ticket.ceiling === "done" ? "" : `, then ${reviewer} ${holder?.kind === "owner" ? "review" : "reviews"}`}` : "";
+  const approval = ticket.ceiling === "done" ? "No further review" : limit ? `Review at ${limit} · Reviewer ${reviewer}` : "";
   let current: string;
   if (ticket.group === "blocked") current = `Blocked at ${stage}`;
   else if (ticket.group === "errored") current = `Last turn failed at ${stage}`;
-  else if (ticket.group === "awaiting_answer") current = `Waiting for your answer at ${stage}`;
-  else if (ticket.group === "backlog") current = `In backlog at ${stage}`;
+  else if (ticket.group === "awaiting_answer") current = `Needs User answer at ${stage}`;
+  else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
   else if (ticket.group === "assigned") current = `Paired on ${stage}`;
-  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with you on" : "Working on"} ${stage}`;
+  else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
   else if (ticket.worker_setup) current = `At ${stage}`;
   else current = `At ${stage} · Worker idle`;
   return { current, approval };

@@ -28,11 +28,11 @@
 {#if ticket.unresolved_decision_feedback?.length}
   <section class="delivery" aria-label="Feedback delivery" data-decision-feedback-delivery>
     {#each ticket.unresolved_decision_feedback as feedback (feedback.decision_id)}
-      <ErrorLine error={{ message: feedback.status === "uncertain" ? "Your note may not have reached the Worker." : "Your note did not reach the Worker." }} />
+      <ErrorLine error={{ message: feedback.status === "uncertain" ? "The note may not have reached the Worker." : "The note did not reach the Worker." }} />
       {#if feedback.message}<blockquote>{feedback.message}</blockquote>{/if}
     {/each}
     {#if confirming}
-      <ErrorLine error={{ message: "Restart stops the Worker and retries your note. The Worker may receive it twice." }} />
+      <ErrorLine error={{ message: "Restart stops the Worker and retries the note. The Worker may receive it twice." }} />
       <div class="delivery-actions">
         <Button variant="ghost" disabled={busy} onclick={() => confirming = false}>Cancel</Button>
         <Button variant="secondary" disabled={busy} onclick={() => void restart()}>Restart and retry</Button>

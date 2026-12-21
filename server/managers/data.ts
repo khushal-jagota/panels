@@ -273,7 +273,7 @@ export function set_manager_settled(
   id: string,
   options: { settled: boolean; principal: Principal; clock: Clock },
 ): Manager {
-  if (id === 'chief') throw new PlannerError('validation', 'Chief can never be settled');
+  if (id === 'chief') throw new PlannerError('validation', 'The Boss can never be settled');
   const manager = read_manager(tx, id).item;
   requireAbove(tx, options.principal, { kind: 'manager', id });
   const now = options.clock.nowUnix();

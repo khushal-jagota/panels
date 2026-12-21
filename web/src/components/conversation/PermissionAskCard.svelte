@@ -64,9 +64,9 @@
   let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
   /** v9 (2): Deny is an option row (the last one), never a separate button. */
   let tiles = $derived(rows);
-  // v5: a permission ask says "Needs your permission" (v16: with the dot); a question keeps
-  // "Needs your answer". "Needs your approval" belongs to proposals.
-  let eyebrow = $derived(shape === "question" ? "Needs your answer" : "Needs your permission");
+  // v5: a permission ask says "Needs User permission" (v16: with the dot); a question keeps
+  // "Needs User answer". "Needs User review" belongs to proposals.
+  let eyebrow = $derived(shape === "question" ? "Needs User answer" : "Needs User permission");
   let rawOpen = $state(false);
 
   /** v10 (4): a row is the action: choosing it answers. */
@@ -144,7 +144,7 @@
 
   {#if shape === "shapeless"}
     <p class="c2-ask-note" data-conversation-ask-fallback>
-      The agent offered no answers. Stop the turn to cancel the request.
+      No answers are available. Stop the turn to cancel the request.
     </p>
   {/if}
   {#if note}

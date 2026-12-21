@@ -1,3 +1,4 @@
+import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -81,8 +82,7 @@ export type ConversationStateFacts = {
   activityUncertain: boolean;
   /** What the agent is doing now, as the server says it. Null while no one can say. */
   activity: ConversationActivity | null;
-  /** What the running turn asks the person for, in the ask's own words ("Needs your
-   *  approval"). One wording per state: the ask card, the dock's line and the sidebar. */
+  /** What the running turn asks the person for, in the ask's own words ("Needs User permission"). One wording per state: the ask card, the dock's line and the sidebar. */
   waitingFor?: AskWaitingFor;
   /** A decision on the page waits on the person, apart from the conversation. */
   waitingOnPage?: 'approval' | null;
@@ -103,7 +103,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.readOnly) return { state: 'read-only', text: 'Past conversation · read only', mark: null };
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
-  if (facts.waitingOnPage) return { state: 'waiting', text: waitingWords(facts.waitingOnPage), mark: 'dot' };
+  if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
   if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
@@ -120,9 +120,9 @@ export function askWaitingFor(status: { pending_permission: unknown; pending_use
 
 /** The words for a conversation waiting on the person, the same words its ask card leads with. */
 export function waitingWords(kind: AskWaitingFor): string {
-  return kind === 'approval' ? 'Needs your approval'
-    : kind === 'answer' ? 'Needs your answer'
-    : 'Needs you';
+  return kind === 'approval' ? 'Needs User permission'
+    : kind === 'answer' ? USER_ANSWER
+    : 'Needs User input';
 }
 
 const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'setting-up', 'offline', 'read-only']);

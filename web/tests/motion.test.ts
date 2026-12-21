@@ -90,7 +90,7 @@ describe("the motion module", () => {
 
   // A card opens to its content, but its rows can arrive after it opened, behind a placeholder.
   // A fold that measured only once stopped at the placeholder's height and then jumped (seen by
-  // the owner on a Manager page's Needs your approval card).
+  // the owner on a Manager page's Needs User review card).
   it("follows content from the visible height at rest and while the fold opens", async () => {
     let time = 0;
     const plays: Keyframe[][] = [];

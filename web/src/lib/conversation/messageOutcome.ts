@@ -7,8 +7,8 @@ export function isMessageOutcomeRowKind(kind: string): kind is MessageOutcomeRow
   return (MESSAGE_OUTCOME_ROW_KINDS as readonly string[]).includes(kind);
 }
 
-/** What a message says when the agent did not confirm that it took it. The one copy. */
-export const AGENT_DID_NOT_CONFIRM = "The agent did not confirm receipt.";
+/** What a message says when the backend did not confirm that it took it. The one copy. */
+export const AGENT_DID_NOT_CONFIRM = "The backend did not confirm receipt.";
 
 export type MessageOutcomeEvent = Extract<ConversationEvent, {
   kind: "prompt" | "prompt_delivery_refused" | "prompt_delivery_uncertain" | "prompt_discarded";

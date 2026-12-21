@@ -71,7 +71,7 @@ export type SentMessage = {
 import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KINDS, type MessageOutcomeRowKind } from "../messageOutcome";
 export { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KINDS, type MessageOutcomeRowKind };
 
-export const NOT_DELIVERED = "The message did not reach the agent.";
+export const NOT_DELIVERED = "The message did not reach the backend.";
 
 /** The note under a message for each fate. Null says nothing: arriving is the normal case. */
 export function sentMessageNote(message: SentMessage): string | null {

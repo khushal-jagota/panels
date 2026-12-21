@@ -161,7 +161,7 @@ async function send_message_owned(
     throw new Error('this sender cannot acknowledge messages with a reply');
   }
   if (system_message && recipient.kind === 'owner') {
-    throw new PlannerError('validation', 'a system message cannot be addressed to the owner');
+    throw new PlannerError('validation', 'A system message cannot be addressed to the User');
   }
   if (recipient.kind !== 'owner')
     database.read((sql) => require_recipient_available(sql, recipient));
@@ -187,7 +187,7 @@ async function send_message_owned(
   const admission = options.admission ?? null;
   if (recipient.kind === 'owner') {
     if (sameAuthor(caller, recipient)) {
-      throw new PlannerError('validation', 'the owner cannot send a message to the owner');
+      throw new PlannerError('validation', 'The User cannot send a message to the same User');
     }
     const record = async () => {
       const current = sender_conversation_id(database, caller);

@@ -68,7 +68,7 @@ export function notify_episode(
     ...(JSON.parse(run.required_outputs) as { required_date: string }[]).slice(0, 5),
     ...(JSON.parse(run.dataset_outputs) as { required_date: string }[]).slice(0, 5),
   ].map((v) => v.required_date);
-  const summary = `Measure source ${JSON.stringify(String(source.name))} in ${project?.name ?? source.project_id} / ${source.account} failed. ${message} Last successful collection timestamp: ${success?.finished_at ?? 'none'}. Suggested collection dates: ${[...new Set(dates)].join(', ')}. Inspect source ${source.id} and run ${run.id}. Repair the source script with measure-source submit-script, then request-run to collect. Ask the owner or Chief to replace a credential. If you cannot repair it, message the user through the existing conversation route. Only a successful collection restores source health.`;
+  const summary = `Measure source ${JSON.stringify(String(source.name))} in ${project?.name ?? source.project_id} / ${source.account} failed. ${message} Last successful collection timestamp: ${success?.finished_at ?? 'none'}. Suggested collection dates: ${[...new Set(dates)].join(', ')}. Inspect source ${source.id} and run ${run.id}. Repair the source script with measure-source submit-script, then request-run to collect. Ask the User or The Boss to replace a credential. If you cannot repair it, message the User through the existing conversation route. Only a successful collection restores source health.`;
   let target: Principal = { kind: 'chief', id: 'chief' };
   if (source.responsible_kind === 'manager')
     target = { kind: 'manager', id: String(source.responsible_manager_id) };

@@ -53,7 +53,7 @@ describe("a proposal parked for an agent while its Worker's turn still runs", ()
     const parked = ticketFacts({ ticket_status: "awaiting_approval", ceiling_holder: { kind: "chief", id: "chief" }, working: true });
     // The sidebar row shows its one mark: the running turn outranks the grey Review icon.
     expect(workspaceMark(parked)).toBe("Working");
-    expect(managerHeading(parked)).toBe("Awaiting an agent's approval");
+    expect(managerHeading(parked)).toBe("Needs Manager review");
     expect(ticketPageMark(parked)).toBe("current-awaiting-approval");
   });
 });

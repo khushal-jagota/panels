@@ -95,7 +95,7 @@ export function parse_principal(
 function parse_manager(raw: unknown): Principal {
   const value = parse_principal(raw, 'manager');
   if (value === null || !['chief', 'manager'].includes(value.kind))
-    throw new PlannerError('validation', 'manager must name Chief or a Manager');
+    throw new PlannerError('validation', 'manager must name The Boss or a Manager');
   return value;
 }
 function required_principal(raw: unknown, field: string): Principal {

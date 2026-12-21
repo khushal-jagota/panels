@@ -39,10 +39,10 @@ test('the Manager hears one batch of outside approvals, with a deleted Ticket re
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(
-    `Ticket \`${owner_approved}\` (Owner approval) reached Done. The owner approved. Work landed.`,
+    `Ticket \`${owner_approved}\` (Owner approval) reached Done. The User approved. Work landed.`,
   );
   expect(notices[0]!.text).toContain(
-    `Ticket \`${chief_approved}\` (Chief approval) reached Done. The Chief approved. Work landed.`,
+    `Ticket \`${chief_approved}\` (Chief approval) reached Done. The Boss approved. Work landed.`,
   );
   expect(notices[0]!.text).not.toContain(deleted);
   expect(notices[0]!.text).not.toContain('Extra details.');

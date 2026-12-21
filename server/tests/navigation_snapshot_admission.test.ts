@@ -237,12 +237,12 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
     },
   ]);
   const human = (await cli()).stdout;
-  expect(human).toContain('Agents working: 3');
-  expect(human).toContain('chief · The Boss · Home · working · background tasks: 0');
+  expect(human).toContain('3 staff working');
+  expect(human).toContain('The Boss · Home · working · background tasks: 0');
   expect(human).toContain(
-    'manager · Research · Home · unknown · background tasks: 0 · Missing activity (research)',
+    'Manager · Research · Home · unknown · background tasks: 0 · Missing activity (research)',
   );
-  expect(human).toContain('ticket · Check icons · Home · background · background tasks: 2');
+  expect(human).toContain('Worker · Check icons · Home · background · background tasks: 2');
   expect(human).toContain('npm run build · age 2h');
   expect(human).toContain(preview.slice(0, 119) + '… · age unknown');
 }

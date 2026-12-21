@@ -92,7 +92,7 @@ function submitProjection(
     : pickNeedsModel
     ? "Choose a model first"
     : input.askWaiting === "answers"
-      ? "Send this as your answer"
+      ? "Send this answer"
       : !input.running
       ? "Send this message"
       : mode === "steer"

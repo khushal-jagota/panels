@@ -147,7 +147,7 @@ export function report_ticket_turns(
           attempt_id,
           turn.turn_number,
           turn.status === 'interrupted'
-            ? 'the agent stopped before the turn ended'
+            ? 'the Worker stopped before the turn ended'
             : 'Panels restarted while the turn ran',
           now,
         );

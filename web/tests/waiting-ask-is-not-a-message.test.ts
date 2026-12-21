@@ -29,7 +29,7 @@ const quiet = {
 
 describe("a worker waiting on an answer", () => {
   it("is not called a message on the Manager page", () => {
-    expect(workItemWorkGroups([{ ...quiet, group: "awaiting_answer", awaiting_answer: true }])[0].label).toBe("Needs your answer");
+    expect(workItemWorkGroups([{ ...quiet, group: "awaiting_answer", awaiting_answer: true }])[0].label).toBe("Needs User answer");
   });
 
 });
@@ -37,7 +37,7 @@ describe("a worker waiting on an answer", () => {
 describe("an unread message", () => {
   it("keeps its own mark on every screen", () => {
     // In a work list a message is a mark on the row, never a group of its own.
-    expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Agent owned");
+    expect(workItemWorkGroups([{ ...quiet, awaiting_reply: true }])[0].label).toBe("Staff owned");
   });
 
 });

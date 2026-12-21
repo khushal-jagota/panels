@@ -39,7 +39,7 @@ describe("a Worker step opener", () => {
   it("shows the owner's decision and its note in Focus, and nothing else", () => {
     const html = draw("focus");
     expect(html).toContain("Sent back Wireframe");
-    expect(html).toContain("by Khushal");
+    expect(html).toContain("by User");
     // The note's words render through the markdown worker, so SSR shows their place.
     expect(html.match(/data-conversation-step-decision-note/g)).toHaveLength(1);
     expect(html).not.toContain("Approved Plan");
@@ -51,7 +51,7 @@ describe("a Worker step opener", () => {
     const html = draw("full");
     expect(html).toContain("Sent back Wireframe");
     expect(html).toContain("Approved Plan");
-    expect(html).toContain("by the Boss");
+    expect(html).toContain("by The Boss");
     expect(html).toContain("Worker brief");
     expect(html).toContain("Work ticket t_synthetic — the brief.");
   });

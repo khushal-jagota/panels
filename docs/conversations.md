@@ -103,7 +103,7 @@ Only the machine reads the command. Panels saves a choice tied to the machine an
 
 ## One composer
 
-The web has one composer, `Composer.svelte`. The conversation, a Review reply, the Chief box on Review, a proposal note and an ask's own answer all use it, so it looks and behaves the same on every page. It is one line at rest and grows to two rows when the words wrap or an attachment arrives. Attachments wait above the words. Enter sends, and Shift+Enter adds a line. A place adds parts but never another look: the conversation adds its model picker, delivery mode, commands and asks. A proposal note has no send, and Enter there flashes Approve and Send it back. The composer carries its own design tokens, so it does not depend on the page around it. The desktop app shows the same web composer. The iPhone has its own single composer view.
+The web has one composer, `Composer.svelte`. The conversation, a Review reply, the Chief box on Review, a proposal note and an ask's own answer all use it, so it looks and behaves the same on every page. It is one line at rest and grows to two rows when the words wrap or an attachment arrives. Attachments wait above the words. Enter sends, and Shift+Enter adds a line. A place adds parts but never another look: the conversation adds its model picker, delivery mode, commands and asks. A proposal note has no send, and Enter there flashes Approve and Send back. The composer carries its own design tokens, so it does not depend on the page around it. The desktop app shows the same web composer. The iPhone has its own single composer view.
 
 ## Attachments in composers
 

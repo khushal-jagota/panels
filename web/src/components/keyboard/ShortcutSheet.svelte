@@ -43,7 +43,7 @@
     { name: "Open or close", id: "conversation" }, { name: "Focus or Full", id: "lens" }, { name: "Send", caps: ["↩"] }, { name: "New line", caps: ["⇧↩"] },
   ];
   const REVIEW: Row[] = [
-    { name: "Approve", id: "approve" }, { name: "Send it back", id: "sendBack" }, { name: "Choose stage, then reviewer", caps: ["↑↓", "↩"] },
+    { name: "Approve", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Choose stage, then reviewer", caps: ["↑↓", "↩"] },
     { name: "Skip", id: "skip" }, { name: "Open ticket", id: "openTicket" },
     { name: NEW_RETURN_LABEL, id: "reviewNew" }, { name: SKIPPED_RETURN_LABEL, id: "reviewSkipped" },
   ];

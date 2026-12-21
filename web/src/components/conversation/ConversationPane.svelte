@@ -92,7 +92,7 @@
     errorNote = null,
     undeliveredReason = null,
     connectionTrouble = false,
-    composerPlaceholder = "Message the agent...",
+    composerPlaceholder = "Write a message…",
     composerDisabled = false,
     sendAvailable = true,
     showRunPicker = true,
@@ -546,7 +546,7 @@
                   data-conversation-stop={true}
                   data-conversation-menu-stop
                   onclick={stopFromTheMenu}
-                >Stop the agent</button>
+                >Stop the turn</button>
               {/if}
               {#if confirmArmed}
                 <button

@@ -499,7 +499,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
 });
 
 // Before one activity value, a running turn with an open ask read "Working for X" in the dock
-// line, "Waiting for you" in the rail hover and "Needs your approval" in the pane state. The
+// line, "Needs User permission" in the rail hover and in the pane state. The
 // server now decides it once. Vitest proves each reader's words; only a connected host proves
 // that the published value reaches the dock line, the hover and the Ticket row together.
 test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async ({
@@ -551,11 +551,11 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await worker.hover();
   const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
   await expect(preview.locator('[data-preview-activity]')).toHaveText(
-    'Needs your approval',
+    'Needs User permission',
     { timeout: WAIT_MS },
   );
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
-  await group.getByRole('button', { name: /Needs your answer/ }).click();
+  await group.getByRole('button', { name: /Needs User answer/ }).click();
   await expect(preview).toBeHidden();
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
   await expectSameTicketMark(worker, pageRow);
@@ -565,7 +565,7 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);
   const line = pane.locator('[data-conversation-rest-line]');
-  if (await line.isVisible()) await expect(line).toHaveText('Needs your approval', { timeout: WAIT_MS });
+  if (await line.isVisible()) await expect(line).toHaveText('Needs User permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
   await post(server, '/api/test/signals/activity-ask/finish');

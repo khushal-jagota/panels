@@ -50,7 +50,7 @@
   let manifestsByType = $derived(new Map((manifests.data?.worker_types ?? []).map((item) => [item.worker_type, item])));
   let workerDetail = $derived(detail !== null && worker.data?.settings.worker_type === detail ? worker.data : undefined);
   let name = $derived.by(() => {
-    if (detail === null) return "Workers";
+    if (detail === null) return "Worker types";
     return workerDetail?.manifest.label
       || workers.data?.workers.find((item) => item.worker_type === detail)?.label
       || labelize(detail);
@@ -74,15 +74,15 @@
   }
 </script>
 
-<SettingsPage title={name} parent={detail === null ? undefined : { label: "Workers", href: settingsHref("workers") }}>
+<SettingsPage title={name} parent={detail === null ? undefined : { label: "Worker types", href: settingsHref("workers") }}>
   {#if detail === null}
-    <ResourceState shape="rows" error={workers.error} loading={workers.isFetching} hasData={Boolean(workers.data)} loadingText="Loading Workers…">
+    <ResourceState shape="rows" error={workers.error} loading={workers.isFetching} hasData={Boolean(workers.data)} loadingText="Loading Worker types…">
       {#if shownReadError(manifests.error, manifests.data !== undefined)}<ErrorLine error={manifests.error} />{/if}
       {#if workers.data}
         <div class="page-list workers">
           <label class="search">
             <PageIcon name="search" />
-            <input type="search" aria-label="Find a Worker or model" placeholder="Find a Worker or model" autocomplete="off" bind:value={search} />
+            <input type="search" aria-label="Find a Worker type or model" placeholder="Find a Worker type or model" autocomplete="off" bind:value={search} />
           </label>
           {#each matches as item (item.worker_type)}
             {@const manifest = manifestsByType.get(item.worker_type)}
@@ -99,14 +99,14 @@
               <PageIcon name="next" />
             </a>
           {:else}
-            <div class="page-meta empty" role="status">{rows.length ? "No matching Workers" : "No Workers yet."}</div>
+            <div class="page-meta empty" role="status">{rows.length ? "No matching Worker types" : "No Worker types yet."}</div>
           {/each}
         </div>
       {/if}
     </ResourceState>
   {:else}
     {#key detail}
-      <ResourceState shape="document" error={worker.error} loading={worker.isFetching} hasData={Boolean(workerDetail)} loadingText="Loading Worker…">
+      <ResourceState shape="document" error={worker.error} loading={worker.isFetching} hasData={Boolean(workerDetail)} loadingText="Loading Worker type…">
         {#if workerDetail}
           {@const settings = workerDetail.settings}
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}

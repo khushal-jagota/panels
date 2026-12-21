@@ -122,10 +122,10 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
   const holder = ticket.ceiling_holder;
   const recipient =
     holder.kind === 'chief'
-      ? 'Chief'
+      ? 'The Boss'
       : holder.kind === 'manager'
-        ? `the manager ${sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [holder.id])!.title}`
-        : 'the owner';
+        ? `Manager ${sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [holder.id])!.title}`
+        : 'User';
   const stages = ticket.workflow.stages.filter((s) => !s.is_terminal),
     current = ticket.workflow.stages.findIndex((s) => s.id === ticket.stage),
     cap = ticket.workflow.stages.findIndex((s) => s.id === ticket.ceiling);
@@ -135,11 +135,11 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
     user = automatic.filter((s) => s.ownership_mode === 'user');
   const review = remaining.find((s) => !automatic.includes(s));
   const parts: string[] = [];
-  if (!review) parts.push('Nothing in this grant ever parks for review.');
+  if (!review) parts.push('No further review.');
   parts.push(
     autonomous.length
-      ? 'Runs unsupervised: ' + autonomous.map((s) => s.label).join(', ') + '.'
-      : 'Nothing runs unsupervised.',
+      ? 'Staff owned: ' + autonomous.map((s) => s.label).join(', ') + '.'
+      : 'Staff owned: none before review.',
   );
   if (user.length)
     parts.push(
@@ -148,7 +148,7 @@ export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number):
         '.',
     );
   if (review) {
-    parts.push(`First parks for review at ${review.label}, with ${recipient}.`);
+    parts.push(`Review at ${review.label}. Reviewer ${recipient}.`);
     if (review.ownership_mode === 'user') parts.push(`${review.label} is a Paired stage.`);
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };

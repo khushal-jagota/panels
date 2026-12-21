@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
   import type { ComponentProps, Snippet } from "svelte";
   import "./pageKit/pageList.css";
   import { springProgress } from "../lib/motion/springs";
@@ -34,8 +35,7 @@
   const proposal = $derived(proposalCard?.proposal);
   const proposalKey = $derived(proposal ? proposalContentIdentity(proposal) : null);
   let card = $state<ReturnType<typeof WorkerProposalCard>>();
-  const approvalLabel = $derived(approval?.method === "explicit_accept" && approval.principal?.kind === "manager"
-    ? "Approved by Manager" : approval?.display_label);
+  const approvalLabel = $derived(approval ? labelForApproval(approval) : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(fieldIsPassedFor(lifecycle, name, ticketStage));
   // Only a change to this step's current state resets the reader's choice.

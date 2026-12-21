@@ -17,7 +17,7 @@ describe("a Stage the worker owns", () => {
   it("reads as its Worker's instead", () => {
     // The sidebar row shows no mark while its worker is idle.
     expect(workspaceMark(workerOwned)).toBeNull();
-    expect(managerHeading(workerOwned)).toBe("Agent owned");
+    expect(managerHeading(workerOwned)).toBe("Staff owned");
     expect(ticketPageMark(workerOwned)).toBe("current-running");
   });
 });
@@ -33,6 +33,6 @@ describe("a Paired stage", () => {
 
   it("still yields to a proposal he has to approve", () => {
     const parked = ticketFacts({ stage_ownership: "user", ticket_status: "awaiting_approval" });
-    expect(workspaceMark(parked)).toBe("Needs your approval");
+    expect(workspaceMark(parked)).toBe("Needs User review");
   });
 });

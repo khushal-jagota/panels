@@ -58,13 +58,13 @@
           <span class="workflow-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           <label class="workflow-stage-name">Stage name<input value={stage.label} oninput={event => updateStage(index, { label: event.currentTarget.value })} {disabled} required /></label>
           {#if !stage.is_terminal}
-            <label class="workflow-stage-owner">Who does it<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="worker">Worker</option><option value="user">Paired</option></select></label>
+            <label class="workflow-stage-owner">Stage ownership<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="worker">Staff owned</option><option value="user">Paired</option></select></label>
           {:else}<span class="workflow-finish">Complete</span>{/if}
         </div>
         {#if !stage.is_terminal}
           <div class="workflow-stage-body">
             <label>Result<input value={value.fields.find(field => field.id === stage.gating_field)?.label ?? ''} oninput={event => resultName(index, event.currentTarget.value)} {disabled} required placeholder="What this stage produces" /></label>
-            <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What do you want from this stage?"></textarea></label>
+            <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What must this stage produce?"></textarea></label>
             {#if stage.id !== 'needs_brief'}
               <div class="workflow-stage-actions">
                 <button type="button" disabled={disabled || index === 0 || value.stages[index - 1]?.id === 'needs_brief'} onclick={() => move(index, -1)} aria-label={`Move ${stage.label} up`}>↑ Move up</button>

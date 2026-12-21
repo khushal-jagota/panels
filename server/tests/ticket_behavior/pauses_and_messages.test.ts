@@ -141,7 +141,7 @@ test('the final approval tells the Chief once and starts no further Worker turn 
   const notices = world.take();
   expect(notices).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
   expect(notices[0]!.text).toContain(
-    `Ticket \`${ticket}\` (Behavior Ticket) reached Done. The owner approved. Consequences.`,
+    `Ticket \`${ticket}\` (Behavior Ticket) reached Done. The User approved. Consequences.`,
   );
   expect((await world.owner.edit(ticket, { title: 'Finished Ticket' })).status).toBe(200);
   await world.settle();

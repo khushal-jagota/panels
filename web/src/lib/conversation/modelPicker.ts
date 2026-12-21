@@ -126,7 +126,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
   const modelName = modelDisplayName(catalogModels, modelValue === "" ? null : modelValue) ?? "";
   const missingAgent = input.backendKey !== null && driverFor(input.backendKey, input.drivers)?.machine_named
     && modelValue !== "" && !catalogModels.some(model => model.model_id === modelValue);
-  const modelFace = missingAgent ? "Agent unavailable" : modelChoiceName(catalogModels, modelValue);
+  const modelFace = missingAgent ? "Backend unavailable" : modelChoiceName(catalogModels, modelValue);
   const efforts = offersReasoning ? effortOptionsFor(
     catalogModels,
     modelValue === "" ? null : modelValue,
@@ -161,7 +161,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     models: models.filter(model => !older.has(model)).map(choice),
     olderModels: models.filter(model => older.has(model)).map(choice),
     emptyReason: models.length ? null : input.backendKey === null
-      ? (backends.length ? "Choose an agent." : "No agents available on this machine.")
+      ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
     efforts,
     defaultModel,
