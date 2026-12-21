@@ -296,6 +296,62 @@ import UniformTypeIdentifiers
         }
     }
 
+    func testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply() {
+        func bubble(_ text: String, _ height: CGFloat) -> FocusThreadFrame.Row {
+            .init(ConversationRow(id: text, text: text, own: false, note: nil), height: height)
+        }
+        var frame = FocusThreadFrame(ids: ["history", "question"], measured: ["question": bubble("When?", 40)])
+        XCTAssertEqual(frame.shift(from: .init()), 0)
+        var prior = frame
+        frame.measured["history"] = bubble("Earlier", 318)
+        frame.measured["question"] = bubble("When?", 49)
+        XCTAssertEqual(frame.shift(from: prior), 0)
+
+        prior = frame
+        frame.measured["history"] = bubble("Earlier", 437)
+        frame.ids.append("answer")
+        frame.measured["answer"] = bubble("Today.", 50)
+        XCTAssertEqual(frame.shift(from: prior), 50)
+
+        prior = frame
+        frame.measured.removeValue(forKey: "history")
+        frame.measured["answer"] = bubble("Today at noon.", 74)
+        XCTAssertEqual(frame.shift(from: prior), 24)
+
+        prior = frame
+        frame.tap = .init(id: "answer", sequence: 1)
+        frame.measured["answer"] = bubble("Today at noon.", 60)
+        frame.measured["question"] = bubble("When?", 90)
+        XCTAssertEqual(frame.shift(from: prior), -14)
+        prior = frame
+        frame.measured["answer"] = bubble("Today at noon.", 68)
+        XCTAssertEqual(frame.shift(from: prior), 0)
+    }
+
+    func testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives() {
+        var frame = FocusThreadFrame(ids: ["prior"], viewport: 400)
+        var prior = frame
+        frame.ids.append("sent")
+        frame.measured["sent"] = .init(ConversationRow(id: "sent", text: "Hello", own: true, note: nil), height: 48)
+        frame.viewport = 447
+        XCTAssertEqual(frame.shift(from: prior), 1)
+        prior = frame
+        frame.ids.append("clock")
+        frame.measured["clock"] = .init(ConversationRow(id: "clock", text: "", own: false, note: nil), height: 48, gap: 12)
+        XCTAssertEqual(frame.shift(from: prior), 48)
+
+        // A reply before the clock narrows its gap. A send restores it.
+        let clock = ConversationRow(id: "clock", text: "", own: false, note: nil)
+        frame.ids.insert("reply", at: 2)
+        frame.measured["clock"] = .init(clock, height: 39, gap: 3)
+        prior = frame
+        frame.ids.insert("more", at: 3)
+        frame.measured["more"] = .init(ConversationRow(id: "more", text: "More", own: true, note: nil), height: 68)
+        frame.measured["clock"] = .init(clock, height: 48, gap: 12)
+        frame.viewport = 505
+        XCTAssertEqual(frame.shift(from: prior), 19)
+    }
+
     func testLatestRequiresDistanceAndDoesNotFlickerAtThreshold() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()

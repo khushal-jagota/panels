@@ -198,8 +198,8 @@ struct ConversationItemPressStyle: PrimitiveButtonStyle {
 /// The full conversation's hold for a tap. A button in the thread calls it before it acts, so the
 /// thread stops following its bottom edge and what the tap opens grows below the tapped row.
 /// A link that leaves the thread does not call it.
-@MainActor final class ConversationRowTap {
-    var hold: () -> Void = {}
+@MainActor struct ConversationRowTap {
+    let hold: () -> Void
 }
 
 extension EnvironmentValues {

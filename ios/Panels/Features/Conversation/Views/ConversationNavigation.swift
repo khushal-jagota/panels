@@ -620,7 +620,7 @@ struct ConversationThread: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var readingRow = ConversationReadingRow()
     @State private var scrollPhase = ScrollPhase.idle
-    @State private var rowTap = ConversationRowTap()
+    @State private var focusTap: FocusThreadFrame.Tap?
     private func note(_ row: ConversationRow) -> String? {
         guard let item = row.item, let body = model.expandedBodies[item.key] ?? item.body?.value else { return row.note }
         let name = store.machines.first { $0.machineId == model.presentedMachineId }?.name
@@ -681,6 +681,21 @@ struct ConversationThread: View {
                         let opens = turn != nil && turn == clockSize.turn && row.presentation == .message
                         threadRow(row, layout: layout)
                             .environment(\.focusHandoff, handoff)
+                            .environment(\.conversationRowTap, ConversationRowTap {
+                                scrollPolicy.tap()
+                                if model.lens == .focus && scrollPolicy.heldForTap {
+                                    focusTap = .init(id: row.id, sequence: (focusTap?.sequence ?? 0) + 1)
+                                }
+                            })
+                            .background {
+                                if model.lens == .focus && !reduceMotion {
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(key: FocusMeasurements.self, value: .init(
+                                            measured: [row.id: .init(row, height: proxy.size.height,
+                                                                    gap: layout.gapAbove[row.id] ?? 0)]))
+                                    }
+                                }
+                            }
                             .opacity(enters && !opens ? 0 : 1)
                             .offset(y: enters && row.id == ids.last && row.own ? 8 : 0)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -701,16 +716,16 @@ struct ConversationThread: View {
                 .transaction(value: ids) { transaction in
                     if animate && ids.count < focusIDs.count { transaction.animation = .easeOut(duration: 0.11) }
                 }
-                .onChange(of: ids, initial: true) { old, new in
+                .onChange(of: ids) { old, new in
                     withAnimation(animate && !old.isEmpty ? PanelsTiming.state.animation : nil) { focusIDs = Set(new) }
                 }
                 .modifier(FocusThreadMotion(following: animate || (model.lens == .focus && !reduceMotion && scrollPolicy.heldForTap),
-                                            first: ids.first))
+                                            ids: ids, tap: focusTap))
                 .padding(.horizontal, model.lens == .focus ? 16 : 20).padding(.bottom, model.lens == .focus ? 12 : 32)
                 .coordinateSpace(.named(ConversationReadingRow.space))
                 // Every row that opens is a button in the thread. Each tells the thread before it acts.
                 .buttonStyle(ConversationThreadButtonStyle())
-                .environment(\.conversationRowTap, rowTap)
+                .environment(\.conversationRowTap, ConversationRowTap { scrollPolicy.tap() })
             }
             .font(ConversationTypography.body)
             .accessibilityIdentifier("conversation-thread")
@@ -724,7 +739,10 @@ struct ConversationThread: View {
                     .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
                 }
             }
-            .onAppear { appeared = true; rowTap.hold = { scrollPolicy.tap() } }
+            .onAppear {
+                focusIDs = Set(ids)
+                appeared = true
+            }
             .onChange(of: model.olderPageRevision) { _, _ in
                 readingRow.seekPage { proxy.scrollTo($0, anchor: .top) }
             }
@@ -753,6 +771,7 @@ struct ConversationThread: View {
             .onChange(of: model.conversationID) { _, _ in
                 visibleRowIDs = []
                 model.setThreadMoving(false)
+                focusIDs = Set(ids)
                 // The page can switch to the owner's next conversation in place. That one
                 // opens at its newest line, with nothing of the last one's reading kept.
                 scrollPolicy = ConversationScrollPolicy()
