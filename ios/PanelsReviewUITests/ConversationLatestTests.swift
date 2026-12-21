@@ -19,7 +19,7 @@ final class ConversationLatestTests: XCTestCase {
         app.buttons["conversation-actions"].tap()
         app.buttons["Full"].tap()
         try await Task.sleep(for: .seconds(2))
-        let thread = app.scrollViews.firstMatch
+        let thread = app.collectionViews["conversation-thread"]
         let latest = app.buttons["Latest"]
         // A step opened at the very bottom grows below it. Following must not push it up.
         try await proof(base, "expanding")
@@ -62,7 +62,7 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))
         app.buttons["conversation-actions"].tap()
         app.buttons["Full"].tap()
-        XCTAssertTrue(app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'Full detail 1' OR value CONTAINS 'Full detail 1'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'Full note' OR value CONTAINS 'Full note'")).firstMatch.waitForExistence(timeout: 5))
         try await Task.sleep(for: .seconds(1))
         if !baseline {
             try await assertLastLineVisible(app, above: composer, phase: "link-back", text: "Link check closing line.")

@@ -89,7 +89,7 @@ final class VideoAttachmentTests: XCTestCase {
         }
         XCTAssertEqual(landed["own_rows"] as? Int, 1)
         XCTAssertEqual((landed["sends"] as? [[String: Any]])?.count, 1)
-        let thread = app.scrollViews["conversation-thread"]
+        let thread = app.collectionViews["conversation-thread"]
         await fulfillment(of: [
             expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),
             expectation(for: ready, evaluatedWith: thread.buttons["conversation-video"])

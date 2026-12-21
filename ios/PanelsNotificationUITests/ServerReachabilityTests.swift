@@ -89,7 +89,7 @@ final class ServerReachabilityTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5))
         line.tap()
-        let savedMessage = app.scrollViews["conversation-thread"].readableTexts.matching(
+        let savedMessage = app.collectionViews["conversation-thread"].readableTexts.matching(
             NSPredicate(format: "label == %@ OR value == %@", message, message)
         ).firstMatch
         XCTAssertTrue(savedMessage.waitForExistence(timeout: 5))

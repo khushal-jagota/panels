@@ -598,7 +598,6 @@ import UniformTypeIdentifiers
     var sending = false
     private(set) var sendFailure: String?
     var loadingOlder = false
-    private(set) var olderPageRevision = 0
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
         let id: String
@@ -1632,7 +1631,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    func loadOlder(using service: any ConversationServing, beforeInsert: () -> Void = {}) async {
+    func loadOlder(using service: any ConversationServing) async {
         guard !loadingOlder, let id = conversationID, let cursor = older else { return }
         let generation = readerGeneration
         let history = historyGeneration
@@ -1647,14 +1646,12 @@ import UniformTypeIdentifiers
             let earlier = page.items.filter { !keys.contains($0.key) }
             guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
             displayByteSizes.merge(sizes) { _, new in new }
-            if !earlier.isEmpty { beforeInsert() }
             items.insert(contentsOf: earlier, at: 0)
             older = page.older
             pageProjectionVersion = page.projectionVersion ?? cursor.projectionVersion
             currentRemoteKeys.formUnion(page.items.map(\.key))
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
             retainDisplay()
-            if !earlier.isEmpty { olderPageRevision += 1 }
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }

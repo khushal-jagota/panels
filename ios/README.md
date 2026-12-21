@@ -685,7 +685,7 @@ points from the bottom, and fades away within 32 points. Touching the thread or
 making a small scroll does not make it flash. The 44-point button sits at the
 lower right, 16 points above the conversation area boundary, clear of the line
 and composer. A small dot means output arrived while the reader was away; it is
-not an unread-message count. Tapping returns to the scroll view's bottom edge,
+not an unread-message count. Tapping returns to the thread's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
 A step, run or failed turn grows into one card. In Focus the Subagent bubble
@@ -758,11 +758,28 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening shows the latest line. While the owner reads, the thread holds the row at
-the top of the screen when rows above it change height. Linked and attached pictures and videos reserve their full width before the first load.
-A known size sets the height between 48 and 240 points. Without a size, the box
-stays 240 points high. Errors and retries fit inside it. Rows share one request
-per preview and reuse the decoded picture from memory when they return.
+Opening shows the latest line. The thread is a UIKit collection view with its own
+layout; each row is still SwiftUI. The layout measures each row and keeps the
+reader's place in the same pass. While following, the place is the newest line.
+Otherwise it is the first message at or below the top of the screen. Earlier
+messages, loading and diagnostics rows never hold the place. Under a finger the
+held row stays where the finger put it, even past the top edge. Rows arrive and
+leave with one motion. A composer that shrinks during that motion, as after Send,
+joins it. Rows on screen are told to the model only when the thread is at rest.
+Gaps between rows are part of the layout, not padding inside a row.
+`ConversationThreadListTests` runs the real thread in a window and checks what the
+reader sees: a held row under rows that change above it, a message after Earlier
+messages, the rows on screen after a return to Latest, rows measured late, and Send.
+
+A picture, video or file in the chat is one tile, whatever its source: a file
+attached to a message, a link to a conversation file, or a picture in a folder.
+Every tile loads through one shared preview store, has the same loading, error
+and retry states, and draws in one box. The box has its final size before the
+first load. A known size sets the height between 48 and 240 points. Without a
+size, the box stays 240 points high. A link keeps the size it first had. Rows
+share one request per preview and reuse the decoded picture from memory when they
+return. In Focus a tile far from the screen keeps its box and loads nothing until
+it comes near. A tile that did not load reads again on the next connection.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.
