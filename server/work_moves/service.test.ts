@@ -242,7 +242,12 @@ test('bulk moves require a completed server move and preserve individual refusal
   const { database, registry } = services;
   const ticket = create(database);
   const done = create(database);
-  database.write((tx) => tx.run("UPDATE tickets SET stage='done' WHERE id=?", [done.id]));
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL WHERE id=?",
+      [done.id],
+    ),
+  );
   const settled = manager(database, 'Settled Manager');
   database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [settled]));
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });

@@ -233,8 +233,7 @@ export function askChoiceForDigit(
  *
  * ``accepted``: home holds the message, so the box empties and moves on. ``refused``: the
  * message got nowhere, so its words come back to the box and the reason shows under it.
- * ``uncertain``: the agent may or may not have it, so the words come back to the box and the
- * message keeps its uncertain marker. */
+ * ``uncertain``: the agent may or may not have it, so the words come back to the box. */
 export type ConversationSendOutcome = "accepted" | "refused" | "uncertain";
 
 /** The composer's outcome for a send answer. Every success fate is ``accepted``. */

@@ -17,7 +17,7 @@ import type {
   UserInputQuestion
 } from "./wire";
 import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
-import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
+import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -437,13 +437,11 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_uncertain" | "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
-    return row.kind === "prompt_uncertain"
-      ? { tone: "warning", title: AGENT_DID_NOT_CONFIRM, detail: null }
-      : { tone: "neutral", title: "Discarded without being delivered", detail: null };
+    return { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {

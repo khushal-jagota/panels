@@ -33,7 +33,7 @@ All of these must hold:
 - The Ticket has a queued attempt. A waiting attempt already had its opener.
 - The Ticket's model is enabled. A disabled model shows as the blocker until it is enabled or the choice changes. See [Usage](usage.md).
 
-The ceiling is not a readiness question. It decides what a finished proposal does, not whether the Worker may start. Manager settlement does not gate a step either.
+The Reviewer determines what happens after a proposal. A Worker can start the stage before review. Manager settlement does not gate a step either.
 
 A regular step opener waits until its conversation is idle. A send-back with guidance can join the turn that already runs. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 

@@ -9,6 +9,16 @@ test('the Chief hears an early review move before the current stage auto-approve
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
   ]);
+  // An extra review before the Chief's stage does not transfer that stage.
+  const owner = { kind: 'owner', id: 'owner' };
+  expect(
+    (await world.owner.edit(ticket, { stage_reviewers: { needs_what_changes: owner } })).status,
+  ).toBe(200);
+  expect(
+    (await world.owner.edit(ticket, { stage_reviewers: { needs_what_changes: null } })).status,
+  ).toBe(200);
+  await world.settle();
+  expect(world.take()).toEqual([]);
   // The Chief expects to review Implementation, even though the Worker is still on What Changes.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
@@ -291,13 +301,27 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   world.take();
   expect(world.attention(ticket).on).toEqual([]);
-  for (const actor of [world.manager(second), world.worker(ticket)])
+  for (const actor of [world.manager(second), world.worker(ticket)]) {
     expect((await actor.approve(ticket)).body.error.code).toBe('agent_forbidden');
+    expect(
+      (await actor.edit(ticket, { stage_reviewers: { needs_implementation: null } })).body.error
+        .code,
+    ).toBe('agent_forbidden');
+  }
+  expect(
+    (await world.manager(first).edit(ticket, { stage_reviewers: { needs_implementation: null } }))
+      .status,
+  ).toBe(200);
   expect((await world.manager(first).move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
   // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
     manager: { kind: 'manager', id: second },
+    stage_reviewers: {
+      needs_what_changes: { kind: 'owner', id: 'owner' },
+      needs_implementation: null,
+      needs_consequences: { kind: 'owner', id: 'owner' },
+    },
     ceiling_holder: { kind: 'owner', id: 'owner' },
     needs: 'owner_approval',
   });

@@ -32,7 +32,7 @@ Manager            Its work and its current Tickets
 Ticket             Work belonging to the Ticket
 ```
 
-A Ticket sits under its supervisor. Its Worker can file a proposal and cannot approve it. The [holder](tickets.md#ceiling-holder-and-assignment) receives the review. The owner, Chief and current Manager can decide it even when the owner holds it.
+A Ticket sits under its supervisor. Its Worker can file a proposal and cannot approve it. The [Reviewer](tickets.md#reviewers-and-assignment) receives the review. The User, The Boss and the assigned Manager can decide the proposal, even when it needs User review.
 
 A Worker can submit a [new Ticket at Brief](tickets.md#how-a-stage-advances) to the Chief or its own Manager. Creation gives the Worker no authority over the new Ticket. Other creators need authority over the selected supervisor’s work.
 

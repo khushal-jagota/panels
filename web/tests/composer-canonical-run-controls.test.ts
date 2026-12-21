@@ -1,3 +1,4 @@
+import { messageUploads, requestContent } from "../src/lib/conversation/sentMessages/parts";
 import { expect, it, vi } from "vitest";
 import { sendBodyFor } from "../src/lib/conversation/composer";
 import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
@@ -42,8 +43,12 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
     const [reopened, historical, heldForFourth, reopenedResend] =
       [message, old, fourth, resend].map(item => recalled.find(entry => entry.messageId === item.messageId)!);
     expect(reopened!.request).toStrictEqual(message.request);
-    expect(reopened).toMatchObject({runSelection: {backendKey:"claude",model:"sample-large",reasoningEffort:null}, fate: {kind:"checking"},
-      uploads: [{uploadId:"binary-ready-reference",phase:"ready"}]});
+    expect(reopened).toMatchObject({runSelection: {backendKey:"claude",model:"sample-large",reasoningEffort:null}, fate: {kind:"checking"}});
+    expect(messageUploads(reopened!)).toMatchObject([{uploadId:"binary-ready-reference",phase:"ready"}]);
+    expect(requestContent(reopened!)).toEqual([
+      {piece:"text",text:"exact words"},
+      {piece:"attachment_upload",upload_id:"binary-ready-reference"}
+    ]);
     expect(historical!.request).not.toHaveProperty("reasoning_effort");
     expect(historical!.request).not.toHaveProperty("reconciles_sequence");
     expect(heldForFourth).toMatchObject({runSelection:{backendKey:"scripted-agent"}});

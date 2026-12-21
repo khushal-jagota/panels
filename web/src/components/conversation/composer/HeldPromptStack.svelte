@@ -5,7 +5,7 @@
   import { MACHINE_WAITING_REASON, queuedMessageLabel, type MachineWaitingReason } from "../../../lib/conversation/heldPrompts";
   import { promptLabelFor } from "../../../lib/conversation/transcript";
   import { uploadPresentation, type TranscriptSendActions } from "../../../lib/conversation/sentMessages/display";
-  import { editableWords, type SentMessage } from "../../../lib/conversation/sentMessages/fate";
+  import type { SentMessage } from "../../../lib/conversation/sentMessages/fate";
 
   let { messages, actions, ownSenderLabel }: {
     /** The messages waiting for the agent, in the order it will take them. */
@@ -42,7 +42,6 @@
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
       {@const upload = uploadPresentation(message)}
       {@const from = promptLabelFor(message.senderLabel, ownSenderLabel)}
-      {@const editable = heldPromptId ? editableWords(message) : null}
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
@@ -56,7 +55,7 @@
         {#if heldPromptId !== null}
           {@const promote = (mode: "send_now" | "steer") => act(message.messageId, () => actions.promote(heldPromptId, mode))}
           {@const discard = () => act(message.messageId, () => actions.discard(heldPromptId))}
-          {@const edit = editable !== null && actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(heldPromptId, editable)) : undefined}
+          {@const edit = actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(message)) : undefined}
           <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
             onPromote={promote} onDiscard={discard} onEdit={edit} />
           <span class="chat-qrow-acts">

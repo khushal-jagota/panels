@@ -21,6 +21,7 @@ export function buildProposalApproveDecision(input: {
   message: string;
   attachments?: SentMessagePiece[];
   finalApproval: boolean;
+  expectedReviewers?: Record<string,Principal|null>;
   nextCeiling?: string;
   nextHolder: Principal;
 }): ReviewDecision {
@@ -29,7 +30,7 @@ export function buildProposalApproveDecision(input: {
     body: {
       message: input.message || null,
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
-      ...(!input.finalApproval ? { next_ceiling: input.nextCeiling, next_holder: input.nextHolder } : {}),
+      ...(!input.finalApproval ? { ...(input.expectedReviewers ? {expected_stage_reviewers:input.expectedReviewers} : {}), next_ceiling: input.nextCeiling, next_holder: input.nextHolder } : {}),
       proposal_id: input.proposal.proposal_id
     }
   };

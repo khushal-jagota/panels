@@ -18,8 +18,8 @@ Ticket under Chief or a Manager
       │
       ├─ Brief, then the stages of its Worker type
       ├─ the Worker proposes the text of each stage
-      │     below the ceiling: it settles and advances
-      │     at the ceiling: it waits for a person
+      │     Reviewer None → it settles and advances
+      │     Reviewer assigned → it waits for review
       ├─ the Worker's only input is its conversation
       └─ Consequences, then Done
 
@@ -29,7 +29,7 @@ Waits addressed to Chief or a Manager arrive in that agent's conversation.
 
 A possibility that is not yet work is a note the Chief keeps in its home folder. Regular Staff does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
 
-When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The Ticket's ceiling decides whether that proposal settles on its own or waits for a person. [Review](review.md) is the queue of proposals and messages that need the owner. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the ceiling holder reviews the report. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The owner installs releases. Done ends the ladder.
+When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The stage Reviewer determines whether that proposal needs review. [Review](review.md) is the queue of proposals and messages that need the User. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the report follows its own review choice. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The User installs releases. Done ends the ladder.
 
 ## Where it runs
 
@@ -41,7 +41,7 @@ The browser is the main surface: the Workspace with Chief, Managers, and Tickets
 
 ## Decisions that shape it
 
-- **The person's involvement is an explicit setting on each Ticket.** The ceiling says how far the work may go before someone looks, so different kinds of work stop at different points. See [Ticket lifecycle](tickets.md).
+- **A Ticket can request several reviews.** Set a Reviewer on each stage that needs a decision. See [Ticket lifecycle](tickets.md).
 - **Gates are workflow, not a sandbox.** They govern the work record. They do not confine an agent's process, files, network, or credentials.
 - **Regular Staff uses existing subscriptions.** It runs the agents' own command-line tools under the logins already on the machine. It does not replace them.
 

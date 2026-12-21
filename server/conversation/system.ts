@@ -656,12 +656,19 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     conversation_id: string,
     held_prompt_id: string,
     withdrawn_for_edit = false,
+    operation_id?: string,
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     return state
       ? own_settlement(
           state,
-          controls.discard_held_prompt(this, state, held_prompt_id, withdrawn_for_edit),
+          controls.discard_held_prompt(
+            this,
+            state,
+            held_prompt_id,
+            withdrawn_for_edit,
+            operation_id,
+          ),
         )
       : false;
   }

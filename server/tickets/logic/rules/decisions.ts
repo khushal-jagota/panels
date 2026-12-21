@@ -9,10 +9,17 @@ import type { Ticket, TicketFieldApproval } from '../../contracts.ts';
 import * as admission from '../admission.ts';
 import { same_principal } from '../review_transfer.ts';
 import * as stages from './stages.ts';
-import { approval_onward, edited_ceiling } from './review.ts';
+import { approval_onward } from './review.ts';
+import { review_plan, shortcut } from './review_plan.ts';
 export type Decision = Pick<
   Ticket,
-  'field_values' | 'field_approvals' | 'pending_proposal' | 'stage' | 'ceiling' | 'ceiling_holder'
+  | 'field_values'
+  | 'field_approvals'
+  | 'pending_proposal'
+  | 'stage'
+  | 'stage_reviewers'
+  | 'ceiling'
+  | 'ceiling_holder'
 >;
 export function from_ticket(ticket: Ticket): Decision {
   return {
@@ -20,6 +27,7 @@ export function from_ticket(ticket: Ticket): Decision {
     field_approvals: { ...ticket.field_approvals },
     pending_proposal: ticket.pending_proposal,
     stage: ticket.stage,
+    stage_reviewers: ticket.stage_reviewers,
     ceiling: ticket.ceiling,
     ceiling_holder: ticket.ceiling_holder,
   };
@@ -60,6 +68,8 @@ function accept_gating(
 ): Decision {
   const target = stages.advance_target(d, ticket.stage);
   if (target === null) throw new PlannerError('validation', 'stage has no advance target');
+  const plan = { ...ticket.stage_reviewers };
+  delete plan[ticket.stage];
   const approvals = { ...ticket.field_approvals };
   delete approvals[field];
   if (approval !== null) approvals[field] = approval;
@@ -69,8 +79,11 @@ function accept_gating(
     field_approvals: approvals,
     pending_proposal: null,
     stage: target,
-    ceiling: next_ceiling ?? ticket.ceiling,
-    ceiling_holder: next_ceiling === null ? ticket.ceiling_holder : next_holder!,
+    ...review_plan(
+      d,
+      target,
+      next_ceiling === null ? plan : shortcut(d, target, plan, next_ceiling, next_holder!),
+    ),
   };
 }
 export function decide_file_proposal(
@@ -79,14 +92,13 @@ export function decide_file_proposal(
     body: string;
     principal: Principal;
     now: number;
-    parked_destination: Principal | null;
   },
 ): Decision {
   const field = stages.gating_field(o.worker_type_definition, ticket.stage);
   if (field === null) throw new PlannerError('validation', 'ticket stage has no proposal field');
   check_agent_proposal(ticket.stage, field, o);
   run_proposal_checks({ ticket, field, body: o.body });
-  if (o.parked_destination === null)
+  if (ticket.stage_reviewers[ticket.stage] === null)
     return accept_gating(ticket, field, o.body, null, null, o.worker_type_definition, {
       method: 'auto_accept',
       principal: null,
@@ -100,7 +112,6 @@ export function decide_file_proposal(
       proposed_by: legacyActor(o.principal),
       created_at: o.now,
     },
-    ceiling_holder: o.parked_destination,
   };
 }
 function pending(ticket: Ticket, field: string, d: WorkflowDefinition) {
@@ -120,6 +131,16 @@ export function decide_accept(
   },
 ): Decision {
   const proposal = pending(ticket, o.field, o.worker_type_definition);
+  if (o.next_ceiling === null && o.next_holder === null)
+    return accept_gating(
+      ticket,
+      o.field,
+      proposal.body,
+      null,
+      null,
+      o.worker_type_definition,
+      o.approval,
+    );
   const onward = approval_onward({
     stage: ticket.stage,
     holder: ticket.ceiling_holder,
@@ -199,25 +220,11 @@ export function decide_reject(
   return {
     ...from_ticket(ticket),
     pending_proposal: null,
-    ceiling_holder: same_principal(o.principal, OWNER) ? OWNER : ticket.ceiling_holder,
+    ...(same_principal(o.principal, OWNER)
+      ? review_plan(ticket.workflow, ticket.stage, {
+          ...ticket.stage_reviewers,
+          [ticket.stage]: OWNER,
+        })
+      : {}),
   };
-}
-export function decide_set_ceiling(
-  ticket: Ticket,
-  o: Definition & {
-    ceiling: string;
-  },
-): Decision {
-  const ceiling = edited_ceiling({
-    ticket_id: ticket.id,
-    stage: ticket.stage,
-    ceiling: ticket.ceiling,
-    has_pending_proposal: ticket.pending_proposal !== null,
-    requested: o.ceiling,
-    workflow: o.worker_type_definition,
-  });
-  return { ...from_ticket(ticket), ceiling };
-}
-export function decide_set_ceiling_holder(ticket: Ticket, holder: Principal): Decision {
-  return { ...from_ticket(ticket), ceiling_holder: holder };
 }

@@ -2,7 +2,7 @@
 
 The Ticket page reads its full detail and saved workflow. Older records use the
 worker-type manifest. The workflow supplies stage names, completion states,
-approval limits, and the next stage. The parent name precedes the read-only title.
+and the next stage. The parent name precedes the read-only title.
 The recap shows three lines, with Show more and Show less. The action menu includes
 recap, backlog/resume, Copy link and Delete ticket. Completed Tickets keep Copy
 link and Delete ticket.
@@ -19,20 +19,21 @@ A press lights the stage gray. The separate Reviewer key turns cobalt until its 
 A reviewer change, proposal revision or Send back keeps the same row.
 Approval closes the old stage and opens the new one. Done leaves all results available.
 
-The live navigation record supplies the current mark and status. The Ticket supplies approval labels.
+The status mark stays on the left. A completed row shows its approval label when open.
 Each row opens its Markdown on demand. Edit on a completed result submits the new text and the exact old text.
 A conflict keeps the draft. A successful change clears the old approval.
-A current stage without a proposal shows review settings except at Brief.
+Each unfinished row shows its Reviewer on the right, even when closed.
+A choice changes only that stage. A pending proposal requires a Reviewer.
+None leaves Paired work and requests for User permission unchanged.
 
 A proposal and its note appear inside the stage. The [Review card](../../../Review.md) shares the note and decisions.
 A reviewer-only handoff preserves unsent text for identical content. Each saved operation keeps its original proposal number.
 A file from the proposal opens with its note and decisions. Replacement or approval removes those controls.
 Other files keep their usual conversation controls.
 
-The shared review sheet uses the server’s choices for Approve and Reviewer.
-The current stage only changes settings. A later stage from Approve approves the proposal.
-From Reviewer, a later stage must also exceed the saved limit to approve.
-The last proposal takes one tap. Reviewer alone changes no stage.
+Approve keeps all later choices. Review at a later stage skips earlier reviews and sets that stage’s Reviewer.
+No further review clears all later choices. The last proposal takes one tap.
+Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
 Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
 
 ## Focused checks

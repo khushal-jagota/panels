@@ -95,6 +95,19 @@ export function parse_principal(
     });
   return { kind: raw.kind, id: raw.id } as Principal;
 }
+function parse_reviewers(value: unknown) {
+  if (!record(value) || Array.isArray(value))
+    throw new PlannerError(
+      'validation',
+      'stage_reviewers must map stage ids to Reviewers or null.',
+    );
+  return Object.fromEntries(
+    Object.entries(value).map(([stage, reviewer]) => [
+      stage,
+      parse_principal(reviewer, 'stage_reviewers'),
+    ]),
+  );
+}
 function parse_manager(raw: unknown): Principal {
   const value = parse_principal(raw, 'manager');
   if (value === null || !['chief', 'manager'].includes(value.kind))
@@ -188,6 +201,7 @@ export function write_create_ticket(
     employee_launch_model,
     employee_launch_reasoning_effort,
     blocked_by_ticket_ids,
+    stage_reviewers: 'stage_reviewers' in raw ? parse_reviewers(raw.stage_reviewers) : undefined,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
   });
@@ -221,6 +235,9 @@ export function write_patch_ticket(
       null;
   if ('manager' in body) edit.manager = parse_manager(body.manager);
   if ('recap' in body) edit.recap = body_str(body, 'recap');
+  if ('stage_reviewers' in body) edit.stage_reviewers = parse_reviewers(body.stage_reviewers);
+  if ('expected_stage_reviewers' in body)
+    edit.expected_stage_reviewers = parse_reviewers(body.expected_stage_reviewers);
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');

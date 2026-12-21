@@ -20,9 +20,9 @@
   let open = $state(false);
   const decisions = $derived(lens !== "full" && outcome === null ? opener.decisions.filter(decision => decision.in_focus) : opener.decisions);
   const restart = workerRestart();
-  const failure = $derived(outcome === null ? null : outcome.kind === "refused"
+  const failure = $derived(outcome?.kind === "refused"
     ? { outcome: "Not delivered", reason: outcome.reason, detail: outcome.detail }
-    : { outcome: "Not confirmed", reason: "the connection dropped while it was sent", detail: null });
+    : null);
   async function copyError(): Promise<void> {
     if (!failure) return;
     try { await navigator.clipboard.writeText(failure.detail ?? `${failure.outcome}: ${failure.reason}`); } catch { /* Nothing to fall back to. */ }
@@ -40,7 +40,7 @@
 <article class="chat-system" data-conversation-row="prompt" data-conversation-worker-step="">
   {#each decisions as decision, index (index)}<StepDecisionItem {decision} {conversationId} />{/each}
   <!-- A step with no decision to show, such as one recorded before decisions were kept, shows its brief so its line has context. -->
-  {#if (lens === "full" || (failure && decisions.length === 0)) && briefPieces.length}
+  {#if (lens === "full" || (outcome && decisions.length === 0)) && briefPieces.length}
     <ConversationItem icon="panels" label="Worker brief" {preview} {open} onToggle={() => (open = !open)}
       details={briefWords} copyText={() => brief} data-conversation-worker-brief="" />
   {/if}

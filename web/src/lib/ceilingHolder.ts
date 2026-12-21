@@ -49,3 +49,7 @@ export function holderFromValue(
   if (value === "chief") return CHIEF_HOLDER;
   return { kind: "manager", id: value };
 }
+
+export function reviewerLabel(value: Principal): string {
+  return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
+}

@@ -8,7 +8,8 @@
  * as the tab, so leaving a page stops none of this. Screens only read `messages`. */
 import { ownerSendPath, postOwnerSend, readOwnerSend, type SendOwner } from "../ownerSend";
 import { theMachineIsOfflineRefusal, theServerRefusedTheSend } from "../outgoing";
-import { uploadPiece } from "../videoUploads/pieces";
+import { messageUploads, requestContent } from "./parts";
+import { saveAttachmentFiles } from "../videoUploads/updateHandoff";
 import { AttachmentTransfers, attachmentIsTransferring, handOverAttachment, releaseAttachment } from "../videoUploads/uploads";
 import { videoUploadAdapter } from "../videoUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../videoUploads/contracts";
@@ -69,7 +70,7 @@ export class SentMessageLedger {
   #pumping = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
   /** Messages being added whose saved copy is not confirmed yet. Nothing sends them. */
-  #saving = new Set<string>();
+  #saving = 0;
   #uploadAdapter: AttachmentUploadAdapter;
   #transfers: AttachmentTransfers | null = null;
   /** How many times each file was started again, and the wait before its next try. */
@@ -115,11 +116,11 @@ export class SentMessageLedger {
   #apply(input: SentMessageInput, save: boolean, pump: boolean): Promise<boolean> {
     const next = reduceSentMessages(this.#state, input);
     if (next === this.#state) return Promise.resolve(true);
-    for (const message of next.messages) for (const upload of message.uploads ?? []) handOverAttachment(upload, () => this.touch());
+    for (const message of next.messages) for (const upload of messageUploads(message)) handOverAttachment(upload, () => this.touch());
     const kept = new Set(next.messages.map(message => message.messageId));
     for (const message of this.#state.messages) if (!kept.has(message.messageId)) {
       releaseBytes(message.messageId);
-      for (const upload of message.uploads ?? []) {
+      for (const upload of messageUploads(message)) {
         clearTimeout(this.#uploadWaits.get(upload));
         this.#uploadWaits.delete(upload);
         releaseAttachment(upload);
@@ -127,7 +128,7 @@ export class SentMessageLedger {
     }
     const before = new Map(this.#state.messages.map(message => [message.messageId, message.fate.kind]));
     this.#state = next;
-    this.messages = next.messages;
+    this.messages = this.#state.messages;
     for (const message of next.messages) {
       const was = before.get(message.messageId);
       if (was !== undefined && was !== message.fate.kind) for (const listener of this.#fateMoved) listener(message, was);
@@ -138,8 +139,12 @@ export class SentMessageLedger {
     return saved;
   }
 
+  #localMessages(): SentMessage[] {
+    return this.#state.messages.filter(message => !message.fromServer && message.fate.kind !== "delivered");
+  }
+
   save(): Promise<boolean> {
-    return saveSentMessages(this.key, this.#state.messages.filter(message => !message.fromServer && message.fate.kind !== "delivered"));
+    return saveSentMessages(this.key, () => this.#localMessages());
   }
 
   find(messageId: string): SentMessage | undefined {
@@ -148,22 +153,32 @@ export class SentMessageLedger {
 
   /** Take a new message, saved before it goes. Hands back why it could not be taken, or null. */
   async add(message: SentMessage, { pump = true } = {}): Promise<string | null> {
-    // A loaded ledger draws the message in the same task as the send, before the screen moves.
-    if (!this.ready) await this.load();
-    const limit = reserveBytes(message);
-    if (limit) return BYTE_LIMIT_NOTES[limit];
-    // A message goes only once its saved copy holds, so a refused save never sends it.
-    this.#saving.add(message.messageId);
+    // Reserve a place before the first await. A second screen cannot overtake the file save.
+    this.#saving++;
     try {
-      if (!await this.#apply({ kind: "add", message }, true, false)) {
-        await this.#apply({ kind: "remove", messageId: message.messageId }, false, false);
-        return NOT_SAVED_NOTE;
+      if (!this.ready) await this.load();
+      const pendingFiles = messageUploads(message).filter(file => file.file);
+      if (pendingFiles.length) {
+        try { await saveAttachmentFiles(pendingFiles); }
+        catch { return NOT_SAVED_NOTE; }
       }
+      const limit = reserveBytes(message);
+      if (limit) return BYTE_LIMIT_NOTES[limit];
+      // Publish only after commit, inside the same write queue. A concurrent progress
+      // update cannot persist an unconfirmed send or omit an admitted one.
+      const saved = await saveSentMessages(this.key,
+        () => [...this.#localMessages().filter(other => other.messageId !== message.messageId), message],
+        () => void this.#apply({ kind: "add", message }, false, false));
+      if (!saved) {
+        releaseBytes(message.messageId);
+        return messageUploads(message).length || message.content.some(part => part.piece !== "text")
+          ? NOT_SAVED_NOTE : "The message could not be saved in this browser. Your draft is still here.";
+      }
+      return null;
     } finally {
-      this.#saving.delete(message.messageId);
+      this.#saving--;
+      if (pump || this.#state.messages.some(other => other.fate.kind === "waiting")) void this.pump();
     }
-    if (pump) void this.pump();
-    return null;
   }
 
   /** The way out for messages this ledger sends by itself. The newest screen's way is used. */
@@ -187,17 +202,23 @@ export class SentMessageLedger {
   /** Send one message now, and hand back its fate once home answered or did not. */
   async post(messageId: string, transport = this.#transports.at(-1)): Promise<SentMessageFate | null> {
     const message = this.find(messageId);
-    if (!message?.request || !transport || this.#posting.has(messageId) || this.#saving.has(messageId)) return message?.fate ?? null;
+    if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
+    const body: OwnerSendBody = { ...message.request, content: requestContent(message) };
     this.#posting.add(messageId);
-    const body: OwnerSendBody = {
-      ...message.request,
-      content: [...message.content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload") as OwnerSendBody["content"],
-        ...(message.uploads ?? []).filter(upload => upload.phase === "ready" && upload.uploadId).map(uploadPiece)]
-    };
-    await this.apply({ kind: "posting", messageId, now: Date.now() });
+    try {
+      return await this.#post(messageId, message, body, transport);
+    } finally {
+      this.#posting.delete(messageId);
+    }
+  }
+
+  async #post(messageId: string, message: SentMessage, body: OwnerSendBody, transport: SentMessageTransport): Promise<SentMessageFate | null> {
+    if (!await this.apply({ kind: "posting", messageId, now: Date.now() })) {
+      this.#stepOut(message, "This browser could not save the send. Try again.");
+      return this.find(messageId)?.fate ?? null;
+    }
     if (this.find(messageId)?.fate.kind !== "sending") {
       // It left, or something settled it, while its sending was being saved.
-      this.#posting.delete(messageId);
       return this.find(messageId)?.fate ?? null;
     }
     try {
@@ -216,8 +237,6 @@ export class SentMessageLedger {
         await this.apply({ kind: "no_answer", messageId });
         setTimeout(() => void this.check([messageId]), ASK_AFTER_NO_ANSWER_MILLISECONDS);
       }
-    } finally {
-      this.#posting.delete(messageId);
     }
     return this.find(messageId)?.fate ?? null;
   }
@@ -226,15 +245,15 @@ export class SentMessageLedger {
    *  screen sent them. The first message that holds the line goes once its files are ready;
    *  everything behind it waits. A message that failed for good has stepped out of the line. */
   async pump(): Promise<void> {
-    if (this.#pumping) return;
+    if (this.#pumping || this.#saving) return;
     this.#pumping = true;
     try {
-      for (;;) {
+      while (!this.#saving) {
         this.#tendUploads();
         const head = [...this.#state.messages].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds)
-          .find(message => this.#inLine(message) && !this.#saving.has(message.messageId));
+          .find(message => this.#inLine(message));
         if (!head || head.fate.kind !== "waiting" || this.#transports.length === 0) return;
-        if (!(head.uploads ?? []).every(upload => upload.phase === "ready" && upload.uploadId)) return;
+        if (!messageUploads(head).every(upload => upload.phase === "ready" && upload.uploadId)) return;
         const fate = await this.post(head.messageId);
         if (fate?.kind === "waiting") return;
       }
@@ -248,8 +267,8 @@ export class SentMessageLedger {
    *  wait. A message whose file cannot go steps out of the line, so the rest goes on. */
   #tendUploads(): void {
     for (const message of this.#state.messages) {
-      if (message.fromServer || message.fate.kind !== "waiting" || message.fate.paused || this.#saving.has(message.messageId)) continue;
-      for (const upload of message.uploads ?? []) {
+      if (message.fromServer || message.fate.kind !== "waiting" || message.fate.paused) continue;
+      for (const upload of messageUploads(message)) {
         if (attachmentIsTransferring(upload) || this.#uploadWaits.has(upload) || upload.phase === "ready") continue;
         if (upload.phase === "validating") {
           if (upload.uploadId) void this.#uploads().validate(upload);
@@ -274,7 +293,7 @@ export class SentMessageLedger {
   }
 
   #holds(upload: PendingAttachment): boolean {
-    return this.#state.messages.some(message => message.fate.kind === "waiting" && !message.fate.paused && message.uploads?.includes(upload));
+    return this.#state.messages.some(message => message.fate.kind === "waiting" && !message.fate.paused && messageUploads(message).includes(upload));
   }
 
   /** In the line, as `holdsTheLine` says. A ledger with no owner cannot ask home about a send
@@ -292,7 +311,7 @@ export class SentMessageLedger {
   async retry(messageId: string): Promise<boolean> {
     const message = this.find(messageId);
     if (!message) return false;
-    const uploads = message.uploads ?? [];
+    const uploads = messageUploads(message);
     if (uploads.some(upload => upload.phase !== "ready" && !upload.file)) return false;
     for (const upload of uploads) {
       this.#uploadTries.delete(upload);
@@ -309,19 +328,19 @@ export class SentMessageLedger {
     const message = this.find(messageId);
     if (!message) return;
     await this.apply({ kind: "remove", messageId });
-    for (const upload of message.uploads ?? []) this.#uploads().remove(upload);
+    for (const upload of messageUploads(message)) this.#uploads().remove(upload);
   }
 
   /** Whether a new send has to wait behind one already in the line. */
   get lineIsBusy(): boolean {
-    return this.#state.messages.some(message => this.#inLine(message));
+    return this.#saving > 0 || this.#state.messages.some(message => this.#inLine(message));
   }
 
   /** Upload handles moved. Their messages are saved and sent if they can go. Plain handles
    *  are not reactive, so their messages are drawn again unless the caller's handles are. */
   touch(redraw = true): void {
-    if (redraw && this.#state.messages.some(message => message.uploads?.length)) {
-      this.#state = { ...this.#state, messages: this.#state.messages.map(message => message.uploads?.length ? { ...message } : message) };
+    if (redraw && this.#state.messages.some(message => messageUploads(message).length)) {
+      this.#state = { ...this.#state, messages: this.#state.messages.map(message => messageUploads(message).length ? { ...message } : message) };
       this.messages = this.#state.messages;
     }
     void this.save();
@@ -329,25 +348,29 @@ export class SentMessageLedger {
   }
 
   /** Ask home what became of messages that have no settled answer. */
-  async check(ids?: readonly string[]): Promise<void> {
+  async check(ids?: readonly string[]): Promise<boolean> {
     const owner = this.owner;
-    if (!owner) return;
+    if (!owner) return false;
     await this.load();
     const asking = this.#state.messages.filter(message => !message.fromServer && message.request
       && !this.#checking.has(message.messageId) && !this.#posting.has(message.messageId)
       && (ids ? ids.includes(message.messageId) : ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind)));
-    await Promise.all(asking.map(async message => {
+    const checked = await Promise.all(asking.map(async message => {
       this.#checking.add(message.messageId);
       try {
         const outcome = await readOwnerSend(owner, message.messageId);
         // A request that went out again while home was asked answers for itself.
-        if (!this.#posting.has(message.messageId)) await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
+        if (this.#posting.has(message.messageId)) return false;
+        await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
+        return true;
       } catch {
         // Unreachable: the next connection or a retry asks again.
+        return false;
       } finally {
         this.#checking.delete(message.messageId);
       }
     }));
+    return (!ids || ids.length === asking.length) && checked.every(Boolean);
   }
 
   /** Messages in one conversation that no row has answered for yet. */

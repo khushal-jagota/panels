@@ -1398,7 +1398,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.selectedModel, "user-selection")
         let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
-        XCTAssertEqual(model.heldPrompts.first?.note, "Queued · attachments wait for the turn to end")
+        XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.

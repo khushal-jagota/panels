@@ -14,6 +14,7 @@ export const TICKET_CREATE_KEYS = [
   'project_id',
   'manager',
   'blocked_by_ticket_ids',
+  'stage_reviewers',
   'ceiling',
   'ceiling_holder',
 ] as const;
@@ -27,6 +28,8 @@ export const TICKET_EDIT_KEYS = [
   'recap',
   'field_values',
   'replaced_field_values',
+  'expected_stage_reviewers',
+  'stage_reviewers',
   'ceiling',
   'ceiling_holder',
 ] as const;

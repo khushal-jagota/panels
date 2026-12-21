@@ -127,7 +127,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 
 ### Proposal card
 
-The proposal starts with the stage and Reviewer on one line. The name opens the shared review settings.
+The proposal starts with the stage and Reviewer on one line. The name opens the Reviewer choices for this proposal.
 The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
@@ -144,8 +144,9 @@ one, as when another card's refusal comes to the front, the viewers close.
 
 The first Approve tap reserves the action and captures the displayed proposal and
 note. A final proposal shows progress immediately. For other proposals the tap
-opens the shared approval sheet. Its Review stage list and Reviewer control
-use the Ticket's saved workflow. Confirming the sheet shows progress while the
+opens the shared approval sheet. Approve keeps the saved plan unless the User selects
+a shortcut. The shortcut sets the next review and preserves all choices after it.
+No further review clears all later choices. Confirming the sheet shows progress while the
 phone prepares and saves the decision off the main actor. If the save fails, the
 draft stays and the error appears inline.
 

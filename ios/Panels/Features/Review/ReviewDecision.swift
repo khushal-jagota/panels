@@ -17,8 +17,7 @@ struct DecisionGuidance: Sendable, Equatable {
         "review:\(ticketID):\(proposal.field):\(proposal.createdAt):\(proposal.proposalID)"
     }
 
-    /// Reviewer can approve even with the note closed. Read the same saved voice
-    /// state that the open composer restores, including interrupted recordings.
+    /// A reviewer transfer must wait for the original draft, even with its note closed.
     @MainActor static func voicePending(store: LocalStore, server: String, draftID: String) -> Bool {
         let work = try? store.outgoing.summaries(server: server, draftID: draftID)
         return work?.contains { $0.kind == "voice" && $0.state != "sent" } ?? true
@@ -57,11 +56,10 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 }
 
-/// A reviewer or ceiling change is not a decision, so it never reaches the Outbox. The sheet
-/// waits for the server and shows a failure inline. The change is a plain set, so a retry is safe.
+/// A handoff waits for the server and reads the new proposal ID.
 @MainActor @Observable final class DecisionScopeChange {
-    func save(api: APIClient, ticket: TicketDetail, ceiling: String?, holder: Principal) async throws -> TicketDetail {
-        try await api.setTicketApprovalLimit(ticket.id, ceiling: ceiling, holder: holder)
+    func save(api: APIClient, ticket: TicketDetail, holder: Principal) async throws -> TicketDetail {
+        try await api.setReviewer(ticket, stage: ticket.stage, reviewer: holder)
         // APIClient.ticket always uses a network GET with reloadIgnoringLocalCacheData.
         return try await api.ticket(ticket.id)
     }
@@ -244,11 +242,12 @@ struct ReviewCardExit: Equatable {
             guard eligible, let ticket, let proposal else { return false }
             return captured.server == LocalStore.server(api.baseURL) && captured.ticket.id == ticket.id
                 && Self.matches(captured.proposal, proposal) && captured.ticket.ceilingHolder == ticket.ceilingHolder
+                && captured.ticket.stageReviewers == ticket.stageReviewers
                 && captured.final == finalApproval && isCurrent()
         }
         let changedMessage = "The proposal or its reviewer changed. Review it again. Your note is kept."
         guard eligibleForApproval() else { error = changedMessage; return false }
-        if !captured.final {
+        if !captured.final && (ceiling != nil || holder != nil) {
             guard let ceiling, let holder, ticket?.holders.contains(holder) == true,
                   manifest?.ceilingRange.contains(ceiling) == true,
                   manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else { return false }
@@ -259,7 +258,8 @@ struct ReviewCardExit: Equatable {
         guard let attachments = await preparedAttachments() else { return false }
         guard eligibleForApproval() else { error = changedMessage; return false }
         let body = ReviewApproval(proposalID: captured.proposal.proposalID,
-                                  nextCeiling: captured.final ? nil : ceiling, nextHolder: captured.final ? nil : holder)
+                                  nextCeiling: captured.final ? nil : ceiling, nextHolder: captured.final ? nil : holder,
+                                  expectedStageReviewers: captured.ticket.stageReviewers)
         let draftID = DecisionGuidance.draftIdentity(ticketID: captured.ticket.id, proposal: captured.proposal) + ":guidance"
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
             ticketID: captured.ticket.id, proposal: captured.proposal, approval: body, guidance: captured.guidance?.text,

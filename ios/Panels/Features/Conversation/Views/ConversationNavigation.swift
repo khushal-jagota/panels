@@ -536,16 +536,14 @@ private struct ConversationControls: View {
             if !model.heldPrompts.isEmpty {
                 VStack(spacing: 4) {
                     ForEach(model.heldPrompts, id: \.heldPromptId) { held in
-                        VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
                             Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
-                            HStack {
-                                Text(held.note).textSelection(.enabled).foregroundStyle(PanelsTheme.faint)
-                                Spacer(minLength: 8)
-                                Button("Steer in") { changeQueue(held, discard: false) }
-                                Button { changeQueue(held, discard: true) } label: {
-                                    Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
-                                }.accessibilityLabel("Remove queued message")
-                            }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Steer in") { changeQueue(held, discard: false) }
+                                .fixedSize(horizontal: true, vertical: false)
+                            Button { changeQueue(held, discard: true) } label: {
+                                Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
+                            }.accessibilityLabel("Remove queued message")
                         }.font(ConversationTypography.body).padding(.horizontal, 12)
                             .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 12))
                     }
@@ -982,7 +980,9 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if let note = row.note, row.own || row.body?.workerStep != nil { messageNote(row, note: note) }
+            if let note = row.note, row.body?.workerStep != nil || (row.own && note != ConversationDelivery.unconfirmedNote) {
+                messageNote(row, note: note)
+            }
         }
             .padding(.top, layout.gapAbove[row.id] ?? 0)
             .id(row.id)
