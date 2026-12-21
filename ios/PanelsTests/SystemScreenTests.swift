@@ -2,6 +2,25 @@ import XCTest
 @testable import Panels
 
 final class SystemScreenTests: XCTestCase {
+    func testSettingsOffersOnlySupportedTabs() {
+        XCTAssertEqual(SettingsTab.allCases.map(\.rawValue), ["Config", "Notifications"])
+    }
+
+    @MainActor func testUsageCombinesJoinedSourcesOnlyOnce() throws {
+        func wire(_ host: String) throws -> RecordedUsageSummary {
+            let json = currentUsageJSON.replacingOccurrences(of: "vps", with: host)
+            return try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(json.utf8))
+        }
+        let home = try wire("home"), remote = try wire("remote")
+        let combined = try XCTUnwrap(RecordedUsageSummary.merged([("home", home), ("second", remote), ("copy", remote)], homeId: "home"))
+        let summary = UsageSummary(combined, days: 7)
+        XCTAssertEqual(summary.totals.totalTokens, 90)
+        XCTAssertEqual(summary.periods.last?.costUsd, 3)
+        XCTAssertEqual(summary.providers.first?.costUsd, 3)
+        XCTAssertTrue(UsageResources.summary(days: 7, machineId: "second").key.contains("machine_id=second"))
+        XCTAssertFalse(UsageResources.summary(days: 7).key.contains("machine_id"))
+    }
+
     func testRecordedUsageKeepsUnpricedRecordsAndPartialSources() throws {
         let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(currentUsageJSON.utf8))
         let summary = UsageSummary(wire, days: 7)

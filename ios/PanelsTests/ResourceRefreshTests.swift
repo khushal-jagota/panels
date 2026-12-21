@@ -157,6 +157,10 @@ import XCTest
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         await store.readSettings(probing: false)
         XCTAssertEqual(TicketMachine.name("macos", machineId: "mac", machines: store.machines), "Mac 1")
+        XCTAssertEqual(store.executorHealth("studio")?.activityKnown, true)
+        XCTAssertEqual(store.executorHealth("mac")?.activityKnown, false)
+        XCTAssertNil(store.executorHealth(nil))
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/executor/health" }.count }, 2)
         let handle = store.resources.handle(ChiefResources.machines)
         XCTAssertEqual(handle.key, "/api/machines")
         RefreshProtocol.state.withLock { $0.machineName = "Studio"; $0.paths = [] }
@@ -172,7 +176,7 @@ import XCTest
         await store.refresh()
         XCTAssertNotNil(store.chief)
         XCTAssertTrue(store.errors.isEmpty)
-        XCTAssertTrue(store.resources.handle(ChiefResources.executorHealth).failure?.isServerUnreachable == true)
+        XCTAssertTrue(store.resources.handle(ChiefResources.executorHealth("mac")).failure?.isServerUnreachable == true)
         XCTAssertFalse(store.serverUnreachable, "Health remains diagnostic while navigation and settings succeed")
     }
 
@@ -575,10 +579,13 @@ private struct RefreshFixture {
         let body: Any
         switch key {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
-        case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName]]]
+        case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName], ["machine_id": "studio", "name": "Second"]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
-        case "/api/executor/health": body = ["mode": "remote", "connection_state": "ready"]
+        case "/api/executor/health":
+            let present = url.query == "machine_id=studio"
+            body = ["mode": "remote", "presence": present ? "present" : "asleep",
+                    "connection_state": present ? "ready" : "disconnected"]
         case "/api/review/queue": body = ["available": true, "installation_id": "installed",
                                           "counts": ["new_entries": 0, "skipped_entries": 0, "new_cards": 0, "skipped_cards": 0],
                                           "entries": []] as [String: Any]

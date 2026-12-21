@@ -9,7 +9,7 @@ Three tabs: Limits, Tokens, and Cost.
 - **Limits** is allowance: how much each provider says is left.
 - **Tokens and Cost** are recorded spend: what the agents have used.
 
-The two numbers come from different places and do not mix. Recorded usage comes from every machine. Each machine scans its own transcripts and sends the server only its totals, so raw transcripts never leave the machine. The browser reads each machine's summary and merges them into one set of totals and charts.
+The two numbers come from different places and do not mix. Recorded usage comes from every machine. Each machine scans its own transcripts and sends the server only its totals, so raw transcripts never leave the machine. The browser and iPhone combine machine summaries for totals and charts. Each source counts once.
 
 ```
  provider login ──► Limits (saved observation, refreshed on request)

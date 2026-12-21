@@ -36,7 +36,10 @@ import SwiftUI
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
     var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
-    private var healthResource: ResourceHandle<ExecutorHealth> { resources.handle(ChiefResources.executorHealth) }
+    var joinedMachines: [MachineCatalog.Machine] { machines.filter { $0.isHome != true } }
+    var healthResources: [ResourceHandle<ExecutorHealth>] {
+        joinedMachines.map { resources.handle(ChiefResources.executorHealth($0.machineId)) }
+    }
     private var machinesResource: ResourceHandle<MachineCatalog> { resources.handle(ChiefResources.machines) }
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
@@ -61,7 +64,10 @@ import SwiftUI
     var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
     /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
-    var executorHealth: ExecutorHealth? { healthResource.value }
+    func executorHealth(_ machineId: String?) -> ExecutorHealth? {
+        guard let machineId, joinedMachines.contains(where: { $0.machineId == machineId }) else { return nil }
+        return resources.handle(ChiefResources.executorHealth(machineId)).value
+    }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
@@ -416,8 +422,8 @@ import SwiftUI
         let generation = runGeneration
         running = true
         serverConnection.begin()
-        let chief = chiefResource, updates = updateResource, health = healthResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
-        chief.acquire(); updates.acquire(); health.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
+        let chief = chiefResource, updates = updateResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
+        chief.acquire(); updates.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
         // An earlier run's streams close now, so a new run never follows beside them.
         closeStreams()
@@ -429,7 +435,7 @@ import SwiftUI
         hasRun = true
         defer {
             updateReads.cancel()
-            chief.release(); updates.release(); health.release(); drivers.release(); machines.release(); reviewQueue.release()
+            chief.release(); updates.release(); drivers.release(); machines.release(); reviewQueue.release()
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
@@ -596,11 +602,14 @@ import SwiftUI
         if probing { await resources.reconcile() }
         else {
             async let chief: Void = chiefResource.refresh()
-            async let health: Void = healthResource.refresh()
             async let updates: Void = updateResource.refresh()
             async let machines: Void = machinesResource.refresh()
             async let reviewQueue: Void = reviewQueueResource.refresh()
-            _ = await (chief, health, updates, machines, reviewQueue)
+            await machines
+            await withTaskGroup(of: Void.self) { group in
+                for handle in healthResources { group.addTask { await handle.refresh() } }
+            }
+            _ = await (chief, updates, reviewQueue)
         }
     }
 

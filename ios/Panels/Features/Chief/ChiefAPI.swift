@@ -6,14 +6,16 @@ struct ChiefRoster: Decodable, Sendable {
 struct ChiefRosterEntry: Decodable, Sendable {
     let label: String
     let recap: String
+    var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
-    private enum CodingKeys: String, CodingKey { case label, recap }
+    private enum CodingKeys: String, CodingKey { case label, recap, recapRequestedAt }
 }
 extension ChiefRosterEntry {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         label = try c.decode(String.self, forKey: .label)
         recap = try c.decode(String.self, forKey: .recap)
+        recapRequestedAt = try c.decodeIfPresent(Double.self, forKey: .recapRequestedAt)
         conversationSignal = try ConversationSignal.row(from: decoder)
     }
 }
@@ -40,7 +42,10 @@ enum ChiefResources {
     static let machines = ResourceRegistration<MachineCatalog>(key: "/api/machines", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let roster = ResourceRegistration<ChiefRoster>(key: "/api/workers")
     static let settings = ResourceRegistration<ChiefDetail>(key: "/api/workers/chief-of-staff/settings")
-    static let executorHealth = ResourceRegistration<ExecutorHealth>(key: "/api/executor/health", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static func executorHealth(_ machineId: String) -> ResourceRegistration<ExecutorHealth> {
+        ResourceRegistration(key: "/api/executor/health?machine_id=\(machineId)", versioned: false,
+                             signalRefreshInterval: ResourceLimits.fallbackSeconds, discardOnFailure: { _ in true })
+    }
 }
 
 enum HolderTicketResources {
@@ -57,5 +62,51 @@ enum HolderTicketResources {
         if let id = holder.id { query.append(.init(name: "manager_id", value: id)) }
         parts.queryItems = query
         return ResourceRegistration(key: parts.string!)
+    }
+}
+
+/// All eight active groups fit in one bounded navigation read (8 × 30 rows).
+/// Subsequent reads use only the selected group's continuation.
+struct ActiveTickets: Decodable, Sendable {
+    struct Page: Sendable {
+        let total: Int
+        var tickets: [TicketSummary]
+        var next: String?
+    }
+    let pages: [WorkerGroup: Page]
+
+    static func rows(_ pages: [Page]) -> [TicketSummary] {
+        var seen = Set<String>()
+        return pages.flatMap(\.tickets).filter { seen.insert($0.id).inserted }
+    }
+
+    init(from decoder: Decoder) throws {
+        let snapshot = try ViewSnapshot(from: decoder)
+        guard snapshot.wireVersion == NavigationViewVersion.wire,
+              snapshot.projectionVersion == NavigationViewVersion.projection, snapshot.mode == "current"
+        else { throw URLError(.cannotDecodeContentData) }
+        let tickets = NavigationPresentation(snapshot.content.records).ticketsById
+        var result = [WorkerGroup: Page]()
+        for window in snapshot.content.windows {
+            guard let group = WorkerGroup(rawValue: window.request.group) else { continue }
+            let rows = window.members.compactMap { tickets[$0.id]?.summary }
+            result[group] = Page(total: window.total, tickets: rows, next: window.next)
+        }
+        pages = result
+    }
+
+    static func read(_ holder: PageHolder, group: WorkerGroup? = nil, after anchor: String? = nil) -> ResourceRegistration<Self> {
+        let owner = holder.id.map(ViewOwner.manager) ?? .chief
+        let windows = (group.map { [$0] } ?? WorkerGroup.active).map { group in
+            var window = ViewWindowRequest(section: "children", owner: owner, anchor: anchor)
+            window.group = group.rawValue
+            window.childFilter = "active"
+            return window
+        }
+        var url = URLComponents()
+        url.path = "/api/navigation/view/snapshot"
+        // ViewRequest contains only strings and integers, with stable sorted keys.
+        url.queryItems = [URLQueryItem(name: "view", value: try! ViewRequest(windows: windows).encoded())]
+        return ResourceRegistration(key: url.string!, versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     }
 }

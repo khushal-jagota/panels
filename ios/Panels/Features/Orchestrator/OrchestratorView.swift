@@ -28,7 +28,7 @@ struct OrchestratorView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
-                        AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
+                        AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
                             .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                     }
                 }

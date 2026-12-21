@@ -97,6 +97,26 @@ final class NavigationViewTests: XCTestCase {
         }
     }
 
+    func testActiveGroupsKeepServerTotalsAndIndependentReviewRows() throws {
+        let read = ActiveTickets.read(.manager("parent"))
+        let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems?.first?.value)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(query.utf8)) as? [String: Any])
+        let windows = try XCTUnwrap(request["windows"] as? [[String: Any]])
+        func window(_ group: String, total: Int, members: [[String: Any]]) throws -> [String: Any] {
+            var result = viewWindow("children", members: members, total: total)
+            result["request"] = try XCTUnwrap(windows.first { $0["group"] as? String == group })
+            return result
+        }
+        let staff = try window("agent", total: 31, members: [["kind": "ticket", "id": "a"]])
+        let review = try window("awaiting_approval", total: 1, members: [["kind": "ticket", "id": "source-ticket"]])
+        let snapshot = try snapshot([ticket(["group": "agent"]), sourceTicket(["group": "awaiting_approval"])], windows: [staff, review])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let pages = try read.decode(encoder.encode(snapshot)).pages
+        XCTAssertEqual(pages[.agent]?.total, 31)
+        XCTAssertEqual(pages[.approval]?.tickets.map(\.id), ["source-ticket"])
+    }
+
     // MARK: Ticket and manager facts (presentation.ts)
 
     /// The server decides each Ticket's group and flags; the phone copies them as sent.

@@ -73,6 +73,7 @@ enum NotificationRouting {
                   text.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-" )).contains($0) }) else { return nil }
             return text
         }
+        if path == "/" { return .review(ticketID: nil) }
         if parts.path == "/review" {
             let ticket = parts.queryItems?.first(where: { $0.name == "ticket" })?.value
             if let ticket {
