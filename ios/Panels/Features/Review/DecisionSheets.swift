@@ -1,108 +1,114 @@
 import SwiftUI
 
-struct CeilingChoice: Identifiable, Hashable { let id: String; let label: String }
+enum DecisionSheet: String, Identifiable { case approve, reviewer; var id: String { rawValue } }
 
-/// The approval stage and its reviewer each use a checkmark list.
-struct ApprovalSections: View {
+/// Both entry points use the same server choices. A reviewer-only change sends no stage.
+struct ReviewSettings: View {
     let ticket: TicketDetail
-    let choices: [CeilingChoice]
-    @Binding var ceiling: String
-    @Binding var holder: Principal
-
-    var body: some View {
-        Section("Review at") {
-            ForEach(choices) { choice in
-                CheckRow(label: choice.id == "done" ? "No further review" : choice.label, selected: choice.id == ceiling) { ceiling = choice.id; Haptics.play(.selection) }
-                    .accessibilityIdentifier("decision.stage.\(choice.id)")
-            }
-        }
-        Section("Reviewer") {
-            ForEach(ticket.holders, id: \.self) { principal in
-                CheckRow(label: ticket.holderLabel(principal), selected: principal == holder) {
-                    holder = principal
-                    Haptics.play(.selection)
-                }
-                .accessibilityIdentifier("decision.holder.\(principal.kind)")
-            }
-        }
-    }
-}
-
-struct DecisionApproveSheet: View {
-    let ticket: TicketDetail
-    let choices: [CeilingChoice]
-    let note: String?
-    let confirm: (String, Principal) async throws -> Void
-    @State private var ceiling: String
-    @State private var holder: Principal
+    let manifest: ReviewWorkerManifest
+    let intent: DecisionSheet?
+    var note: String? = nil
+    var approve: ((String, Principal) async throws -> Void)? = nil
+    let save: (String?, Principal) async throws -> Void
+    @State private var stage: String?
+    @State private var reviewer: Principal?
     @State private var action = SheetAction()
     @Environment(\.dismiss) private var dismiss
 
-    init(ticket: TicketDetail, choices: [CeilingChoice], note: String?, confirm: @escaping (String, Principal) async throws -> Void) {
-        self.ticket = ticket; self.choices = choices; self.note = note; self.confirm = confirm
-        _ceiling = State(initialValue: choices.first?.id ?? "done")
-        _holder = State(initialValue: ticket.holders.contains(ticket.ceilingHolder) ? ticket.ceilingHolder : Principal(kind: "owner", id: "owner"))
+    private var choices: [ReviewWorkerManifest.Stage] {
+        manifest.reviewStages(from: ticket.stage)
+    }
+    private var selected: String {
+        if let stage { return stage }
+        if intent == .approve, reviewer == nil, let next = manifest.approvalStages(after: ticket.stage).first { return next.id }
+        return ticket.ceiling
+    }
+    private var approves: Bool {
+        guard let intent, stage != nil || (intent == .approve && reviewer == nil) else { return false }
+        if let choices = ticket.reviewChoices {
+            guard let choice = choices.first(where: { $0.stage == selected }) else { return false }
+            return intent == .approve ? choice.approve : choice.scope
+        }
+        // Older homes only expose the approval path through the Approve sheet.
+        return intent == .approve && manifest.selectionApprovesPending(ceiling: selected, waitingStage: ticket.stage)
+    }
+    private var holder: Principal { reviewer ?? ticket.ceilingHolder }
+    private var changed: Bool { stage != nil && selected != ticket.ceiling || holder != ticket.ceilingHolder }
+    private var title: String { intent == .reviewer && stage == nil ? "Reviewer" : approves ? "Approve" : "Review" }
+    private var confirmation: String? {
+        if intent == .reviewer && stage == nil { return nil }
+        return approves ? "Approve" : "Save"
     }
 
     var body: some View {
-        SheetForm(title: "Approve", confirmTitle: "Approve", action: action, confirm: {
-            action.start({ [ceiling, holder] in try await confirm(ceiling, holder) }, onSuccess: { dismiss() })
-        }) {
-            ApprovalSections(ticket: ticket, choices: choices, ceiling: $ceiling, holder: $holder)
+        SheetForm(title: title, confirmTitle: confirmation,
+                  canConfirm: ticket.holders.contains(holder) && (approves || changed), action: action,
+                  confirm: { commit(holder) }) {
+            if intent == .reviewer { people }
+            if intent != .reviewer || ticket.reviewChoices != nil {
+                Section("Review stage") {
+                    ForEach(choices) { choice in
+                        CheckRow(label: choice.id == "done" ? "No further review" : choice.label,
+                                 selected: choice.id == selected) {
+                            stage = choice.id
+                            Haptics.play(.selection)
+                        }.accessibilityIdentifier("decision.stage.\(choice.id)")
+                    }
+                }
+            }
+            if intent != .reviewer { people }
             if let note, !note.isEmpty {
                 Section("Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
             }
         }
+        .presentationDetents([.medium, .large])
     }
-}
 
-struct DecisionReviewerSheet: View {
-    let ticket: TicketDetail
-    let save: (Principal) async throws -> Void
-    @State private var chosen: Principal?
-    @State private var action = SheetAction()
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetForm(title: "Reviewer", action: action) {
-            Section("Who reviews this stage") {
-                if !ticket.holders.contains(ticket.ceilingHolder) {
-                    LabeledContent("Current Reviewer", value: ticket.holderLabel(ticket.ceilingHolder))
+    private var people: some View {
+        Section("Reviewer") {
+            if !ticket.holders.contains(ticket.ceilingHolder) {
+                LabeledContent("Current reviewer", value: ticket.reviewerRole)
+            }
+            ForEach(ticket.holders, id: \.self) { principal in
+                CheckRow(label: label(principal), selected: holder == principal) {
+                    if intent == .reviewer && stage == nil {
+                        if principal == ticket.ceilingHolder { dismiss() }
+                        else { commit(principal) }
+                    } else {
+                        reviewer = principal
+                        Haptics.play(.selection)
+                    }
                 }
-                ForEach(ticket.holders, id: \.self) { principal in
-                    CheckRow(label: ticket.holderLabel(principal), selected: principal == ticket.ceilingHolder,
-                             busy: action.busy && chosen == principal) { choose(principal) }
-                        .accessibilityIdentifier("decision.reviewer.\(principal.kind)")
-                }
+                .accessibilityIdentifier("decision.\(intent == .reviewer ? "reviewer" : "holder").\(principal.kind)")
             }
         }
     }
 
-    private func choose(_ principal: Principal) {
-        guard principal != ticket.ceilingHolder else { dismiss(); return }
-        chosen = principal
-        Task { if await action.run({ try await save(principal) }) { dismiss() } }
+    private func label(_ principal: Principal) -> String {
+        if intent == nil, principal.kind == "manager", let title = ticket.managerTitle { return "Manager · \(title)" }
+        return ticket.reviewerRole(principal)
+    }
+
+    private func commit(_ holder: Principal) {
+        let limit = selected
+        let change = stage == nil ? nil : limit
+        let approval = approves
+        action.start({
+            if approval, let approve { try await approve(limit, holder) }
+            else { try await save(change, holder) }
+        }, onSuccess: { dismiss() })
     }
 }
 
-enum DecisionSheet: String, Identifiable { case approve, reviewer; var id: String { rawValue } }
-
 extension View {
-    /// The one decision control: Review and the Ticket page present the same two sheets.
     func decisionSheets(_ sheet: Binding<DecisionSheet?>, ticket: TicketDetail?, manifest: ReviewWorkerManifest?, note: String?,
                         onDismiss: @escaping () -> Void,
                         approve: @escaping (String, Principal) async throws -> Void,
-                        setReviewer: @escaping (Principal) async throws -> Void) -> some View {
+                        setReviewer: @escaping (String?, Principal) async throws -> Void) -> some View {
         self.sheet(item: sheet, onDismiss: onDismiss) { kind in
             if let ticket, let manifest {
-                switch kind {
-                case .approve:
-                    DecisionApproveSheet(ticket: ticket,
-                        choices: manifest.approvalStages(after: ticket.stage).map { CeilingChoice(id: $0.id, label: $0.label) },
-                        note: note, confirm: approve).presentationDetents([.medium, .large])
-                case .reviewer:
-                    DecisionReviewerSheet(ticket: ticket, save: setReviewer).presentationDetents([.medium])
-                }
+                ReviewSettings(ticket: ticket, manifest: manifest, intent: kind, note: note,
+                               approve: approve, save: setReviewer)
             }
         }
     }

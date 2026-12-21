@@ -4,6 +4,7 @@ import Foundation
 /// of that page's conversation, or the Review card's own note or reply.
 enum ArtifactDock: Hashable {
     case conversation(ConversationOwner)
+    case ticketProposal(ticketID: String, source: TicketProposal)
     case reviewProposal(itemID: String)
     case reviewMessage(itemID: String)
 }

@@ -110,44 +110,52 @@ struct ReviewInlineNote: View {
     }
 }
 
-/// One read-only decision surface, used by Review and Ticket: the stage on the left, the
-/// reviewer on the right, then the proposal.
-struct DecisionProposalCard: View {
-    let fieldLabel: String
-    let reviewer: String
-    let text: String
-    let baseURL: URL
-    /// What an artifact linked from the proposal docks below it.
-    let dock: ArtifactDock
-    var reviewerEnabled = true
-    let onReviewer: () -> Void
+struct ReviewerKey: View {
+    let ticket: TicketDetail
+    var inStage = false
+    var open = false
+    var name: String? = nil
+    let show: () -> Void
+    @Environment(AppStore.self) private var store
+    @State private var voicePending = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text(fieldLabel).textSelection(.enabled).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                Spacer(minLength: 0)
-                Button(action: onReviewer) {
-                    HStack(spacing: 4) { Text("Reviewer \(reviewer)"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(PanelsTheme.lift.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
-                        .frame(minHeight: 32)
-                }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
-                    .systemCopyText("Reviewer \(reviewer)")
-                    .disabled(!reviewerEnabled)
-                    .accessibilityLabel("Reviewer \(reviewer)")
-                    .accessibilityIdentifier("decision.reviewer")
-            }.panelsScaledFont(size: 13, weight: .medium)
-            PanelsMarkdown(source: text, baseURL: baseURL, emphasizesFirstParagraph: true)
-        }.padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(DecisionForegroundFade())
-            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        let server = LocalStore.server(store.baseURL)
+        let draft = ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":guidance" }
+        Button(action: show) {
+            HStack(spacing: 4) {
+                Text("Reviewer").opacity(0.75)
+                Text(name ?? ticket.reviewerRole).fontWeight(.medium)
+                if !inStage { Image(systemName: "chevron.down").font(.caption2) }
+            }
+            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .padding(.horizontal, inStage ? 12 : 4).frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StageKeyStyle(reviewer: inStage, open: open))
+        .accessibilityLabel("Reviewer \(name ?? ticket.reviewerRole)")
+        .accessibilityIdentifier("decision.reviewer")
+        // The sheet can approve a later stage even with the note folded away.
+        .disabled(voicePending)
+        .onChange(of: "\(server)|\(draft ?? "")|\(LocalStore.shared.outgoingRevision(server))", initial: true) { _, _ in
+            guard let draft else { voicePending = false; return }
+            voicePending = DecisionGuidance.voicePending(store: .shared, server: server, draftID: draft)
+        }
+    }
+}
+
+struct ProposalText: View {
+    let proposal: TicketProposal
+    let dock: ArtifactDock
+    let lead: Bool
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead)
             .reviewArtifactLinks(dock: dock)
     }
 }
 
-/// The proposal's controls: the note for the worker with its voice button, then Skip
-/// (in Review), Send back and Approve in one equal-width row.
+/// A note and two explicit decisions. Files can carry the entire revision request.
 struct DecisionNoteActions: View {
     @Binding var note: String
     let showsSendBack: Bool
@@ -161,16 +169,17 @@ struct DecisionNoteActions: View {
     var attachments: ConversationModel? = nil
     var focusRequest = 0
     var blurRequest = 0
-    /// Review's Skip; the Ticket page has none.
-    var onSkip: (() -> Void)? = nil
-    var skipEnabled = true
     let onApprove: () -> Void
     let onSendBack: () -> Void
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
+    @State private var requestedNote = false
+    private var empty: Bool {
+        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
+    }
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
-        ReviewDock {
+        VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
                     ConversationAttachmentTray(pieces: attachments.attachments, preparingPhotoNames: attachments.preparingPhotos.values.sorted(),
@@ -198,16 +207,11 @@ struct DecisionNoteActions: View {
                 }
             }.padding(.leading, attachments == nil ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
             ReviewButtonRow {
-                if let onSkip {
-                    Button { Haptics.play(.tap); textEntry?.endEditing(); onSkip() } label: { Text("Skip") }
-                        .buttonStyle(ReviewButtonStyle()).disabled(!skipEnabled || busyAction != nil)
-                        .accessibilityIdentifier("review.skip")
-                }
                 if showsSendBack {
                     Button {
-                        if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { textEntry?.requestFocus(inputID) }
+                        if empty { requestedNote = true; textEntry?.requestFocus(inputID) }
                         else { textEntry?.endEditing(); onSendBack() }
                     } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
                         .buttonStyle(ReviewButtonStyle())
@@ -215,7 +219,7 @@ struct DecisionNoteActions: View {
                         .accessibilityIdentifier("review.sendBack")
                 }
                 Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel("Approve", systemImage: "checkmark", active: busyAction == "approve") }
-                    .buttonStyle(ReviewButtonStyle(primary: true))
+                    .buttonStyle(ReviewButtonStyle())
                     .disabled(!ready || !noteEnabled || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? "Saving approval" : "Approve")
                     .accessibilityIdentifier("review.approve")
@@ -230,12 +234,13 @@ struct DecisionNoteActions: View {
             }
         }
         .foregroundStyle(PanelsTheme.Web.text)
+        .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        TextField("Add a note for the Worker…", text: $note, axis: .vertical)
+        TextField(requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…", text: $note, axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)

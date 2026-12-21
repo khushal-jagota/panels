@@ -90,11 +90,11 @@ The same two lines appear outside the app as the Review Live Activity. The serve
 
 ## Cards
 
-Every card has its title and recap, its content, and its controls docked at the
-bottom. The top bar holds Open ticket for a Ticket's card, or Open conversation for
-a Manager's or the Chief's. On narrow phones, the label can shorten to Open.
-The three dots after Open show the same actions as the Ticket, Manager or Chief page.
-Skip stays at the bottom. Delete asks for confirmation. Cancel keeps the draft.
+Every card has a title, a recap and its own controls. The top bar opens the Ticket or conversation.
+It also has a menu for page actions. On proposal cards, Skip stays beside that menu.
+If space runs out, the pass switch and then Open move into the menu.
+Other cards keep Skip below their content. Each swipe or Skip affects one card.
+Delete asks for confirmation. Cancel keeps the draft.
 After Delete or Backlog, the queue drops all cards for that Ticket. Review shows
 the next card in the same pass or the summary.
 
@@ -127,17 +127,13 @@ longer than that waits for the connection, as does a card whose ask is larger th
 
 ### Proposal card
 
-The read-only proposal card, shared with the Ticket page, shows the stage on the left
-and the reviewer (`You ⌄`) on the right; the reviewer opens the shared Reviewer
-sheet. Below it the dock holds the note for the worker with its Attach button and
-microphone, then Skip, Send back and Approve in one equal-width row. Attach uses the
-shared Attach sheet, paste and attachment tray; pictures are prepared as a message's
-are, and kept beside the note under the same draft identity. Nothing in it is editable: the owner returns
-a proposal with a note. Send back is absent for briefs; with no existing worker
-conversation it is off and says why. With an empty note, Send back focuses the note. Links resolve
-against the server address; a managed file opens the in-app viewer and other links
-open in the system (`ReviewArtifacts.swift`). Only linked photos and videos also show
-inline. While a proposal loads, its card keeps the previous card's height.
+The proposal starts with the stage and Reviewer on one line. The name opens the shared review settings.
+The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
+The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
+At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
+The note accepts text, voice and files. A file alone suffices for Send back.
+An empty request puts the cursor in the note. Brief omits Send back.
+Without a Worker conversation the card explains why Send back is unavailable.
 
 The viewer docks the card's own controls below the file: a proposal's note and
 decision row, or a message's reply and Mark read, on the card's decision, so a note
@@ -148,7 +144,7 @@ one, as when another card's refusal comes to the front, the viewers close.
 
 The first Approve tap reserves the action and captures the displayed proposal and
 note. A final proposal shows progress immediately. For other proposals the tap
-opens the shared approval sheet. Its Review at list and Reviewer control
+opens the shared approval sheet. Its Review stage list and Reviewer control
 use the Ticket's saved workflow. Confirming the sheet shows progress while the
 phone prepares and saves the decision off the main actor. If the save fails, the
 draft stays and the error appears inline.

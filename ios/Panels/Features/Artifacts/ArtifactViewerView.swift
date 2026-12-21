@@ -339,6 +339,8 @@ private struct ArtifactDockSurface: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         switch dock {
         case .conversation(let owner): content.conversationNavigation(owner: owner, conversationID: conversationID, textEntry: textEntry, passesKeyboard: false)
+        case .ticketProposal(let id, let source):
+            content.safeAreaInset(edge: .bottom, spacing: 0) { TicketArtifactDecision(ticketID: id, source: source) }
         case .reviewProposal(let itemID): content.modifier(ReviewArtifactDock(itemID: itemID, isMessage: false))
         case .reviewMessage(let itemID): content.modifier(ReviewArtifactDock(itemID: itemID, isMessage: true))
         }
