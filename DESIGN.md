@@ -17,7 +17,7 @@ Pages take a step through `colourStep`, which reads the light step first. The Fe
 the dark steps and fixed ink, so a character looks the same on either ground.
 
 Distilled from `tokens.css`, `PRINCIPLES.md`, and the Vylo conversation reference (no-divider fades,
-bubble-less assistant, recessed composer).
+recessed composer).
 
 ## Surface roles
 
@@ -205,9 +205,9 @@ a duration (how long the move feels) and a bounce (how far it overshoots).
 ## Applied so far
 
 - **The conversation** (`web/src/components/conversation/`, `web/src/lib/conversation/`,
-  conversation styles in `assets/app.css`) — one right-aligned user pill (the only bubble),
-  bubble-less **worker** prose, compact closed thought and tool details, one persistent
-  status line, explicit permissions, and a recessed composer carrying the model and effort
+  `assets/app.css`) — Web Focus pairs blue owner bubbles on the right with gray replies
+  on the left (`web/src/components/conversation/focus.css`). Team and Full keep plain
+  agent prose. All three share permissions and a recessed composer with the model and effort
   in force plus Steer, Send Now, run-when-free, Stop and New when applicable.
 - **Shared typography across every screen** (`assets/tokens.css` type scale;
   `web/src/routes/*` + the `[data-screen="…"]` blocks in `assets/app.css`) — one

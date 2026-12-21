@@ -22,6 +22,7 @@
   import { demandVisibleContent } from "../../../lib/visibleContent";
   import { isMessageRow } from "../../../lib/conversation/displaySlots";
   import { restorationWait } from './restorationWait';
+  import { watchFocusMotion } from "./focusMotion";
   import { threadGeometry, retirementGeometry, type ThreadReading } from "./threadGeometry";
   import { copyViewReaderAnchor } from '../../../lib/conversation/view/copyAnchor';
   import { conversationTextPresentations, TextPresentationRegistry } from '../../../lib/conversation/view/textPresentation';
@@ -988,11 +989,24 @@
           recoveryToPlace = recovery.dataset.conversationOutgoing!;
           recoverySeen.add(recoveryToPlace);
         }
-        const accepted = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
+        let accepted = [...thread.querySelectorAll<HTMLElement>(PLACEABLE_SEND)]
           .filter(element => !settledMessageIds.has(element.dataset.conversationOutgoing!)).at(-1);
         if (accepted === undefined) pin = null;
         else supersedeRestorationWithAcceptedSend();
         const waitingForTheDock = accepted !== undefined && dockIsOpening(thread);
+        // A short Focus send joins the bottom of the thread. Keep the existing top
+        // placement for a message too tall to read from its end.
+        if (lens === 'focus' && accepted && !waitingForTheDock && presentationReady(accepted)
+            && accepted.offsetHeight + SENT_MESSAGE_TOP_GAP_PIXELS < thread.clientHeight) {
+          settledMessageIds.add(accepted.dataset.conversationOutgoing!);
+          pin = null;
+          heldSent = null;
+          answerRoomMessageId = null;
+          retainedTopInset = null;
+          reservedSpacePixels = 0;
+          withTheNewestLineBeforeTheWrite = true;
+          accepted = undefined;
+        }
         if (accepted !== undefined && presentationReady(accepted) && !waitingForTheDock) {
           const id = accepted.dataset.conversationOutgoing!;
           if (placement?.destination !== 'sent' || placement.messageId !== id) {
@@ -1167,7 +1181,8 @@
           if (message === undefined || !presentationReady(message)) return;
           pendingFullMessageKey = null;
           arrivingMessages.delete(key);
-          await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
+          if (lens === 'focus') place(thread, { kind: 'newest' });
+          else await move(thread, () => resolveTarget(thread, { kind: 'newest' }));
         } else if (arrivingMessages.size > 0 && pendingFullMessageKey === null) {
           // An admitted new message still owns its presentation transaction.
           return;
@@ -1458,6 +1473,12 @@
     };
   });
 
+  $effect(() => {
+    if (lens !== "focus" || !contentElement || !placementReady || conversationState === "rest") return;
+    const thread = threadElement;
+    if (thread) return watchFocusMotion(contentElement, () => !manualReader && !heldSent && !latestPending && !dockIsOpening(thread));
+  });
+
   // One column. The scroller keeps a stable gutter for its scrollbar, which would pull every
   // line of the transcript in from the column's right edge by the scrollbar's width while the
   // header, the asks and the composer reach it. The scroller instead reaches past the column
@@ -1494,6 +1515,7 @@
     class="chat-thread"
     style:padding-top={retainedTopInset !== null ? `${retainedTopInset}px` : undefined}
     data-conversation-thread
+    data-focus-thread={lens === "focus" ? "" : undefined}
     data-conversation-placement-ready={placementReady}
     data-conversation-position-owner={latestPending ? "latest" : manualReader ? "manual" : heldSent !== null ? "sent" : "following"}
     role="region"
