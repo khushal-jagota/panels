@@ -825,11 +825,11 @@ export function discardHeldPrompt(
   senderMessageId: string,
   /** The person took the message back into the composer to edit it: the record keeps no
    *  "Discarded" row for it. */
-  forEdit = false
+  operationId?: string
 ): Promise<{ discarded: boolean }> {
   return request<{ discarded: boolean }>(
     `/conversations/${encodeURIComponent(conversationId)}`
-      + `/held-prompts/${encodeURIComponent(senderMessageId)}${forEdit ? "?for=edit" : ""}`,
+      + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
     { method: "DELETE" }
   );
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { queuedMessageLabel } from "../lib/conversation/heldPrompts";
   import { uploadPresentation } from '../lib/conversation/sentMessages/display';
   import type { SentMessage } from '../lib/conversation/sentMessages/fate';
   import type { ReviewReplyComposer } from '../lib/review/replyComposer.svelte';
@@ -11,9 +12,7 @@
   const messages = $derived([...composer.lineFromElsewhere].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds));
 
   function wordsOf(message: SentMessage): string {
-    const words = message.content.flatMap(piece => piece.piece === 'text' ? [piece.text] : []).join(' ').trim();
-    if (words) return words;
-    return [...new Set([...(message.attachmentNames ?? []), ...(message.uploads ?? []).map(upload => upload.fileName)])].join(', ');
+    return queuedMessageLabel(message.content);
   }
   async function act(action: () => Promise<unknown>): Promise<void> {
     if (busy) return;

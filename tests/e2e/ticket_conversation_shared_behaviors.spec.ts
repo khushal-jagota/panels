@@ -282,16 +282,17 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      // Until the send answers, the box holds the words greyed and takes no keys.
-      await expect(field).toHaveValue(words);
-      await expect(field).toBeDisabled();
+      // The ledger owns the send before the request reaches home.
+      await expect(field).toHaveValue('');
+      await expect(field).toBeEnabled();
+      await field.fill('The next draft');
       await captureSuccess(page, `ticket-${mode === 'queue' ? 'idle-send' : mode}.png`);
     } finally {
       release.resolve();
     }
-    await expect(field).toHaveValue('');
-    await expect(field).toBeEnabled();
     const answered = await response;
+    await expect(field).toHaveValue('The next draft');
+    await expect(field).toBeEnabled();
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
     await expect.poll(async () => {

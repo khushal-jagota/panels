@@ -248,19 +248,29 @@ export async function discard_held_prompt(
   state: ConversationState,
   identity: string,
   withdrawn_for_edit = false,
+  operation_id?: string,
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
-    if (index < 0 || state.held_prompts[index].delivery_uncertain) return false;
-    const [message] = state.held_prompts.splice(index, 1);
-    host.publish_held_prompts_changed(state);
+    // Only the same request for this exact queue entry can recover a lost success.
+    const request =
+      withdrawn_for_edit && operation_id ? JSON.stringify([identity, operation_id]) : null;
+    if (index < 0)
+      return (
+        request !== null &&
+        host.options.store.withdrew_for_edit(state.record.conversation_id, request)
+      );
+    const message = state.held_prompts[index];
+    if (message.delivery_uncertain) return false;
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
-        [discarded_row(message, null, withdrawn_for_edit)],
+        [discarded_row(message, null, withdrawn_for_edit, request)],
         { recording_receipt: message.recording_receipt },
       ),
     );
+    state.held_prompts.splice(index, 1);
+    host.publish_held_prompts_changed(state);
     host.note_written(state, rows);
     await host.settle_automatic_ids(state, [message.sender_message_id]);
     return true;

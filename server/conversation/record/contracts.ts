@@ -373,6 +373,7 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  withdrew_for_edit(conversation_id: string, edit_request: string): boolean;
   answer_operation_outcome(
     conversation_id: string,
     operation_id: string,

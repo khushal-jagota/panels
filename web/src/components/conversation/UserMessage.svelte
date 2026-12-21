@@ -12,7 +12,7 @@
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
   import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
-  import { editableWords, homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
+  import { homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
   import { refusalOffersResend } from '../../lib/conversation/transcript';
   import { recordedContentCanBeResent, RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
@@ -35,7 +35,7 @@
   // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
   // ("Message received · from <name>").
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
-  const content = $derived(row?.content ?? local?.content ?? []);
+  const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   // Focus moves surrounding messages once, after the caption takes its final size.
   function statusHeight(node: HTMLElement) {
@@ -43,7 +43,6 @@
   }
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
   const upload = $derived(!row && local ? uploadPresentation(local) : null);
-  const queuedWords = $derived(held?.heldPromptId && local ? editableWords(local) : null);
   // The pictures and videos this browser sent with the message, from its own files. While the
   // message is on its way they are drawn in place of their upload, at their final size, with
   // the upload's progress on them. Once Panels has stored them, the stored copies draw over them.
@@ -68,7 +67,7 @@
   /** A picture or video says its progress on itself; only other files keep a line. */
   const drawnLocally = (index: number) => drawsLocalMedia && localMedia[index] !== null && localMedia[index] !== undefined;
   const uploadLines = $derived((upload?.files ?? []).filter((file, index) => !drawnLocally(index) || file.failed));
-  const pendingNames = $derived((!row && !held && !upload ? local?.attachmentNames ?? [] : []).filter((_name, index) => !drawnLocally(index)));
+  const pendingNames = $derived((!row && !upload ? local?.content.flatMap(part => part.transfer && !part.stored ? [part.transfer.fileName] : []) ?? [] : []).filter((_name, index) => !drawnLocally(index)));
   // A message turned away for a reason sending it again can get past offers Resend, on the
   // message itself and at rest, not on hover: it is the next step its status line names.
   // Once it has gone out again the button goes, so one press is one more message.
@@ -79,7 +78,7 @@
   let editFailed = $state(false);
   const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason) && recordedContentCanBeResent(row.content));
   const localFailed = $derived(!row && local?.fate.kind === 'refused');
-  const localUpload = $derived(local?.content.some(piece => piece.piece === 'video_upload' || piece.piece === 'attachment_upload') ?? false);
+  const incomplete = $derived(local?.content.some(piece => piece.transfer && piece.transfer.phase !== "ready"));
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (
     row?.kind === 'prompt_refused' && resendRecorded.edit && row.content.length > 0
     || localFailed && resendRecorded.editLocal
@@ -156,7 +155,7 @@
   const primary = $derived.by((): { attributes: Record<`data-${string}`, string | undefined>; title: string; run: () => Promise<void> } | null => {
     if (offersResend && !resent && !edited) return { attributes: { 'data-conversation-resend-refused': row?.key }, title: resendFailed ? "It did not go out. Try again." : "Send this message again", run: resendRefused };
     if (uploadFailed) return { attributes: { 'data-conversation-upload-retry': '' }, title: "Send this message again", run: () => recoverUpload('retry') };
-    if (!upload && localFailed && !edited && !localUpload && onSendAgain) return { attributes: { 'data-conversation-held-send-again': local?.messageId }, title: "Send this message again", run: resend };
+    if (!upload && localFailed && !edited && !incomplete && onSendAgain) return { attributes: { 'data-conversation-held-send-again': local?.messageId }, title: "Send this message again", run: resend };
     return null;
   });
   async function copyError(): Promise<void> {
@@ -183,7 +182,7 @@
     {@const heldPromptId = held.heldPromptId}
     <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
       onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
-      onEdit={queuedWords !== null && actions.canEditHeld() ? () => actions.editHeld(heldPromptId, queuedWords!) : undefined}/>
+      onEdit={local && actions.canEditHeld() ? () => actions.editHeld(local!) : undefined}/>
   {/if}
   {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try Again</button>{/if}
   {#if heldActions.includes('stop_drawing')}<button type="button" data-conversation-held-stop-drawing={local?.messageId} title="Stop showing this message" disabled={busy} onclick={()=>void stop()}>Dismiss</button>{/if}

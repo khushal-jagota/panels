@@ -18,13 +18,12 @@ export function readComposerDraft(key: string): string {
   }
 }
 
-export function writeComposerDraft(key: string, text: string): void {
+export function writeComposerDraft(key: string, text: string): boolean {
   try {
     if (text === "") window.sessionStorage.removeItem(PREFIX + key);
     else window.sessionStorage.setItem(PREFIX + key, text);
-  } catch {
-    // A browser that refuses storage still composes. It only loses the safety net.
-  }
+    return true;
+  } catch { return false; }
 }
 
 /** Review, the workspace and file previews address the same recipient. */

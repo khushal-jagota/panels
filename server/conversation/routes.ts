@@ -648,7 +648,7 @@ export function createConversationRoutes(
     );
     app.delete<{
       Params: { conversation_id: string; held_prompt_id: string };
-      Querystring: { for?: string };
+      Querystring: { for?: string; operation_id?: string };
     }>('/conversations/:conversation_id/held-prompts/:held_prompt_id', async (request) => {
       const { conversation_id, held_prompt_id } = request.params;
       mutable_conversation(runtime, conversation_id);
@@ -658,6 +658,7 @@ export function createConversationRoutes(
           conversation_id,
           held_prompt_id,
           request.query.for === 'edit',
+          request.query.operation_id,
         ),
       };
     });
