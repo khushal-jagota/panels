@@ -785,6 +785,11 @@ test('backend card JSON stays the same for every recorded machine and login sequ
       })),
       codex_login: await codex_login_sequence(),
       codex_machine: await codex_machine_sequence(),
+      // parse_version and version_is_newer, asserted directly. `GitHub Copilot CLI 1.0.125.` reads
+      // as 1.0.125, while a four-part number, a four-part value ending in punctuation and an IP
+      // address stay rejected.
+      versions: probes.versions,
+      ordering: probes.ordering,
     }),
   );
   expect(actual).toEqual(
