@@ -1,3 +1,4 @@
+import { mediaSizeOf } from "./mediaFrame";
 import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
 import { isManagedFile, targetFromHref } from "./filePreview";
@@ -16,11 +17,16 @@ export function chatMediaPreviewHref(href: string): string | null {
 }
 
 /** A pasted conversation address carries an opaque ID, without the attachment's file name. */
-export async function linkedMediaKind(href: string, signal: AbortSignal) {
+export async function readLinkedMedia(href: string, signal: AbortSignal): Promise<LinkedMedia[string]> {
   const response = await clientFetch(href, { method: "HEAD", redirect: "error", signal });
   if (!response.ok) return null;
   const type = response.headers.get("content-type")?.split("/")[0];
-  return type === "image" || type === "video" ? type : null;
+  if (type !== "image" && type !== "video") return null;
+  const size = mediaSizeOf({
+    width: Number(response.headers.get("x-media-width")),
+    height: Number(response.headers.get("x-media-height")),
+  });
+  return { kind: type, ...size };
 }
 
 function delay(milliseconds: number, signal: AbortSignal): Promise<void> {

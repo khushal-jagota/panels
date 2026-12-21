@@ -1,3 +1,4 @@
+import { mediaSizeOf, type MediaSize } from "./mediaFrame";
 import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
@@ -346,9 +347,12 @@ export function createManagedMarkdownSurface(
         continue;
       }
       // The row brings the type with it. Reserve the frame before any bytes arrive.
+      let mediaSize: MediaSize | null = null;
       if (target.kind === "conversation-file" && presentsCodeBlocks(host)) {
         const path = new URL(target.href, window.location.href).pathname;
-        target.mediaKind = options.linkedMedia?.()?.[path] ?? null;
+        const media = options.linkedMedia?.()?.[path];
+        target.mediaKind = media?.kind ?? null;
+        if (media) mediaSize = mediaSizeOf(media);
       }
       // Keep images inside a link with their original anchor.
       const claimed = isImage
@@ -386,7 +390,7 @@ export function createManagedMarkdownSurface(
         component: mount(FilePreview, {
           target: slot,
           // A bare URL's text is the URL itself, so only written words are kept.
-          props: { target, depth, visited: [...visited],
+          props: { target, depth, visited: [...visited], mediaSize,
             chatMedia: mode === "read-only" && presentsCodeBlocks(host),
             linkText: label !== href ? label : undefined }
         }),

@@ -5,7 +5,7 @@
   import { setContext, untrack } from 'svelte';
   import { markdownLinkHrefs } from '../../../lib/markdownPipeline';
   import { targetFromHref } from '../../../lib/filePreview';
-  import { linkedMediaKind, messageMedia } from '../../../lib/chatMediaPreview';
+  import { readLinkedMedia, messageMedia } from '../../../lib/chatMediaPreview';
   import type { LinkedMedia } from '../../../lib/conversation/view/contracts';
   // Streamed text has no recorded row yet. Resolve new links before publishing this version.
   const media: LinkedMedia = {};
@@ -14,7 +14,7 @@
       for (const href of markdownLinkHrefs(value)) {
           if (signal.aborted || targetFromHref(href).kind !== 'conversation-file') continue;
           const path = new URL(href, window.location.href).pathname;
-          if (!(path in media)) media[path] = await linkedMediaKind(href, signal).catch(() => null);
+          if (!(path in media)) media[path] = await readLinkedMedia(href, signal).catch(() => null);
       }
   }
   let { reader }: {

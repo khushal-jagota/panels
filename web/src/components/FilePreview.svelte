@@ -13,9 +13,9 @@
   } from "../lib/filePreview";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { readManagedFile } from "../lib/managedFileRead";
-  import { mediaFrame, type MediaSize } from "../lib/mediaFrame";
+  import { mediaFrame, mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
 
-  import { linkedMediaKind } from "../lib/chatMediaPreview";
+  import { readLinkedMedia } from "../lib/chatMediaPreview";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
   let {
@@ -60,7 +60,7 @@
   let error = $state("");
   const original = $derived(resolvePreview(target));
   const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
-  let media = $state<{ href: string; kind: "image" | "video" } | null>(null);
+  let media = $state<{ href: string; kind: "image" | "video"; width?: number; height?: number } | null>(null);
   const resolved = $derived(linked
     ? { ...original, kind: media?.href === original.href ? media.kind : original.kind, label: linkText || original.label }
     : original);
@@ -70,8 +70,8 @@
     if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
     const href = original.href;
     const controller = new AbortController();
-    void linkedMediaKind(href, controller.signal).then(kind => {
-      if (kind && !controller.signal.aborted) media = { href, kind };
+    void readLinkedMedia(href, controller.signal).then(hint => {
+      if (hint && !controller.signal.aborted) media = { href, ...hint };
     }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
     return () => controller.abort();
   });
@@ -96,7 +96,7 @@
   /** An embedded picture or video: its box is drawn at once, and the media inside it once
    *  it comes into view. */
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
-  let frame = $derived(mediaFrame(mediaSize));
+  let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
   function clipping(element: HTMLElement) {
     const inner = element.firstElementChild;
     const measure = () => element.classList.toggle("file-preview-clip--cut",
