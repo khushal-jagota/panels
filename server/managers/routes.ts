@@ -1,3 +1,6 @@
+import { discover_model } from '../conversation/backend_state.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
 /** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
@@ -56,6 +59,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const configuration = parse_launch_configuration(request.body);
+    await discover_model(
+      database,
+      HOME_MACHINE_ID,
+      configuration.employee_backend,
+      configuration.employee_launch_model,
+    );
     return database.write((tx) =>
       launch_configuration_json(data.update_launch_defaults(tx, configuration)),
     );
@@ -72,6 +81,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
       const configuration = parse_launch_configuration(request.body);
+      const machine = database.read((sql) =>
+        agent_machine_id(sql, {
+          kind: 'manager',
+          id: data.read_manager(sql, request.params.item_id).item.id,
+        }),
+      );
+      await discover_model(
+        database,
+        machine,
+        configuration.employee_backend,
+        configuration.employee_launch_model,
+      );
       return manager_lifecycle_lock(request.params.item_id).run(async () =>
         database.write((tx) => {
           const item = data.read_manager(tx, request.params.item_id).item;
@@ -125,6 +146,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             employee_launch_model: model,
             employee_launch_reasoning_effort: effort,
           });
+    if (configuration)
+      await discover_model(
+        database,
+        HOME_MACHINE_ID,
+        configuration.employee_backend,
+        configuration.employee_launch_model,
+      );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project, true)!;

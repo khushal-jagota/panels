@@ -1,4 +1,5 @@
 /** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
+import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
@@ -283,16 +284,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
     this.admit();
-    const previous = this.retained(backend_key);
-    if (previous?.models_complete && !snapshot.models_complete)
-      snapshot = {
-        ...snapshot,
-        available_models: previous.available_models,
-        reasoning_effort_options: previous.reasoning_effort_options,
-        default_model_id: previous.default_model_id,
-        default_reasoning_effort: previous.default_reasoning_effort,
-        models_complete: true,
-      };
+    snapshot = with_previous_catalog(snapshot, this.retained(backend_key));
     this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
     return snapshot;
   }

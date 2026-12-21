@@ -82,7 +82,7 @@ function profile(raw: unknown): WorkerProfile {
       : text(p.default_reasoning_effort, 'reasoning effort');
   return {
     specialist_skill: text(p.specialist_skill, 'specialist skill'),
-    default_model: text(p.default_model, 'default model'),
+    default_model: p.default_model === '' ? '' : text(p.default_model, 'default model'),
     default_reasoning_effort: reasoning,
     toolset_profile: text(p.toolset_profile, 'toolset profile'),
     default_backend: text(p.default_backend, 'default backend'),

@@ -73,7 +73,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
     // A Manager child's conversation is that Manager's current one, as a real start links it.
     if (owner.kind === 'manager') {
       tx.run(
-        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','gpt-6.1-sol',0,0)",
+        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','sample-primary',0,0)",
         [owner.id],
       );
       tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [

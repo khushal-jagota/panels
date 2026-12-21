@@ -21,7 +21,7 @@ type PromptRow = Extract<TranscriptRow, { kind: "prompt" | "prompt_refused" | "p
 const words = [{ piece: "text" as const, text: "Are you still on this?" }];
 const base = { key: "e1", sequence: 1, createdAt: 1, content: words, senderLabel: "owner", senderMessageId: null };
 const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { lens: "team", row, conversationId: "c", ownSenderLabel } }).body;
-const rateLimited = "stream disconnected before completion: rate limit reached for gpt-6.1-sol (resets in 41m)";
+const rateLimited = "stream disconnected before completion: rate limit reached for sample-primary (resets in 41m)";
 
 describe("what a status says", () => {
   it("names a failed turn's cause in plain words and keeps the backend's own beneath", () => {

@@ -142,7 +142,7 @@ test.skipIf(process.platform !== 'linux')(
           const status_marker = join(root, 'status.json');
           process.env.PATH = bin + ':' + prior.PATH;
           process.env.P21_PROBE_MARKER = status_marker;
-          const version = ensure_cli_compatible('claude', probe, {
+          const version = ensure_cli_compatible('kimi_code', probe, {
             children,
           }).then(
             () => null,

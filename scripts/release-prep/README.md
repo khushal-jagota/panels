@@ -57,7 +57,7 @@ The scripts no longer hold a fixed commit. Set `CANDIDATE_SHA` (`readiness.py`, 
 - `update_from_live.py` updates the copy from a home that runs the live release, in the installer's order: the live release takes the staged snapshot and the catch-up, the candidate runs the schema steps, and the live release checks the snapshot. Start the copy with `launch_copy.sh` on a copy of the live release folder (`cp -a current/.release-<live sha>`), and admit the hosted candidate package with the live release's code: `<live app>/node/bin/node unpack_and_admit.ts <live app>/server ...`.
 - `old_page_watch.mjs` keeps a page from the live release open through that update. It shows whether the page reloads onto the candidate's screens.
 - `copy_and_sanitize.py` keeps the credential rows, with random secret bytes, and prints their fingerprint. Compare it after the schema steps when a step rebuilds the credentials table.
-- `claude_mcp_launch_check.mjs` launches Claude through the candidate's Agent SDK with an MCP server and counts the processes while the session stays open.
+- `claude_mcp_launch_check.mjs` uses the installed Claude default unless `MODEL` specifies a choice. It counts processes while the session stays open. With `MCP=1`, it also reports the status of the historical `panels mcp` command. The current CLI lacks that command, so check the Claude answer separately.
 - `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
 - `browser_check.mjs` skips WebSocket routes in its retry-frame probe.
 

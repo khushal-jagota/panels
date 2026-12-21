@@ -4,7 +4,7 @@ import type { AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { codex_client } from './client.ts';
 import { codex_manifest } from './manifest.ts';
-import { codex_launch_model_refusal, codex_models, codex_selection_transition } from './models.ts';
+import { codex_selection_transition } from './models.ts';
 
 export const codex_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('codex'),
@@ -18,8 +18,6 @@ export const codex_driver: AgentDriver<null> = {
   plan_selection_transition: codex_selection_transition,
   config: NO_DRIVER_CONFIG,
   recorded_subagent_launches: { kind: 'background_start', id_prefix: 'agent:' },
-  models: codex_models,
-  launch_model_refusal: codex_launch_model_refusal,
   async transcript_usage(environment) {
     return (await import('./runtime/transcript_usage.ts')).codex_configured_transcript_usage(
       environment,

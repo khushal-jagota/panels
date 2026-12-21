@@ -22,8 +22,6 @@ export interface StatusProbeContext {
   readonly discover_update_advisory: boolean;
   readonly signal?: AbortSignal;
   readonly now: Date;
-  /** The numerical version of a model id, asked of every driver in list order. */
-  model_version(model_id: string): readonly number[];
 }
 /** A card before the service stamps its backend key. */
 export type BackendSnapshotDraft = Omit<BackendSnapshot, 'backend_key'>;

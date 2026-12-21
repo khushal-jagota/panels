@@ -630,12 +630,12 @@ test('capability facts distinguish missing and false and reject stale machine re
 
 // Risk: the 22 Nov regression. Antigravity's family buckets collided on one stored key (HTTP 500
 // on VPS 1, duplicate ids on Mac 1), an untouched bucket without a reset was dropped, the Claude
-// Fable window was dropped against three Fable catalog models, and one backend a machine could
+// Group window was dropped against three Group catalog models, and one backend a machine could
 // not answer for failed the whole refresh. The adapters run for real, behind the executor's own
 // serialization, so the proof covers adapter, wire, store, Limits and cards on both machines.
-// A family window must not cover a model another window names exactly (Gemini and Gemini 4 Argon).
+// A family window must not cover a model another window names exactly (Gemini and Gemini Green).
 test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
-  'machine %s refresh keeps every Antigravity bucket and the Fable window when Codex fails',
+  'machine %s refresh keeps every Antigravity bucket and the Group window when Codex fails',
   async (machine_id) => {
     const claude_key = parse_backend_instance_id('claude');
     const antigravity_key = parse_backend_instance_id('antigravity');
@@ -666,7 +666,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               buckets: [bucket('3p-weekly', 'weekly', 1, epoch), bucket('3p-5h', '5h', 1, epoch)],
             },
             {
-              name: 'Gemini 4 Argon',
+              name: 'Gemini Green',
               buckets: [bucket('gemini-argon-wtu-weekly', 'weekly', 0.25, reset)],
             },
           ],
@@ -683,7 +683,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       ],
       [
         claude_key,
-        // The CLI's get_usage answer as on 26 Nov: no 5-hour window, a weekly and Fable's.
+        // The CLI's get_usage answer as on 26 Nov: no 5-hour window, a weekly and Group's.
         new ClaudeUsageAdapter({
           read_usage: async () => ({
             rate_limits_available: true,
@@ -691,7 +691,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               five_hour: null,
               seven_day: { utilization: 79, resets_at: '2026-11-28T15:00:00Z' },
               model_scoped: [
-                { display_name: 'Fable', utilization: 23, resets_at: '2026-11-28T15:00:00Z' },
+                { display_name: 'Group', utilization: 23, resets_at: '2026-11-28T15:00:00Z' },
               ],
             },
           }),
@@ -712,10 +712,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ...snapshot,
           backend_key: claude_key,
           available_models: [
-            model('claude-fable-5', 'Fable 5'),
-            model('claude-fable-5-1', 'Fable 5.1'),
-            model('claude-fable-5-2', 'Fable 5.2'),
-            model('claude-opus-5-5', 'Opus 5.5'),
+            model('sample-group-9', 'Group 9'),
+            model('sample-group-9-1', 'Group 9.1'),
+            model('sample-group-9-2', 'Group 9.2'),
+            model('sample-other', 'Separate'),
           ],
         },
       ],
@@ -725,8 +725,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ...snapshot,
           backend_key: antigravity_key,
           available_models: [
-            model('gemini-4-neon', 'Gemini 4 Neon'),
-            model('gemini-4-argon', 'Gemini 4 Argon'),
+            model('sample-blue', 'Gemini Blue'),
+            model('sample-green', 'Gemini Green'),
           ],
         },
       ],
@@ -824,11 +824,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         ['gemini-5h', '5 hours · Gemini', 35, '2026-11-30T21:02:00Z'],
         ['3p-weekly', '7 days · Claude and GPT', 0, null],
         ['3p-5h', '5 hours · Claude and GPT', 0, null],
-        ['gemini-argon-wtu-weekly', '7 days · Gemini 4 Argon', 75, '2026-11-30T21:02:00Z'],
+        ['gemini-argon-wtu-weekly', '7 days · Gemini Green', 75, '2026-11-30T21:02:00Z'],
       ]);
       expect(rows('claude')).toEqual([
         ['seven_day', '7 days', 79, '2026-11-28T15:00:00Z'],
-        ['seven_day_fable', '7 days · Fable', 23, '2026-11-28T15:00:00Z'],
+        ['seven_day_group', '7 days · Group', 23, '2026-11-28T15:00:00Z'],
       ]);
       // Without a machine, Limits reads every machine's observation with the account its card
       // names now. A later card for another account marks the figures as the previous account's.
@@ -885,12 +885,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ]);
       expect(covered('claude')).toEqual([
         [null, []],
-        ['Fable', ['claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2']],
+        ['Group', ['sample-group-9', 'sample-group-9-1', 'sample-group-9-2']],
       ]);
       expect(covered('antigravity')).toEqual([
-        ['Gemini', ['gemini-4-neon']],
-        ['Gemini', ['gemini-4-neon']],
-        ['Gemini 4 Argon', ['gemini-4-argon']],
+        ['Gemini', ['sample-blue']],
+        ['Gemini', ['sample-blue']],
+        ['Gemini Green', ['sample-green']],
       ]);
       database.write((tx) =>
         save_machine_model_list(tx, machine_id, {

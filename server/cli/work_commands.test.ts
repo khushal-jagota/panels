@@ -726,7 +726,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -742,7 +742,7 @@ test('manager create and configure send complete launch choices and reject parti
           project_id: 'project_vylo',
           goal: '',
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -750,7 +750,7 @@ test('manager create and configure send complete launch choices and reject parti
 
     request.mockResolvedValueOnce({
       employee_backend: 'codex',
-      employee_launch_model: 'gpt-6-luna',
+      employee_launch_model: 'sample-secondary',
       employee_launch_reasoning_effort: 'high',
     });
     const configured = await run(
@@ -761,7 +761,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -774,7 +774,7 @@ test('manager create and configure send complete launch choices and reject parti
       {
         json_body: {
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -790,7 +790,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--project-id',
         'project_vylo',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
       ],
       [
         'manager',

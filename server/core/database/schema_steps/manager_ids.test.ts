@@ -47,7 +47,7 @@ it('rekeys canonical Manager references and preserves conversation custody and r
       sqlite
         .prepare(
           `INSERT INTO managers(id,title,project_id,manager_backend,manager_model,manager_reasoning_effort,created_at,updated_at,settled,page)
-        VALUES(?, 'Manager','project','codex','gpt-6.1-sol','high',1,1,1,?)`,
+        VALUES(?, 'Manager','project','codex','sample-primary','high',1,1,1,?)`,
         )
         .run(old, page);
       sqlite.exec(`

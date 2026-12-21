@@ -21,7 +21,7 @@ function setup() {
   configure_conversation_start(database, { db_path: path, workspace_root: '/synthetic' });
   database.write((tx) => {
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','gpt-6.1-sol','medium')",
+      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
     );
     tx.run(
       'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
@@ -30,7 +30,7 @@ function setup() {
         'codex',
         JSON.stringify({
           models_complete: true,
-          available_models: [{ model_id: 'gpt-6.1-sol' }, { model_id: 'gpt-6-luna' }],
+          available_models: [{ model_id: 'sample-primary' }, { model_id: 'sample-secondary' }],
         }),
       ],
     );
@@ -64,7 +64,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
         project_id: 'project_vylo',
         goal: 'Start with the selected model.',
         employee_backend: 'codex',
-        employee_launch_model: 'gpt-6-luna',
+        employee_launch_model: 'sample-secondary',
         employee_launch_reasoning_effort: 'high',
       },
     });
@@ -82,12 +82,14 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
     }));
     expect(explicit_state.manager).toEqual({
       manager_backend: 'codex',
-      manager_model: 'gpt-6-luna',
+      manager_model: 'sample-secondary',
       manager_reasoning_effort: 'high',
       launch_configuration_is_explicit: 1,
     });
     expect(explicit_state.conversation_id).toBeTruthy();
-    expect(conversationSystem.backend_model(explicit_state.conversation_id!)).toBe('gpt-6-luna');
+    expect(conversationSystem.backend_model(explicit_state.conversation_id!)).toBe(
+      'sample-secondary',
+    );
     expect(conversationSystem.backend_reasoning_effort(explicit_state.conversation_id!)).toBe(
       'high',
     );
@@ -115,12 +117,12 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
     }));
     expect(default_state.manager).toEqual({
       manager_backend: 'codex',
-      manager_model: 'gpt-6.1-sol',
+      manager_model: 'sample-primary',
       manager_reasoning_effort: 'medium',
       launch_configuration_is_explicit: 0,
     });
     expect(default_state.conversation_id).toBeTruthy();
-    expect(conversationSystem.backend_model(default_state.conversation_id!)).toBe('gpt-6.1-sol');
+    expect(conversationSystem.backend_model(default_state.conversation_id!)).toBe('sample-primary');
     expect(conversationSystem.backend_reasoning_effort(default_state.conversation_id!)).toBe(
       'medium',
     );
@@ -129,7 +131,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       (sql) => sql.get<{ count: number }>('SELECT COUNT(*) AS count FROM managers')!.count,
     );
     const invalid = [
-      { employee_launch_model: 'gpt-6-luna' },
+      { employee_launch_model: 'sample-secondary' },
       { employee_backend: 'codex' },
       { employee_launch_reasoning_effort: 'high' },
       {
@@ -181,7 +183,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
       url: `/api/managers/${legacy_id}/launch-defaults`,
       payload: {
         employee_backend: 'codex',
-        employee_launch_model: 'gpt-6-luna',
+        employee_launch_model: 'sample-secondary',
         employee_launch_reasoning_effort: 'high',
       },
     });
@@ -195,7 +197,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
       ),
     ).toEqual({
       manager_backend: 'codex',
-      manager_model: 'gpt-6-luna',
+      manager_model: 'sample-secondary',
       manager_reasoning_effort: 'high',
       launch_configuration_is_explicit: 1,
     });
@@ -205,7 +207,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
       url: `/api/managers/${target_id}/launch-defaults`,
       payload: {
         employee_backend: 'claude',
-        employee_launch_model: 'claude-sonnet-4-5',
+        employee_launch_model: 'other-provider-choice',
         employee_launch_reasoning_effort: null,
       },
     });
@@ -228,7 +230,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
     const actor_conversation = 'manager-actor-conversation';
     database.write((tx) => {
       tx.run(
-        "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES (?,'codex','gpt-6.1-sol','/synthetic','full',?)",
+        "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES (?,'codex','sample-primary','/synthetic','full',?)",
         [actor_conversation, now],
       );
       tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
@@ -237,11 +239,14 @@ test('Manager configuration updates choices, pins existing backends, and applies
       ]);
     });
     const actor_headers = launch_headers(database, actor_conversation);
-    const ticket = create(database, { title: 'Worker actor' });
+    const ticket = create(database, {
+      title: 'Worker actor',
+      employee_launch_model: 'sample-primary',
+    });
     const worker_conversation = 'worker-actor-conversation';
     database.write((tx) => {
       tx.run(
-        "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES (?,'codex','gpt-6.1-sol','/synthetic','full',?)",
+        "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES (?,'codex','sample-primary','/synthetic','full',?)",
         [worker_conversation, now],
       );
       tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [worker_conversation, ticket.id]);
@@ -254,7 +259,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
         headers,
         payload: {
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6.1-sol',
+          employee_launch_model: 'sample-primary',
           employee_launch_reasoning_effort: 'medium',
         },
       });

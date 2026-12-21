@@ -89,7 +89,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
   const resolved_start = {
     conversation_id: 'manager-conversation',
     backend_key: parse_backend_instance_id('codex'),
-    model: 'gpt-6.1-sol',
+    model: 'sample-primary',
     reasoning_effort: 'high',
     access: 'full' as const,
     workspace_folder: '/private/fixture',
@@ -111,7 +111,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
   database.write((tx) => {
     tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
-      VALUES ('m_existing','Manager','project_vylo','codex','gpt-6.1-sol','high',1,1)`);
+      VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
     tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
       ORIGINAL_MAC_MACHINE_ID,
     ]);

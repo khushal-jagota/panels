@@ -14,10 +14,7 @@ export async function home_service_environment(
 ): Promise<Record<string, string>> {
   const root = request.root;
   const node_directory = join(root, 'app/node/bin');
-  const directories =
-    host.system === 'darwin'
-      ? [node_directory, join(root, 'app/agent_backends/node_modules/.bin')]
-      : [join(root, 'app/agent_backends/node_modules/.bin'), node_directory];
+  const directories = [node_directory, join(host.account_home, '.local/bin')];
   if (host.system === 'darwin') {
     directories.push('/opt/homebrew/bin');
     for (const { manifest } of BUILT_IN_MANIFESTS) {
@@ -26,7 +23,12 @@ export async function home_service_environment(
       if (executable) directories.push(dirname(resolve(executable)));
     }
   }
-  directories.push(join(host.account_home, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin');
+  directories.push(
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    join(root, 'app/agent_backends/node_modules/.bin'),
+  );
   if (host.system === 'darwin') directories.push('/usr/sbin', '/sbin');
   const environment: Record<string, string> = {
     HOME: host.account_home,

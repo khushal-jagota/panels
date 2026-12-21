@@ -22,7 +22,7 @@ const clock = new TestClock(new Date(now * 1000).toISOString());
 test('Manager defaults spread and stay; owner choices and resets reach the one avatar read', async () => {
   const database = fixture();
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','gpt-6.1-sol',NULL)"),
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
   );
   const create = (title: string, project_id = 'project_vylo') =>
     database.write((tx) => create_manager(tx, { title, project_id, clock })).id;

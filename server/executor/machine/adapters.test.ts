@@ -152,7 +152,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   const start = new ResolvedConversationStart({
     conversation_id: 'conv-1',
     backend_key: parse_backend_instance_id('antigravity'),
-    model: 'gemini-4-hydrogen',
+    model: 'sample-choice',
     reasoning_effort: 'high',
     role_materials: new ConversationRoleMaterials({
       role_text: '',
@@ -200,20 +200,43 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       stop_options: () => stop_options,
     };
     const source = antigravity.executor.catalog(antigravity.host, custody);
-    const card = await source.status.probe({
-      environment: {
-        executable_path: () => '/synthetic/bin/agy',
-        real_path: (p) => p,
-        user_local_npm_prefix: () => '/synthetic/npm',
-        prefix_is_owned_and_writable: () => false,
-        latest_released_version: async () => null,
-        run: async () => ({ exit_code: 0, standard_output: '1.5.10', standard_error: '' }),
-      },
-      model_version: () => [],
-      discover_update_advisory: false,
-      refresh: true,
-      now: new Date(),
+    const probe = () =>
+      source.status.probe({
+        environment: {
+          executable_path: () => '/synthetic/bin/agy',
+          real_path: (p) => p,
+          user_local_npm_prefix: () => '/synthetic/npm',
+          prefix_is_owned_and_writable: () => false,
+          latest_released_version: async () => null,
+          run: async () => ({ exit_code: 0, standard_output: '1.5.10', standard_error: '' }),
+        },
+        discover_update_advisory: false,
+        refresh: true,
+        now: new Date(),
+      });
+    // ACP auth_required on this executor is authoritative. A successful read in
+    // the same session restores the picker even if a different login cannot read credentials.
+    const card = await probe();
+    expect(card.available_models).toEqual([]);
+    read.mockResolvedValue({
+      signed_in: true,
+      initial: [
+        {
+          id: 'choice',
+          name: 'Model',
+          category: 'model',
+          type: 'select',
+          currentValue: 'next',
+          options: [{ value: 'next', name: 'New choice' }],
+        },
+      ],
+      after_selecting: new Map(),
     });
+    const ready = await probe();
+    expect(ready.identity?.status).toBe('authenticated');
+    expect(ready.available_models).toMatchObject([
+      { model_id: 'next', display_name: 'New choice' },
+    ]);
     expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
