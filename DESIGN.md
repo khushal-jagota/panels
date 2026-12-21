@@ -143,6 +143,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
   Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
+  A speech bubble beside the portrait shows two lines for an unread message or three dots for work.
+  Unread messages take priority. The dots stay still with reduced motion. Idle cards have no bubble.
   The iPhone keeps the rich scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
