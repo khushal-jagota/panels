@@ -56,9 +56,9 @@
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
   // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
-  let workerSetup = $derived(preview.status?.activity && activity_holds_work(preview.status.activity) ? null : currentWorker?.worker_setup ?? null);
+  let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
   const showWorkClock = $derived(preview.activity === "Working");
-  let activity = $derived(showWorkClock ? previewWorkLabel(elapsed.seconds)
+  let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
     : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());

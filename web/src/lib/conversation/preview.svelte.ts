@@ -2,6 +2,7 @@ import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
 import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../ticketMachines";
+import { navigationApplication } from "../navigation/application.svelte";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
@@ -19,7 +20,8 @@ export type ConversationPreviewSource = {
 /** A visible preview reads the same compact live view as the conversation dock.
  * It never fetches transcript pages or marks a conversation as read. */
 export function conversationPreview(source: () => ConversationPreviewSource) {
-  let reader = $state.raw<ConversationViewReader | null>(null);
+  const navigation = navigationApplication();
+  let connected = $state.raw<ConversationViewReader | null>(null);
   const record = createQuery(() => {
     const current = source();
     return {
@@ -58,14 +60,16 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   $effect(() => {
     const id = activeConversationId;
     if (id === null) {
-      reader = null;
+      connected = null;
       return;
     }
     const next = new ConversationViewReader(id, "full", false);
-    reader = next;
+    connected = next;
     void next.connect().catch(() => undefined);
     return () => { next.close(); };
   });
+  // The row changes before the connection effect replaces the previous reader.
+  const reader = $derived(connected?.id === activeConversationId ? connected : null);
   const turnKey = $derived(reader?.status?.turn_key);
   $effect(() => {
     // Model changes apply when a new turn starts. Refresh once at that boundary,
@@ -76,7 +80,15 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
 
   const status = $derived(reader?.status ?? null);
   const unknownMachine = $derived(source().locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
-  const running = $derived(!unknownMachine && (status?.activity === "working" || status?.activity === "waiting_for_you" || status?.activity === "background"));
+  const currentActivity = $derived.by(() => {
+    if (status) return status.activity;
+    if (reader?.trouble) return null;
+    // The sidebar's busy flag also covers setup and requests for input.
+    const view = navigation?.selectors.effective;
+    if (!activeConversationId || !view?.runtimeCurrent) return undefined;
+    const fact = view.conversations.get(activeConversationId)?.activity;
+    return fact?.state === "fresh" ? fact.value : undefined;
+  });
   const modelLabel = $derived.by(() => {
     const values = source().conversationId === null ? start.data : record.data;
     if (!values) return "";
@@ -88,19 +100,17 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const activity = $derived.by(() => {
     if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
     if (source().conversationId === null) return "Idle";
-    if (!status) return reader?.trouble ? "Activity unknown" : null;
-    if (status.activity === null) return "Activity unknown";
-    if (status.activity === "waiting_for_you") return waitingWords(askWaitingFor(status));
-    if (status.activity === "working" || status.activity === "background") return "Working";
-    if (status.activity === "starting") return "Setting up";
+    if (currentActivity === undefined) return null;
+    if (currentActivity === null) return "Activity unknown";
+    if (currentActivity === "waiting_for_you") return waitingWords(askWaitingFor(status));
+    if (currentActivity === "working" || currentActivity === "background") return "Working";
+    if (currentActivity === "starting") return "Setting up";
     return "Idle";
   });
   return {
     get modelLabel() { return modelLabel; },
-    get status() { return status; },
-    get reader() { return reader; },
+    get currentActivity() { return currentActivity; },
     get activity() { return activity; },
-    get running() { return running; },
-    get startedAtUnixMilliseconds() { return running ? reader?.workStartedAt ?? null : null; }
+    get startedAtUnixMilliseconds() { return activity === "Working" ? reader?.workStartedAt ?? null : null; }
   };
 }
