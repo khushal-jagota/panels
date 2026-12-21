@@ -33,11 +33,13 @@ def sha256(path):
 
 
 metadata = info(app)
-for key in ['CFBundleName', 'CFBundleDisplayName']:
-    assert metadata[key] == 'Personnel', (key, metadata[key])
-assert metadata['CFBundleExecutable'] == 'Panels', metadata['CFBundleExecutable']
+# Electron finds its helper apps by the unlocalized CFBundleName, so it stays Panels.
+for key in ['CFBundleName', 'CFBundleExecutable']:
+    assert metadata[key] == 'Panels', (key, metadata[key])
+assert metadata['CFBundleDisplayName'] == 'Personnel', metadata['CFBundleDisplayName']
 assert metadata.get('LSHasLocalizedDisplayName') is True
-assert 'CFBundleDisplayName = "Personnel";' in (app / 'Contents/Resources/en.lproj/InfoPlist.strings').read_text()
+localized = (app / 'Contents/Resources/en.lproj/InfoPlist.strings').read_text()
+assert 'CFBundleDisplayName = "Personnel";' in localized and 'CFBundleName = "Personnel";' in localized
 assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
 bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
