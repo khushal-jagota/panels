@@ -12,7 +12,7 @@ const script = readFileSync(join(__dirname, '../../scripts/panels_server_setup.s
 test('every progress line the setup script reports becomes an event, not plain output', () => {
   const steps = [...script.matchAll(/^\s*report step (\S+)$/gm)].map((match) => match[1]);
   const addresses = [...script.matchAll(/^\s*wait_for_address (\S+) /gm)].map((match) => match[1]);
-  assert.deepEqual(steps, ['installing', 'tailscale', 'serve']);
+  assert.deepEqual(steps, ['checking', 'installing', 'tailscale', 'serve']);
   assert.deepEqual([...new Set(addresses)], ['sign-in', 'https']);
   assert.match(script, /report open "\$kind" "\$address"/);
   assert.match(script, /report done "\$origin"/);

@@ -188,8 +188,9 @@ function run(
 function refusal(stderr: string, root: boolean): string {
   const lines = stderr.trim().split('\n');
   // The first refusal is the specific one. Later ones only say that an inner step refused.
+  // The sentence after the prefix is what a screen shows.
   const refused = lines.find((line) => / setup refused: /.test(line));
-  if (refused) return refused.trim();
+  if (refused) return refused.slice(refused.indexOf(' setup refused: ') + ' setup refused: '.length).trim();
   if (!root && /password is required|incorrect password|not in the sudoers/.test(stderr))
     return 'This account cannot use sudo. Sign in as root, or as an account with sudo.';
   return `The setup stopped: ${lines.at(-1) || 'no reason given'}`;

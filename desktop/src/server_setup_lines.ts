@@ -1,7 +1,8 @@
 // The progress lines of scripts/panels_server_setup.sh, as events for a setup screen.
 // These lines are the only contract between the script on the server and the Mac app.
 
-export type ServerSetupStep = 'signing-in' | 'installing' | 'tailscale' | 'serve' | 'signing-out';
+export type ServerSetupStep =
+  'signing-in' | 'checking' | 'installing' | 'tailscale' | 'serve' | 'signing-out';
 
 export type ServerSetupEvent =
   /** The server's host key, trusted on first use. OpenSSH's SHA256 form. */
@@ -19,7 +20,10 @@ const REPORT_PREFIX = 'regular-staff-setup ';
 export function setupLineEvent(line: string): ServerSetupEvent {
   if (line.startsWith(REPORT_PREFIX)) {
     const [kind, first, second] = line.slice(REPORT_PREFIX.length).split(' ');
-    if (kind === 'step' && (first === 'installing' || first === 'tailscale' || first === 'serve'))
+    if (
+      kind === 'step' &&
+      (first === 'checking' || first === 'installing' || first === 'tailscale' || first === 'serve')
+    )
       return { kind: 'step', step: first };
     if (kind === 'open' && (first === 'sign-in' || first === 'https') && second)
       return { kind: 'open', purpose: first, address: second };

@@ -8,8 +8,9 @@
 # install, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
 # A step that is already done is skipped, so the command can run again after a failure.
 #
-# Lines that start with "regular-staff-setup " report progress to the Mac app:
-#   regular-staff-setup step installing|tailscale|serve
+# Lines that start with "regular-staff-setup " report progress to the Mac app. A refusal is one
+# line on stderr, "Regular Staff setup refused: " and a sentence that a screen can show.
+#   regular-staff-setup step checking|installing|tailscale|serve
 #   regular-staff-setup open sign-in|https <address>   (the person must open the address)
 #   regular-staff-setup done <https origin>
 #
@@ -46,10 +47,30 @@ main() {
     echo "regular-staff-setup $*"
   }
 
-  [ "$(id -u)" = 0 ] || fail "run this command as root, or with sudo."
-  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || fail "use a Linux x86_64 server."
-  [ -d /run/systemd/system ] || fail "this server does not run systemd."
-  command -v curl >/dev/null || fail "install curl, then run this command again."
+  # Check the server before anything on it changes.
+  report step checking
+  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] \
+    || fail "This server is not Linux on x86_64. Regular Staff needs Debian 13 or Ubuntu 24.04 on x86_64."
+  [ -r /etc/os-release ] \
+    || fail "This server does not say which Linux it runs. Regular Staff needs Debian 13 or Ubuntu 24.04."
+  # Keep this list in step with the platforms of the release's runtime contract.
+  os_id=$(. /etc/os-release && echo "${ID:-}")
+  os_version=$(. /etc/os-release && echo "${VERSION_ID:-}")
+  case "$os_id $os_version" in
+    'debian 13' | 'ubuntu 24.04') ;;
+    *)
+      case "$os_id" in
+        debian) os_name=Debian ;;
+        ubuntu) os_name=Ubuntu ;;
+        *) os_name=$(. /etc/os-release && echo "${NAME:-an unknown Linux}") ;;
+      esac
+      fail "This server runs $os_name${os_version:+ $os_version}. Regular Staff needs Debian 13 or Ubuntu 24.04."
+      ;;
+  esac
+  [ "$(id -u)" = 0 ] || fail "Run this command as root, or with sudo."
+  [ -d /run/systemd/system ] || fail "This server does not run systemd."
+  command -v curl >/dev/null || fail "Install curl, then run this command again."
+  command -v python3 >/dev/null || fail "Install python3, then run this command again."
 
   work=''
   # Root's own files stay in a folder that only root can change. The panels user could
@@ -114,9 +135,8 @@ main() {
   # release download alone needs about 2 GB.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
-  # The supported releases (Debian 13, Ubuntu 24.04) ship a Python that the installer accepts.
-  python=$(command -v python3 || true)
-  [ -n "$python" ] || fail "install python3, then run this command again."
+  # Debian 13 and Ubuntu 24.04 ship a Python that the installer accepts.
+  python=$(command -v python3)
 
   report step installing
   if [ -e "$home_root" ]; then
@@ -192,11 +212,11 @@ EOF
       --header 'Content-Type: application/json' --data '{}' \
       "http://127.0.0.1:$HOME_PORT/api/machines/join-command" || true)
     [ "$code" = 000 ] || break
-    [ "$waited" -lt 300 ] || fail "the home did not answer on port $HOME_PORT after its restart."
+    [ "$waited" -lt 300 ] || fail "The home did not answer on port $HOME_PORT after its restart."
     sleep 2
     waited=$((waited + 2))
   done
-  [ "$code" = 403 ] || fail "the home still treats loopback callers as the owner (HTTP $code). Serve stays off."
+  [ "$code" = 403 ] || fail "The home still treats loopback callers as the owner (HTTP $code). Serve stays off."
 
   report step serve
   wait_for_address https tailscale serve --bg "http://127.0.0.1:$HOME_PORT"
