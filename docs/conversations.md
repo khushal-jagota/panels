@@ -86,6 +86,12 @@ The picker uses the tool’s names. Saved choices keep their original values. A 
 
 Settings → Backends shows installed versions. The User and The Boss can update Claude and Codex on the selected machine. Antigravity uses the machine’s own `agy` installation. New processes use the installed tools. A CLI upgrade or a new model needs no Panels release.
 
+### Sign-in and sign-out
+
+A driver's manifest can declare how its agent signs in and out. One shared engine on each machine reads that declaration (`server/drivers/sign_in/engine.ts`). To sign in, it runs the agent's own login command out of sight, or asks the agent over ACP. It shows the link and code that the agent gives. When the agent asks for a pasted code or address, the person pastes it in Regular Staff and the engine hands it back. The engine then reads the agent's status again to confirm the account. A few agents need a terminal for their login. The engine gives them one through the system `script` tool. To sign out, the engine runs the agent's logout command, asks the agent over ACP, or removes the login files that the manifest names. Codex keeps its own app-server sign-in, and only its sign-out comes from the engine.
+
+In Settings → Backends, each agent shows who it is signed in as on every machine. Sign in, Sign out, and Sign in with another account open one sheet. The sheet ticks every available machine, and the person can untick some. It then runs on each machine in turn. Another account means sign out, then sign in. A failed machine does not stop the next one. When an agent fails because it is signed out, its error also points to Settings → Backends.
+
 ## Connect an installed ACP agent
 
 Each machine can offer one extra agent that speaks ACP over standard input and output. The agent uses its existing login, model and reasoning defaults. Regular Staff sends permission requests to the usual cards and sends Stop through ACP.

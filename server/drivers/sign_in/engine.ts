@@ -659,7 +659,9 @@ export class SignInEngine implements DriverSignInController {
             throw new Error(`${this.host.label} did not hand over a sign-in link.`);
           const completing = client.request(
             'authenticate',
-            { methodId: recipe.method_id, action: 'complete', attemptId: attempt },
+            // Vibe reads only declared fields and the flattened `_meta`, so these must sit there.
+            // At the top level it drops them, starts again and abandons the code shown.
+            { methodId: recipe.method_id, _meta: { action: 'complete', attemptId: attempt } },
             { signal: this.within(this.bounds.session_seconds) },
           );
           return {
@@ -760,13 +762,23 @@ export class SignInEngine implements DriverSignInController {
       try {
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
-        throw new SignInUnavailable(
-          `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
-        );
+        // Some agents refuse to sign out when nothing is signed in (Vibe). That is the outcome asked for.
+        if (!(await this.reads_signed_out()))
+          throw new SignInUnavailable(
+            `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
+          );
       }
       // A confirmed sign-in no longer describes the login.
       this.session = null;
     });
+  }
+  private async reads_signed_out(): Promise<boolean> {
+    try {
+      const reading = await this.host.read_login(this.within(this.bounds.status_poll_seconds));
+      return reading.status === 'unauthenticated';
+    } catch {
+      return false;
+    }
   }
   private async run_sign_out(recipe: SignOutRecipe): Promise<void> {
     const signal = this.within(this.bounds.sign_out_seconds);

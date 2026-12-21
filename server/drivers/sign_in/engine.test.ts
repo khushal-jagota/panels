@@ -162,7 +162,8 @@ test('cancel stops the agent and ends the sign-in', async () => {
 });
 
 // Risk: sign-out never reaches the agent, so its login stays saved; or the card keeps showing
-// the confirmed sign-in it removed; or a failed logout escapes as an unmapped error.
+// the confirmed sign-in it removed; or a failed logout escapes as an unmapped error; or an
+// agent that is already signed out fails the sign-out step of another-account.
 test('sign-out removes the login through ACP logout to a short-lived agent', async () => {
   const started = await engine.start();
   await engine.submit_return_url(started.session_id, `${RETURN}?state=fake-state&code=good-code`);
@@ -181,6 +182,15 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
   );
   await expect(engine.sign_out!()).rejects.toBeInstanceOf(SignInUnavailable);
   expect(existsSync(login())).toBe(true);
+
+  // An agent that refuses to sign out because nothing is signed in (Vibe) has done what was asked.
+  await engine.shutdown();
+  engine = engine_for(
+    antigravity_manifest,
+    FAKE_AGY.replace('agentCapabilities: { auth: { logout: {} } }', 'agentCapabilities: {}'),
+    () => null,
+  );
+  await expect(engine.sign_out!()).resolves.toBeUndefined();
 });
 
 // Risk: the hidden terminal (`script`) path fails, so the agents that refuse a pipe (Maki,
