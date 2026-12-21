@@ -35,6 +35,7 @@ import {
 import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
 import { holdNotificationStream } from './notifications';
+import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
@@ -523,6 +524,17 @@ function answerBridgeCalls(): void {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can open a live connection.');
     const address = serverAddress();
     return address ? { address, identity: desktopIdentity() } : null;
+  });
+  ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
+    if (!fromAppOrAddressPage(event)) return false;
+    const address = serverAddress();
+    if (!address || !(await homeRemovedThisMac(address))) return false;
+    await eraseThisMac();
+    holdNotificationStream(openRoute);
+    updateRun.stop();
+    shellUpdates?.serverChanged();
+    openWindow(`${ADDRESS_PAGE_URL}#removed`);
+    return true;
   });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
