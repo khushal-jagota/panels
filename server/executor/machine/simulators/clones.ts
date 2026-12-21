@@ -95,6 +95,18 @@ export class SimulatorClones {
     return udid;
   }
 
+  // The receiving Worker owns disposal. Retire only the authenticated Ticket's
+  // receipt so that a later pass, including after a restart, cannot act on it.
+  async handoff(ticket_id: string, value: unknown): Promise<string> {
+    const udid = device_id(value);
+    const name = udid + '.json';
+    const receipt = this.read_record(name);
+    if (!receipt || receipt.record.ticket_id !== ticket_id || !(await this.verified(receipt)))
+      throw new Error('This Ticket has no verified clone with that UDID.');
+    await unlink(join(this.root, name));
+    return udid;
+  }
+
   // Local signature checks reject edits. Only the home can authenticate the signer.
   private read_record(name: string): SignedClone | null {
     const path = join(this.root, name);
@@ -151,6 +163,11 @@ export class SimulatorClones {
     return (await this.records()).map(({ record }) => record.ticket_id);
   }
 
+  private async verified(receipt: SignedClone): Promise<boolean> {
+    const home = await this.lookup(receipt.record.ticket_id, receipt.record.issuer);
+    return home.simulator_public_key === receipt.public_key && this.current(receipt);
+  }
+
   private current(receipt: SignedClone): boolean {
     const { machine_id, udid } = receipt.record;
     return (
@@ -170,7 +187,7 @@ export class SimulatorClones {
   ): Promise<{ ticket_id: string; udid: string }[]> {
     const expired: { ticket_id: string; udid: string }[] = [];
     for (const receipt of await this.records()) {
-      const { ticket_id, udid, machine_id, workspace_id, issuer } = receipt.record;
+      const { ticket_id, udid, machine_id, workspace_id } = receipt.record;
       const state = states.get(ticket_id);
       if (!state || (!state.deleted && state.done_at === null)) continue;
       try {
@@ -187,8 +204,7 @@ export class SimulatorClones {
           );
           continue;
         }
-        const home = await this.lookup(ticket_id, issuer);
-        if (home.simulator_public_key !== receipt.public_key || !this.current(receipt)) continue;
+        if (!(await this.verified(receipt))) continue;
         await guard(state, { machine_id, workspace_id }, async (idle) => {
           if (!idle() || !this.current(receipt)) return;
           // A device can boot during home approval. Inspect it only after that decision.
