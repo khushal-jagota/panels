@@ -758,8 +758,10 @@ saves a pasted key, saves named fields with a key file, and declines a third req
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
 Opening shows the latest line. While the owner reads, the thread holds the row at
-the top of the screen when rows above it change height. Picture and video boxes
-take their final size before the picture loads, from the size the sender gave.
+the top of the screen when rows above it change height. Linked and attached pictures and videos reserve their full width before the first load.
+A known size sets the height between 48 and 240 points. Without a size, the box
+stays 240 points high. Errors and retries fit inside it. Rows share one request
+per preview and reuse the decoded picture from memory when they return.
 Speech starts on an explicit tap after permission. Words are held until recording
 ends, then appear as an editable draft. A page and its own full conversation share one
 recorder, so a recording keeps going when you open that conversation or go Back.

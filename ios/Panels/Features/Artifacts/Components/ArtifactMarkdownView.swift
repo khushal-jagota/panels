@@ -44,6 +44,7 @@ struct PanelsMarkdown: View {
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
     var showsInlineMedia = true
+    var chatMedia = false
     /// Only the artifact page, a scroll view of its own, lays blocks out lazily. A row in a lazy
     /// list keeps a plain stack, so its height stays stable for Latest and the read point.
     var lazy = false
@@ -111,7 +112,10 @@ struct PanelsMarkdown: View {
             }
         }
         if showsInlineMedia {
-            ForEach(document.media) { ArtifactInlineMediaPreview(target: $0, chat: textSize == .conversation) }
+            ForEach(document.media) {
+                ArtifactInlineMediaPreview(target: $0, chat: chatMedia || textSize == .conversation)
+                    .id(baseURL)
+            }
         }
     }
 
@@ -440,14 +444,22 @@ private struct ArtifactInlineMediaPreview: View {
     @State private var playing = false
     private var video: Bool { ArtifactInlineMedia.isVideo(target) }
 
+    private var limit: CGFloat {
+        chat ? ConversationBody.Piece.mediaBoxMaximumHeight : PanelsTheme.inlineArtifactMediaHeight
+    }
+    private var cached: UIImage? {
+        guard chat else { return nil }
+        return store.chatPreviews.image(for: try? store.client.artifactURL(target))
+    }
+
     var body: some View {
-        Group {
-            if let image {
+        ConversationMediaBox(limit: limit) {
+            if let image = image ?? cached {
                 Button {
                     if video { playing = true } else { follow() }
                 } label: {
                     Image(uiImage: image).resizable().scaledToFit()
-                        .frame(maxHeight: PanelsTheme.inlineArtifactMediaHeight)
+                        .frame(maxHeight: limit)
                         .overlay {
                             if video {
                                 Image(systemName: "play.fill").foregroundStyle(.white)
@@ -459,13 +471,14 @@ private struct ArtifactInlineMediaPreview: View {
                     .accessibilityIdentifier(video ? "inline-artifact-video" : "inline-artifact-image")
             } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
-                    .frame(height: PanelsTheme.inlineArtifactMediaHeight)
+                    .frame(height: limit)
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
             } else if let error {
                 LoadErrorView(message: error) { await load() }
             } else { RingSpinner() }
         }
+        .clipped()
         .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $playing) {
             ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) {
@@ -478,26 +491,35 @@ private struct ArtifactInlineMediaPreview: View {
     private func follow() {
         if let url = try? store.client.artifactURL(target) { openURL(url) }
     }
+    /// Keep the saved copy visible while the server checks its version. Only a
+    /// successful refresh enters the shared preview cache.
+    private func readOriginal(_ client: APIClient) async throws -> ChatPreviews.Preview {
+        var preview = ChatPreviews.Preview(image: image, artifact: document)
+        try await loadArtifact(target, client: client, shown: document) { result in
+            try Task.checkCancellation()
+            let photo = ArtifactInlineMedia.isPhoto(target)
+            let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
+            if photo, loaded == nil {
+                throw APIError(status: 0, message: "This image could not be opened.")
+            }
+            preview = .init(image: loaded, artifact: result)
+            image = loaded; document = result; error = nil
+        }
+        return preview
+    }
+
     private func load() async {
         do {
             if chat {
                 let client = store.client
                 let url = try client.artifactURL(target)
-                if let data = try? await client.chatMediaPreview(url), let preview = UIImage(data: data) {
-                    try Task.checkCancellation()
-                    image = preview; error = nil; isFresh = true
-                    return
+                let preview = try await store.chatPreviews.load(url, client: client) {
+                    try await readOriginal(client)
                 }
                 try Task.checkCancellation()
-            }
-            // A photo draws from its saved copy at once. A video has no copy and reads each time.
-            try await loadArtifact(target, client: store.client, shown: document) { result in
-                try Task.checkCancellation()
-                let loadedImage = ArtifactInlineMedia.isPhoto(target) ? UIImage(contentsOfFile: result.localURL.path) : nil
-                if ArtifactInlineMedia.isPhoto(target), loadedImage == nil {
-                    throw APIError(status: 0, message: "This image could not be opened.")
-                }
-                image = loadedImage; document = result; error = nil
+                image = preview.image; document = preview.artifact; error = nil
+            } else {
+                _ = try await readOriginal(store.client)
             }
             isFresh = true
         } catch {
