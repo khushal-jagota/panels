@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
@@ -26,10 +26,6 @@
   let view = $state.raw<State>({ kind: "pending", label: "" });
   let ticketId: string;
   let managerId: string | null;
-  let notice = $state("");
-  const receiptDurationMs = 3000;
-  let timer: ReturnType<typeof setTimeout>;
-  onDestroy(() => clearTimeout(timer));
 
   const path = () => `/api/tickets/${encodeURIComponent(ticketId)}`;
   const absent = (error: unknown) => error instanceof PlannerFetchError &&
@@ -39,7 +35,6 @@
     if (dialog.open) return;
     ticketId = id;
     managerId = manager;
-    notice = "";
     openDialog(dialog, { away: POP_AWAY });
     void read("initial");
   }
@@ -48,12 +43,9 @@
     if (view.kind !== "pending") void closeDialog(dialog, { away: POP_AWAY });
   }
 
-  function finish(already = false): void {
+  function finish(): void {
     void closeDialog(dialog, { away: POP_AWAY });
     leaveDeletedTicket(ticketId, managerId);
-    notice = already ? "Ticket already deleted" : "Ticket deleted";
-    clearTimeout(timer);
-    timer = setTimeout(() => { notice = ""; }, receiptDurationMs);
   }
 
   async function present(next: State): Promise<void> {
@@ -82,7 +74,7 @@
         await present({ kind: "confirm", preview, changed: reason === "changed" });
       }
     } catch (error) {
-      if (absent(error)) return finish(reason !== "check");
+      if (absent(error)) return finish();
       if (reason === "check") return present({ kind: "unknown" });
       await present({ kind: "error", message: refusal(error) });
     }
@@ -101,7 +93,7 @@
       });
       if (result.ok && result.ticket_id === ticketId) return finish();
     } catch (error) {
-      if (absent(error)) return finish(true);
+      if (absent(error)) return finish();
       if (error instanceof PlannerFetchError && error.isPlannerError) {
         if (error.code === "already_running" || error.code === "revision_conflict") return read("changed");
         return present({ kind: "error", message: refusal(error) });
@@ -143,7 +135,6 @@
     </footer>
   {/if}
 </dialog>
-{#if notice}<div class="receipt" role="status">{notice}</div>{/if}
 
 <style>
   dialog { width:min(var(--desktop-dialog-width), calc(100% - var(--space-5))); max-height:calc(100% - var(--space-5)); margin:auto; overflow:auto; overflow-wrap:anywhere; padding:var(--space-5); border:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg); background:var(--surface-2); color:var(--tone-primary); box-shadow:var(--shadow-float); font-size:var(--type-row); }
@@ -153,5 +144,4 @@
   .warning { color:var(--accent-attention); }
   footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
   footer :global(.button.delete-ticket) { color:var(--accent-error); background-color:var(--error-surface); }
-  .receipt { position:fixed; z-index:var(--media-viewer-layer); top:var(--space-5); left:50%; transform:translateX(-50%); pointer-events:none; width:max-content; background:var(--surface-raised); color:var(--tone-strong); padding:var(--space-3) var(--space-4); box-shadow:var(--shadow-float); border-radius:var(--radius-lg); font-size:var(--type-row); }
 </style>
