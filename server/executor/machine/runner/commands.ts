@@ -69,6 +69,11 @@ function answer_application(
         ),
       };
 }
+// Drivers without session instructions receive the notice on the first
+// accepted message. A refused steer must leave it available for retry.
+function with_notice(child: MachineRunningChild, content: ReturnType<typeof native_content>) {
+  return child.notice ? prefix_message_content_text(content, child.notice.text, '\n\n') : content;
+}
 async function invoke(
   dependencies: MachineCommandDependencies,
   child: MachineRunningChild,
@@ -87,18 +92,9 @@ async function invoke(
       invoking();
       child.active_turn = turn;
       try {
-        // Resumed sessions do not necessarily receive role text again. Put
-        // the notice in the first delivered prompt without changing chat history.
-        const content = native_content(args.content);
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          child.fresh_copy_delivered
-            ? prefix_message_content_text(
-                content,
-                'The old Ticket checkout is gone. This is a fresh copy. Check the work against the Ticket artifacts before the next step.',
-                '\n\n',
-              )
-            : content,
+          with_notice(child, native_content(args.content)),
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -108,15 +104,7 @@ async function invoke(
             automatic_compaction: args.automatic_compaction,
           },
         );
-        if (result.composed_content_delivered && child.fresh_copy_delivered) {
-          try {
-            child.fresh_copy_delivered();
-          } catch (error) {
-            // The prompt already reached the backend. Do not retry the turn.
-            console.warn('Cannot clear the fresh checkout notice', error);
-          }
-          delete child.fresh_copy_delivered;
-        }
+        if (result.composed_content_delivered) child.notice?.delivered();
         if (selection_change !== null) {
           child.model = selection_change.model;
           child.reasoning_effort = selection_change.reasoning_effort;
@@ -138,7 +126,7 @@ async function invoke(
       invoking();
       const result = await child.native.steer(
         native_turn(child, command.turn!),
-        native_content(args.content),
+        with_notice(child, native_content(args.content)),
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,
@@ -151,6 +139,8 @@ async function invoke(
           refusal_reason: result.refusal_reason,
           refusal_detail: recorded_failure_detail(result.refusal_detail),
         };
+      if (result instanceof BackendSteerAccepted && result.composed_content_delivered)
+        child.notice?.delivered();
       return {
         kind: result instanceof BackendSteerAccepted ? 'steer_accepted' : 'steer_uncertain',
         composed_content_delivered: result.composed_content_delivered,

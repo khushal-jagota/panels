@@ -29,6 +29,7 @@ async function setup(
     reasoning_effort?: string | null;
     vendor_session_cursor?: string | null;
     worker?: boolean;
+    notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
   } = {},
 ) {
@@ -103,6 +104,7 @@ async function setup(
   });
   await child.start(start, {
     vendor_session_cursor: started.vendor_session_cursor ?? null,
+    notice: started.notice,
     ...(started.before_thread
       ? { before_thread: () => started.before_thread!(calls.map(([method]) => method)) }
       : {}),
@@ -734,8 +736,13 @@ test('admits a native root turn and records its output and ending under its core
   const gate = vi.fn(async (methods: string[]) => {
     expect(methods).toEqual(['initialize']);
   });
-  const state = await setup(undefined, admit, { before_thread: gate });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  const state = await setup(undefined, admit, { before_thread: gate, notice });
   expect(gate).toHaveBeenCalledOnce();
+  expect(state.calls.find(([method]) => method === 'thread/start')?.[1]).toMatchObject({
+    developerInstructions: notice.text,
+  });
+  expect(notice.delivered).toHaveBeenCalledOnce();
   try {
     await state.handler.on_notification('turn/started', {
       threadId: 'thread',

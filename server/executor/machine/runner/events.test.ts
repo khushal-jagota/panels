@@ -15,6 +15,7 @@ import {
   ToolCallProgress,
   TurnEnded,
   BackendPromptAccepted,
+  BackendSteerAccepted,
   BackendSteerRefused,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
@@ -134,12 +135,13 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     async () => new BackendPromptAccepted({ composed_content_delivered: true }),
   );
   const steer = vi.fn(
-    async () => new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
+    async (): Promise<BackendSteerAccepted | BackendSteerRefused> =>
+      new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
   );
   const fresh_copy_delivered = vi.fn();
   const child = {
     reference,
-    fresh_copy_delivered,
+    notice: { text: 'Fresh checkout', delivered: fresh_copy_delivered },
     active_turn: null,
     pending_agent_turn: null,
     lock: new FifoLock(),
@@ -203,28 +205,36 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       arguments: { kind: 'cancel_running_turn' },
     } as const;
     // A steer for an ended prior turn must refuse without waiting for its replacement.
-    const stale_steer = await dispatch_command(
-      dependencies,
-      {
-        command_id: 'old-steer',
-        child: reference,
-        turn: { conversation_id: 'one', turn_number: 1 },
-        operation: 'steer',
-        arguments: {
-          kind: 'steer',
-          content: [{ text: 'Old turn' }],
-          sender_content: [{ text: 'Old turn' }],
-          sender_label: 'Owner',
+    const send_steer = (turn_number: number) =>
+      dispatch_command(
+        dependencies,
+        {
+          command_id: `steer-${turn_number}`,
+          child: reference,
+          turn: { conversation_id: 'one', turn_number },
+          operation: 'steer',
+          arguments: {
+            kind: 'steer',
+            content: [{ text: 'Old turn' }],
+            sender_content: [{ text: 'Old turn' }],
+            sender_label: 'Owner',
+          },
         },
-      },
-      new Map(),
-      {} as MachineCommandWork,
-      () => {},
-    );
+        new Map(),
+        {} as MachineCommandWork,
+        () => {},
+      );
+    const stale_steer = await send_steer(1);
     expect(stale_steer.result).toMatchObject({
       kind: 'steer_refused',
       refusal_reason: 'no_running_turn_to_steer_into',
     });
+    expect(steer).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ text: 'Fresh checkout\n\nOld turn' }],
+      expect.objectContaining({ sender_content: [{ text: 'Old turn' }] }),
+    );
+    expect(fresh_copy_delivered).not.toHaveBeenCalled();
     expect(settled).toBe(false);
     const cancellation = dispatch_command(
       dependencies,
@@ -279,13 +289,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     // The resumed Worker must receive the notice even when the backend skips role text.
     expect(write_prompt).toHaveBeenCalledWith(
       expect.anything(),
-      [
-        {
-          text: expect.stringMatching(
-            /old Ticket checkout is gone.*fresh copy.*artifacts.*\n\nSend now/,
-          ),
-        },
-      ],
+      [{ text: 'Fresh checkout\n\nSend now' }],
       expect.objectContaining({ sender_content: [{ text: 'Send now' }] }),
     );
     expect(fresh_copy_delivered).toHaveBeenCalledOnce();
@@ -303,6 +307,17 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     });
     expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
+    // The first accepted input can also be a steer into an agent-started turn.
+    const delivered = vi.fn();
+    child.notice = { text: 'New checkout', delivered };
+    steer.mockResolvedValueOnce(new BackendSteerAccepted());
+    expect((await send_steer(3)).result).toMatchObject({ kind: 'steer_accepted' });
+    expect(steer).toHaveBeenLastCalledWith(
+      expect.anything(),
+      [{ text: 'New checkout\n\nOld turn' }],
+      expect.anything(),
+    );
+    expect(delivered).toHaveBeenCalledOnce();
     await sink.report(child.active_turn!, new TurnEnded({ ending: 'completed' }));
     expect(child.active_turn).toBeNull();
     expect(store.pending().map((row) => row_envelope(store.sender_id, row).payload.method)).toEqual(

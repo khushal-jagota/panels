@@ -296,14 +296,16 @@ export async function prepare_workspace(
     throw new Error('Cannot prepare Ticket workspace: default_branch requires repository_url');
   if (marker.worktree !== undefined && marker.worktree !== destination)
     throw new Error('Ticket workspace path changed; User review required');
-  // Only an absent, previously completed clone can be replaced. Leave interrupted
-  // clones to their own recovery path and never adopt an existing directory.
-  const missing_clone =
+  // A legacy linked checkout can outlive its machine-local repository path.
+  // Prefer the local branch while its repository exists, even if it is unpushed.
+  const selected = marker.repository ?? null;
+  const missing_checkout =
     !entry &&
-    marker.worktree !== undefined &&
-    marker.checkout_kind === 'clone' &&
-    !marker.preparing;
-  if (marker.worktree !== undefined && marker.checkout_kind === 'clone' && !missing_clone) {
+    !marker.preparing &&
+    (marker.worktree === undefined
+      ? marker.recovered_published_revision != null && marker.recovered_published_branch != null
+      : marker.checkout_kind === 'clone' || (selected !== null && !(await entry_stat(selected))));
+  if (marker.worktree !== undefined && marker.checkout_kind === 'clone' && !missing_checkout) {
     if (!entry && marker.preparing) {
       const temporary = join(root, marker.temporary ?? '');
       if (dirname(temporary) !== root || !marker.temporary?.startsWith('.clone-'))
@@ -319,8 +321,7 @@ export async function prepare_workspace(
     if (marker.preparing) await prove_complete(destination, options);
     return finish_clone(root, marker, options);
   }
-  const selected = marker.repository ?? null;
-  if (marker.worktree !== undefined && !missing_clone) {
+  if (marker.worktree !== undefined && !missing_checkout) {
     if (selected === null && repository_url !== null)
       throw new Error('Ticket workspace repository or path changed; User review required');
     if (!marker.preparing) {
@@ -343,22 +344,23 @@ export async function prepare_workspace(
   } else {
     if (entry) throw new Error('Ticket worktree exists without preparation ownership evidence');
     const saved = await read_checkout_record(root, marker);
-    if ((saved || missing_clone) && !repository_url)
+    if ((saved || missing_checkout) && !repository_url)
       throw new Error('Cannot restore the Ticket checkout without its Project repository');
     if (repository_url !== null) {
       const move = pending_move(repository, saved ?? marker);
       const restore = move ?? saved;
       const revision = restore?.revision;
-      const branch =
+      const previous_branch = marker.branch ?? marker.recovered_published_branch;
+      let branch =
         restore?.branch ??
-        (missing_clone
-          ? marker.branch
+        (missing_checkout
+          ? previous_branch
           : `ticket/${ticket_id}-workspace-${identity.workspace_id.slice(0, 12)}`);
       if (!branch) throw new Error('Cannot identify the missing Ticket branch');
       // Only a first clone can overlap transport startup. Recheck ownership and the empty
       // destination under the workspace lock before touching Git.
       const { defer_clone, ...immediate } = options;
-      if (defer_clone && !restore && !missing_clone) {
+      if (defer_clone && !restore && !missing_checkout) {
         defer_clone(async (signal) => {
           await prepare_workspace(root, ticket_id, repository, { ...immediate, signal });
         });
@@ -370,7 +372,7 @@ export async function prepare_workspace(
         const clone = (mirror: string | null) => {
           const args = ['clone', '--filter=blob:none', '--no-local'];
           if (mirror !== null) args.push('--reference', mirror);
-          if (restore || missing_clone) args.push('--no-checkout');
+          if (restore || missing_checkout) args.push('--no-checkout');
           else if (default_branch !== null) args.push('--branch', default_branch);
           args.push('--', repository_url, temporary);
           return git(root, args, options);
@@ -403,16 +405,24 @@ export async function prepare_workspace(
         let start = revision;
         let fresh = false;
         if (revision != null) await fetch_published_revision(temporary, revision, options);
-        else if (missing_clone) {
+        else if (missing_checkout) {
           // A full set of remote branch refs came with the clone. Only a
           // genuinely absent ref permits a fresh start on the configured base.
           const ref = `refs/remotes/origin/${branch}`;
           const remote = await git(temporary, ['show-ref', '--verify', '--quiet', ref], options);
           if (remote.returncode === 0) start = ref;
-          else if (remote.returncode === 1) {
+          else if (remote.returncode !== 1)
+            throw new Error('Cannot check the Ticket branch on origin');
+          else if (marker.recovered_published_revision) {
+            // A previously applied move is still a recovery source when its
+            // checkout and origin branch both disappeared after the move.
+            branch = marker.recovered_published_branch ?? branch;
+            start = marker.recovered_published_revision;
+            await fetch_published_revision(temporary, start, options);
+          } else {
             start = `refs/remotes/origin/${default_branch ?? 'HEAD'}`;
             fresh = true;
-          } else throw new Error('Cannot check the Ticket branch on origin');
+          }
         }
         // Only this private --no-checkout clone has an empty index to populate.
         const switched = await git(
@@ -436,8 +446,10 @@ export async function prepare_workspace(
           preparing: true,
           checkout_kind: 'clone',
           fresh_copy_notice: fresh || undefined,
-          recovered_published_revision: repository?.published_revision ?? undefined,
-          recovered_published_branch: repository?.published_branch ?? undefined,
+          recovered_published_revision:
+            repository?.published_revision ?? marker.recovered_published_revision,
+          recovered_published_branch:
+            repository?.published_branch ?? marker.recovered_published_branch,
           temporary: temporary.slice(root.length + 1),
         });
         await write_json(marker_path, marker);

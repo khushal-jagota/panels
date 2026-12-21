@@ -492,6 +492,27 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     await command(primary, ['worktree', 'remove', managed]);
     await prepare_workspace(path, ticket, null, options);
     expect(await command(managed, ['branch', '--show-current'])).toBe(`ticket/${ticket}`);
+    // A linked checkout with no local source left can use the Project remote.
+    const legacy = folder('t_00000001');
+    writeFileSync(
+      join(legacy, '.panels-workspace.json'),
+      JSON.stringify({
+        ...workspace_identity(legacy),
+        ticket_id: 't_00000001',
+        repository: join(root, 'absent-source'),
+        branch: 'ticket/t_00000001',
+        worktree: join(legacy, 'worktree'),
+        preparing: false,
+      }),
+    );
+    const restored = await prepare_workspace(
+      legacy,
+      't_00000001',
+      { repository_url: remote, default_branch: 'published' },
+      options,
+    );
+    expect(await command(restored, ['branch', '--show-current'])).toBe('ticket/t_00000001');
+    expect(readFileSync(join(restored, 'tracked.txt'), 'utf8')).toBe('published');
     const other = admit(join(root, 'unrelated')),
       locked = admit(join(root, 'locked'));
     await command(primary, ['worktree', 'add', '-b', 'unrelated', other]);
@@ -1364,6 +1385,22 @@ test('a move recovers untouched and published work but refuses unpublished work'
   await prepare_workspace(target, ticket, { ...repository, ...proof }, options);
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(proof.published_revision);
   expect(readFileSync(join(moved, 'work.txt'), 'utf8')).toBe('work');
+  // A move was already applied, then the checkout and Ticket ref disappeared.
+  // Only a pull request still names this commit. No cleanup record exists.
+  await command(checkout, ['push', 'origin', 'HEAD:refs/pull/42/head']);
+  await command(checkout, ['push', 'origin', '--delete', 'published-elsewhere']);
+  rmSync(moved, { recursive: true });
+  const fresh = vi.fn();
+  await prepare_workspace(
+    target,
+    ticket,
+    { ...repository, ...proof },
+    { ...options, on_fresh_copy: fresh },
+  );
+  expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(proof.published_revision);
+  expect(await command(moved, ['branch', '--show-current'])).toBe(current_branch);
+  expect(fresh).not.toHaveBeenCalled();
+  await command(checkout, ['push', 'origin', 'HEAD:refs/heads/published-elsewhere']);
   writeFileSync(join(moved, 'work.txt'), 'normal in-progress work');
   await prepare_workspace(target, ticket, { ...repository, ...proof }, options);
   expect(readFileSync(join(moved, 'work.txt'), 'utf8')).toBe('normal in-progress work');

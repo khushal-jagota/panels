@@ -206,6 +206,7 @@ async function live_child(
   options: {
     vendor_session_cursor?: string | null;
     client?: Partial<ClaudeSdkClient>;
+    notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
@@ -301,7 +302,10 @@ async function live_child(
       path_of: () => '/synthetic/unused',
     },
   });
-  await child.start(start, { vendor_session_cursor: options.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: options.vendor_session_cursor ?? null,
+    notice: options.notice,
+  });
   const content = text_message_content('hello');
   const prompt = (turn_number: number, reasoning_effort_change: string | null) =>
     child.write_prompt({ conversation_id, turn_number }, content, {
@@ -312,6 +316,7 @@ async function live_child(
     });
   return {
     child,
+    system_prompt: sdk_options.systemPrompt,
     can_use_tool: sdk_options.canUseTool!,
     hooks: sdk_options.hooks!,
     content,
@@ -996,10 +1001,14 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   >();
   const start_agent_turn = vi.fn(() => gate.promise);
   const interrupt = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
+  const checkout = { text: 'Fresh checkout', delivered: vi.fn() };
   const state = await live_child('pending-cancel', {
     start_agent_turn,
+    notice: checkout,
     client: { interrupt_and_cancel_queued: interrupt },
   });
+  expect(state.system_prompt).toMatchObject({ append: checkout.text });
+  expect(checkout.delivered).toHaveBeenCalledOnce();
   try {
     state.deliver({ value: snapshot, done: false });
     state.deliver({
