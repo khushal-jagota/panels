@@ -1,15 +1,14 @@
 # Deployment
 
-Deployment is how a commit on `main` becomes the app the live host runs. Publication and installation are separate. Each pull request tests the upgrade and startup cleanup on fictional records and files from the schema versions in the history of `main`. The pull request into main qualifies sealed packages on disposable hosted machines. The main push promotes the packages from that run after it verifies that the Git trees match. Panels downloads that release in the background and checks it, but nothing changes until the owner presses Update. Then Panels installs exactly those bytes itself. The host never builds code, and a push never installs itself.
+A release pull request into `main` builds and checks sealed packages for Linux and Apple Silicon. Both platforms support a full home and a joined machine. The release Ticket [selects extra checks](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) from the risks since the last release. The pull request must state that choice even when no extra checks apply.
 
-Linux x86_64 and Apple Silicon are equally supported as full homes. Panels has no default home platform. The release gate upgrades an installed home on each platform. On both, a machine that joined before the upgrade must receive a message with a file and complete an agent turn. The browser must open large inherited Chief, Manager and Ticket conversations and display new messages from their live streams. A failure on either home blocks publication.
+For changes to installs, updates, packages or stored data, the Ticket selects the installed upgrade on each affected platform. This check exercises Update, a joined machine, an agent turn with a file and large conversations. A failed or skipped selection blocks publication.
 
 ```text
 staging PR or push → server and web suites
-PR into main → candidate packages → native Linux and Apple Silicon boots
-                      → previous release → Update → joined machine, file and agent turn
-                      → failed trial → previous home restored
-merged main tree + passing suites + passing native journeys → publish qualified packages
+PR into main → native builds and startup checks + selected checks
+             → record choices, tested tree and package hashes
+merged main → match that record → sign and check Mac package → publish checked archives
 
 owner presses Update → copy and check snapshot if required → drain accepted sends → stop
                      → catch snapshot up → select release
@@ -23,14 +22,14 @@ The server publishes the installed release and its accepted client versions thro
 
 The TypeScript Linux builder rebuilds browser assets from source, then removes build tools and unused platform binaries before it seals the archive. The Linux executor uses the same builder. Installation consumes the sealed archive and runs no source build.
 
-- **Publication.** A GitHub workflow on hosted machines. For one commit, one machine builds the Linux app once and seals the archive. It then admits the archive against its runtime contract, and boots and stops it through its real launcher. Another machine builds and proves the Linux executor archive. A native Mac machine builds and proves separate Mac executor and home artifacts. A last machine checks every proof against the build, reads the committed [iOS review](ios-compatibility.md), and writes the receipt. The workflow publishes the checked archives, manifest, and evidence as GitHub Release assets that do not expire. Panels offers only complete publications. Server publications never replace the desktop Release as GitHub’s latest release. The publication workflow requires the suites and the installed upgrade on each platform. It checks that the merged tree passed qualification on the PR into main.
+- **Publication.** Hosted machines check each sealed home and executor. The publisher checks the evidence and the committed [iOS review](ios-compatibility.md). GitHub keeps the checked archives, manifest and evidence as permanent release assets. The desktop release keeps its place as GitHub’s latest release. Panels downloads a complete release. The owner presses Update to install it. The host never builds code.
 - **The sealed release.** Archives plus a manifest that names the server, the built screens, and the machine code for each system. The manifest records identities from the checked packages. Each machine identity comes from its payload files, executable permissions, links, and fixed dependency inputs. Release provenance stays separate. The signed Darwin launcher and Node distribution are checked external inputs. Their bytes remain part of the machine identity. The server archive holds the TypeScript server with its Node packages and native libraries, the built browser app, and the agent backends' Node packages. The packaged Node runtime starts the home and its installer. Sealed builds use locked Claude Code and Codex packages and record the versions they check. Which packages, state folders, files, and admission commands that means come from the backend drivers' manifests, not from lists in the release tooling. Once sealed, the archive never changes.
-- **Machine compatibility.** Before publication succeeds, native checks prove that the oldest supported machine updates through the real channel. They also prove that the previous build leases, runs a turn, and delivers its result to the candidate server. Wire checks protect compatible changes, and the update channel stays at version 1. Independent builds must produce the same machine identity. Retained archives define the supported floor. The [baseline procedure](../ops/machine-release-baselines.md) describes their custody.
+- **Machine compatibility.** When selected, native checks prove that the oldest supported machine updates through the real channel. They also prove that the previous build leases, runs a turn, and delivers its result to the candidate server. Wire checks protect compatible changes, and the update channel stays at version 1. Independent builds must produce the same machine identity. Retained archives define the supported floor. The [baseline procedure](../ops/machine-release-baselines.md) describes their custody.
 - **The live tree.** The service enters the selected release through `app`. Immutable release directories share a filesystem with that link. Data, logs and credentials stay outside the release.
 - **The installer.** The independent service runs the installer and Node from the pinned previous release. Its request and journal live outside the release.
 - **The attempt record.** One small file beside the live data, outside the database and its backups. It says what one press of Update is doing and how it ended, with the time of each step. The update card and the deployment status that the iOS app shows read it. It is the one file that crosses versions, so every version ignores what it does not know and keeps it when it writes.
 
-Pull requests into main qualify the Mac launcher with ad-hoc signatures on the hosted Mac. The test installs the public predecessor and re-signs its installed launcher copy. It checks the executable code and bundle identifier before it exercises the update. On main, the signer uses the qualified launcher executable, signs it with the Developer ID, and submits it for Apple notarization. It compares the executable with its signature removed, swaps the signed app with the previous public launcher in a disposable installation, and starts a worker through it. The signed archive must preserve every other payload byte except the signature and the build ID that covers it. The signer adds a signing proof to the Mac package, which names the signed archive and build. Before publication, the last machine gives that exact signed package to the home's real Mac preparation, and the release fails if the home refuses it. Pull request qualification only sees unsigned packages, so this is the one place the signed bytes meet the home. Linux packages and the Mac home package go to publication as the exact qualified archives.
+The release pull request builds the Mac launcher with an ad hoc signature. The Ticket can select a signature rehearsal and a clean join independently. On `main`, the signer signs the qualified launcher with the Developer ID and submits it for Apple notarization. It checks that only the signature and its build identity change. It swaps the signed app with the previous launcher in a disposable installation and starts a worker. The home must accept that exact signed package before publication. The other archives go to publication unchanged.
 
 ## What a release needs from the host
 
@@ -130,4 +129,4 @@ The archive digest detects damage after a write. If a write reaches the installe
 - `scripts/dev`: the npm launcher for development.
 - `ops/panels-environments/`: user units.
 
-_Last verified: 2026-12-05._
+_Last verified: 2026-12-21._

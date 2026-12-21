@@ -59,10 +59,7 @@ export interface PublicationReceiptOptions extends Partial<MacHomeReceiptOptions
   readonly source_root: string;
   readonly qualified_mac_artifact_zip: string;
   readonly qualified_mac_artifact_id: string;
-  readonly machine_compatibility_linux_zip: string;
-  readonly machine_compatibility_linux_artifact_id: string;
-  readonly machine_compatibility_darwin_zip: string;
-  readonly machine_compatibility_darwin_artifact_id: string;
+  readonly machine_compatibility?: Record<'linux' | 'darwin', { path: string; id: string }>;
   readonly linux_artifact_zip: string;
   readonly linux_build_artifact_zip: string;
   readonly mac_artifact_zip: string;
@@ -71,9 +68,9 @@ export interface PublicationReceiptOptions extends Partial<MacHomeReceiptOptions
   readonly linux_build_artifact_id: string;
   readonly mac_artifact_id: string;
   readonly mac_build_result: string;
-  readonly linux_executor_artifact_zip?: string;
-  readonly linux_executor_artifact_id?: string;
-  readonly linux_executor_build_result?: string;
+  readonly linux_executor_artifact_zip: string;
+  readonly linux_executor_artifact_id: string;
+  readonly linux_executor_build_result: string;
 }
 function record(value: unknown): Record<string, unknown> {
   if (!is_record(value)) throw new Error('Invalid publication evidence object');
@@ -99,7 +96,7 @@ export async function validate_linux_executor_publication(
   artifact_id: number,
   build_result: string,
   execution: ReleaseExecution,
-): Promise<PublishedLinuxExecutorUpdate> {
+): Promise<{ update: PublishedLinuxExecutorUpdate; build_id: string }> {
   assert_release_execution(execution);
   if (build_result !== 'success' || !Number.isSafeInteger(artifact_id) || artifact_id < 1)
     throw new Error('Linux executor publication requires a successful native build');
@@ -157,12 +154,15 @@ export async function validate_linux_executor_publication(
   )
     throw new Error('Linux executor archive lacks its native source-bound runtime');
   assert_release_execution(execution);
-  return { artifact_id, archive_sha256, archive_size: info.size };
+  return {
+    update: { artifact_id, archive_sha256, archive_size: info.size },
+    build_id: value.build_id,
+  };
 }
 export async function write_publication_receipt(
   options: PublicationReceiptOptions,
   publishing_run: PublicationSourceRun,
-  qualified: { build_run: PublicationSourceRun; head: string; branch: string },
+  qualified: { build_run: PublicationSourceRun; head: string; branch: string; checks: string[] },
   execution: ReleaseExecution,
   github_token: string,
 ): Promise<PublicationReceipt> {
@@ -182,21 +182,12 @@ export async function write_publication_receipt(
     mac_artifact_id = integer(Number(publication_id(options.mac_artifact_id, 'Mac artifact ID')));
   const mac_home_options = mac_home_receipt_options({ ...options });
   publication_id(options.linux_build_artifact_id, 'Linux evidence artifact ID');
-  const linux_executor_fields = [
-    options.linux_executor_artifact_zip,
-    options.linux_executor_artifact_id,
-    options.linux_executor_build_result,
-  ];
-  const has_linux_executor = linux_executor_fields.some((value) => value !== undefined);
-  if (has_linux_executor && linux_executor_fields.some((value) => value === undefined))
-    throw new Error('Linux executor publication requires its complete artifact bundle');
-  const linux_executor_artifact_id = has_linux_executor
-    ? integer(
-        Number(publication_id(options.linux_executor_artifact_id, 'Linux executor artifact ID')),
-      )
-    : null;
-  if (has_linux_executor && options.linux_executor_build_result !== 'success')
-    throw new Error('Linux executor publication requires a successful native build');
+  const linux_executor_artifact_id = integer(
+    Number(publication_id(options.linux_executor_artifact_id, 'Linux executor artifact ID')),
+  );
+  const compatibility = options.machine_compatibility;
+  if (qualified.checks.includes('machine-compatibility') !== Boolean(compatibility))
+    throw new Error('Machine evidence differs from the qualified release checks');
   if (!github_token) throw new Error('Artifact binding requires the current GitHub token');
   for (const path of [
     options.source_root,
@@ -204,10 +195,9 @@ export async function write_publication_receipt(
     options.linux_artifact_zip,
     options.linux_build_artifact_zip,
     options.mac_artifact_zip,
-    options.machine_compatibility_linux_zip,
-    options.machine_compatibility_darwin_zip,
+    ...(compatibility ? [compatibility.linux.path, compatibility.darwin.path] : []),
     options.output_directory,
-    ...(has_linux_executor ? [options.linux_executor_artifact_zip!] : []),
+    options.linux_executor_artifact_zip,
   ])
     if (!isAbsolute(path) || path.includes('\0'))
       throw new Error('Publication paths must be absolute');
@@ -239,16 +229,12 @@ export async function write_publication_receipt(
         id: options.qualified_mac_artifact_id,
         name: 'panels-mac-runtime',
       },
-      {
-        path: options.machine_compatibility_linux_zip,
-        id: options.machine_compatibility_linux_artifact_id,
-        name: 'panels-machine-compatibility-linux',
-      },
-      {
-        path: options.machine_compatibility_darwin_zip,
-        id: options.machine_compatibility_darwin_artifact_id,
-        name: 'panels-machine-compatibility-darwin',
-      },
+      ...(compatibility
+        ? [
+            { ...compatibility.linux, name: 'panels-machine-compatibility-linux' },
+            { ...compatibility.darwin, name: 'panels-machine-compatibility-darwin' },
+          ]
+        : []),
       ...(mac_home_options
         ? [
             {
@@ -263,15 +249,11 @@ export async function write_publication_receipt(
             },
           ]
         : []),
-      ...(has_linux_executor
-        ? [
-            {
-              path: options.linux_executor_artifact_zip!,
-              id: options.linux_executor_artifact_id!,
-              name: 'panels-linux-executor',
-            },
-          ]
-        : []),
+      {
+        path: options.linux_executor_artifact_zip,
+        id: options.linux_executor_artifact_id,
+        name: 'panels-linux-executor',
+      },
     ]) {
       fence();
       const from_signer = input.name === 'panels-signed-mac-runtime';
@@ -422,20 +404,18 @@ export async function write_publication_receipt(
       execution,
       true,
     );
-    let published_linux_executor: PublishedLinuxExecutorUpdate | undefined;
-    if (has_linux_executor) {
-      const executor_root = join(work, 'linux-executor');
-      await mkdir(executor_root, { mode: 0o700 });
-      for (const name of ['panels-linux-executor.tar.gz', 'linux-executor-publication.json'])
-        await member(options.linux_executor_artifact_zip!, name, join(executor_root, name));
-      published_linux_executor = await validate_linux_executor_publication(
+    const executor_root = join(work, 'linux-executor');
+    await mkdir(executor_root, { mode: 0o700 });
+    for (const name of ['panels-linux-executor.tar.gz', 'linux-executor-publication.json'])
+      await member(options.linux_executor_artifact_zip, name, join(executor_root, name));
+    const { update: published_linux_executor, build_id: linux_build_id } =
+      await validate_linux_executor_publication(
         executor_root,
         build_run.source_sha,
-        linux_executor_artifact_id!,
-        options.linux_executor_build_result!,
+        linux_executor_artifact_id,
+        options.linux_executor_build_result,
         execution,
       );
-    }
     let mac_home: MacHomeReceipt | undefined;
     if (mac_home_options) {
       const home_work = join(work, 'mac-home');
@@ -448,8 +428,6 @@ export async function write_publication_receipt(
         member,
       );
     }
-    if (!published_linux_executor)
-      throw new Error('Machine compatibility requires both platform archives');
     const original_mac_metadata = join(work, 'qualified-mac.json');
     const signing_proof_path = join(output, 'signing-proof.json');
     await member(
@@ -474,34 +452,37 @@ export async function write_publication_receipt(
       !signing.notarization_id
     )
       throw new Error('The signature proof differs from the qualified or signed Mac package');
-    const machine_build_ids: Record<string, string> = {};
-    for (const [platform, zip, archive_digest, build_path] of [
-      [
-        'darwin',
-        options.machine_compatibility_darwin_zip,
-        digest(original_mac.archive_sha256),
-        original_mac_metadata,
-      ],
-      [
-        'linux',
-        options.machine_compatibility_linux_zip,
-        published_linux_executor.archive_sha256,
-        join(work, 'linux-executor/linux-executor-publication.json'),
-      ],
-    ] as const) {
-      const path = join(work, `machine-compatibility-${platform}.json`);
-      await member(zip, `machine-compatibility-${platform}.json`, path);
-      machine_build_ids[platform] = await validate_machine_compatibility(
-        await publication_json_file(path),
-        build_run,
-        platform,
-        archive_digest,
-        await json_file(build_path),
-      );
-      replace_existing_json(
-        join(output, `machine-compatibility-${platform}.json`),
-        await json_file(path),
-      );
+    if (original_mac.repeat_build_id !== original_mac.build_id)
+      throw new Error('Independent Mac build identities differ');
+    if (compatibility) {
+      for (const [platform, zip, archive_digest, build_path] of [
+        [
+          'darwin',
+          compatibility.darwin.path,
+          digest(original_mac.archive_sha256),
+          original_mac_metadata,
+        ],
+        [
+          'linux',
+          compatibility.linux.path,
+          published_linux_executor.archive_sha256,
+          join(work, 'linux-executor/linux-executor-publication.json'),
+        ],
+      ] as const) {
+        const path = join(work, `machine-compatibility-${platform}.json`);
+        await member(zip, `machine-compatibility-${platform}.json`, path);
+        await validate_machine_compatibility(
+          await publication_json_file(path),
+          build_run,
+          platform,
+          archive_digest,
+          await json_file(build_path),
+        );
+        replace_existing_json(
+          join(output, `machine-compatibility-${platform}.json`),
+          await json_file(path),
+        );
+      }
     }
     const ios_review = await check_head_review(source, publishing_run.source_sha, execution);
     for (const artifact of artifacts)
@@ -518,14 +499,10 @@ export async function write_publication_receipt(
           archive_sha256: published_mac.archive_sha256,
           build_id: digest(signed_mac.build_id),
         },
-        ...(published_linux_executor
-          ? {
-              'linux-x86_64': {
-                archive_sha256: published_linux_executor.archive_sha256,
-                build_id: machine_build_ids.linux!,
-              },
-            }
-          : {}),
+        'linux-x86_64': {
+          archive_sha256: published_linux_executor.archive_sha256,
+          build_id: linux_build_id,
+        },
       },
     };
     await remove_owned_tree(work);
@@ -539,13 +516,14 @@ export async function write_publication_receipt(
       archive_sha256,
       mac: published_mac,
       ...(mac_home ? { mac_home } : {}),
-      ...(published_linux_executor ? { linux_executor: published_linux_executor } : {}),
+      linux_executor: published_linux_executor,
       schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
       expires_at: new Date(Date.now() + UPDATE_ARTIFACT_RETENTION_DAYS * 86_400_000).toISOString(),
     };
     replace_existing_json(join(output, 'publication-audit.json'), {
       publishing_run,
       build_run,
+      release_checks: qualified.checks,
       qualified_pull_head: qualified.head,
       source_run: { ...publishing_run, source_sha: build_run.source_sha },
       artifacts: artifacts.map(({ metadata }) => metadata),
