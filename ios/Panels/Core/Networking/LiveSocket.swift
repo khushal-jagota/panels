@@ -43,7 +43,7 @@ enum LiveSocketError: Error, Equatable {
     case malformed
     /// A skipped sequence number: the socket lost a frame.
     case sequenceGap
-    /// The server closed the socket. 4001 is "update needed"; 4002 and 4003 are named too.
+    /// The server closed the socket. 4001 is "update needed" and 4004 "device removed"; 4002 and 4003 are named too.
     case closed(code: Int)
 }
 
@@ -239,11 +239,16 @@ actor LiveSocket {
         connection?.close(); connection = nil
     }
 
-    /// "Update needed" uses the existing update flow; every other close is a drop.
+    /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
+    /// Every other close is a drop.
     private static func failure(_ error: Error, server: URL) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
             return APIError(status: 426, message: NativeBuildGate.message)
+        }
+        if case LiveSocketError.closed(let code) = error, code == DeviceRemoval.liveCloseCode {
+            DeviceRemoval.refused(by: server)
+            return APIError(status: 410, message: DeviceRemoval.message)
         }
         return error
     }

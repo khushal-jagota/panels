@@ -28,6 +28,8 @@ import SwiftData
     private var startupError: Error?
     @ObservationIgnored private var videoStartupSweep: Task<Void, Never>?
     private let beforeSave: (() throws -> Void)?
+    /// The store file, and the folder whose other files belong to this store.
+    private let location: URL
     private let onPayloadDecode: (() -> Void)?
     // Cached GET responses are handed to their screen by the caller. Only durable
     // user work needs to wake draft restoration and outgoing-work observers.
@@ -42,9 +44,10 @@ import SwiftData
     init(url: URL? = nil, cacheWrite: (@Sendable () throws -> Void)? = nil, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil) {
         self.beforeSave = beforeSave
         self.onPayloadDecode = onPayloadDecode
+        let location = url ?? Self.directory.appendingPathComponent("phone.store")
+        self.location = location
         do {
             if url == nil { Self.removeRetiredStore() }
-            let location = url ?? Self.directory.appendingPathComponent("phone.store")
             try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
             container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]), configurations: [ModelConfiguration(url: location)])
             if let container { cacheWriter = ResponseCacheWriter(container: container, beforeWrite: cacheWrite) }
@@ -253,6 +256,25 @@ import SwiftData
             try context.save()
         }
         if kind != "cache" { workRevision += 1 }
+    }
+    /// After Remove: every saved record and unsent message leaves, and every file beside
+    /// the store, such as recordings and artifact copies. The store itself stays open.
+    func eraseAll() throws {
+        guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
+        try durableWrites.withLock {
+            let context = OutgoingStore.makeContext(container)
+            try context.delete(model: LocalRecord.self)
+            try context.delete(model: OutgoingMetadata.self)
+            try context.save()
+        }
+        let manager = FileManager.default
+        for file in (try? manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        where !file.lastPathComponent.hasPrefix(location.lastPathComponent) {
+            try? manager.removeItem(at: file)
+        }
+        saveError = nil; outgoingError = nil; cacheErrors = [:]
+        for server in outgoingRevisions.keys { outgoingRevisions[server, default: 0] += 1 }
+        workRevision += 1
     }
     private func withDraftWrites(_ kind: String, alsoWritesDraft: Bool = false, save: () throws -> Void) throws {
         if kind == "draft" || kind == "attachments" || alsoWritesDraft {

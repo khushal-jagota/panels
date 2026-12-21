@@ -8,6 +8,8 @@ import SwiftUI
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
     @State private var firstConnection = FirstConnection(resume: AppStore.configuredBaseURL == nil)
+    /// The home removed this iPhone: nil, erasing, or erased.
+    @State private var removal: DeviceRemovalState?
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
@@ -34,6 +36,10 @@ import SwiftUI
                 .onChange(of: scenePhase, initial: true) { _, phase in KeepAwake.shared.foreground = phase == .active }
                 // The share sheet reads the home address that this app last used.
                 .onChange(of: store?.baseURL, initial: true) { _, url in if let url { SharedServerAddress.publish(url) } }
+                // The home refused this iPhone. Any request or the live socket can learn it.
+                .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { _ in
+                    removed()
+                }
                 .onOpenURL { url in
                     if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
                     // The Lock Screen card and the Island link here. Open Review itself.
@@ -52,15 +58,32 @@ import SwiftUI
     }
 
     @ViewBuilder private var home: some View {
-        if let store {
+        if let removal {
+            DeviceRemovedView(erasing: removal == .erasing) { self.removal = nil }
+        } else if let store {
             AppShell().environment(store)
         } else {
             FirstConnectionView(connection: firstConnection, scanned: opened)
                 .onChange(of: firstConnection.connectedHome) { _, home in
                     guard let home else { return }
                     SettingsServerAddress.save(home)
+                    DeviceRemoval.startAgain()
                     store = AppStore(baseURL: home)
                 }
         }
     }
+
+    /// Once per removal: later refusals arrive while it erases, or after.
+    private func removed() {
+        guard removal == nil, store != nil else { return }
+        removal = .erasing
+        store?.retire()
+        store = nil
+        Task {
+            await DeviceErase.run()
+            removal = .erased
+        }
+    }
 }
+
+enum DeviceRemovalState { case erasing, erased }

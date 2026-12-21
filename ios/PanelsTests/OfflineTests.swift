@@ -183,6 +183,41 @@ import XCTest
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "too-large"))
         XCTAssertEqual(store.draft(server: "a", id: "draft"), "Keep")
     }
+    /// Remove on another device: the home's refusal tells the app, and the erase leaves no
+    /// saved record, unsent message or file, while the store stays usable for a new start.
+    func testRemovedDeviceRefusalTellsTheAppAndEraseLeavesNoWork() throws {
+        let refused = expectation(forNotification: DeviceRemoval.notification, object: nil)
+        let home = APIClient(baseURL: URL(string: "https://removed-\(UUID().uuidString.lowercased()).invalid")!)
+        let response = HTTPURLResponse(url: try home.url("/api/managers"), statusCode: 410, httpVersion: nil, headerFields: nil)!
+        let body = Data(#"{"error":{"code":"device_removed","message":"This device was removed from Panels.","detail":{}}}"#.utf8)
+        XCTAssertThrowsError(try APIClient.validate(response, data: body)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
+        wait(for: [refused], timeout: 1)
+        // Nothing more leaves for that home: a later request would carry a new id and add the phone again.
+        // It tells the app again, in case no screen heard the first refusal.
+        let again = expectation(forNotification: DeviceRemoval.notification, object: nil)
+        XCTAssertThrowsError(try home.request(home.url("/api/devices"))) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
+        wait(for: [again], timeout: 1)
+        DeviceRemoval.startAgain()
+        XCTAssertNoThrow(try home.request(home.url("/api/devices")))
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        store.saveDraft("Fictional unsent words", server: "a", id: "text")
+        try store.outgoing.enqueue(pending("unsent"), server: "a")
+        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
+        let video = directory.appendingPathComponent("videos/clip.mov")
+        try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: video)
+
+        try store.eraseAll()
+        XCTAssertNil(store.draft(server: "a", id: "text"))
+        XCTAssertNil(try store.outgoing.work(server: "a", id: "unsent"))
+        XCTAssertTrue(try store.records(kind: "cache").isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
+        store.saveDraft("A new start", server: "b", id: "text")
+        XCTAssertEqual(LocalStore(url: directory.appendingPathComponent("test.store")).draft(server: "b", id: "text"), "A new start")
+    }
     func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
