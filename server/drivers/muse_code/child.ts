@@ -89,6 +89,7 @@ interface Turn {
 }
 
 export class MuseChild implements BackendChild {
+  default_model_ids?: string[];
   readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
@@ -164,7 +165,13 @@ export class MuseChild implements BackendChild {
         let session;
         if (cursor === null) {
           session = (
-            await control(rpc.command('session/start', { sessionId, workspaceRoot: cwd, modelId }))
+            await control(
+              rpc.command('session/start', {
+                sessionId,
+                workspaceRoot: cwd,
+                ...(modelId ? { modelId } : {}),
+              }),
+            )
           ).session;
         } else {
           const resumed = await control(
@@ -182,7 +189,8 @@ export class MuseChild implements BackendChild {
         const root = session.workspaceRoot;
         if (!root || !isAbsolute(root) || (await realpath(root)) !== (await realpath(cwd)))
           throw new Error('Muse did not verify the conversation workspace.');
-        if (session.modelId !== modelId) await this.select(modelId);
+        if (modelId && session.modelId !== modelId) await this.select(modelId);
+        if (!modelId && session.modelId) this.default_model_ids = [session.modelId];
       } catch (cause) {
         if (cursor !== null)
           throw new SessionLoadFailed(

@@ -77,6 +77,7 @@ const unresolved =
 type Turn = { token: TurnToken; accepted: Deferred<void> };
 export const bridge = fileURLToPath(new URL('./session.ts', import.meta.url));
 export class MastraChild implements BackendChild {
+  default_model_ids?: string[];
   readonly stop_outside_lock = false;
   private readonly host: Host;
   private readonly options: Options;
@@ -254,9 +255,12 @@ export class MastraChild implements BackendChild {
         msg.type !== 'ready' ||
         typeof msg.thread !== 'string' ||
         !msg.thread ||
-        msg.model !== this.options.resolved_start.model
+        typeof msg.model !== 'string' ||
+        !msg.model ||
+        (this.options.resolved_start.model && msg.model !== this.options.resolved_start.model)
       )
         throw new Error('MastraCode did not confirm the requested model and thread.');
+      if (!this.options.resolved_start.model) this.default_model_ids = [msg.model];
       this.identity = JSON.stringify({ resource: msg.resource, thread: msg.thread });
       if (cursor !== null && cursor !== this.identity)
         throw new Error('MastraCode loaded a different thread.');

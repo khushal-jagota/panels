@@ -80,8 +80,13 @@ export function configured_agent(machine_id: string, value: unknown): ExecutorDr
         {
           label: name,
           use_agent_defaults: true,
+          session_models: () => ({ current: id, ids: [id] }),
           launch(start) {
-            if (start.model !== id || start.reasoning_effort !== null || !available())
+            if (
+              (start.model && start.model !== id) ||
+              start.reasoning_effort !== null ||
+              !available()
+            )
               throw new Error(missing);
             if (
               start.role_materials?.identity_environment_variables.some(
