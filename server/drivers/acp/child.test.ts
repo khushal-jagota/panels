@@ -771,6 +771,22 @@ test('a zero-length chunk during a prompt turn resets no clock', async () => {
   await peer.child.stop();
 });
 
+// Risk: the filter catches more than a zero-length chunk and drops real whitespace. Only the empty
+// string is metadata; a whitespace chunk is content that opens a turn and delivers once.
+test('a whitespace-only chunk is real content and opens a turn', async () => {
+  const start_agent_turn = vi.fn(async () => ({ conversation_id: 'scripted', turn_number: 2 }));
+  const peer = scripted({}, ordinary, { start_agent_turn });
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' ' } });
+  await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
+  peer.end();
+  await peer.ended;
+  expect(peer.events.filter((event) => event instanceof AgentMessageCompleted)).toEqual([
+    new AgentMessageCompleted({ content: text_message_content(' ') }),
+  ]);
+  await peer.child.stop();
+});
+
 // Risk: an async command's tool stays open after its prompt ends. Ordinary finishing formerly
 // hid the live task, and its late completion formerly vanished or opened a spurious agent turn.
 // Reuse the peer for the prompted-to-background boundary and the late idle completion.
