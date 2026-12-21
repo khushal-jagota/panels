@@ -2,7 +2,7 @@
   "iphone": {
     "limit": 24,
     "cases": {
-      "PanelsNotificationUITests :: PanelsNotificationUITests/ConversationOperationTests.swift :: testOperationsAgainstLocalStub": "Prove system image paste, keyboard dismissal, canceled Back, and a real send in one native conversation.",
+      "PanelsNotificationUITests :: PanelsNotificationUITests/ConversationOperationTests.swift :: testOperationsAgainstLocalStub": "Prove image paste, keyboard dismissal, canceled Back and a focused send after identical replacement. Only the native editor can retain sent text after the draft clears.",
       "PanelsNotificationUITests :: PanelsNotificationUITests/OfflineOperationTests.swift :: testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses": "Prove native message and Review actions stay quiet and land once after dropped requests and replies.",
       "PanelsNotificationUITests :: PanelsNotificationUITests/ReviewMessagesTests.swift :: testSplitCardsSkipAndReturn": "Prove per-card Skip and return through native Review, including the artifact dock and split cards.",
       "PanelsNotificationUITests :: PanelsNotificationUITests/ReviewMessagesTests.swift :: testUnreadReplyRefusalQueueAndHistoricalNavigation": "Prove a native Review reply routes to the exact historical conversation and retains refused work.",

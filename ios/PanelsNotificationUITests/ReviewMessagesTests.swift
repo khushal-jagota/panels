@@ -65,7 +65,7 @@ final class ReviewMessagesTests: XCTestCase {
         back.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 12))
         XCTAssertFalse(approve.exists)
-        let reply = app.textFields["conversation-input"].firstMatch
+        let reply = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         reply.tap(); reply.typeText("Keep this Review reply")
         tapReviewGutter(app)
@@ -77,7 +77,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
         XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
-        let viewerReply = app.textFields["conversation-input"].firstMatch
+        let viewerReply = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(viewerReply.waitForExistence(timeout: 5))
         XCTAssertEqual(viewerReply.value as? String, "Keep this Review reply", "The viewer's reply is the card's draft")
         XCTAssertTrue(app.buttons["review.markRead"].exists)
@@ -129,7 +129,7 @@ final class ReviewMessagesTests: XCTestCase {
         app.openDestination("sidebar-chief", timeout: 8)
         XCTAssertTrue(app.descendants(matching: .any)["chief-screen"].waitForExistence(timeout: 8))
         let back = app.backButton
-        let parentInput = app.textFields["conversation-input"].firstMatch
+        let parentInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(parentInput.waitForExistence(timeout: 8))
         parentInput.tap(); parentInput.typeText("Retain Chief draft without focus")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -139,7 +139,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         // The keyboard passes to the full page's composer, so the push keeps it still.
         XCTAssertTrue(app.keyboards.firstMatch.exists, "The keyboard must stay up across the push")
-        let focusedInput = app.textFields.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
+        let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
         XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
         // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
         app.scrollViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
@@ -155,7 +155,7 @@ final class ReviewMessagesTests: XCTestCase {
         app.openDestination("sidebar-review", timeout: 8)
         app.openReviewCards()
         XCTAssertTrue(app.readableText("First unread message").waitForExistence(timeout: 12))
-        let input = app.textFields["conversation-input"].firstMatch
+        let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
         input.typeText("Reply kept after refusal")

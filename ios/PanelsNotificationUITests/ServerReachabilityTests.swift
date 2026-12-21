@@ -30,7 +30,7 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 15))
         // Read the Chief online so its input and saved page are useful later, without a server.
         app.openDestination("sidebar-chief")
-        let input = app.textFields["conversation-input"].firstMatch
+        let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 12))
         app.openDestination("sidebar-review")
         app.openReviewCards()

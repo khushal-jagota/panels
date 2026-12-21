@@ -197,11 +197,15 @@ struct ConversationComposer: View {
     }
 
     private var field: some View {
-        TextField(placeholder ?? (reviewReply ? "Reply…" : "Message"), text: $model.draft, axis: .vertical)
-            .font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body).lineLimit(1...5)
-            .disabled(capturingSpeech).allowsHitTesting(!capturingSpeech)
-            .accessibilityHidden(capturingSpeech)
-            .textFieldStyle(.plain).accessibilityIdentifier("conversation-input")
+        let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
+        return ComposerEditor(model: model, inputID: inputID, placeholder: prompt, style: reviewReply ? .body : .subheadline)
+            .overlay(alignment: .leading) {
+                if model.draft.isEmpty {
+                    Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
+                        .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
     }
@@ -242,6 +246,103 @@ struct ConversationComposer: View {
         textEntry?.endEditing()
         let prefix = model.draft
         Task { await speech.start { model.updateSpeechTranscript($0, prefix: prefix) } }
+    }
+}
+
+/// The focused view owns selection and marked text. A saved send changes its
+/// contents in place, before another keyboard event can read the sent draft.
+private struct ComposerEditor: UIViewRepresentable {
+    let model: ConversationModel
+    let inputID: UUID
+    let placeholder: String
+    let style: UIFont.TextStyle
+    @Environment(\.screenTextEntry) private var entry
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(PanelsTheme.text)
+        view.accessibilityIdentifier = "conversation-input"
+        context.coordinator.view = view
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let coordinator = context.coordinator
+        if view.isFirstResponder, coordinator.editor.model !== model {
+            coordinator.editor.model.focusedEditor = nil
+            model.focusedEditor = coordinator
+        }
+        coordinator.editor = self
+        view.font = .preferredFont(forTextStyle: style)
+        view.accessibilityLabel = placeholder
+        coordinator.displayDraft(model.draft)
+        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
+            view.becomeFirstResponder()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, let font = uiView.font else { return nil }
+        let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: min(ceil(5 * font.lineHeight), max(ceil(font.lineHeight), height)))
+    }
+
+    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        view.resignFirstResponder()
+        view.delegate = nil
+    }
+
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate, ConversationDraftEditor {
+        var editor: ComposerEditor
+        weak var view: UITextView?
+        private var applyingDraft = false
+        private var editRevision: Int?
+
+        init(_ editor: ComposerEditor) { self.editor = editor }
+
+        func displayDraft(_ draft: String) {
+            guard let view, view.text != draft else { return }
+            applyingDraft = true
+            defer { applyingDraft = false }
+            if view.markedTextRange != nil { view.unmarkText() }
+            view.text = draft
+            if draft.isEmpty { view.setContentOffset(.zero, animated: false) }
+        }
+
+        func textViewDidBeginEditing(_ view: UITextView) {
+            editor.model.focusedEditor = self
+            editor.entry?.requestFocus(editor.inputID)
+        }
+
+        func textViewDidEndEditing(_ view: UITextView) {
+            if editor.model.focusedEditor === self { editor.model.focusedEditor = nil }
+            if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
+        }
+
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            editRevision = editor.model.composerRevision
+            return true
+        }
+
+        func textViewDidChange(_ view: UITextView) {
+            let model = editor.model
+            defer { editRevision = nil }
+            guard !applyingDraft, model.focusedEditor === self else { return }
+            // UIKit reports the live buffer. A replacement begun before a clear
+            // cannot write its old contents into the next draft.
+            if let editRevision, editRevision != model.composerRevision {
+                displayDraft(model.draft)
+            } else if view.text != model.draft {
+                model.draft = view.text
+            }
+        }
     }
 }
 

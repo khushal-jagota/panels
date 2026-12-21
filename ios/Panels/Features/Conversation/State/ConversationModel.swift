@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
+@MainActor protocol ConversationDraftEditor: AnyObject {
+    func displayDraft(_ draft: String)
+}
+
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outgoingStore: LocalStore
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
@@ -23,10 +27,17 @@ import UniformTypeIdentifiers
             invalidateReader()
         }
     }
-    private var composerRevision = 0
+    @ObservationIgnored weak var focusedEditor: (any ConversationDraftEditor)?
+    private(set) var composerRevision = 0
     private var composerConfigurationGeneration = 0
     private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
-    var draft = "" { didSet { composerRevision += 1; saveDraft() } }
+    var draft = "" {
+        didSet {
+            composerRevision += 1
+            focusedEditor?.displayDraft(draft)
+            saveDraft()
+        }
+    }
     private var persistenceAPI: APIClient?
     private var persistenceOwner: ConversationOwner?
     private var restoring = false

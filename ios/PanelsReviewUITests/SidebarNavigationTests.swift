@@ -126,7 +126,7 @@ final class SidebarNavigationTests: XCTestCase {
         app.buttons["sidebar-chief"].tap()
         let chiefScreen = app.descendants(matching: .any)["chief-screen"]
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 8))
-        let inputs = app.textFields.matching(identifier: "conversation-input")
+        let inputs = app.textViews.matching(identifier: "conversation-input")
         let input = inputs.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap(); input.typeText("Kept across destinations")

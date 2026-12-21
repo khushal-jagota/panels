@@ -40,7 +40,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(heldBeforeSend)
         XCTAssertTrue(message.exists, "The displayed run remains available during refresh")
 
-        let input = app.textFields["conversation-input"].firstMatch
+        let input = app.textViews["conversation-input"].firstMatch
         input.tap()
         input.typeText("Sent on the first tap")
         app.buttons["Send message"].tap()
