@@ -1,8 +1,8 @@
 <script lang="ts">
   /** The thread: what was said, and — folded down to its size — what was done between.
    *
-   * The prompt is the only bubble, the agent is bubble-less prose, and the work in
-   * between is a work log rather than a run of lines. Text still arriving is drawn at the
+   * Focus gives both sides bubbles. In Full the agent writes directly on the page.
+   * Text still arriving is drawn at the
    * end and disappears the moment its finished row lands.
    */
   import MarkdownBlock from "../MarkdownBlock.svelte";
@@ -109,7 +109,7 @@
   );
 
   type Display = MessageDisplaySlot<ThreadItem>;
-  const exits = new MessageExits<Display>();
+  const exits = new MessageExits<Display>(() => lens === 'focus');
   let exitRevision = $state(0);
   let previousDisplay: Display[] = [];
   let localSlots: Display[] = [];
@@ -160,7 +160,7 @@
     {:else if item !== null}
     {#if item.kind === "turn"}
       <!-- Only a finished turn has a line in the thread; the dock's row says a running one. -->
-      {#if item.settled && !item.stopped}<TurnAnchor durationSeconds={item.durationSeconds} />{/if}
+      {#if item.settled && !item.stopped}<TurnAnchor focus={lens === "focus"} durationSeconds={item.durationSeconds} />{/if}
     {:else if item.kind === "work_group"}
       <!-- Focus shows no tool calls at all; Full keeps each run behind its own summary. -->
       <WorkGroup {activityUncertain}
@@ -234,7 +234,7 @@
     {:else if item.row.kind === "turn_ended" && item.row.automaticCompactionResult === "not_compacted"}
       <SystemLine role="status" data-conversation-row="turn_ended">{AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "turn_ended" && turnEndingStatus(item.row.ending, item.row.errorSummary) !== null}
-      <TranscriptStatusRow status={turnEndingStatus(item.row.ending, item.row.errorSummary)!} role={item.row.ending === "failed" ? "alert" : "status"} data-conversation-row="turn_ended"/>
+      <TranscriptStatusRow focus={lens === "focus"} status={turnEndingStatus(item.row.ending, item.row.errorSummary)!} role={item.row.ending === "failed" ? "alert" : "status"} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_stopped"}
       <TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped"/>
     {/if}

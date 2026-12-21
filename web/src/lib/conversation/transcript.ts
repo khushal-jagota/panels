@@ -584,13 +584,14 @@ export function messageCopyText(content: readonly { piece: string; text?: string
 
 /** When a message was recorded, read the way a thread reads it: the time alone today,
  *  the day and time before that. Null when the record holds no time. */
-export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; full: string; iso: string } | null {
+export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; clock: string; full: string; iso: string } | null {
   if (typeof createdAtUnixSeconds !== "number" || !Number.isFinite(createdAtUnixSeconds) || createdAtUnixSeconds <= 0) return null;
   const at = new Date(createdAtUnixSeconds * 1000);
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
   const day = at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
   return {
+    clock: time,
     short: sameDay ? time : `${day}, ${time}`,
     full: at.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" }),
     iso: at.toISOString()

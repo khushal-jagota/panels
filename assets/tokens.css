@@ -1005,7 +1005,10 @@
   /* Surfaces: the composer, an ask, the newest error, attachment cards and charts are one
      Surface; code blocks sit on their own. */
   --cv-surface: #1c1c1c;
-  --cv-bubble: #242424;       /* the person's message */
+  --cv-bubble: #242424;
+  --cv-bubble-own: #2a55c9;
+  --cv-bubble-own-ink: #ffffff;
+  --cv-queued-ink: #c6d3f6;
   --cv-surface-edge: #2a2a2a;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
@@ -1251,6 +1254,9 @@
   --cv-inline-code-ink: #2f2d29;
   --cv-surface: #ffffff;
   --cv-bubble: #edeae2;
+  --cv-bubble-own: #2a55c9;
+  --cv-bubble-own-ink: #ffffff;
+  --cv-queued-ink: #2a55c9;
   --cv-surface-edge: #e2ded4;
   --cv-code-surface: #f2f0ea;
   --cv-control-edge: #d5d1c6;

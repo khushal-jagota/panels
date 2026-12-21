@@ -2,6 +2,7 @@ import { collapseConversationRow, fadeConversationExit } from './surfaceMotion';
 
 /** Keep only disappearing local bubbles until their exit frees the occupied space. */
 export class MessageExits<T extends { key: string; local: unknown; item: unknown }> {
+  constructor(private readonly focus = () => false) {}
   private nodes = new Map<string, HTMLElement>();
   private leaving = new Map<string, { slot: T; completed: boolean; abort: AbortController }>();
   register = (key: string, node: HTMLElement): (() => void) => {
@@ -26,13 +27,22 @@ export class MessageExits<T extends { key: string; local: unknown; item: unknown
       if (!exit) {
         const node = this.nodes.get(slot.key);
         if (!node) continue;
+        const focus = this.focus();
+        if (focus && matchMedia('(prefers-reduced-motion: reduce)').matches) continue;
         exit = {slot, completed:false, abort:new AbortController()};
         this.leaving.set(slot.key, exit);
         const operation = exit;
         void (async () => {
-          await fadeConversationExit(node, operation.abort.signal);
-          if (operation.abort.signal.aborted) return;
-          await collapseConversationRow(node, operation.abort.signal);
+          if (focus) {
+            // The thread moves the other bubbles when this row disappears.
+            const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' });
+            operation.abort.signal.addEventListener('abort', () => fade.cancel(), { once: true });
+            await fade.finished.catch(() => {});
+          } else {
+            await fadeConversationExit(node, operation.abort.signal);
+            if (operation.abort.signal.aborted) return;
+            await collapseConversationRow(node, operation.abort.signal);
+          }
           if (operation.abort.signal.aborted) return;
           operation.completed = true;
           changed();
