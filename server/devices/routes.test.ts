@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDatabaseFromSeed } from '../core/database/index.ts';
 import { application_schema_seed } from '../core/database/admission.ts';
 import { loadConfig } from '../core/config.ts';
@@ -17,6 +17,9 @@ import { WriteAdmission } from '../environments/write_admission.ts';
 import { seed_home_machine_row } from '../environments/bootstrap.ts';
 import { register_device } from '../notifications/apns_data.ts';
 import { register_subscription } from '../notifications/data.ts';
+import { desktop_notification_streams } from '../notifications/desktop_streams.ts';
+import type { NotificationIntent } from '../notifications/contracts.ts';
+import { routes as notification_routes } from '../notifications/routes.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -36,6 +39,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     clock,
   });
   registerArea(app, { prefix: '/api', routes }, { database, config, clock });
+  registerArea(app, { prefix: '/api', routes: notification_routes }, { database, config, clock });
   const identity = (kind: string, device_id: string, name?: string) =>
     // New enough to pass the version gate, which is not under test here.
     JSON.stringify({
@@ -139,4 +143,14 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   expect((await call(mac, 'DELETE', '/api/devices/ios/fern-phone')).statusCode).toBe(404);
   // The phone erases itself and comes back as a new installation.
   expect((await call(identity('ios', 'fern-phone-2'))).statusCode).toBe(200);
+
+  // A Mac app's open notification stream ends before its next notification once it is removed.
+  const elm = identity('desktop', 'elm-mac');
+  const streams = desktop_notification_streams(database);
+  const stream = call(elm, 'GET', '/api/notifications/desktop');
+  await vi.waitFor(() => expect(streams.listening).toBe(true));
+  expect((await call(mac, 'DELETE', '/api/devices/desktop/elm-mac')).statusCode).toBe(200);
+  streams.send({ title: 'Fictional', body: 'b', route: '/', tag: 't' } as NotificationIntent);
+  expect((await stream).body).not.toContain('Fictional');
+  expect(streams.listening).toBe(false);
 });

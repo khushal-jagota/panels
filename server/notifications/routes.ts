@@ -17,6 +17,7 @@ import { desktop_notification_streams } from './desktop_streams.ts';
 import { LIVE_HEARTBEAT_MS } from '../live_updates/contracts.ts';
 import { STREAM_RETRY_FRAME } from '../core/http/live_streams/configuration.ts';
 import { declared_client } from '../client_versions/identity.ts';
+import { client_removed } from '../client_versions/data.ts';
 import type { ClientKind } from '../client_versions/contracts.ts';
 /** The app that registers a token, so that Remove on the Devices list can delete it. */
 function client_device_id(request: FastifyRequest, kind: ClientKind): string | null {
@@ -68,13 +69,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/notifications/desktop', { config: { uncompressed: true } }, async (request, reply) => {
     const stream = new Readable({ read() {} });
     stream.push(STREAM_RETRY_FRAME);
+    // Remove on another device ends an open stream before its next notification or keep-alive.
+    // The Mac app's reconnect is then refused as removed, and the app erases itself.
+    const client = declared_client(request.headers['x-panels-client']);
+    let ended = false;
+    const removed = (): boolean => {
+      if (ended) return true;
+      if (!client || !services.database.read((sql) => client_removed(sql, client))) return false;
+      ended = true;
+      stream.push(null);
+      return true;
+    };
     const stop_listening = desktop_notification_streams(services.database).listen(
       (notification) => {
-        if (!stream.destroyed) stream.push(`data: ${JSON.stringify(notification)}\n\n`);
+        if (!stream.destroyed && !removed())
+          stream.push(`data: ${JSON.stringify(notification)}\n\n`);
       },
     );
     const timer = setInterval(() => {
-      if (!stream.destroyed) stream.push(': keep-alive\n\n');
+      if (!stream.destroyed && !removed()) stream.push(': keep-alive\n\n');
     }, LIVE_HEARTBEAT_MS);
     timer.unref();
     desktop_streams.add(stream);

@@ -110,7 +110,8 @@ after the operator removes the key. Tokens never appear in adapter logs.
 The server also records which app installation registered a token or a browser push
 subscription, from its client identity header. Remove on the Devices list deletes that
 app's tokens and subscriptions, with their queued pushes and Live Activities, so its
-notifications stop at once. A token from before this record names no app until the
+notifications stop at once. A Mac app's open notification stream ends before its next
+notification or keep-alive. A token from before this record names no app until the
 phone registers again, which it does each time it opens.
 
 For TestFlight, use an Apple developer membership, an App Store Connect app with the
