@@ -14,6 +14,7 @@ import {
   BackendSpawnFailed,
   NativeTimersReported,
   NeedsRebind,
+  PermissionAnswerWriteFailed,
   PromptAttachmentUnsupported,
   PromptWriteFailed,
   PromptWriteRefused,
@@ -241,6 +242,15 @@ const ordinary = (method: string): Answer =>
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const turn_ended = (peer: ReturnType<typeof scripted>) =>
   peer.events.some((event) => event instanceof TurnEnded);
+/** The responses this child wrote back for the agent request `id` (a response carries no method). */
+const responses_to = (peer: ReturnType<typeof scripted>, id: string) =>
+  peer.writes.filter((message) => !('method' in message) && 'id' in message && message.id === id);
+const cancelled_reply = (peer: ReturnType<typeof scripted>, id: string) =>
+  responses_to(peer, id).some(
+    (message) =>
+      (message as { result?: { outcome?: { outcome?: string } } }).result?.outcome?.outcome ===
+      'cancelled',
+  );
 
 // A moved Manager home must send the retained session and the relocated path in one request.
 test('a relocated session keeps agent defaults and requests rebind if the agent exits while idle', async () => {
@@ -843,10 +853,19 @@ test('an unanswered Stop retires the wire before the next write', async () => {
     await peer.child.start(peer.resolved, { vendor_session_cursor: null });
     await peer.prompt('first');
     peer.update({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'Old', status: 'pending' });
+    // An open file permission must not keep the queue from holding when the agent never confirms.
+    peer.ask('write', ['/work/file.txt']);
     await tick();
     const stop = peer.child.cancel_running_turn();
+    // Stop answered the open ask, so a racing answer finds nothing to grant.
+    await expect(peer.child.answer_permission_ask('write:1', 'allow')).rejects.toBeInstanceOf(
+      PermissionAnswerWriteFailed,
+    );
     await vi.advanceTimersByTimeAsync(15_001);
     expect(await stop).toBe('unconfirmed');
+    // The open ask received exactly one response, and it was cancelled, so no file was written.
+    expect(responses_to(peer, 'ask-write')).toHaveLength(1);
+    expect(cancelled_reply(peer, 'ask-write')).toBe(true);
     await expect(peer.prompt('second', null, 2)).rejects.toBeInstanceOf(NeedsRebind);
     // Frames already read before close can reach the callbacks after retirement.
     const count = peer.events.length;
@@ -893,10 +912,15 @@ test('a delayed report releases one write and a failed report blocks further wri
   try {
     await peer.child.start(peer.resolved, { vendor_session_cursor: null });
     await peer.prompt();
+    // An open permission must not block a confirmed Stop. Answering it cancelled lets the agent confirm.
+    peer.ask('write', ['/work/file.txt']);
+    await tick();
     const stop = peer.child.cancel_running_turn();
     await vi.advanceTimersByTimeAsync(14999);
     peer.reply('session/prompt', { result: { stopReason: 'cancelled' } });
     await peer.ended;
+    expect(responses_to(peer, 'ask-write')).toHaveLength(1);
+    expect(cancelled_reply(peer, 'ask-write')).toBe(true);
     await vi.advanceTimersByTimeAsync(2);
     const result = await stop;
     if (typeof result !== 'object') throw new Error('Expected pending publication');
