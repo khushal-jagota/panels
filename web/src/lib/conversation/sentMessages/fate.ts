@@ -300,7 +300,10 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         && (message.conversationId === null || message.conversationId === input.conversationId));
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
-        if (input.drawn.has(id) || (fate.kind !== "held" && settledIds.has(id))) return;
+        if (input.drawn.has(id)) return;
+        // The queue has it again, so its old row settles nothing when the agent takes it next.
+        if (fate.kind === "held") settledIds.delete(id);
+        else if (settledIds.has(id)) return;
         const index = own(id);
         if (index < 0) { list.push(server()); return; }
         const message = list[index]!;
@@ -343,8 +346,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const same = (one: SentMessage, other: SentMessage | undefined) => other !== undefined && (one === other
         || JSON.stringify({ ...one, uploads: undefined, composerAttempt: undefined })
           === JSON.stringify({ ...other, uploads: undefined, composerAttempt: undefined }));
-      if (list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
-      return { ...state, messages: list };
+      const unsettled = settledIds.size < state.settledIds.length;
+      if (!unsettled && list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
+      return { messages: list, settledIds: unsettled ? [...settledIds] : state.settledIds };
     }
     case "record_read": {
       if (!messages.some(message => message.fate.kind === "checking" && message.conversationId === input.conversationId)) return state;

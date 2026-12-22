@@ -64,6 +64,10 @@ export async function end_turn(
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
   await host.revoke_turn_requests(state, running);
+  // An accepted cancel brings the agent's own answer later. Nothing else will name the steers. The
+  // ending can open the next attempt of a step, so the notes to carry must be known before it.
+  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
+    await doubt_unproven_steers(host, state, running.token);
   const interpreted = interpret_backend_event(
     running.token,
     new TurnEnded({ ending, error_summary: error }),
@@ -106,9 +110,6 @@ export async function end_turn(
   if (written.length > 0)
     state.record =
       host.options.store.read_conversation(state.record.conversation_id) ?? state.record;
-  // An accepted cancel brings the agent's own answer later. Nothing else will name the steers.
-  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
-    await doubt_unproven_steers(host, state, running.token);
   if (!host.shutting_down) host.options.emit_change?.();
   return written[written.length - 1] ?? null;
 }

@@ -28,6 +28,7 @@ import { for_every_built_in_backend, registry_of_factories } from '../drivers/te
 import type {
   BackendChildFactory,
   BackendEventSink,
+  BackendEventValue,
   ChildReference,
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
@@ -1511,7 +1512,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await import('../message_delivery/data/recipient_deliveries.ts');
   const { text_message_content, message_content_text } =
     await import('../conversation/message_content.ts');
-  const { AgentMessageCompleted, TurnEnded } =
+  const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
     await import('../conversation/backends/contracts.ts');
   const { read_page } = await import('../conversation/views/data/storage.ts');
   const f = await remote_fixture();
@@ -1636,7 +1637,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await stopping;
     expect(prompt_texts()[0]).toMatch(/note one[\s\S]*later/);
     step_goes_on();
-    // The same answer again, as after a home restart, changes nothing.
+    // The same answer a second time changes nothing.
     await answer_cancel({ unread_steers: [steers.get('unread, with note one')] }, stop);
 
     // Send now goes first. The returned steer waits, and the chat does not show it as delivered.
@@ -1677,19 +1678,40 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         .map((note) => note.text),
     ).toEqual(['User approved the Implementation proposal.']);
 
-    // No proof. Only the steer after the agent's last sign is doubtful, and nothing goes again.
+    // No list. A message after the end of a tool call proves that the agent read the steer. Words
+    // before that end and a call after it do not.
+    const agent_does = async (...events: BackendEventValue[]) => {
+      for (const event of events)
+        await f.core.take_backend_event(f.state.running_turn!.token, event);
+    };
+    const said = () => new AgentMessageCompleted({ content: text_message_content('done') });
+    const started = (tool_call_id: string) =>
+      new ToolCallStarted({ tool_call_id, title: 'Read', tool_kind: 'read' });
+    const finished = (tool_call_id: string) =>
+      new ToolCallFinished({ tool_call_id, tool_call_status: 'completed' });
+    await agent_does(started('first'));
     await send('answered', 'steer');
-    await f.core.take_backend_event(
-      f.state.running_turn!.token,
-      new AgentMessageCompleted({ content: text_message_content('done') }),
-    );
+    await agent_does(finished('first'), said());
     await send('doubtful', 'steer');
+    await agent_does(said(), started('second'), finished('second'), started('third'));
     await f.core.interrupt('core');
     await answer_cancel({});
     await vi.waitFor(() => expect(rows()).toContain('prompt_uncertain:doubtful'));
     expect(rows()).toContain('prompt:answered');
     expect(await waiting()).toEqual([]);
     expect(f.prompts).toHaveLength(4);
+
+    // The machine goes away, so nobody can ask. The resumed step carries the note again.
+    void send('go on', 'queue');
+    await start_next(5);
+    await steer_opener('cut off, with note three');
+    expect(note_received()).toBe(true);
+    await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    const resumed = read(f.database, ticket.id).step_attempt!;
+    expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);
+    expect(f.database.read((sql) => decision_notes(sql, resumed.attempt_id))).toEqual([
+      { operation_id: 'cut off, with note three', text: 'cut off, with note three' },
+    ]);
     expect(
       prompt_texts()
         .join()

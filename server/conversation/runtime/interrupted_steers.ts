@@ -11,7 +11,7 @@ import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   delivered_steer,
   require_recipient_target,
-  steers_after_the_last_sign,
+  steers_without_proof_of_reading,
   turn_has_steers,
 } from '../../message_delivery/data/recipient_deliveries.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
@@ -129,15 +129,15 @@ async function return_steer(
 }
 
 /**
- * The turn stopped and the agent gave no list. A steer before its last sign of work was read. The
- * agent can hold a later one unread, so only those are uncertain.
+ * The turn stopped and the agent gave no list. A steer that the agent provably read stays
+ * delivered. It can hold each other one unread, so those are uncertain.
  */
 export async function doubt_unproven_steers(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   turn: TurnToken,
 ): Promise<void> {
-  const messages: readonly Message[] = steers_after_the_last_sign(
+  const messages: readonly Message[] = steers_without_proof_of_reading(
     host.options.store.start_admission_database,
     turn,
   );

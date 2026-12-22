@@ -539,8 +539,13 @@ export function delivered_steer(
   });
 }
 
-/** The delivered steers of an ended turn that no later word or action of the agent followed. */
-export function steers_after_the_last_sign(
+/**
+ * The delivered steers of an ended turn that the agent did not prove to have read. An agent reads
+ * a steer after a tool call ends, and only a later message shows that it went on from there. Words
+ * or a call before that end prove nothing, and neither does a call after it: one model answer can
+ * ask for several calls, and the next one starts when the first one ends.
+ */
+export function steers_without_proof_of_reading(
   database: Database,
   turn: TurnToken,
 ): readonly Message[] {
@@ -553,16 +558,20 @@ export function steers_after_the_last_sign(
       )
       .map((row) => decode_recipient_message(sql, conversation_id, row.payload))
       .filter((message) => {
-        // The end of a tool call is no sign: the agent had not read what the call returned.
-        const next = sql.get<{ kind: string }>(
-          'SELECT e.kind FROM conversation_events e WHERE e.conversation_id=? AND e.sequence>(' +
-            "SELECT MAX(sequence) FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
-            "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')) " +
-            "AND e.kind IN ('agent_message','tool_call_started','plan_updated','permission_asked','user_input_requested','turn_ended') " +
-            'ORDER BY e.sequence LIMIT 1',
-          [conversation_id, message.sender_message_id, conversation_id],
-        );
-        return next === undefined || next.kind === 'turn_ended';
+        const taken = sql.get<{ sequence: number }>(
+          "SELECT MAX(sequence) AS sequence FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? " +
+            "AND kind='prompt' AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded')",
+          [message.sender_message_id, conversation_id],
+        )!;
+        const next_in_turn = (kind: string, after: number) => {
+          const event = sql.get<{ kind: string; sequence: number }>(
+            "SELECT kind,sequence FROM conversation_events WHERE conversation_id=? AND sequence>? AND kind IN (?,'turn_ended') ORDER BY sequence LIMIT 1",
+            [conversation_id, after, kind],
+          );
+          return event?.kind === kind ? event.sequence : null;
+        };
+        const call_ended = next_in_turn('tool_call_finished', taken.sequence);
+        return call_ended === null || next_in_turn('agent_message', call_ended) === null;
       });
   });
 }

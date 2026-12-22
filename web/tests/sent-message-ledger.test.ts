@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   belongsInQueueTray, homeHasTheSend, reduceSentMessages, sentMessageNote,
-  type SentMessage, type SentMessageFate, type SentMessageInput
+  type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
@@ -135,11 +135,17 @@ describe('the rows drawn for a conversation', () => {
     expect(drawn.settledIds).toEqual(['m']);
     // The server returned it to the queue: the late list cannot bring it back under its own row,
     // and once that row leaves, the message waits in the tray again.
+    const own = (state: SentMessageState) => state.messages.find(entry => entry.messageId === 'm');
     const returned = (rows: string[]) => reduceSentMessages(drawn, { kind: 'view', conversationId: 'c', drawn: new Set(rows), pending: [], shownInLenses: () => ['focus'],
-      held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'steer_refused', text: 'words' } as HeldPrompt] })
-      .messages.find(entry => entry.messageId === 'm');
-    expect(returned(['m'])).toBeUndefined();
-    expect(belongsInQueueTray(returned([])!)).toBe(true);
+      held: [{ held_prompt_id: 'h', sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, queue_reason: 'steer_refused', text: 'words' } as HeldPrompt] });
+    expect(own(returned(['m']))).toBeUndefined();
+    expect(belongsInQueueTray(own(returned([]))!)).toBe(true);
+    // The agent takes it from the queue. It stays on screen until its new row is drawn.
+    const taken = reduceSentMessages(returned([]), { kind: 'view', conversationId: 'c', drawn: new Set(), held: [], shownInLenses: () => ['focus'],
+      pending: [{ sender_message_id: 'm', sender_label: 'owner', sent_at_unix_milliseconds: 1, requested_mode: 'steer', text: 'words' } as PendingMessage] });
+    expect(own(taken)?.fate).toEqual({ kind: 'accepted' });
+    const redrawn = reduceSentMessages(taken, { kind: 'rows', conversationId: 'c', drawn: new Set(['m']), transcript: true });
+    expect(own(redrawn)).toBeUndefined();
     expect(reduceSentMessages(drawn, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: false }).messages.map(entry => entry.messageId)).toEqual(['other']);
     const many = { messages: Array.from({ length: 301 }, (_, index) => message({ kind: 'delivered' }, { messageId: `d${index}`, conversationId: 'o' })), settledIds: [] };
     expect(reduceSentMessages(many, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: true }).messages).toHaveLength(300);

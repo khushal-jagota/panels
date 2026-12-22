@@ -646,7 +646,11 @@ export function attempt_interrupted(
     );
     return;
   }
-  return open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+  return open_next_attempt(tx, row.ticket_id, now, {
+    // The turn is gone, so a note that the agent took and did not provably read can travel again.
+    retry_uncertain: true,
+    resume: { count: resumes + 1, reason },
+  });
 }
 
 /** Whether the captured attempt can take up a new turn in its original Worker conversation. */
