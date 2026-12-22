@@ -346,6 +346,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Core/State` | Shared observable `AppStore` and foreground refresh lifecycle |
 | `Panels/Core/Theme` | Shared web-derived tokens, Dynamic Type, `Haptics` |
 | `Panels/Core/Components` | Shared deployment strip, retry state, `ConversationPlaceholder` slot |
+| `Panels/Core/FormattedText` | The one editor for formatted text; see [Formatted text](#formatted-text) |
 | `Panels/Models` | Server DTOs split by domain; extend the relevant domain file |
 | `Panels/Features/Review` | Review worker |
 | `Panels/Features/Sidebar` | Sidebar |
@@ -1282,3 +1283,24 @@ The dock under an artifact and a linked conversation page keep the rule above.
 When the keyboard closed during these transitions, the composer dropped with it, and the
 dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.
+
+## Formatted text
+
+`FormattedTextEditor` edits Markdown as formatted text: the guidance of a stage and the
+text of a skill. A person sees bold words and lists, not Markdown. The page draws the
+field around it and saves when `onEditing` says that the keyboard left.
+
+`FormattedTextSource` cuts the Markdown into blocks, and each block keeps its exact source.
+Only a block that a person changed is written again, so an untouched text returns the same
+bytes. The header at the start of a skill's text stays hidden and comes back as it was.
+A form that a new writing would lose, such as a table or a link with a title, shows its
+source and cannot change on the phone.
+
+`FormattedTextDocument` holds the rules of typing. UIKit delivers new letters without the
+app's marks, so it gives them the marks and the block around them.
+
+The text view does not use `NSTextList`. With it, UIKit adds a space to the text at each
+Return in a row and leaves that space after a delete. The view draws its own markers.
+
+`PanelsTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
+It also runs on macOS in `ios/scripts/test-system-models.sh`.

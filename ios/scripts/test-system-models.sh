@@ -11,7 +11,8 @@ cp ios/Panels/Core/Navigation/NavigationViewContracts.swift ios/Panels/Core/Netw
   ios/Panels/Features/More/VPS/VPSModels.swift \
   ios/Panels/Features/More/Settings/SettingsModels.swift ios/Panels/Features/More/Devices/DevicesModels.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift "$build/Sources/Panels/"
-cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift "$build/Tests/PanelsTests/"
+cp ios/Panels/Core/FormattedText/FormattedTextSource.swift ios/Panels/Core/FormattedText/FormattedTextDocument.swift "$build/Sources/Panels/"
+cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift ios/PanelsTests/FormattedTextTests.swift "$build/Tests/PanelsTests/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription
