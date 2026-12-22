@@ -26,9 +26,16 @@ export const fx_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'fx login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: '/.local/bin/fx',
+      native_update_command: ['fx', 'upgrade'],
       manual_only_detail: 'Update fx on the machine that runs it.',
+    },
+    // Vercel AI Gateway is fx's device-code sign-in. fx has no logout command.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login', 'vercel'],
+      link: /https:\/\/vercel\.com\/oauth\/device\S*/,
+      code: /Code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
   },
   home_instructions_file: 'AGENTS.md',

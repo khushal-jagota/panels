@@ -19,7 +19,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   // The test's own temporary folder, as Python's tmp_path.
   const temporary = testInfo.outputPath('tmp');
   const video = createVideoFixture(temporary);
-  const videoName = basename(video);
+  const uploadName = basename(video);
   const server = signalServer;
   const conversationId = 'e2e-video-upload';
   const ticketId = await createTicketConversation(server, {
@@ -42,13 +42,13 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   const heldTransfers: Route[] = [];
   const reservations: Response[] = [];
   page.on('response', (r) => {
-    if (r.request().method() === 'POST' && r.url().endsWith('/video-uploads')) reservations.push(r);
+    if (r.request().method() === 'POST' && r.url().endsWith('/attachment-uploads')) reservations.push(r);
   });
-  await page.route('**/video-uploads/*/bytes', async (route) => {
+  await page.route('**/attachment-uploads/*/bytes', async (route) => {
     heldTransfers.push(route);
   });
   await page.locator('[data-conversation-file-input]').setInputFiles(video);
-  await expect(page.locator('[data-conversation-attachments]')).toContainText(videoName, {
+  await expect(page.locator('[data-conversation-attachments]')).toContainText(uploadName, {
     timeout: WAIT_MS,
   });
   const editor = page.locator('[data-conversation-input]');
@@ -76,7 +76,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: join(evidence, 'video-early-send-pending.png'), fullPage: true });
   const transferResponse = page.waitForResponse(
-    (result) => result.url().includes('/video-uploads/') && result.request().method() === 'PUT',
+    (result) => result.url().includes('/attachment-uploads/') && result.request().method() === 'PUT',
     { timeout: WAIT_MS },
   );
   await heldTransfers.pop()!.continue();
@@ -117,7 +117,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     .flatMap((prompt) => prompt.content ?? [])
     .filter((piece: JsonObject) => piece.piece === 'file');
   expect(files.length).toBe(1);
-  expect(files[0].file_name).toBe(videoName);
+  expect(files[0].file_name).toBe(uploadName);
   expect(files[0].media_type).toBe('video/mp4');
   await page.screenshot({ path: join(evidence, 'video-playback.png'), fullPage: true });
   console.log(`Video upload browser boundary: ${((performance.now() - started) / 1000).toFixed(2)}s`);

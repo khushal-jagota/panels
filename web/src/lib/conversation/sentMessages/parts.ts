@@ -1,6 +1,6 @@
 import type { MessagePiece, SentMessagePiece } from "../wire";
-import type { PendingAttachment } from "../videoUploads/contracts";
-import { uploadPiece } from "../videoUploads/pieces";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
+import { uploadPiece } from "../attachmentUploads/pieces";
 import type { SentMessage } from "./fate";
 
 type StoredFile = Exclude<MessagePiece, { piece: "text" }>;

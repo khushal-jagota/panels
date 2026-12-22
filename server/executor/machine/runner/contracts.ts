@@ -21,6 +21,7 @@ import type { FilesService } from '../files.ts';
 import type { MachineSkillsPublisher } from '../skills/index.ts';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
+import type { BackendLaunchGuard, LaunchLease } from './backend_launch_guard.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 export interface MachineRunningChild {
   readonly reference: ChildReference;
@@ -49,6 +50,9 @@ export class MachinePermissionDenied extends Error {
   }
 }
 export interface MachineNativeChildrenOptions {
+  readonly backend_launch_guard?: BackendLaunchGuard;
+  readonly on_backend_launch?: (backend: string) => void;
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   readonly paths: ExecutorPaths;
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
@@ -62,7 +66,7 @@ export interface MachineNativeChildrenOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
-  readonly factory: (start: ResolvedConversationStart) => BackendChildFactory;
+  readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;
   readonly native_skill_home: (backend: ConversationBackendKey) => AccountSkillHome;
   readonly event_sink: (reference: ChildReference) => BackendEventSink;
   readonly message_files: ConversationMessageFiles;

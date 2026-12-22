@@ -34,11 +34,15 @@ The database rows are the registry. A file shipped with the code seeds an empty 
 
 Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
 
+A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and leftover skills. A skill is left over when its type is deleted or moves to a new skill name. To use the name of a leftover skill, delete that skill first, even if the type had that name before.
+
+A new skill name can have lowercase letters a to z, digits, hyphens and underscores. It starts with a letter or a digit. An edit that keeps the type's own skill name works, even if the name is older than this rule.
+
 A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill.
 
 Removing a type stops new Tickets of it. Existing Tickets keep running on their own copy, and its specialist skill stays until explicitly deleted. Tickets use their saved guide even after that skill is deleted. A type with an unfinished Ticket that saved no model cannot be removed, because that Ticket launches from the type's defaults.
 
-Preset instructions sit beside their stages as structured data. Regular Staff assembles that record into the specialist skill, so the stage editor and skill share one source. Instructions remain ordinary prose, with room for guidance across the workflow.
+Each stage can have instructions for the Worker and review questions for a Manager or The Boss. The same editor and rules apply to both. The Worker’s guide and specialist skill include only the instructions. A creator can add questions after the preset’s questions for one Ticket. Its skill and launch defaults stay intact.
 
 The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
@@ -56,4 +60,4 @@ The New worker type is how new types are made. Changes to an existing type go to
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
 
-_Last verified: 2026-12-21._
+_Last verified: 2026-12-22._

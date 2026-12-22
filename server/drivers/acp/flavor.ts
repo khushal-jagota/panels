@@ -58,3 +58,12 @@ export interface AcpFlavor {
   /** Corrects a turn that the agent ended `end_turn` from a source outside the ACP stream. */
   watch_prompt_outcome?(session_id: string): AcpPromptOutcomeWatch;
 }
+
+/**
+ * The text a signed-out agent's failure carries: the flavor's own words, then where the person
+ * signs in again without a terminal. Null when the error is not a sign-in failure.
+ */
+export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
+  const signed_out = flavor.requires_sign_in?.(error);
+  return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;
+}

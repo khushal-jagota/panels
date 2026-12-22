@@ -1,4 +1,8 @@
 import { expect, test } from 'vitest';
+import {
+  add_review_questions,
+  parse_stage_review_questions,
+} from '../tickets/logic/review_questions.ts';
 import { custom_workflow_from_dict } from './store.ts';
 import { workflow_manifest } from './registry.ts';
 import { ticket_schema_document } from '../cli/ticket_schema.ts';
@@ -7,6 +11,21 @@ const workflow = ticket_schema_document(['create']).create!.example.workflow;
 
 test('the documented workflow round trips and stale derived values fail', () => {
   const parsed = custom_workflow_from_dict(workflow);
+  const stage = parsed.stages[1];
+  const first = 'Does the export include all rows?';
+  const extra = 'Are column names intact?';
+  const custom = custom_workflow_from_dict({
+    ...workflow_manifest(parsed),
+    stages: parsed.stages.map((s) => (s === stage ? { ...s, review_questions: [first] } : s)),
+  });
+  const extended = add_review_questions(custom, { [stage.id]: [extra] });
+  expect(custom.stages[1].review_questions).toEqual([first]);
+  expect(custom_workflow_from_dict(workflow_manifest(extended)).stages[1].review_questions).toEqual(
+    [first, extra],
+  );
+  expect(() => add_review_questions(custom, { done: [extra] })).toThrow('Done stage');
+  expect(() => add_review_questions(custom, { wrong: [extra] })).toThrow('Unknown stage "wrong"');
+  expect(() => parse_stage_review_questions({ [stage.id]: [' '] })).toThrow('one nonempty line');
   const shown = workflow_manifest(parsed);
   expect(custom_workflow_from_dict(shown)).toEqual(parsed);
   const adapted = workflow_manifest(parsed, 'coding', null);

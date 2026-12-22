@@ -18,6 +18,7 @@ import {
 } from '../list_reads/logic/index.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { parse_stage_review_questions } from './logic/review_questions.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
@@ -25,7 +26,7 @@ import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
-import type { WorkflowDefinition } from '../worker_types/contracts.ts';
+import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
 import {
   ticket_json,
   ticket_creation_json,
@@ -135,12 +136,12 @@ function validate_field(workflow: WorkflowDefinition, field: string): void {
       workflow: workflow.label,
     });
 }
-export function write_create_ticket(
-  sql: TransactionSql,
+export function ticket_creation_options(
+  sql: ReadSql,
   raw: Json,
   principal: Principal,
   now: number,
-): Json {
+): Parameters<typeof data.resolve_ticket_creation_context>[1] {
   if (Object.keys(raw).some((k) => ['sprint_id', 'manager_id', 'day', 'day_id'].includes(k)))
     throw new PlannerError('validation', 'use manager assignment instead of calendar placement');
   for (const field of Object.keys(raw))
@@ -183,7 +184,7 @@ export function write_create_ticket(
         ? parse_manager(raw.manager)
         : defaultSupervisor(principal, (id) => supervisor(sql, id)),
     project = resolveProject(sql, project_id, project_name);
-  const ticket = apply(sql, 'create', {
+  return {
     title,
     principal,
     now,
@@ -201,9 +202,27 @@ export function write_create_ticket(
     employee_launch_model,
     employee_launch_reasoning_effort,
     blocked_by_ticket_ids,
+    stage_review_questions:
+      'stage_review_questions' in raw
+        ? parse_stage_review_questions(raw.stage_review_questions)
+        : undefined,
     stage_reviewers: 'stage_reviewers' in raw ? parse_reviewers(raw.stage_reviewers) : undefined,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
+  };
+}
+
+export function write_create_ticket(
+  sql: TransactionSql,
+  raw: Json,
+  principal: Principal,
+  now: number,
+  saved_preset?: TicketWorkflowDefinition,
+): Json {
+  const ticket = apply(sql, 'create', {
+    ...ticket_creation_options(sql, raw, principal, now),
+    saved_preset,
+    saved_model: saved_preset !== undefined,
   });
   return ticket_creation_json(sql, ticket, now);
 }
@@ -297,39 +316,40 @@ class QueryBooleanError extends Error {
     };
   }
 }
+/** Both direct creation and schedule setup discover the machine's current model choices. */
+export async function discover_ticket_model(database: AreaServices['database'], raw: Json) {
+  const type = body_opt_str(raw, 'worker_type');
+  const registry = configured_worker_type_registry();
+  const profile =
+    type && registry.supported_worker_types().includes(type)
+      ? registry.require(type).worker_profile
+      : undefined;
+  const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
+  const preference =
+    'employee_launch_model' in raw
+      ? body_str(raw, 'employee_launch_model')
+      : key === profile?.default_backend
+        ? profile?.default_model
+        : undefined;
+  let body = raw;
+  if (key && preference !== undefined) {
+    const backend = require_conversation_backend_key(key);
+    const destination = database.read((sql) =>
+      resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
+    );
+    const model = await discover_model(database, destination.machine_id, backend, preference);
+    if (!preference && model) body = { ...raw, employee_launch_model: model };
+  }
+  return body;
+}
+
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   await app.register(decision_routes, services);
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
     const { principal, conversationId } = services.identity(request);
-    const type = body_opt_str(raw, 'worker_type');
-    const registry = configured_worker_type_registry();
-    const profile =
-      type && registry.supported_worker_types().includes(type)
-        ? registry.require(type).worker_profile
-        : undefined;
-    const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
-    const preference =
-      'employee_launch_model' in raw
-        ? body_str(raw, 'employee_launch_model')
-        : key === profile?.default_backend
-          ? profile?.default_model
-          : undefined;
-    let body = raw;
-    if (key && preference !== undefined) {
-      const backend = require_conversation_backend_key(key);
-      const destination = services.database.read((sql) =>
-        resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
-      );
-      const model = await discover_model(
-        services.database,
-        destination.machine_id,
-        backend,
-        preference,
-      );
-      if (!preference && model) body = { ...raw, employee_launch_model: model };
-    }
+    const body = await discover_ticket_model(services.database, raw);
     const create = (tx: TransactionSql) =>
       write_create_ticket(tx, body, principal, services.clock.nowUnix());
     return write_with_chat_rows(

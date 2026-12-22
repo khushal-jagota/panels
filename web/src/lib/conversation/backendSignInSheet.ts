@@ -1,0 +1,263 @@
+/** One sign-in, sign-out or account switch for one backend, run on each chosen machine in turn.
+ *
+ * A login never travels between machines: each machine signs in with its own. So the sheet
+ * walks the machines one after another. A sign-out needs nobody and runs by itself. A sign-in
+ * waits on this machine's own sign-in session — its link, its code, its paste — and moves on
+ * once that settles, whichever way. A switch is a sign-out and then a sign-in on each machine.
+ *
+ * A machine that fails does not stop the others. Its step keeps the reason, and the person can
+ * run the sheet again for that machine alone.
+ */
+
+import { signInIsPending, signInOutcome } from "./backendSignIn";
+import { BackendSignInSession, type SignInPageState, type SignInPorts } from "./backendSignInSession";
+import {
+  cancelBackendSignIn,
+  readBackendSignIn,
+  signOutBackend,
+  startBackendSignIn,
+  submitBackendSignInReturnUrl,
+  type BackendSignIn,
+  type ConversationBackendKey
+} from "./wire";
+
+export type SheetAction = "sign_in" | "sign_out" | "switch";
+export type SheetMachine = { machineId: string; name: string };
+export type StepStatus = "queued" | "signing_out" | "signing_in" | "done" | "failed";
+export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null };
+export type SheetState = {
+  steps: SheetStep[];
+  /** The step whose sign-in the sheet shows, or null. */
+  current: number | null;
+  signIn: SignInPageState;
+  finished: boolean;
+};
+
+export type SheetPorts = {
+  /** The sign-in requests of one machine. */
+  machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
+  signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
+  /** Re-read one machine's cards, because its login changed. */
+  reloadCards(machineId: string): Promise<void>;
+  setTimer(run: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+};
+
+/** The sheet's requests, addressed to each machine. `reloadCards` re-reads a machine after its
+ *  login changed, for whatever shows that machine's cards. */
+export function createSheetPorts(reloadCards: (machineId: string) => Promise<void>): SheetPorts {
+  return {
+    machine: id => ({
+      start: key => startBackendSignIn(key, id),
+      read: key => readBackendSignIn(key, id),
+      cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, id),
+      submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
+    }),
+    signOut: (key, id) => signOutBackend(key, id),
+    reloadCards,
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
+  };
+}
+
+const AT_REST: SignInPageState = { signIn: null, busy: false, error: null };
+
+function sentenceFor(problem: unknown): string {
+  return problem instanceof Error && problem.message ? problem.message : "The request did not succeed.";
+}
+
+/** Whether a sign-in page state has settled after a start: an outcome, or a refused start. */
+function settled(state: SignInPageState): boolean {
+  if (state.busy || signInIsPending(state.signIn)) return false;
+  return state.signIn !== null || state.error !== null;
+}
+
+/** The last start or unseen cancel under way for each machine and agent. A sheet that left can
+ *  still have one, so this outlives the sheets. */
+const underWay = new Map<string, Promise<unknown>>();
+
+/** Runs `work` once the one before it for the same machine and agent has settled. */
+function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const turn = (underWay.get(key) ?? Promise.resolve()).then(work);
+  const settled = turn.catch(() => {});
+  underWay.set(key, settled);
+  void settled.then(() => { if (underWay.get(key) === settled) underWay.delete(key); });
+  return turn;
+}
+
+export class BackendSignInSheet {
+  private readonly backendKey: ConversationBackendKey;
+  private readonly label: string;
+  private readonly action: SheetAction;
+  private readonly ports: SheetPorts;
+  private readonly announce: (state: SheetState) => void;
+  private state: SheetState;
+  private session: BackendSignInSession | null = null;
+  private left = false;
+  private pageGone = false;
+
+  constructor(
+    backendKey: ConversationBackendKey,
+    label: string,
+    action: SheetAction,
+    machines: readonly SheetMachine[],
+    ports: SheetPorts,
+    announce: (state: SheetState) => void
+  ) {
+    this.backendKey = backendKey;
+    this.label = label;
+    this.action = action;
+    this.ports = ports;
+    this.announce = announce;
+    this.state = {
+      steps: machines.map(machine => ({ ...machine, status: "queued", detail: null })),
+      current: null,
+      signIn: AT_REST,
+      finished: false
+    };
+  }
+
+  current(): SheetState {
+    return this.state;
+  }
+
+  /** Runs every step in order. Resolves when the last machine has settled or the sheet left. */
+  async run(): Promise<void> {
+    for (let index = 0; index < this.state.steps.length; index += 1) {
+      if (this.left) return;
+      await this.runStep(index);
+    }
+    this.put({ current: null, signIn: AT_REST, finished: true });
+  }
+
+  cancelSignIn(): void {
+    void this.session?.cancel(this.backendKey);
+  }
+
+  submit(text: string): void {
+    void this.session?.submitReturnUrl(this.backendKey, text);
+  }
+
+  /** The sheet is gone. A sign-in still in progress is cancelled: nothing else shows it.
+   *  `pageGone` says that the page with the cards went too, so no card is read again. */
+  leave(pageGone = false): void {
+    this.left = true;
+    this.pageGone = pageGone;
+    const step = this.state.current === null ? undefined : this.state.steps[this.state.current];
+    const signIn = this.state.signIn.signIn;
+    // Sent past the session, which refuses a cancel while a paste is on its way.
+    if (step && signIn !== null && signInIsPending(signIn))
+      void inTurn(this.turnKey(step.machineId), () => this.cancelUnseen(step.machineId, signIn.session_id));
+    this.session?.leave();
+    // A switch signed this machine out before its sign-in, so its card is out of date.
+    if (step && this.action === "switch") void this.reload(step.machineId);
+  }
+
+  /** Cancels a sign-in after the sheet left, so nobody reads the answer. The server ends a
+   *  sign-in by itself in time if the cancel does not arrive. */
+  private async cancelUnseen(machineId: string, sessionId: string): Promise<void> {
+    await this.ports.machine(machineId).cancel(this.backendKey, sessionId).catch(() => {});
+  }
+
+  private turnKey(machineId: string): string {
+    return JSON.stringify([machineId, this.backendKey]);
+  }
+
+  /** Starts one machine's sign-in, and cancels it if the sheet left before the answer.
+   *
+   * The server answers a start with the sign-in already in progress, if there is one, and does
+   * not say so. Another person can own that one. So this reads what is there first, and a late
+   * answer cancels only a sign-in that is known to be new. While the agent starts, the server
+   * names no sign-in yet, so this runs in turn: two starts at once would share one sign-in, and
+   * the late cancel of the first would end the second. */
+  private async startOn(machineId: string): Promise<{ sign_in: BackendSignIn }> {
+    const machine = this.ports.machine(machineId);
+    const before = await machine.read(this.backendKey).catch(() => null);
+    if (this.left) throw new Error("The sheet left before the sign-in started.");
+    const answer = await machine.start(this.backendKey);
+    const { session_id: sessionId } = answer.sign_in;
+    if (this.left && signInIsPending(answer.sign_in) && before !== null && before.sign_in?.session_id !== sessionId)
+      await this.cancelUnseen(machineId, sessionId);
+    return answer;
+  }
+
+  private async runStep(index: number): Promise<void> {
+    const step = this.state.steps[index]!;
+    if (this.action !== "sign_in") {
+      this.putStep(index, { status: "signing_out", detail: null });
+      try {
+        await this.ports.signOut(this.backendKey, step.machineId);
+      } catch (problem) {
+        this.putStep(index, { status: "failed", detail: `Not signed out. ${sentenceFor(problem)}` });
+        await this.reload(step.machineId);
+        return;
+      }
+      if (this.action === "sign_out") {
+        this.putStep(index, { status: "done", detail: "Signed out." });
+        await this.reload(step.machineId);
+        return;
+      }
+    }
+    if (this.left) return this.reload(step.machineId);
+    this.putStep(index, { status: "signing_in", detail: null });
+    this.put({ current: index, signIn: AT_REST });
+    const outcome = await this.signIn(step.machineId);
+    if (this.left) return;
+    this.put({ current: null, signIn: AT_REST });
+    this.putStep(index, outcome);
+    await this.reload(step.machineId);
+  }
+
+  /** One machine's sign-in, from start until it settles. */
+  private signIn(machineId: string): Promise<Pick<SheetStep, "status" | "detail">> {
+    return new Promise(resolve => {
+      let started = false;
+      const session = new BackendSignInSession({
+        ...this.ports.machine(machineId),
+        start: () => inTurn(this.turnKey(machineId), () => this.startOn(machineId)),
+        // The sheet re-reads the machine's cards itself once the step settles.
+        reloadCards: async () => {},
+        setTimer: (run, ms) => this.ports.setTimer(run, ms),
+        clearTimer: handle => this.ports.clearTimer(handle)
+      }, next => {
+        if (this.left) return;
+        this.put({ signIn: next });
+        if (!started || !settled(next)) return;
+        started = false;
+        this.session = null;
+        session.leave();
+        const signIn = next.signIn;
+        if (signIn === null) resolve({ status: "failed", detail: next.error });
+        else resolve({
+          status: signIn.state === "confirmed" ? "done" : "failed",
+          detail: signInOutcome(signIn, this.label)
+        });
+      });
+      this.session = session;
+      started = true;
+      void session.start(this.backendKey);
+    });
+  }
+
+  private async reload(machineId: string): Promise<void> {
+    if (this.pageGone) return;
+    try {
+      await this.ports.reloadCards(machineId);
+    } catch {
+      // The row keeps its last reading. The step already says what happened.
+    }
+  }
+
+  private putStep(index: number, change: Partial<SheetStep>): void {
+    const steps = this.state.steps.slice();
+    steps[index] = { ...steps[index]!, ...change };
+    this.put({ steps });
+  }
+
+  /** A sheet that has left announces nothing, so a late answer cannot draw over the next sheet. */
+  private put(change: Partial<SheetState>): void {
+    if (this.left) return;
+    this.state = { ...this.state, ...change };
+    this.announce(this.state);
+  }
+}

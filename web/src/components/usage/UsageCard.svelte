@@ -2,7 +2,8 @@
   /** Usage in the sidebar's bottom card: each account, its limits as bars grouped by model, and
    *  the time until each limit resets, with the one refresh in its header. The bar shows what is
    *  left, and the meter says the percent to a screen reader. It reads the same server reading as
-   *  the Usage section in Settings and starts the same refresh; the plan stays there. */
+   *  the Usage section in Settings and starts the same refresh; the plan stays there.
+   *  Its title is the link to that section. */
   import KeyCaps from "../keyboard/KeyCaps.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import RefreshIcon from "../RefreshIcon.svelte";
@@ -13,6 +14,10 @@
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups } from "../../lib/usage/usageWindowGroups";
   import { driverFor } from "../../lib/drivers/presentation";
+  import { settingsHref } from "../../lib/settings/address";
+
+  /** The title was pressed: the full Usage page opens from its link. */
+  let { onOpenFull }: { onOpenFull?: (event: MouseEvent) => void } = $props();
 
   const limits = createQuery(() => queries.usageAccounts());
   const drivers = createQuery(() => queries.drivers());
@@ -36,11 +41,12 @@
 
 <div class="usage-card" data-usage-card>
   <div class="stage-drawer-head">
-    <span>Usage</span>
+    <a class="usage-card-title" href={settingsHref("usage")} onclick={onOpenFull} data-usage-card-open>Usage</a>
     <!-- Its key, faint, as the Review place carries ⌘I. -->
     <span class="usage-card-key"><KeyCaps id="usage" faint /></span>
     <button type="button" class="usage-card-refresh" aria-label="Refresh usage" title="Refresh" aria-busy={busy} disabled={busy} onclick={() => void refresh()} data-usage-card-refresh><RefreshIcon spinning={busy} /></button>
   </div>
+  <div class="stage-drawer-scroll">
   {#if refreshError}<p class="usage-card-note" role="alert">{refreshError}</p>{/if}
   {#if limits.data}
     {#each limits.data.accounts as account (account.account_key)}
@@ -80,11 +86,15 @@
   {:else}
     <p class="usage-card-note">Reading limits…</p>
   {/if}
+  </div>
 </div>
 
 <style>
+  .usage-card-title { border-radius:var(--radius-sm); color:inherit; text-decoration:none; transition:color var(--motion-fast) var(--motion-ease); }
+  .usage-card-title:hover { color:var(--tone-strong); }
+  .usage-card-title:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
   .usage-card-key { display:flex; margin-left:auto; margin-right:var(--space-2); }
-  .usage-card { padding-bottom:var(--space-1); }
+  .usage-card { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--space-1); }
   .usage-card-refresh { display:grid; place-items:center; width:24px; height:24px; margin-right:-4px; padding:0; border:0; border-radius:6px; background:none; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
   .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); }
   .usage-card-refresh:disabled { cursor:default; color:var(--tone-strong); }

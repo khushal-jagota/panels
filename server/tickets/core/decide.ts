@@ -24,7 +24,7 @@ import {
   type SentPiece,
 } from '../../conversation/http.ts';
 import { HttpError } from '../../core/http/errors.ts';
-import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
 import { approval_keeps_holder } from '../logic/rules/review.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
@@ -241,7 +241,7 @@ export function apply(
   raw: Record<string, unknown>,
   actor: Principal,
   now: number,
-  uploads?: VideoUploadService,
+  uploads?: AttachmentUploadService,
 ): DecisionOperationResponse {
   identity(operation_id, 'operation_id');
   const command = parse_command(raw),

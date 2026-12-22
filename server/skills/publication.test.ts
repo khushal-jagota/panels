@@ -133,13 +133,12 @@ test('incomplete publication preserves the committed source and identifies file 
   expect(readFileSync(target, 'utf8')).toBe(
     database.read((sql) => read_skill(sql, 'example')).source_text,
   );
-  rmSync(target);
-  mkdirSync(target);
+  mkdirSync(join(path, 'skills', 'example-type', 'SKILL.md'), { recursive: true });
   const preset = definition_from_json(JSON.stringify(shipped_worker_types()[0]));
   const definition = {
     ...preset,
     worker_type: 'example',
-    worker_profile: { ...preset.worker_profile, specialist_skill: 'example' },
+    worker_profile: { ...preset.worker_profile, specialist_skill: 'example-type' },
   };
   try {
     save_worker_type_definition(database, definition, null, { now: 3, database_parent: path });
@@ -147,7 +146,7 @@ test('incomplete publication preserves the committed source and identifies file 
     error = e;
   }
   expect((error as PlannerError).detail).toEqual({
-    skill_name: 'example',
+    skill_name: 'example-type',
     saved: true,
     published: false,
     phase: 'file',

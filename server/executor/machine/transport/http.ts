@@ -1,3 +1,4 @@
+import { FAILURE_TIMEOUT_SECONDS } from '../../../failure_records/configuration.ts';
 import type { WorkspaceStates } from '../../contracts.ts';
 import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
 import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
@@ -41,6 +42,7 @@ export const CONNECTORS = {
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
   live: settings.MACHINE_LIVE_CONNECTOR,
+  failures: settings.MACHINE_LIVE_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -125,6 +127,7 @@ export class MachineHttpClient {
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
+        failure_records_version: 1,
         device_id: executor_id,
         version: identity.application_revision,
         protocol_version: identity.protocol_version,
@@ -211,6 +214,21 @@ export class MachineHttpClient {
       }),
     );
   }
+  async report_failures(body: Buffer, signal: AbortSignal) {
+    return (
+      await this.json(
+        {
+          loop: 'failures',
+          method: 'POST',
+          path: '/api/executor/client-events',
+          body,
+          signal,
+          timeout: FAILURE_TIMEOUT_SECONDS,
+        },
+        16384,
+      )
+    ).status;
+  }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
       loop: 'lease',
@@ -292,6 +310,16 @@ export class MachineHttpClient {
       `/api/executor/previews/${generation}/connect?port=${port}`,
       this.headers,
     );
+  }
+  async backend_changed(key: string, signal: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: `/api/executor/backends/${encodeURIComponent(key)}/changed`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 202) throw http_error(reply.status, reply.body);
   }
   async backend_secret(id: string, signal?: AbortSignal): Promise<string> {
     const reply = await this.json({

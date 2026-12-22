@@ -11,6 +11,6 @@ export interface ClaudeModelCatalog {
   readonly default_model_id: string | null;
 }
 export interface ClaudeModelCatalogSource {
-  (claude_executable: string): Promise<ClaudeModelCatalog>;
+  (claude_executable: string, signal?: AbortSignal): Promise<ClaudeModelCatalog>;
 }
 export class ClaudeModelCatalogUnavailable extends Error {}

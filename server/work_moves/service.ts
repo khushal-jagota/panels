@@ -66,6 +66,8 @@ export async function move_work(
           requireAbove(sql, services.principal, workTarget(owner));
           const work = read_work(sql, owner);
           title = work.title;
+          if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
+            throw new PlannerError('validation', 'Restore this archived Manager before a move.');
           read_machine(sql, machine_id);
           if (work.machine_id === machine_id) return work;
           for (const selected of [machine_id, work.machine_id])

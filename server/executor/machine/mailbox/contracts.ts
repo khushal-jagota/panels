@@ -28,6 +28,7 @@ export interface MailboxRunner {
   publish_owed_outputs(command: CanonicalReader, result: CanonicalReader): Promise<void>;
 }
 export interface CanonicalCatalogResult {
+  readonly failure_reason?: string;
   /** Every reader starts at byte zero of the same immutable complete CommandResult. */
   open(): Promise<CanonicalReader>;
   /** A failed close remains retained by the catalog owner until its actual cleanup. */
@@ -53,6 +54,7 @@ export interface MailboxPreviews {
   ): Promise<import('../../wire.generated.ts').PreviewResult>;
 }
 export interface QueueDependencies {
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   runner: MailboxRunner;
   catalog: MailboxCatalog;
   previews?: MailboxPreviews;

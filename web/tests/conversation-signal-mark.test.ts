@@ -28,6 +28,7 @@ describe("exact conversation signal marks", () => {
   });
 });
 
+import { railFocus } from "../src/lib/railFocus.svelte";
 import WorkerRow from "../src/components/WorkerRow.svelte";
 import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
 
@@ -41,17 +42,25 @@ describe("shared conversation signal consumers", () => {
         assigned:false, agent_state:"working", conversation_signal:signal, conversation_id:"worker-mixed-exact"
       }
     } }).body;
-    const manager = render(WorkspaceRailCard, { props: { card: {
-      id: "item-mixed", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "[Manager](/files/profile.md)", signal, conversationId: "manager-mixed-exact",
+    const manager = () => render(WorkspaceRailCard, { props: { card: {
+      id: "item-mixed", colour: "colour-1", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "[Manager](/files/profile.md)", signal, conversationId: "manager-mixed-exact",
       selected: false, selectedTicketId: null, groups: [], onSelect: () => {},
       onTicket: () => {}, onSettle: () => {}, onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
     } } }).body;
-    for (const [html, id] of [[worker, "worker-mixed-exact"], [manager, "manager-mixed-exact"]]) {
-      expect(html).not.toContain("/files/profile.md");
-      expect(html).toContain(`data-conversation-id="${id}"`);
-      expect(html).toContain('data-conversation-signal="message"');
-      expect(html).toContain('aria-label="Unread message"');
-      expect(html).not.toContain('data-conversation-signal="working"');
+    const compact = manager();
+    const previous = railFocus.setting;
+    try {
+      railFocus.setting = 0;
+      const picture = manager();
+      for (const [html, id] of [[worker, "worker-mixed-exact"], [compact, "manager-mixed-exact"], [picture, "manager-mixed-exact"]]) {
+        expect(html).not.toContain("/files/profile.md");
+        expect(html).toContain(`data-conversation-id="${id}"`);
+        expect(html).toContain('data-conversation-signal="message"');
+        expect(html).toContain('aria-label="Unread message"');
+        expect(html).not.toContain('data-conversation-signal="working"');
+      }
+    } finally {
+      railFocus.setting = previous;
     }
   });
 

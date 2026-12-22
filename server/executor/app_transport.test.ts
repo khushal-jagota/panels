@@ -1,5 +1,7 @@
+import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
+import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import {
   attachment_test_core,
   prove_message_attachment_delivery,
@@ -292,6 +294,32 @@ test('a machine saves and removes files for its own Ticket only', async () => {
     });
   try {
     expect((await lease(PROTOCOL_VERSION)).statusCode).toBe(200);
+    // A changed executable can only invalidate its own machine's card. No models cross this route.
+    const notification = (selected: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/executor/backends/example/changed',
+        remoteAddress: '127.0.0.1',
+        headers: selected,
+      });
+    expect(
+      (await notification({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+    ).toBe(403);
+    expect((await notification(headers)).statusCode).toBe(404);
+    const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
+    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValueOnce({} as never);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/executor/backends/antigravity/changed',
+          remoteAddress: '127.0.0.1',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(202);
+    expect(reread).toHaveBeenCalledWith('antigravity', { refresh: true, after_change: true });
+    reread.mockRestore();
     // The authenticated endpoint owns this transient provider code, not its durable mailbox.
     const controls = registry.get(ORIGINAL_MAC_MACHINE_ID)!.backend_controls;
     let secret_id = '';
@@ -397,12 +425,19 @@ test('machine code on the home account reaches executor routes, and only those, 
   });
   const previews = createPreviewRoutes();
   const attachment_core = attachment_test_core(database, registry);
+  const record_client_events = vi.fn(async () => {});
   const app = await createApp(config, {
+    executorRoutes: [
+      machine_event_routes(
+        { wall_clock: () => Date.now() / 1000, record_client_events },
+        { database, config },
+      ),
+    ],
     database,
     executor: registry,
     previews,
     conversationSystem: attachment_core,
-    uploads: new VideoUploadService(database, path),
+    uploads: new AttachmentUploadService(database, path),
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },
@@ -453,6 +488,34 @@ test('machine code on the home account reaches executor routes, and only those, 
     await client.ensure_credential(join(dirname(path), 'link-credential.json'));
     expect(client.headers['X-Panels-Executor-Credential']).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect('error' in (await client.lease(lease))).toBe(false);
+    // This older installation declares its configured name on the link. Failure queries
+    // must use the machine identity that the server authenticated, even before a failure.
+    const source = (now: number) =>
+      database
+        .read((sql) => failure_sources(sql, now, config.executor_id))
+        .find((row) => row.device_id === ORIGINAL_MAC_MACHINE_ID);
+    expect(source(Date.now())).toMatchObject({ contact: 'present', supported: true });
+    expect(source(Date.now() + 3600_000)).toMatchObject({
+      contact: 'not_heard_from',
+      supported: true,
+    });
+    const report = (kind: string) =>
+      client.report_failures(
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            events: [{ kind, at: 1, reason: 'Permission denied', count: 1 }],
+          }),
+        ),
+        new AbortController().signal,
+      );
+    expect(await report('command_failed')).toBe(200);
+    expect(await report('update_failed')).toBe(422);
+    expect(record_client_events).toHaveBeenCalledExactlyOnceWith(
+      ORIGINAL_MAC_MACHINE_ID,
+      'machine',
+      [expect.objectContaining({ kind: 'command_failed', count: 1 })],
+    );
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();
