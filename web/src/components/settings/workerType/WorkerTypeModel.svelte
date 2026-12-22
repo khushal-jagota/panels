@@ -25,7 +25,7 @@
   $effect(() => { error = setting.error; });
 </script>
 
-<div class="worker-type-model settings-model-control" title="Model for new Tickets" data-launch-defaults>
+<div class="worker-type-model settings-model-control" title="Model for new Workers" data-launch-defaults>
   <UnifiedModelPicker
     view={editor.picker}
     triggerView={face}

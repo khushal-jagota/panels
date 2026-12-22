@@ -78,10 +78,10 @@
     if (!shown) return null;
     const { preview } = shown;
     if (preview.kind === "holder") {
-      return facts?.gone && holder ? goneRow(holder.words, preview.holder.kind === "manager" ? "Manager" : "Ticket") : null;
+      return facts?.gone && holder ? goneRow(holder.words, preview.holder.kind === "manager" ? "Manager" : "Worker") : null;
     }
     // A missing picture keeps the frame that it opened with, or the preview jumps.
-    if (facts?.gone) return { ...goneRow(preview.name, preview.row.object === "app" ? "Ticket" : "file"), picture: preview.row.picture };
+    if (facts?.gone) return { ...goneRow(preview.name, preview.row.object === "app" ? "Worker" : "file"), picture: preview.row.picture };
     const title = preview.row.title ?? facts?.title ?? (facts ? preview.name : knownTitle(preview.read) ?? null);
     return { ...preview.row, title };
   });

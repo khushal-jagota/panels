@@ -50,7 +50,7 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(workers.data?.chief_of_staff);
-  let title = $derived(id === null ? "Staff" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
+  let title = $derived(id === null ? "Managers and Workers" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
     if (!value) return { text: "" };
@@ -73,10 +73,10 @@
   }
 </script>
 
-<SettingsPage {title} parent={id === null ? undefined : { label: "Staff", href: settingsHref("agents") }}>
+<SettingsPage {title} parent={id === null ? undefined : { label: "Managers and Workers", href: settingsHref("agents") }}>
   {#if id === null}
     {@const staff = resourceStateForQueries(workers, skillsHome)}
-    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading staff…">
+    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} value={model(chief.launch_defaults)} rowId="agents:chief-of-staff">
@@ -99,13 +99,13 @@
       loadingText="Loading Dangerous mode…" failure="Could not read Dangerous mode." rows={1} switches>
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+          description="The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
           checked={dangerousMode.data?.enabled ?? false} save={saveDangerousMode}
           failureText="Could not save. Regular Staff did not change Dangerous mode." />
       </SettingsSection>
     </SettingsRead>
   {:else if id === "chief-of-staff"}
-    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading staff…">
+    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading Managers and Workers…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} door={bossModel} />
