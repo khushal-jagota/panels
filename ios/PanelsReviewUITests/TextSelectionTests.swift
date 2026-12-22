@@ -139,6 +139,7 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard must not cover the attachments")
 
         // A missing image settles. The file and photograph open inside the app.
         XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
@@ -247,7 +248,8 @@ final class TextSelectionTests: XCTestCase {
         paste.tap()
         let exact = NSPredicate(format: "value == %@", text)
         expectation(for: exact, evaluatedWith: field)
-        waitForExpectations(timeout: 3)
+        // One read of this field took 7.6 seconds on a busy Mac.
+        waitForExpectations(timeout: 15)
     }
 
     @MainActor private func clear(_ field: XCUIElement, expected text: String, in app: XCUIApplication) {
@@ -256,12 +258,16 @@ final class TextSelectionTests: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(in app: XCUIApplication) {
-        // A normal drag dismisses the keyboard without an app-specific action. Fast deletes hide
-        // the keyboard for a moment and it comes back, so look until it stays away.
-        for _ in 0..<4 {
-            guard app.keyboards.firstMatch.waitForExistence(timeout: 1.5) else { return }
-            app.swipeDown(velocity: .slow)
-        }
+        // The screen keyboard hides during typed deletes and then comes back. The field keeps
+        // its focus all the time. Wait until the keyboard is up again.
+        let keyboard = app.keyboards.firstMatch
+        expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { keyboard.exists && keyboard.frame.maxY <= app.frame.maxY }
+        }, evaluatedWith: nil)
+        waitForExpectations(timeout: 15)
+        // The keyboard follows a finger that goes down into it. A shorter swipe leaves it up.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
