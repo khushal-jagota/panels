@@ -14,7 +14,10 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
     setItem: (key: string, value: string) => values.set(key, value),
     removeItem: (key: string) => values.delete(key),
     clear: () => values.clear(),
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size; },
   });
+  vi.stubGlobal('window', { localStorage });
   vi.stubGlobal('document', { querySelector: () => ({ content: 'boot-sha' }) });
   const request = vi.fn<typeof fetch>(async () => new Response('{}'));
   vi.stubGlobal('fetch', request);
@@ -47,6 +50,11 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   await Promise.resolve();
   expect(get(browserRemoved)).toBe(false);
   expect(values.get('draft')).toBe('unsent words');
+  // A skip waits for the server in the outbox.
+  const { reviewSkips, skipCard } = await import('../src/lib/review/skipStore.svelte');
+  const skip = { kind: 'ticket', id: 't', marks: { proposal: null, messages: {}, asks: {} } } as const;
+  skipCard('server', skip);
+  expect([...values.keys()].filter((name) => name.startsWith('panels:outbox:review-skips:'))).toHaveLength(1);
   request.mockImplementation(async () => refusal('device_removed'));
   expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
   await vi.waitFor(() => expect(values.size).toBe(0));
@@ -54,6 +62,10 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   // The browser drops its copies of files only on the home's own answer to the removed id.
   expect(request.mock.calls.at(-1)?.[0]).toBe('/api/meta');
   expect(sent(request.mock.calls.length - 1)).toEqual(identity);
+  // The outbox is erased too, and the open page writes nothing back.
+  skipCard('server', { ...skip, id: 'later' });
+  expect(values.size).toBe(0);
+  expect(Object.keys(reviewSkips.waiting('server'))).not.toContain('["ticket","later"]');
   // Nothing more reaches the home: a new id would add this browser to the list again.
   const calls = request.mock.calls.length;
   expect((await second.clientFetch('/api/meta')).status).toBe(410);

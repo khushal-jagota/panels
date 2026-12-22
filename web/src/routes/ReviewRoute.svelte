@@ -27,7 +27,7 @@
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
   import { decisionIdentity, returnedDecisions, waitingDecisions } from "../lib/review/decision";
-  import { reviewSkips } from "../lib/review/skipStore.svelte";
+  import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -82,11 +82,8 @@
   let returnError = $state<unknown>(null);
   let chiefMessageBusy = $state(false);
 
-  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.installation_id : null);
-  $effect(() => {
-    if (skipScope !== null) untrack(() => reviewSkips.flush(skipScope));
-  });
-  const pendingSkips = $derived(reviewSkips.mask(skipScope));
+  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.scope : null);
+  const pendingSkips = $derived(reviewSkips.unseen(skipScope));
   $effect(() => {
     const queue = reviewQueueQuery.data;
     if (skipScope !== null && queue?.available)
@@ -324,7 +321,7 @@
     const target = card ? skipTargetShown(card.skipTarget, shownThrough) : null;
     void afterTheFile(() => {
       keysOn = null;
-      if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
+      if (skipScope !== null && target) skipCard(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'under');
