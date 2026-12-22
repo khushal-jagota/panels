@@ -2312,7 +2312,7 @@ import UserNotifications
         outbox = relaunch()
         OfflineProtocol.state.replyOutcome = "refused"
         await outbox.drain(api: api)
-        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered · model is unavailable")
+        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered · the selected model is unavailable")
         XCTAssertNil(outbox.retryDelay(server: server))
         await controller(outbox).syncReplyAlerts(for: api.baseURL)
         XCTAssertEqual(notices.count, 1)
