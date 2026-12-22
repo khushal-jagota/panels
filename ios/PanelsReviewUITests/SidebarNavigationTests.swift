@@ -155,8 +155,9 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(keyboard.exists, "Back hands the keyboard to the docked composer")
 
         // Only the leading edge opens the Sidebar; a drag across the page does not.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.45))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.45)))
+        // With the keyboard up, the dock's own row is at 0.45, and a drag there counts as a tap on it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.38))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.38)))
         XCTAssertFalse(app.buttons["sidebar-review"].waitForExistence(timeout: 2), "A mid-page drag opened the Sidebar")
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         XCTAssertTrue(app.buttons["sidebar-review"].waitForExistence(timeout: 5), "The edge swipe did not open the Sidebar")
