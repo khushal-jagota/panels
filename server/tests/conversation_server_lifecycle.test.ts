@@ -625,7 +625,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     )!.conversation_id;
     const notice =
       "The Ticket 'Broken saved Ticket' is unusable because its saved record is invalid. " +
-      'Reason: PlannerError: stage outside the linear order (stage). Panels remains available. ' +
+      'Reason: PlannerError: stage outside the linear order (stage). Regular Staff remains available. ' +
       'Inspect this Ticket before any repair.';
     await vi.waitFor(async () => {
       const delivered = (await registry.inspect(chief_id)).flatMap((value) => value.delivered_text);

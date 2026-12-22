@@ -9,10 +9,10 @@ import type { TicketNeed } from '../../tickets/contracts.ts';
 import { compact } from '../logic/json.ts';
 import {
   TICKET_GROUPS,
+  NEED_BY_GROUP,
   decide_ticket_presentation,
   ticket_actions,
   ticketIsTerminal,
-  type TicketGroup,
   type TicketPresentation as SharedTicketPresentation,
 } from '../../tickets/logic/status_presentation.ts';
 import { VIEW_CONFIG } from './configuration.ts';
@@ -95,19 +95,6 @@ export type TicketPresentation = SharedTicketPresentation & {
   awaiting_answer: boolean;
 };
 export { ticketIsTerminal };
-const NEED_BY_GROUP: Record<TicketGroup, TicketNeed> = {
-  awaiting_approval: 'owner_approval',
-  awaiting_answer: 'owner_answer',
-  assigned: 'owner_stage',
-  awaiting_reply: 'owner_reply',
-  status_awaiting_approval: 'agent_approval',
-  agent: 'working',
-  empty: 'ready',
-  blocked: 'blocked',
-  errored: 'errored',
-  backlog: 'backlog',
-  done: 'done',
-};
 export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
   return ticket_presentation(value, attention).needs;
 }

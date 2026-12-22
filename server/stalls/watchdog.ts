@@ -27,7 +27,7 @@ export interface WatchdogRun {
 }
 export function watchdog_summary(run: WatchdogRun): string {
   const chief = run.chief_accepted ? 'accepted' : run.raised.length ? 'not reached' : 'not needed';
-  return `${run.due.length} due, ${run.raised.length} raised, ${run.pushes_delivered} pushes delivered, Chief ${chief}`;
+  return `${run.due.length} due, ${run.raised.length} raised, ${run.pushes_delivered} pushes delivered, The Boss ${chief}`;
 }
 export function read_database(db_path: string): WatchdogReading {
   if (!db_path) throw new Error('watchdog requires an explicit database path');
@@ -107,7 +107,7 @@ export async function run_watchdog(
     try {
       chief_accepted = await options.message_chief(raised.map((alarm) => alarm.text).join('\n'));
     } catch (error) {
-      console.error('stall alarm Chief message failed', error);
+      console.error('stall alarm message to The Boss failed', error);
     }
     if (pushes_delivered || chief_accepted) {
       for (const alarm of raised) recorded.add(alarm.alarm_key);
