@@ -824,9 +824,32 @@ function settle_step_opener(
     );
 }
 
+export function doubt_step_opener(
+  tx: TransactionSql,
+  sender_message_id: string,
+  now: number,
+): void {
+  const step = tx.get<{ attempt_id: number }>(
+    'SELECT attempt_id FROM ticket_step_attempts WHERE opener_message_id=?',
+    [sender_message_id],
+  );
+  if (step !== undefined)
+    apply(tx, 'opener_outcome', Number(step.attempt_id), { kind: 'doubted' }, now);
+}
+
 /** Delivery recognises a notice by its submission id. */
 export function is_notice_submission(sender_message_id: string | null): boolean {
   return sender_message_id !== null && sender_message_id.startsWith(NOTICE_SUBMISSION_PREFIX);
+}
+
+function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
+        "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') LIMIT 1",
+      [sender_message_id],
+    ) !== undefined
+  );
 }
 
 /**
@@ -841,7 +864,9 @@ export function admit_notice_submission(
 ): string | null {
   const rows = tx.all<NeedRow>('SELECT * FROM needs WHERE submission_id=?', [sender_message_id]);
   const reasons = new Set<string>();
-  if (rows.length === 0) reasons.add('notice_needs_ended');
+  // An interrupt can return a notice whose delivery already ended its needs.
+  if (rows.length === 0 && !once_delivered(tx, sender_message_id))
+    reasons.add('notice_needs_ended');
   for (const row of rows) {
     if (row.state === 'stopping') reasons.add('notice_occasion_ended');
     else if (wake_expired(tx, row, now)) {

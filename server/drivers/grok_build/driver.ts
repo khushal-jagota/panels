@@ -24,6 +24,14 @@ export const grok_build_driver: AgentDriver<null> = {
       feature: 'the unified CLI (grok --version must show [unified])',
       version_pattern: /^grok (\d+\.\d+\.\d+) .*\[unified\]$/,
     },
+    // The unified line. The npm package and x.ai/cli/install.sh carry the older one.
+    account_install: {
+      kind: 'script',
+      address: 'https://x.ai/cli/unified/install.sh',
+      program: '.local/bin/grok',
+      vendor_path: '.grok/bin/grok',
+      needs: ['curl'],
+    },
     status_recipe: {
       executable_name: 'grok',
       missing_binary_diagnosis:
@@ -31,15 +39,16 @@ export const grok_build_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'grok login',
       registry_package_name: null,
-      native_path_marker: '/.grok/bin/grok',
+      // `~/.grok/bin/grok` is a link to a file with a version in its name.
+      native_path_marker: ['/.grok/bin/grok', '/.grok/downloads/'],
       native_update_command: ['grok', 'update'],
       manual_only_detail: 'Update Grok Build on the machine that runs it.',
     },
     sign_in: {
       kind: 'command',
       arguments: ['login', '--device-auth'],
-      link: /https:\/\/accounts\.x\.ai\/oauth2\/device\S*/,
-      code: /Confirm this code in your browser:\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+      // The unified CLI, the only one this driver runs, puts everything in the link.
+      link: /https:\/\/cursor\.com\/api\/auth\/login\?\S+/,
     },
     // No logout command or ACP logout. Grok reads auth.json afresh when it changes.
     sign_out: { kind: 'remove_files', paths: ['auth.json'] },
