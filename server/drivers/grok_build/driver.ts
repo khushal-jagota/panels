@@ -46,8 +46,8 @@ export const grok_build_driver: AgentDriver<null> = {
     sign_in: {
       kind: 'command',
       arguments: ['login', '--device-auth'],
-      link: /https:\/\/accounts\.x\.ai\/oauth2\/device\S*/,
-      code: /Confirm this code in your browser:\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+      // The unified CLI, the only one this driver runs, puts everything in the link.
+      link: /https:\/\/cursor\.com\/api\/auth\/login\?\S+/,
     },
     // No logout command or ACP logout. Grok reads auth.json afresh when it changes.
     sign_out: { kind: 'remove_files', paths: ['auth.json'] },

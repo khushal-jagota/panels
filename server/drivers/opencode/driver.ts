@@ -39,7 +39,9 @@ export const opencode_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
-      arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
+      arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless'],
+      // OpenCode 1, the `opencode-ai` package.
+      older_arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },

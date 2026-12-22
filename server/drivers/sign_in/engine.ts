@@ -586,7 +586,10 @@ export class SignInEngine implements DriverSignInController {
     return this.view(session);
   }
 
-  private async start_command(recipe: CommandSignInRecipe): Promise<Omit<Session, Mutable>> {
+  private async start_command(
+    recipe: CommandSignInRecipe,
+    login: readonly string[] = recipe.arguments,
+  ): Promise<Omit<Session, Mutable>> {
     const reader = new OutputReader(recipe);
     const offered = Promise.withResolvers<Offer>();
     void offered.promise.catch(() => {});
@@ -594,7 +597,7 @@ export class SignInEngine implements DriverSignInController {
     let quiet: ReturnType<typeof setTimeout> | undefined;
     void offered.promise.finally(() => clearTimeout(quiet)).catch(() => {});
     let run: Run;
-    const argv = [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)];
+    const argv = [this.host.executable(), ...expand_arguments(login, this.host.home)];
     try {
       run = await start_run(
         argv,
@@ -627,6 +630,8 @@ export class SignInEngine implements DriverSignInController {
     ).catch((error: unknown) => error as Error);
     if (waited instanceof Error || !waited.completed) {
       await run.stop(this.stop_options);
+      if (waited instanceof Error && recipe.older_arguments && login === recipe.arguments)
+        return this.start_command(recipe, recipe.older_arguments);
       throw new SignInUnavailable(
         waited instanceof Error
           ? waited.message
