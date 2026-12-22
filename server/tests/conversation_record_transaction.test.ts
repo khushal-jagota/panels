@@ -214,7 +214,10 @@ test('executor receipts announce committed shared effects, not receipt-only acce
       identity.executor_incarnation,
     ]),
   );
-  const inbox = new InboxStore(database, new FileStaging(fixture_path(database)));
+  const inbox = new InboxStore(
+    database,
+    new FileStaging(fixture_path(database), ORIGINAL_MAC_MACHINE_ID),
+  );
   const envelope: WireValue<'QueuedEnvelope'> = {
     conversation_id: id,
     sender_id: 'sender',

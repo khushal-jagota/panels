@@ -16,7 +16,8 @@ import {
 import * as skills from '../skills/service.ts';
 import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
-import { parse_avatar_choice, parse_colour, set_chief_avatar } from '../managers/avatars.ts';
+import { set_chief_avatar } from '../managers/avatars.ts';
+import { parse_avatar_choice, parse_colour } from '../managers/logic/avatar_choice.ts';
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({

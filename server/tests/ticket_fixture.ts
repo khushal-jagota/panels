@@ -1,6 +1,6 @@
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
-import { mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach } from 'vitest';
@@ -17,8 +17,11 @@ import { seed_home_machine_row } from '../environments/bootstrap.ts';
 import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
-import { seed_packaged_skills } from '../skills/data.ts';
-import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
+import {
+  seed_chief_settings,
+  seed_shared_skills,
+  seed_shipped_worker_types,
+} from '../worker_types/shipped.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -37,7 +40,7 @@ createDatabaseFromSeed(seed, schema, (tx) => {
   seed_home_machine_row(tx);
   seed_machine_lease(tx, HOME_MACHINE_ID);
   seed_original_mac_rows(tx);
-  seed_packaged_skills(tx);
+  seed_shared_skills(tx);
   seed_shipped_worker_types(tx);
   seed_chief_settings(tx);
   const scripted = new TicketModelSnapshots();
@@ -67,6 +70,17 @@ let serial = 0;
 export function fixture(options: Parameters<typeof createDatabase>[1] = {}): Database {
   const path = join(root, `test-${serial++}.sqlite`);
   copyFileSync(seed, path);
+  return opened(path, options);
+}
+/** The database as a crash at this moment leaves it, for a second home to open. */
+export function crashed_copy(database: Database): Database {
+  const path = join(root, `test-${serial++}.sqlite`);
+  for (const suffix of ['', '-wal'])
+    if (existsSync(fixture_path(database) + suffix))
+      copyFileSync(fixture_path(database) + suffix, path + suffix);
+  return opened(path);
+}
+function opened(path: string, options: Parameters<typeof createDatabase>[1] = {}): Database {
   const db = createDatabase(path, options);
   db.read(load_worker_runtime_definitions);
   databases.push(db);

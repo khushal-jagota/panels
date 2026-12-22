@@ -20,6 +20,7 @@ import {
 import { launch_headers } from '../testing/launch_identity.ts';
 import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { routes as worker_settings } from '../worker_settings/routes.ts';
+import { initialize_worker_settings } from '../worker_settings/startup.ts';
 import { PACKAGE_MAX_BYTES } from './logic/limits.ts';
 import { routes } from './routes.ts';
 
@@ -196,7 +197,14 @@ test('a Manager becomes a package, and another person gets it beside their own t
     );
     expect((await publish(2, manager)).body.error.code).toBe('agent_forbidden');
     expect((await publish(1)).status).toBe(409);
-    expect((await call('GET', '/packages')).body.packages).toEqual([]);
+    const others = async () => {
+      const { packages, list_error } = (await call('GET', '/packages')).body;
+      return {
+        packages: packages.filter((entry: { official: boolean }) => !entry.official),
+        list_error,
+      };
+    };
+    expect((await others()).packages).toEqual([]);
     const first = await publish(2);
     expect(first.body.published).toMatchObject({ revision: 2 });
     expect(JSON.stringify(first.body)).not.toContain('publish_key');
@@ -204,7 +212,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
 
     await call('PUT', own, text, manager);
     expect((await publish(3)).body.published).toMatchObject({ id, revision: 3 });
-    expect((await call('GET', '/packages')).body).toEqual({
+    expect(await others()).toEqual({
       packages: [
         {
           id,
@@ -324,21 +332,50 @@ test('a Manager becomes a package, and another person gets it beside their own t
         service.online.now,
       );
     const fake = 'b'.repeat(24);
-    const body = JSON.stringify({ ...text, ...look, official: true });
+    const body = JSON.stringify({ ...text, ...look });
     expect((await put(id, body, '192.0.2.1')).status).toBe(403);
     expect((await put(fake, ' '.repeat(PACKAGE_MAX_BYTES + 1), '192.0.2.1')).status).toBe(413);
     const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
     expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
     const control = JSON.stringify({ ...text, ...look, title: 'a\u0001b' });
     expect((await put(fake, control, '192.0.2.1')).status).toBe(400);
+    for (const wrong of [
+      { official: true },
+      { how_it_works: [{ text: '<img>' }] },
+      { ticket_types: [{ ...text.ticket_types[0], line: ['x'] }] },
+    ])
+      expect(
+        (await put(fake, JSON.stringify({ ...text, ...look, ...wrong }), '192.0.2.2')).status,
+      ).toBe(400);
     for (let sent = 0; sent < 10; sent++)
       expect((await put(fake, body, `2001:db8:0:1::${sent}`)).status).toBe(200);
     expect((await put(fake, body, '2001:db8::1:5:0:0:9')).status).toBe(429);
     expect((await put(fake, body, '2001:db8:0:2::1')).status).toBe(200);
-    const { packages } = (await call('GET', '/packages')).body;
-    expect(packages.map((entry: { official: boolean }) => entry.official)).toEqual([false]);
+    expect((await others()).packages.map((entry: { title: string }) => entry.title)).toEqual([
+      'Trips',
+    ]);
     await forget_senders(service.database, service.online.now + 86_400_000);
     expect(service.sqlite.prepare('SELECT COUNT(*) AS n FROM senders').get()).toEqual({ n: 0 });
+
+    database.write((tx) => {
+      tx.run('DELETE FROM worker_types');
+      tx.run('DELETE FROM managed_skills');
+    });
+    initialize_worker_settings(database, config);
+    expect(type_names()).toEqual([]);
+    const coding_types = [
+      'coder',
+      'debugger',
+      'designer',
+      'explorer',
+      'planner',
+      'initiative_reviewer',
+    ];
+    expect((await call('POST', '/packages/coding/add', {})).body.worker_types).toEqual(
+      coding_types,
+    );
+    initialize_worker_settings(database, config);
+    expect(type_names()).toEqual(coding_types.map((worker_type) => ({ worker_type })));
   } finally {
     await app.close();
     service.sqlite.close();

@@ -122,7 +122,12 @@ test('machine code retires an adopted workspace only after its old process recor
     // The next process must recover the original key, even after the Worker has stopped.
     const restarted = { ...identity, executor_incarnation: crypto.randomUUID() };
     database.write((tx) =>
-      accept_lease_in_transaction(tx, { ...lease, identity: restarted }, now * 1000),
+      accept_lease_in_transaction(
+        tx,
+        { ...lease, identity: restarted },
+        now * 1000,
+        ORIGINAL_MAC_MACHINE_ID,
+      ),
     );
     expect((await endpoint.workspace_states(restarted, query)).simulator_public_key).toBe(
       fallback.simulator_public_key,

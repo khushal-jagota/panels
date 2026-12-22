@@ -43,17 +43,13 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { move } from "../lib/motion/engine";
-  import { leave } from "../lib/motion/presence";
-  import { ARRIVAL_DELAY_MS } from "../lib/review/deckMotion";
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
   import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
   import { followPointer, registerAvatar, releaseAvatar } from "../lib/avatars/motion";
   import { fitPortrait, placeSquare, squarePortrait } from "../lib/review/finalSquare";
 
-  let { animate, avatars, finalPage }: {
-    animate: boolean;
+  let { avatars, finalPage }: {
     avatars: AvatarsResponse | undefined;
     finalPage: HTMLElement | null;
   } = $props();
@@ -91,11 +87,10 @@
     if (!square) return;
     square.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
     square.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
-    if (animate) move(square, { y: 0, opacity: 1 }, "move", { from: { y: -36, opacity: 0 }, delay: ARRIVAL_DELAY_MS });
   });
 </script>
 
-<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square} out:leave={{ to: { opacity: 0 } }}
+<i class="final-square" aria-hidden="true" data-final-square={spot + 1} bind:this={square}
   style:--final-square-colour={`var(--final-square-${spot + 1})`}>
   <canvas bind:this={canvas} width={pixels} height={pixels}></canvas>
 </i>

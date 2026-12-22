@@ -77,18 +77,22 @@ export function delete_skill_source(tx: TransactionSql, name: string): void {
   }
   tx.run('DELETE FROM managed_skills WHERE skill_name = ?', [name]);
 }
-export function seed_packaged_skills(tx: TransactionSql): void {
-  if (tx.get('SELECT 1 FROM managed_skills LIMIT 1')) return;
-  for (const entry of readdirSync(PACKAGED_SKILLS_ROOT, { withFileTypes: true }).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  )) {
-    const file = join(PACKAGED_SKILLS_ROOT, entry.name, 'SKILL.md');
-    if (entry.isDirectory() && existsSync(file))
-      tx.run('INSERT INTO managed_skills (skill_name, source_text, updated_at) VALUES (?, ?, 0)', [
-        entry.name,
-        readFileSync(file, 'utf8'),
-      ]);
-  }
+export function packaged_skill_names(): string[] {
+  return readdirSync(PACKAGED_SKILLS_ROOT, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() && existsSync(join(PACKAGED_SKILLS_ROOT, entry.name, 'SKILL.md')),
+    )
+    .map((entry) => entry.name)
+    .sort();
+}
+export function seed_packaged_skill(tx: TransactionSql, name: string): string {
+  const source = readFileSync(join(PACKAGED_SKILLS_ROOT, name, 'SKILL.md'), 'utf8');
+  tx.run('INSERT INTO managed_skills (skill_name, source_text, updated_at) VALUES (?, ?, 0)', [
+    name,
+    source,
+  ]);
+  return source;
 }
 export function capture_skill_version(database: Database, name: string, content: Buffer): string {
   const sha = createHash('sha256').update(content).digest('hex');

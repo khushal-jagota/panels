@@ -1,8 +1,6 @@
-import {
-  is_nested_too_deep,
-  limited_text,
-  PACKAGE_MAX_BYTES,
-} from '../server/packages/logic/limits.ts';
+import { PlannerError } from '../server/core/contracts.ts';
+import { limited_text, PACKAGE_MAX_BYTES } from '../server/packages/logic/limits.ts';
+import { parse_package } from '../server/packages/logic/package.ts';
 import { package_summary } from '../server/packages/logic/summary.ts';
 import { OFFICIAL_PACKAGES } from '../server/packages/official.ts';
 
@@ -104,8 +102,12 @@ async function publish(
   } catch {
     return refuse(400, 'The package is not JSON.');
   }
-  if (is_nested_too_deep(value))
-    return refuse(400, 'The package has too many levels inside each other.');
+  try {
+    value = parse_package(value);
+  } catch (error) {
+    if (!(error instanceof PlannerError)) throw error;
+    return refuse(400, error.message);
+  }
   const summary = package_summary(value);
   if (!summary) return refuse(400, 'The list cannot show this package.');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
