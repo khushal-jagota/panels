@@ -130,7 +130,7 @@ final class SidebarNavigationTests: XCTestCase {
         let inputs = app.textViews.matching(identifier: "conversation-input")
         let input = inputs.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
-        input.tap(); input.typeText("Kept across destinations")
+        input.tap(); app.tapKeys("kept")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The docked composer stays above the keyboard")
@@ -140,7 +140,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(keyboard.exists, "The keyboard stays up across the push")
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The page's composer stays above the keyboard")
         XCTAssertEqual(inputs.count, 1, "An open conversation has one composer, with none under it")
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         XCTAssertFalse(app.sidebarButton.exists, "A pushed page shows Back, not the Sidebar button")
         XCTAssertTrue(app.backButton.exists)
         capture(app, "sidebar-05-full-conversation")
@@ -151,7 +151,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["conversation-actions"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1)
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         XCTAssertTrue(keyboard.exists, "Back hands the keyboard to the docked composer")
 
         // Only the leading edge opens the Sidebar; a drag across the page does not.
@@ -198,7 +198,7 @@ final class SidebarNavigationTests: XCTestCase {
         app.openDestination("sidebar-chief")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 8))
         XCTAssertTrue(input.waitForExistence(timeout: 8))
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         app.openDestination("sidebar-review")
         XCTAssertFalse(chiefScreen.exists)
         capture(app, "sidebar-09-back-on-review")
