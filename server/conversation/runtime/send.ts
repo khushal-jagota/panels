@@ -7,6 +7,7 @@ import {
   message_is_settled,
   message_row,
   queue_message,
+  return_stopped_opener,
   settle_message_without_row,
   start_sending,
   type MessageRow,
@@ -284,7 +285,7 @@ async function accept(
           throw new PlannerError('validation', model_refusal);
         return { message, model_refusal };
       }
-      host.options.store.start_admission_database.write((tx) =>
+      host.options.store.start_admission_database.write((tx) => {
         accept_message(
           tx,
           state.record.conversation_id,
@@ -294,8 +295,10 @@ async function accept(
             : message.requested_mode === PromptDeliveryMode.queue
               ? PromptQueueReason.requested
               : (steer_hold_reason ?? undefined),
-        ),
-      );
+        );
+        // The end of a stopped send still writes its refusal.
+        if (state.sends_running.size === 0) return_stopped_opener(tx, state.record.conversation_id);
+      });
       state.sends_running.set(message_id, new Deferred<void>());
       return { message, model_refusal };
     });

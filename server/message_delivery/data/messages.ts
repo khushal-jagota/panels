@@ -273,6 +273,16 @@ export function queue_notice(
   queue_message(tx, conversation_id, notice, options);
   return true;
 }
+/** A Stop came before the Worker got the opener of its step. The next message brings the opener. */
+export function return_stopped_opener(tx: TransactionSql, conversation_id: string): void {
+  tx.run(
+    `UPDATE messages SET state='waiting',queue_order=message_order,outcome=NULL,settled_at=NULL,attempt_id=?
+      WHERE conversation_id=? AND state='refused' AND payload IS NOT NULL
+      AND json_extract(outcome,'$.refusal_reason')='stopped_before_delivery'
+      AND message_id IN (SELECT opener_message_id FROM ticket_step_attempts WHERE state='waiting')`,
+    [randomUUID(), conversation_id],
+  );
+}
 /** The delivery of these messages starts. They leave the queue but keep their place in it. */
 export function start_sending(
   tx: TransactionSql,
