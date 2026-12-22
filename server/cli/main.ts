@@ -73,6 +73,8 @@ export async function run(
         ).run_conversation_search(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
+      case 'file':
+        return await (await import('../files/cli/index.ts')).run_file_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

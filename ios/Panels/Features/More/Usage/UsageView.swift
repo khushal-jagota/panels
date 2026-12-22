@@ -74,15 +74,6 @@ struct UsageView: View {
         }
         .onChange(of: metric) { _, _ in Haptics.play(.selection) }
         .onAppear { selectWindow(window.days) }
-        .task(id: store.connectionSession) {
-            // Share the existing socket. ResourceOwner handles reads within the same window.
-            do {
-                for try await _ in store.client.changes() {
-                    guard !Task.isCancelled else { return }
-                    if !refreshing { selectWindow(window.days) }
-                }
-            } catch { /* A reconnect starts a new task. */ }
-        }
         .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }

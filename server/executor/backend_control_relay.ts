@@ -105,8 +105,14 @@ export class HomeBackendControlRelay implements MachineBackendControls {
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },
       );
-      if (result?.backend_result == null)
-        throw new HttpError(503, 'The selected machine did not answer.');
+      if (result?.backend_result == null) {
+        // 503: taken back before the machine got it. 504: the machine can still run it.
+        const taken_back = await this.mailbox.withdraw_waiting(
+          command.command_id,
+          'delivery_withdrawn',
+        );
+        throw new HttpError(taken_back ? 503 : 504, 'The selected machine did not answer.');
+      }
       const error = result.backend_result.error;
       if (error && typeof error === 'object' && !Array.isArray(error))
         throw new HttpError(

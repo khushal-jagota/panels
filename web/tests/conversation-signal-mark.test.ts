@@ -3,28 +3,28 @@ import { describe, expect, it } from "vitest";
 import ConversationSignalMark from "../src/components/ConversationSignalMark.svelte";
 
 describe("exact conversation signal marks", () => {
-  it.each([
-    [{ working: false, message_for_owner: false }, null, null],
-    [{ working: true, message_for_owner: false }, "working", "Working"],
-    [{ working: false, message_for_owner: true }, "message", "Unread message"],
-    [{ working: true, message_for_owner: true }, "message", "Unread message"],
-    [{ working: false, message_for_owner: false, setting_up: true }, "setting_up", "Setting up"],
-    [{ working: true, message_for_owner: false, setting_up: true }, "working", "Working"]
-  ] as const)("shows one mark with message, then working, then setting-up precedence %j", (signal, mark, label) => {
-    const html = render(ConversationSignalMark, {
-      props: { signal, conversationId: "conversation-exact" }
-    }).body;
-    if (mark === null) expect(html).not.toContain('data-conversation-signal');
-    else {
-      expect(html).toContain(`data-conversation-signal="${mark}"`);
-      expect(html).toContain(`aria-label="${label}"`);
-      expect(html).toContain('data-conversation-id="conversation-exact"');
+  it("shows one mark with message, then working, then setting-up precedence, and none when quiet or absent", () => {
+    const states = [
+      [null, null, null],
+      [{ working: false, message_for_owner: false }, null, null],
+      [{ working: true, message_for_owner: false }, "working", "Working"],
+      [{ working: false, message_for_owner: true }, "message", "Unread message"],
+      [{ working: true, message_for_owner: true }, "message", "Unread message"],
+      [{ working: false, message_for_owner: false, setting_up: true }, "setting_up", "Setting up"],
+      [{ working: true, message_for_owner: false, setting_up: true }, "working", "Working"]
+    ] as const;
+    for (const [signal, mark, label] of states) {
+      const html = render(ConversationSignalMark, {
+        props: { signal, conversationId: "conversation-exact" }
+      }).body;
+      const state = JSON.stringify(signal);
+      if (mark === null) expect.soft(html, state).not.toContain("data-conversation-signal");
+      else {
+        expect.soft(html, state).toContain(`data-conversation-signal="${mark}"`);
+        expect.soft(html, state).toContain(`aria-label="${label}"`);
+        expect.soft(html, state).toContain('data-conversation-id="conversation-exact"');
+      }
     }
-  });
-
-  it("keeps an absent conversation quiet", () => {
-    const html = render(ConversationSignalMark, { props: { signal: null } }).body;
-    expect(html).not.toContain("data-conversation-signal");
   });
 });
 
