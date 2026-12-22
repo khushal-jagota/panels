@@ -1,7 +1,6 @@
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { join } from 'node:path';
-import { path_is_within } from '../../core/path_containment.ts';
-import { provider_isolation, real_path } from '../core/provider_isolation.ts';
+import { path_entry, provider_isolation } from '../core/provider_isolation.ts';
 
 /**
  * OpenCode keeps `auth.json` and its session database under its data root, and derives data, state,
@@ -40,32 +39,27 @@ const XDG_PRIVATE_SUBROOTS = [
 export class OpencodeIsolationRefused extends Error {}
 
 /**
- * Each XDG subroot, and the `opencode` store directory OpenCode creates beneath it, must stay
- * physically inside the isolated home and must not collapse onto the home or onto each other. A
- * symlink that redirects a storage path back to the shared account (or ties two apart-by-design
- * stores together) is refused rather than silently honored.
+ * Each private XDG subroot, and the `opencode` store directory OpenCode creates beneath it, must be
+ * a real directory under the isolated home or truly absent (created on first use). A link at any of
+ * these reserved storage paths could redirect it to the shared account or collapse two of them
+ * together (credentials beside cache), so any symlink - including a dangling one - is refused; a
+ * real directory under the home cannot escape or collapse. Absence is allowed and distinguished
+ * from a broken link by `path_entry`.
  */
 function verify_private_storage(home: string): void {
-  const resolved: string[] = [];
   for (const [, subroot] of XDG_PRIVATE_SUBROOTS) {
-    const root = join(home, subroot);
-    const root_real = real_path(root);
-    if (root_real !== null && (root_real === home || !path_is_within(home, root_real)))
-      throw new OpencodeIsolationRefused(
-        `isolated OpenCode storage ${root} resolves outside its private root: ${root_real}`,
-      );
-    const store = join(root, 'opencode');
-    const store_real = real_path(store);
-    if (store_real !== null && !path_is_within(home, store_real))
-      throw new OpencodeIsolationRefused(
-        `isolated OpenCode store ${store} resolves outside its private root: ${store_real}`,
-      );
-    resolved.push(root_real ?? root);
+    for (const path of [join(home, subroot), join(home, subroot, 'opencode')]) {
+      const entry = path_entry(path);
+      if (entry === 'symlink')
+        throw new OpencodeIsolationRefused(
+          `isolated OpenCode storage path is a link that could redirect or collapse it: ${path}`,
+        );
+      if (entry === 'other')
+        throw new OpencodeIsolationRefused(
+          `isolated OpenCode storage path is not a directory or could not be resolved: ${path}`,
+        );
+    }
   }
-  if (new Set(resolved).size !== resolved.length)
-    throw new OpencodeIsolationRefused(
-      'isolated OpenCode XDG roots collapse onto the same directory',
-    );
 }
 
 export function configuration(
