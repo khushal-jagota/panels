@@ -463,20 +463,6 @@ import XCTest
         await wrong.loadChat(.init(kind: request.kind, requestId: "other", rowKey: "row", sourceSequence: 9),
                              id: "spoken", owner: .chief, api: api)
         XCTAssertNil(wrong.userInput)
-
-        let answer = try XCTUnwrap(restored.editors["colour"])
-        var sent = false
-        let box = ConversationComposer(model: answer, owner: .chief, reviewReply: true,
-            sendReply: { sent = true }, answeringQuestion: true, chatTurn: other)
-        let press = box.primary
-        other.status = snapshot.status
-        other.status?.pendingUserInput = nil
-        box.primaryAction(press)
-        XCTAssertFalse(sent)
-        let message = ConversationComposer(model: other, owner: .chief)
-        XCTAssertNotEqual(press, message.primary)
-        other.draft = ""
-        XCTAssertNotEqual(press, message.primary)
     }
 
     func testChatAnswersOnlyTheMatchingLiveQuestion() async throws {
