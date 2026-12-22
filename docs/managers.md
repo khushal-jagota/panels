@@ -103,7 +103,7 @@ Only the owner and the Chief can archive, restore or delete a Manager. The Manag
 
 **Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
 
-**Delete removes the Manager, its schedules, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
+**Delete removes the Manager, its schedules, its page and its files, on every machine.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
 
 A delete of the Tickets has three steps:
 
@@ -111,7 +111,7 @@ A delete of the Tickets has three steps:
 2. **Stop.** Panels ends all Workers on the list and the Manager by force, at the same time. It waits 10 seconds at most for all of them together. Until the delete ends, none of them takes a message or starts work.
 3. **Delete.** One write removes the Tickets and the Manager, also when an agent did not stop yet. If the write fails, nothing is deleted. The Tickets then take work again at once, also after a server restart, and their waiting messages stay.
 
-**An agent that did not stop loses its rights.** The same write marks it, so Panels refuses its commands, proposals, messages and late results. While its machine is connected, Panels repeats the stop each minute until the process is gone. A machine that was away gets the stop when it returns. The mark is stored, so all of this survives a server restart. A machine removes the folder of a deleted Ticket only when its process is gone. The folder of a deleted Manager goes at once, and again at that time if the old process wrote it. An archive and the delete of one Ticket work the same way.
+**An agent that did not stop loses its rights.** The same write marks it, so Panels refuses its commands, proposals, messages and late results. While its machine is connected, Panels repeats the stop each minute until the process is gone. A machine that was away gets the stop when it returns. The mark is stored, so all of this survives a server restart. A machine removes the folder of a deleted Ticket only when its process is gone. The folder of a deleted Manager on the home goes at once, and again at that time if the old process wrote it. Another machine that has a folder of the Manager, also from before a move, [asks the home](executor.md) and removes it. A machine that was away does this when it returns. An archive and the delete of one Ticket work the same way.
 
 A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
 

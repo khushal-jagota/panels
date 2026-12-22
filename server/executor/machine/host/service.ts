@@ -55,6 +55,7 @@ import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
+import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
@@ -211,7 +212,9 @@ export class MachineHostService {
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
       // Served folders are the home's own copy, so nothing travels.
       ticket_files_unsent: async (ticket_id) =>
-        this.work_folders_are_served() ? null : this.ticket_file_sync.send_before_move(ticket_id),
+        this.work_folders_are_served()
+          ? { problem: null }
+          : this.ticket_file_sync.send_before_move(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -240,6 +243,10 @@ export class MachineHostService {
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
+        bring_ticket_files: (ticket_id, move, signal) =>
+          this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
@@ -358,6 +365,13 @@ export class MachineHostService {
       outbox,
       journal,
       runner: this.runner,
+      deleted_manager_folders: new DeletedManagerFolders({
+        paths: configuration.paths,
+        folders_are_served: () => this.work_folders_are_served(),
+        client: this.client,
+        children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
       updates: this.updates,
       server_move: this.server_move,
       after_lease: () => this.follow_file_sync(),
