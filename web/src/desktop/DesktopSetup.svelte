@@ -216,7 +216,7 @@
   .lead b { font-weight: var(--weight-small); color: var(--tone-primary); overflow-wrap: anywhere; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-6); }
   .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-5); min-height: var(--setup-tile-height); border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--tone-primary); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
-  .tile:hover { background: var(--surface-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .tile:hover { background: var(--surface-hover); } }
   .tile[aria-checked="true"] { background: var(--surface-selected); }
   .glyph { width: var(--setup-glyph-size); height: var(--setup-glyph-size); color: var(--tone-secondary); margin-bottom: var(--space-5); }
   .tile[aria-checked="true"] .glyph { color: var(--tone-strong); }

@@ -22,3 +22,7 @@ export const ENTRY_PRESENTATION_WAIT_MS = 2_500;
 /** The way back to the newest line: its words ("Jump to latest", "3 new messages") and the
  *  action, which takes the button pressed so focus can return to the thread after. */
 export type ConversationJump = { label: string; go: (button: HTMLButtonElement | null) => void };
+
+/** Enough recent rows for the first layout pass. The viewport checks the actual height. */
+export const INITIAL_TRANSCRIPT_ROWS = 14;
+export const TRANSCRIPT_ROWS_PER_FRAME = 10;
