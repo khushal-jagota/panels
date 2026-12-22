@@ -7,6 +7,8 @@ import UIKit
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
     private(set) var showLatest = false
     private(set) var hasNewOutput = false
+    /// A field on screen inside the thread has the keyboard. Latest would lie over the buttons of its card.
+    fileprivate(set) var editsField = false
     /// Rows at least partly on screen, published when the set changes.
     var visibleRowIDs: Set<String> = []
     /// A finger, a glide or a return to Latest is moving the thread.
@@ -76,7 +78,14 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     /// A change draws every row again.
     let drawing: AnyHashable
     @ViewBuilder let cell: (Entry) -> Cell
-    @Environment(\.self) private var environment
+    // A copy of the page's whole environment hides from VoiceOver that a button in a hosted row is disabled.
+    @Environment(AppStore.self) private var store: AppStore?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
+    @Environment(\.focusDocuments) private var focusDocuments
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -90,6 +99,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         view.contentInsetAdjustmentBehavior = .always
         view.accessibilityIdentifier = "conversation-thread"
         view.delegate = coordinator
+        // A selected row redraws under the tap, and VoiceOver calls it selected.
+        view.allowsSelection = false
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
@@ -111,11 +122,17 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         if view.contentInset.top != topInset || view.contentInset.bottom != bottomInset {
             view.contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
         }
-        let environment = self.environment
-        coordinator.content = { entry in AnyView(cell(entry).id(entry.id).environment(\.self, environment)) }
+        coordinator.content = { [store, openURL, openRoute, textEntry, focusDocuments] entry in
+            AnyView(cell(entry).id(entry.id)
+                .environment(store)
+                .environment(\.openURL, openURL)
+                .environment(\.openRoute, openRoute)
+                .environment(\.screenTextEntry, textEntry)
+                .environment(\.focusDocuments, focusDocuments))
+        }
         if coordinator.scroll !== scroll { coordinator.scroll = scroll; scroll.list = coordinator }
         coordinator.apply(entries, animated: animatesInserts,
-                          drawing: [drawing, AnyHashable(environment.colorScheme), AnyHashable(environment.dynamicTypeSize)])
+                          drawing: [drawing, AnyHashable(colorScheme), AnyHashable(dynamicTypeSize)])
     }
 
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
@@ -338,18 +355,33 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// The place to go back to when the keyboard of a field inside the thread closes.
         private var placeBeforeField: ConversationThreadListLayout.Anchor?
 
+        private var editedField: (id: String, cell: ConversationThreadCell, field: UITextField)? {
+            for case let cell as ConversationThreadCell in view.visibleCells {
+                if let id = cell.shows?.id, let field = cell.contentView.editedField { return (id, cell, field) }
+            }
+            return nil
+        }
+
+        /// Waits for the next turn: a height changes inside SwiftUI's own update of the list too, and
+        /// SwiftUI can drop a state that changes in the middle of it.
+        private func publishEditsField() {
+            Task { [weak self] in
+                guard let self, let scroll else { return }
+                let edits = editedField != nil
+                if scroll.editsField != edits { scroll.editsField = edits }
+            }
+        }
+
         /// A field inside the thread, such as a key card's, has the keyboard: the thread moves only as
         /// far as the field and the end of its row, where the card's buttons are, need to stand above it.
         /// If both do not fit, the field stays. False if no field here has the keyboard.
         @discardableResult private func showField() -> Bool {
-            for case let cell as ConversationThreadCell in view.visibleCells {
-                guard let id = cell.shows?.id, let field = cell.contentView.editedField else { continue }
-                if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
-                let label = field.convert(field.bounds, to: cell).minY - 32
-                owning { layout.show(id, from: label) }
-                return true
-            }
-            return false
+            publishEditsField()
+            guard let (id, cell, field) = editedField else { return false }
+            if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
+            let label = field.convert(field.bounds, to: cell).minY - 32
+            owning { layout.show(id, from: label) }
+            return true
         }
 
         func scrollToLatest(animated: Bool) {
@@ -496,6 +528,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         }
 
         private func endGesture() {
+            publishEditsField()
             othersMove?.cancel()
             othersMove = nil
             if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest) } }

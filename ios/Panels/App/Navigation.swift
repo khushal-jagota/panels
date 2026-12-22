@@ -102,9 +102,11 @@ struct RouteDestination: View {
         case .staff: StaffView()
         case .staffMember(let member): StaffMemberView(member: member)
         case .workerTypes: WorkerTypesView()
-        case .workerType(let type): WorkerTypeDetailView(workerType: type)
+        case .workerType(let type): WorkerTypeView(workerType: type)
+        case .workerTypeStage(let type, let stage): WorkerTypeStageView(workerType: type, stageID: stage)
         case .skill(let name): SettingsSkillView(name: name)
         case .schedules: SchedulesView()
+        case .archived: ArchivedManagersView()
         case .machines: MachinesView()
         case .backends: BackendsView()
         }

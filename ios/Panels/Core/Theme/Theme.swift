@@ -32,6 +32,9 @@ extension PanelsTheme {
     static let raised = Color(dark: 0x1c1c1c, light: Paper.card)
     static let chip = Color(dark: 0x1c1c1c, light: Paper.well)
     static let dock = Color(dark: 0x1c1c1c, light: Paper.page)
+    /// --stage-ground: a text that a person edits in place.
+    static let well = Color(dark: 0x090909, light: Paper.well)
+    static let wellRadius: CGFloat = 22
     static let recessed = Color(dark: 0x111111, light: Paper.well)
     static let track = Color(dark: 0x111111, light: Paper.control)
     static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)
@@ -162,6 +165,17 @@ struct PanelsScreen: ViewModifier {
     }
 }
 extension View { func panelsScreen() -> some View { modifier(PanelsScreen()) } }
+
+/// A sheet of full height. In light, Apple's cold gray there is paper instead. Dark stays Apple's.
+struct PaperSheet: ViewModifier {
+    var isOn = true
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let isPaper = isOn && scheme == .light
+        content.scrollContentBackground(isPaper ? .hidden : .automatic)
+            .background(isPaper ? PanelsTheme.surface : .clear)
+    }
+}
 
 /// Dark sets no style, because Apple picks its own gray for each place.
 private struct QuietOnPaper: ViewModifier {
@@ -360,6 +374,8 @@ extension PanelsTheme.Web {
     static let button = Color(dark: 0x2a2a2a, light: Paper.control)
     static let quietButton = Color(dark: 0x272727, light: Paper.control)
     static let selected = Color(dark: 0x353535, light: Paper.selected)
+    /// The chosen part of a two-part choice.
+    static let choiceFill = Color(dark: 0x353535, light: Paper.page)
     // The input hover surface keeps pressed Review labels above their original 12.40:1 contrast.
     static let inputHover = Color(dark: 0x353535, light: Paper.controlHover)
     static let hover = Color(dark: 0x272727, light: Paper.hover)

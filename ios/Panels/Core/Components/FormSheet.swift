@@ -6,6 +6,9 @@ import SwiftUI
     private(set) var error: String?
     @ObservationIgnored private let confirmed = ConfirmedAction()
     var unconfirmed: Bool { confirmed.unconfirmed }
+    /// What the sheet says when the home's answer never came.
+    private let lostAnswer: String
+    init(lostAnswer: String = ServerActionFailure.notConfirmed) { self.lostAnswer = lostAnswer }
 
     func start(_ work: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) {
         guard begin() else { return }
@@ -34,8 +37,16 @@ import SwiftUI
     private func finish(_ work: () async throws -> Void) async -> Bool {
         defer { busy = false }
         do { try await work(); Haptics.play(.success); return true }
-        catch { self.error = ServerActionFailure.message(error); Haptics.play(.error); return false }
+        catch { self.error = ServerActionFailure.mayBeDone(error) ? lostAnswer : ServerActionFailure.message(error); Haptics.play(.error); return false }
     }
+}
+
+/// A page that a sheet pushes over its form.
+struct SheetPage {
+    let shown: Binding<Bool>
+    /// The page runs a server action, so the sheet must stay.
+    let busy: Bool
+    let content: () -> AnyView
 }
 
 /// The standard sheet: a grouped inset Form with Cancel, a title and an optional confirm button.
@@ -47,9 +58,12 @@ struct SheetForm<Content: View>: View {
     var hasUnsavedChanges = false
     /// False when the content shows the reason itself, beside its own button.
     var showsError = true
+    /// The sheet opens at full height, where nothing shines through.
+    var isFullHeight = false
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
+    var page: SheetPage? = nil
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
 
@@ -61,7 +75,9 @@ struct SheetForm<Content: View>: View {
                 }
                 content
             }
+            .modifier(PaperSheet(isOn: isFullHeight))
             .disabled(action.busy)
+            .navigationDestination(isPresented: page?.shown ?? .constant(false)) { page?.content() }
             .modifier(ServerConnectionBannerInset())
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -79,13 +95,15 @@ struct SheetForm<Content: View>: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
-                        Button(confirmTitle, action: confirm).disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
+                        // The app's text color would hide that the button is off.
+                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? PanelsTheme.text : PanelsTheme.faint)
+                            .disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
                     }
                 }
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(action.busy || hasUnsavedChanges)
+        .interactiveDismissDisabled(action.busy || hasUnsavedChanges || page?.busy == true)
     }
 }
 

@@ -28,6 +28,8 @@ enum ConversationLayout {
     private(set) var up = false
     /// The conversation composer that holds the keyboard.
     private var holder: (owner: ConversationOwner, input: UUID)?
+    /// A message box is taking the keyboard now, so the box that ends editing gives it away.
+    private(set) var taking = false
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -44,6 +46,13 @@ enum ConversationLayout {
 
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
         if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+    }
+
+    func take(_ becomeFirstResponder: () -> Bool) -> Bool {
+        let outer = taking
+        taking = true
+        defer { taking = outer }
+        return becomeFirstResponder()
     }
 
     /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
@@ -159,6 +168,7 @@ struct ConversationScreen: View {
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
+    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
     private var speech: ConversationSpeech { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {
@@ -178,7 +188,7 @@ struct ConversationScreen: View {
                                 }
                             }
                             .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                            if let id = model.conversationID, !linked || store.currentConversationID(owner) == .some(id) {
+                            if let id = model.conversationID, !archived, !linked || store.currentConversationID(owner) == .some(id) {
                                 Button("New conversation") { resetID = id }.disabled(resetting)
                             }
                         } label: {
@@ -312,6 +322,11 @@ private struct ConversationSurface: View {
         guard let current = currentReference else { return "unknown" }
         return current.map { "conversation:" + $0 } ?? "none"
     }
+    /// When this Manager was archived. It takes no message until a restore.
+    private var archivedAt: Double? {
+        guard case .manager(let id) = owner else { return nil }
+        return store.archivedAt(id)
+    }
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
@@ -326,6 +341,7 @@ private struct ConversationSurface: View {
     }
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
+    @State private var machineLinesHeight: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -446,11 +462,13 @@ private struct ConversationSurface: View {
         await model.readConfiguration(owner, using: api) { api.baseURL == store.baseURL }
     }
 
+    private var showsMachineLines: Bool { isPage && TicketMachine.isExternal(model.machineLocale) }
+
     private func conversation(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isPage { PanelsTheme.border.frame(height: 1) }
             header
-            if isPage, TicketMachine.isExternal(model.machineLocale) {
+            if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
@@ -459,11 +477,12 @@ private struct ConversationSurface: View {
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
-                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
+                ConversationThread(model: model, owner: owner, readOnly: readOnly || archivedAt != nil, active: active && scenePhase == .active && !store.contentCovered,
                                    scrolledFromTop: $threadScrolledFromTop)
                     .overlay(alignment: .top) {
                         ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
@@ -472,12 +491,22 @@ private struct ConversationSurface: View {
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
+            } else if case .manager(let id) = owner, let archivedAt {
+                ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp, viewportHeight: height)
+                                     keyboardUp: keyboardUp, viewportHeight: height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
+        }
+        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archivedAt != nil)
+        .onChange(of: archivedAt != nil) { _, archived in
+            guard archived else { return }
+            // The words so far go into the draft, which comes back after Restore.
+            speech.finish()
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
         // bar's inset, or a fixed distance above the keyboard, so neither steps on open or Back.
@@ -579,6 +608,7 @@ private struct ConversationControls: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
+    @State private var permissionButtonsHeight: CGFloat = 46
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -607,7 +637,8 @@ private struct ConversationControls: View {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
-                             resolved: { Haptics.play(.success) })
+                             resolved: { Haptics.play(.success) },
+                             optionsMeasured: { permissionButtonsHeight = $0 })
                     .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)|\(model.askReadRevision)") {
                         guard !decision.loaded else { decision.refreshOperation(); return }
                         await decision.loadChat(request, id: id, owner: owner, api: store.client)
@@ -619,10 +650,11 @@ private struct ConversationControls: View {
         }
     }
 
-    // The viewport excludes the navigation bar and keyboard. Reserve the measured
-    // tray and editor, the card insets and either the picker or permission buttons.
+    // The viewport excludes the navigation bar, machine lines and keyboard. Reserve the measured
+    // tray and editor, the card insets and either the picker or the measured permission buttons.
+    // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = decision?.permission != nil ? 50 : 0
+        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let send: CGFloat = question?.takesWords == false ? 50 : 0
         guard composerHeight > 0 else { return 48 }
@@ -749,7 +781,7 @@ private struct ConversationLatestButton: View {
 
     var body: some View {
         ZStack {
-            if scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest {
+            if !scroll.editsField && (scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest) {
                 Button {
                     ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
                 } label: {
@@ -774,7 +806,7 @@ private struct ConversationLatestButton: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest && !scroll.editsField)
     }
 }
 
@@ -1205,6 +1237,19 @@ struct ConversationCamera: UIViewControllerRepresentable {
     }
 }
 
+/// The list builds a row outside a view's body, so only a view of its own follows the model.
+private struct ConversationRetryButton: View {
+    let model: ConversationModel
+    let id: String
+
+    var body: some View {
+        Button("Try again") { Haptics.play(.tap); Task { await model.retry(id) } }
+            .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
+            .disabled(model.sending || model.preparingPhoto)
+            .accessibilityIdentifier("conversation.retry")
+    }
+}
+
 extension ConversationThread {
     /// A failed step restarts the Worker. Only personal messages use the local outbox.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
@@ -1230,10 +1275,7 @@ extension ConversationThread {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
-                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id) } }
-                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
-                        .disabled(model.sending || model.preparingPhoto)
-                        .accessibilityIdentifier("conversation.retry")
+                    ConversationRetryButton(model: model, id: id)
                 }
                 Menu {
                     if let id = row.editableID {

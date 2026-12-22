@@ -37,7 +37,7 @@ struct TicketWorkerSetup: View {
     }
 
     var body: some View {
-        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, action: action, confirm: {
+        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, isFullHeight: true, action: action, confirm: {
             Task {
                 if await action.run({
                     try await store.client.setTicketWorkerConfiguration(ticket.id, backend: choice.backend, model: savedModel, effort: choice.effort.isEmpty ? nil : choice.effort)

@@ -61,6 +61,10 @@ enum ServerActionFailure {
     static func message(_ error: any Error) -> String {
         mayBeDone(error) ? notConfirmed : readMessage(error)
     }
+    /// The line of a save that failed. The words for a lost connection already say what happened.
+    static func unsaved(_ reason: String, mark: String = " · ") -> String {
+        [notDone, notConfirmed].contains(reason) ? reason : "Not saved" + mark + reason
+    }
     /// For an action that only reads, such as Share: a lost answer changed nothing.
     static func readMessage(_ error: any Error) -> String {
         let failure = ServerReadFailure(error)

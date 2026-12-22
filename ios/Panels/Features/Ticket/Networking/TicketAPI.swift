@@ -16,12 +16,17 @@ extension APIClient {
                                   method: "POST", body: Body(expected_record_sha256: ticket.recordSha256))
     }
 
-    func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?) async throws {
+    func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?, note: String? = nil) async throws {
         guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
             throw APIError(status: 0, message: "Refresh the Ticket to load its review plan.")
         }
-        let body = ["stage_reviewers": [stage: reviewer], "expected_stage_reviewers": plan]
-        _ = try await ticketWrite("/api/tickets/\(ticket.id)", method: "PATCH", body: body)
+        struct Body: Encodable {
+            let stage_reviewers: [String: Principal?]
+            let expected_stage_reviewers: [String: Principal?]
+            let review_note: String?
+        }
+        _ = try await ticketWrite("/api/tickets/\(ticket.id)", method: "PATCH",
+                                  body: Body(stage_reviewers: [stage: reviewer], expected_stage_reviewers: plan, review_note: note))
     }
 
     func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {

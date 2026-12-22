@@ -42,6 +42,8 @@ final class VideoAttachmentTests: XCTestCase {
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
             if kind == "Video" { capture("system-photos-picker") }
             media.tap()
+            // A picker for several files stays open until its Add button.
+            app.buttons["Add"].tap()
         }
         chooseMedia("Photo")
         let composer = app.otherElements["conversation-composer-region"]

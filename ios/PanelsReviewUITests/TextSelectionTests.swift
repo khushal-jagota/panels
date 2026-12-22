@@ -97,7 +97,8 @@ final class TextSelectionTests: XCTestCase {
         let edit = app.buttons["Edit Research"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap()
-        let editor = app.textViews["Research"].firstMatch
+        // The sheet's title is a text view too, with the same words as its value.
+        let editor = app.textViews.matching(NSPredicate(format: "label == %@", "Research")).firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText(" revised")
@@ -161,7 +162,7 @@ final class TextSelectionTests: XCTestCase {
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
-        let message = readable("Plain update 59", in: app)
+        let message = app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@ AND value CONTAINS %@", "Plain update 59", "two")).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         // At the end of this transcript the bar can cover part of update 59 even
         // when XCTest reports it as hittable. Bring its selection handles clear.
@@ -173,12 +174,13 @@ final class TextSelectionTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
-        copy(message, in: app, capture: "conversation-message-system-menu")
+        let whole = "Plain update 59\n\n- one\n- two"
+        message.press(forDuration: 1.1)
         let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
-        paste(into: composer, expected: "Plain update 59", in: app)
+        paste(into: composer, expected: whole, in: app)
         capture(app, "conversation-message-copied-and-pasted")
-        clear(composer, expected: "Plain update 59", in: app)
+        clear(composer, expected: whole, in: app)
         dismissKeyboard(in: app)
         app.backButton.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -229,13 +231,25 @@ final class TextSelectionTests: XCTestCase {
 
     @MainActor private func paste(into field: XCUIElement, expected text: String, in app: XCUIApplication) {
         field.tap()
+        // The keyboard lifts the docked chat over a Ticket's note, and then the page scrolls
+        // the note clear. A press between the two lands on the chat's line and opens the chat.
+        let line = app.buttons["conversation-line"].firstMatch
+        if field.identifier == "review.revision", line.exists {
+            expectation(for: NSPredicate { _, _ in
+                MainActor.assumeIsolated {
+                    let keyboard = app.keyboards.firstMatch
+                    return keyboard.exists && line.frame.maxY < keyboard.frame.minY && field.frame.midY < line.frame.minY
+                }
+            }, evaluatedWith: nil)
+            waitForExpectations(timeout: 5)
+        }
         field.press(forDuration: 1.1)
         let paste = systemAction("Paste", in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 3), "Paste must consume the app's own system Copy result")
         paste.tap()
-        let exact = NSPredicate(format: "value == %@", text)
-        expectation(for: exact, evaluatedWith: field)
-        waitForExpectations(timeout: 3)
+        // The text is in the field when the menu closes, so read it once.
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, text)
     }
 
     @MainActor private func clear(_ field: XCUIElement, expected text: String, in app: XCUIApplication) {
@@ -244,8 +258,17 @@ final class TextSelectionTests: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(in app: XCUIApplication) {
-        // A normal drag dismisses the keyboard without an app-specific action.
-        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        // The screen keyboard hides during typed deletes and then comes back. The field keeps
+        // its focus all the time. Wait until the keyboard is up again.
+        let keyboard = app.keyboards.firstMatch
+        expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { keyboard.exists && keyboard.frame.maxY <= app.frame.maxY }
+        }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        // The keyboard follows a finger that goes down into it. A shorter swipe leaves it up.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "A drag into the keyboard must dismiss it")
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

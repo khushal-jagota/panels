@@ -143,7 +143,17 @@ longer than that waits for the connection, as does a card whose ask is larger th
 
 ### Proposal card
 
-The proposal starts with the stage and Reviewer on one line. The name opens the Reviewer choices for this proposal.
+The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
+and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
+and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
+sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
+The typed note stays on the phone for that proposal until a Save succeeds.
+After a lost answer, the next Save counts the move as saved only if the same proposal waits at the same stage
+with the new Reviewer. A move needs a connection.
+It never waits, because the server does not check the proposal on this edit.
+A server without `review_note` gets the move alone, and the sheet has no note.
+The Reviewer is off while a saved decision of the same proposal waits.
 The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.

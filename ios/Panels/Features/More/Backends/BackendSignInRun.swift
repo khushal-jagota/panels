@@ -2,6 +2,7 @@ import Foundation
 import Observation
 
 struct BackendSignInRequests: Sendable {
+    var install: @Sendable (_ machineID: String, _ installID: String) async throws -> BackendUpdate
     var start: @Sendable (_ machineID: String) async throws -> BackendSignIn
     var read: @Sendable (_ machineID: String) async throws -> BackendSignIn?
     var cancel: @Sendable (_ machineID: String, _ session: String) async throws -> BackendSignIn?
@@ -12,7 +13,8 @@ struct BackendSignInRequests: Sendable {
     var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     static func live(_ client: APIClient, backend key: String) -> Self {
-        .init(start: { try await client.startBackendSignIn(key, machineID: $0) },
+        .init(install: { try await client.installBackend(key, machineID: $0, installID: $1) },
+              start: { try await client.startBackendSignIn(key, machineID: $0) },
               read: { try await client.backendSignIn(key, machineID: $0) },
               cancel: { try await client.cancelBackendSignIn(key, machineID: $0, session: $1) },
               answer: { try await client.answerBackendSignIn(key, machineID: $0, session: $1, text: $2) },
@@ -22,12 +24,14 @@ struct BackendSignInRequests: Sendable {
 }
 
 @MainActor @Observable final class BackendSignInRun {
-    enum Status: Equatable { case queued, signingOut, signingIn, done, failed }
+    enum Status: Equatable { case queued, installing, signingOut, signingIn, done, failed }
     struct Step: Identifiable, Equatable {
         let id: String
         let name: String
+        let installs: Bool
         var status = Status.queued
         var detail: String?
+        var installFailed = false
     }
     private(set) var steps: [Step]
     private(set) var current: Int?
@@ -46,7 +50,7 @@ struct BackendSignInRequests: Sendable {
 
     init(backend: String, action: BackendSignInAction, machines: [BackendMachine], requests: BackendSignInRequests, reload: @escaping (String) async -> Void) {
         self.backend = backend; self.action = action; self.requests = requests; self.reload = reload
-        steps = machines.map { Step(id: $0.machineID, name: $0.name) }
+        steps = machines.map { Step(id: $0.machineID, name: $0.name, installs: action == .signIn && !$0.card.installed) }
     }
 
     func run() async {
@@ -59,6 +63,15 @@ struct BackendSignInRequests: Sendable {
 
     private func runStep(_ index: Int) async {
         let machine = steps[index].id
+        if steps[index].installs {
+            steps[index].status = .installing
+            do { try await install(on: machine) } catch {
+                steps[index].status = .failed; steps[index].installFailed = true
+                steps[index].detail = "Not installed. " + ServerActionFailure.message(error)
+                return await reload(machine)
+            }
+            if left { return await reload(machine) }
+        }
         if action != .signIn {
             steps[index].status = .signingOut
             do { try await requests.signOut(machine) } catch {
@@ -78,6 +91,35 @@ struct BackendSignInRequests: Sendable {
         signIn = nil; error = nil; busy = false; current = nil
         if let result, !left { steps[index].status = result.done ? .done : .failed; steps[index].detail = result.detail }
         await reload(machine)
+    }
+
+    private struct InstallEnded: LocalizedError { let errorDescription: String? }
+
+    /// The machine owns the install, so it goes on without this phone. A lost answer only repeats
+    /// the question, with the same number.
+    private func install(on machine: String) async throws {
+        let id = UUID().uuidString.lowercased()
+        var first = true, unanswered: TimeInterval = 0
+        while !left {
+            let asked = Date.now
+            var answer: BackendUpdate?
+            do { answer = try await requests.install(machine, id) } catch {
+                // A 503 to the first question says that the machine never got it.
+                if let refusal = error as? APIError, !refusal.homeDidNotAnswer, (400..<500).contains(refusal.status) || (first && refusal.status == 503) { throw error }
+            }
+            first = false
+            if let answer, answer.outcome != "queued" {
+                if ["failed", "cancelled"].contains(answer.outcome) { throw InstallEnded(errorDescription: answer.detail) }
+                return
+            }
+            if left { return }
+            await requests.pause(.seconds(3))
+            // A phone that slept says nothing about the machine, so one turn counts at most its own limit.
+            unanswered = answer == nil ? unanswered + min(Date.now.timeIntervalSince(asked), 103) : 0
+            if unanswered >= 600 {
+                throw InstallEnded(errorDescription: "This machine has not answered for ten minutes. The install can still finish. Look here again later.")
+            }
+        }
     }
 
     /// A sign-out that got no answer can still happen, so the login on the machine decides.
@@ -136,6 +178,7 @@ struct BackendSignInRequests: Sendable {
     func leave() {
         guard !left else { return }
         left = true
+        if let installing = steps.first(where: { $0.status == .installing }) { Task { await reload(installing.id) } }
         guard let current, let signIn, signIn.isPending else { return }
         let machine = steps[current].id
         self.signIn = nil

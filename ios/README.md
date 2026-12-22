@@ -412,6 +412,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Core/State` | Shared observable `AppStore` and foreground refresh lifecycle |
 | `Panels/Core/Theme` | Shared web-derived tokens, Dynamic Type, `Haptics` |
 | `Panels/Core/Components` | Shared deployment strip, retry state, `ConversationPlaceholder` slot |
+| `Panels/Core/FormattedText` | The one editor for formatted text; see [Formatted text](#formatted-text) |
 | `Panels/Models` | Server DTOs split by domain; extend the relevant domain file |
 | `Panels/Features/Review` | Review worker |
 | `Panels/Features/Sidebar` | Sidebar |
@@ -419,7 +420,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -451,8 +452,9 @@ and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
-machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
-Move machine. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+machine and Copy link. Managers also offer Settle or Reopen, Archive and Delete, and a settled
+Manager has no Move machine. An archived Manager offers Restore, Copy link and Delete. Archive and Delete push their
+question inside the same sheet. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
 
 A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
 context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
@@ -510,13 +512,15 @@ Opening the screen only reads stored values. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff, Worker types and
-Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+Below are three groups: Appearance and Notifications, then Staff, Worker types,
+Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
+Archived lists the archived Managers, the last archived first. A name opens the page to read. Each
+row has Restore, and its menu has Delete.
 Update actions run once and never enter the message outbox.
 
 Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
@@ -531,6 +535,8 @@ signal comes. A new machine joins from the web or the Mac app.
 Backends shows the versions and the updates of the machine chosen at its top, and the logins
 on every machine. The machine owns the queue of updates, so the page only reads it.
 `BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+Where a machine has no such agent, it installs the agent first. The machine owns the install,
+so it goes on when the sheet closes, and the phone only asks again with the same number.
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
@@ -548,7 +554,9 @@ Try again beside it, so the row keeps its height. Staff shows The Boss, the Mana
 Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
 Worker types shows each type with its number of stages and its model, and a search. A model
 or a reasoning level that is not set has no word. The page of a Worker type changes its
-model. The models of Staff and all skills are read-only here.
+model. The pages of Staff change the model of The Boss and of new Managers, and the
+description and the instructions of a skill. `SkillEdit` sends the text that the edit
+started from. After a refusal it keeps the typed text and that start.
 Notification switches change the same server preferences as the web. Every age in these pages
 comes from `AgeText.ago`, the web's rule: "just now", "12 min ago", "3 h ago", "1 d ago",
 rounded down.
@@ -557,6 +565,18 @@ rounded down.
 inside, `ModelChoiceSections`, with the model sheet of a conversation. Only its button saves.
 `LaunchModelSave` sends the setup from when the sheet opened. If the home refuses, the record
 of the home decides: the same choice counts as saved, and another choice shows in the sheet.
+
+`Panels/Features/More/WorkerTypes` holds the page of a Worker type and the page of one stage.
+There is no Save button. A text saves when the person leaves it, and a choice saves at once.
+`WorkerTypeRecord` keeps the raw record, because the home wants every part back, also the ones
+that the app does not know. `WorkerTypeEditor` holds the edits that the home does not have yet
+and sends one save at a time. After a refusal it reads the record of the home. If the edited
+part is the same there as when the person opened it, the edit goes out again on the new record
+and nobody sees it. If it is not, a text stays with "Show saved" and "Save mine", and a choice
+goes back. After a save with no clear answer it reads the record before it sends again, and an
+edit counts as stored only if no such save can still replace it. `AppStore` owns the editors, so a text that did not save is still there after its
+page closes. It closes them at a change of home and at Remove, so no text goes to another home.
+`WorkerTypeTests` covers these rules.
 
 The Server sheet changes only this app's stored HTTPS address, after the new home answers.
 Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
@@ -1227,6 +1247,15 @@ the source conversation or Review controls. Global Settings uses the Chief conve
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
 
+An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
+composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+
+`ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
+(`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
+Tickets changed, the sheet shows the server's reason and the new numbers. After an answer that did not arrive,
+the app only reads the Manager. If it is still there, the sheet shows “Deletion status unknown” with Check again,
+and never that the delete failed. Only a new press sends a second delete.
+
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
 Tables keep their headers and rows in one horizontal scroll with aligned columns.
@@ -1418,8 +1447,8 @@ selection handles cannot skip a card. Text sizes remain unchanged.
 
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
 `PanelsReview` scheme and `PANELS_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
-real titles, recaps and messages through system menus, then verifies row taps,
-Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
+real titles, recaps and a Review message through system menus, copies a chat message with a
+long press, then verifies row taps, Review swipes and list text. Its second walk uses `PANELS_PAGES_SMOKE=1` to copy a
 Chief page reading and a native navigation title. These walks add no permanent release
 test or fixture host. A stationary long press on a line chart offers native Copy
 for its inspected readout. A moving finger retains chart inspection.
@@ -1432,7 +1461,8 @@ Those scroll areas also support interactive keyboard dismissal.
 
 The message box's keyboard keeps the reader's place in the chat. A field inside the chat, such as a
 key card's, is different: the chat moves only as far as the field and its card's buttons need to
-stand above the keyboard. The place comes back when the keyboard closes.
+stand above the keyboard, and Latest hides, because it would lie over those buttons. The place comes
+back when the keyboard closes.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and
@@ -1442,3 +1472,27 @@ The dock under an artifact and a linked conversation page keep the rule above.
 When the keyboard closed during these transitions, the composer dropped with it, and the
 dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.
+
+## Formatted text
+
+`FormattedTextEditor` edits Markdown as formatted text: the guidance of a stage and the
+text of a skill. A person sees bold words and lists, not Markdown. The page draws the
+field around it and saves when `onEditing` says that the keyboard left.
+
+`FormattedTextSource` cuts the Markdown into blocks, and each block keeps its exact source.
+Only a block that a person changed is written again, so an untouched text returns the same
+bytes. The header at the start of a skill's text stays hidden and comes back as it was.
+A form that a new writing would lose, such as a table or a link with a title, shows its
+source and cannot change on the phone.
+
+`FormattedTextDocument` holds the rules of typing. UIKit delivers new letters without the
+app's marks, so it gives them the marks and the block around them.
+
+The text view does not use `NSTextList`. With it, UIKit adds a space to the text at each
+Return in a row and leaves that space after a delete. The view draws its own markers.
+
+Undo has its own steps in `FormattedTextSteps`, and each step holds the whole text with its
+forms. The system's steps hold places in the text, and a wrong place stops the app.
+
+`PanelsTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
+It also runs on macOS in `ios/scripts/test-system-models.sh`.

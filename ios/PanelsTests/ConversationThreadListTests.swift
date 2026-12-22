@@ -328,7 +328,8 @@ import XCTest
     // reader's place for the message box, or the thread stays moved after the keyboard closes.
     func testKeyboardOfAFieldInTheThreadCoversNoneOfItsCard() async throws {
         for follows in [true, false] {
-            var given = rows("r", 60)
+            // At the estimated height, so no row above the card moves it when it is measured.
+            var given = rows("r", 60, height: ConversationThreadListLayout.estimate)
             let card = follows ? 58 : 30
             given[card] = Row(id: "card", height: 160, field: true)
             let thread = try await thread(given)
@@ -344,6 +345,7 @@ import XCTest
             thread.rows.composer = 300                    // the keyboard opens
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 160, thread.visibleBottom, accuracy: 0.5, "The card's end stands on the keyboard")
+            XCTAssertTrue(thread.scroll.editsField, "and Latest does not lie over the card's buttons")
             thread.rows.opened.insert("card")             // typing adds a line
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 180, thread.visibleBottom, accuracy: 0.5, "and stays there when the card grows")
@@ -352,7 +354,21 @@ import XCTest
             thread.rows.composer = 0                      // and closes
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card"), before, accuracy: 0.5, "The place comes back")
+            XCTAssertFalse(thread.scroll.editsField, "and Latest can show again")
             XCTAssertEqual(thread.scroll.policy.shouldFollowContent, follows)
+
+            // A drag that leaves the keyboard open ends the way back, but Latest still stays away.
+            let again = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: card, section: 0)))
+            XCTAssertTrue(try XCTUnwrap(Self.fields(again).first).becomeFirstResponder())
+            thread.rows.composer = 300
+            try await settle(thread.view)
+            for (distance, edits) in [(CGFloat(20), true), (2000, false)] {
+                thread.view.delegate?.scrollViewWillBeginDragging?(thread.view)
+                thread.view.contentOffset.y -= distance
+                thread.view.delegate?.scrollViewDidEndDragging?(thread.view, willDecelerate: false)
+                try await settle(thread.view)
+                XCTAssertEqual(thread.scroll.editsField, edits, "\(distance) points: Latest shows only with the field off screen")
+            }
         }
     }
 

@@ -35,6 +35,7 @@ struct ConversationItemRow<Details: View>: View {
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openRoute) private var openRoute
 
     private var isOpen: Bool { opens && open }
 
@@ -90,7 +91,7 @@ struct ConversationItemRow<Details: View>: View {
     @ViewBuilder private var row: some View {
         if let link {
             // A link leaves the thread. It must not stop following, or Back returns short of the newest line.
-            NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
+            Button { openRoute(link) } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
             Button {

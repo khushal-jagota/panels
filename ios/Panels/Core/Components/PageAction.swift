@@ -4,7 +4,7 @@ import UIKit
 /// The actions of a Ticket, a Manager and The Boss. The ••• sheets and the long-press menus take
 /// each name, symbol and rule from here, so both show the same ones.
 enum PageAction: String, Identifiable, Sendable {
-    case copy, copyLink, backlog, resume, settle, reopen, moveMachine, startingBranch, recheckCleanup, removeBlocker, delete
+    case copy, copyLink, backlog, resume, settle, reopen, archive, restore, moveMachine, startingBranch, recheckCleanup, removeBlocker, delete, deleteManager
     var id: String { rawValue }
 
     var title: String {
@@ -15,11 +15,14 @@ enum PageAction: String, Identifiable, Sendable {
         case .resume: "Resume ticket"
         case .settle: "Settle"
         case .reopen: "Reopen"
+        case .archive: "Archive…"
+        case .restore: "Restore"
         case .moveMachine: "Move machine…"
         case .startingBranch: "Starting branch"
         case .recheckCleanup: "Recheck Worker cleanup"
         case .removeBlocker: "Remove blocker"
         case .delete: "Delete ticket…"
+        case .deleteManager: "Delete…"
         }
     }
     var systemImage: String {
@@ -30,25 +33,28 @@ enum PageAction: String, Identifiable, Sendable {
         case .resume: "play"
         // A bare checkmark in a menu reads as "selected".
         case .settle: "checkmark.circle"
-        case .reopen: "arrow.uturn.backward"
+        case .reopen, .restore: "arrow.uturn.backward"
+        case .archive: "archivebox"
         case .moveMachine: "arrow.left.arrow.right"
         case .startingBranch: "arrow.triangle.branch"
         case .recheckCleanup: "checkmark.shield"
         case .removeBlocker: "xmark"
-        case .delete: "trash"
+        case .delete, .deleteManager: "trash"
         }
     }
+    var destructive: Bool { self == .delete || self == .deleteManager }
 
     /// A finished Ticket stays on its machine. Its branch and its cleanup still matter.
     static func ticket(canChange: Bool, backlogged: Bool) -> [[PageAction]] {
         [(canChange ? [backlogged ? .resume : .backlog, .moveMachine] : []) + [.startingBranch], [.recheckCleanup]]
     }
-    /// `settled` is nil for The Boss.
-    static func agent(settled: Bool?) -> [PageAction] {
+    /// `settled` is nil for The Boss. An archived Manager is also settled. Delete is last and alone.
+    static func agent(settled: Bool?, archived: Bool = false) -> [[PageAction]] {
         switch settled {
-        case nil: [.moveMachine]
-        case false?: [.settle, .moveMachine]
-        case true?: [.reopen]
+        case nil: [[.moveMachine]]
+        case _ where archived: [[.restore], [.deleteManager]]
+        case false?: [[.settle, .archive, .moveMachine], [.deleteManager]]
+        case true?: [[.reopen, .archive], [.deleteManager]]
         }
     }
 
@@ -56,7 +62,7 @@ enum PageAction: String, Identifiable, Sendable {
     static func ticketMenu(_ group: WorkerGroup) -> [[PageAction]] {
         [[.copy, .copyLink]] + ticket(canChange: group != .done, backlogged: group == .backlogged) + [[.delete]]
     }
-    static func agentMenu(settled: Bool?) -> [[PageAction]] { [[.copy, .copyLink], agent(settled: settled)] }
+    static func agentMenu(settled: Bool?) -> [[PageAction]] { [[.copy, .copyLink]] + agent(settled: settled) }
 
     @MainActor static func copyLink(to target: Principal, baseURL: URL) {
         var url = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
@@ -109,7 +115,7 @@ private struct PageActionMenu: ViewModifier {
             ForEach(groups, id: \.first) { group in
                 Section {
                     ForEach(group) { action in
-                        Button(action.title, systemImage: action.systemImage, role: action == .delete ? .destructive : nil) { latest.run(action) }
+                        Button(action.title, systemImage: action.systemImage, role: action.destructive ? .destructive : nil) { latest.run(action) }
                             .disabled(off.contains(action))
                     }
                 }
@@ -141,7 +147,7 @@ private struct PageActionMenu: ViewModifier {
     func can(_ action: PageAction, _ id: String) -> Bool {
         switch action {
         case .copy, .copyLink: true
-        case .moveMachine, .startingBranch, .settle, .reopen, .removeBlocker: !isBusy(id)
+        case .moveMachine, .startingBranch, .settle, .reopen, .archive, .restore, .removeBlocker, .deleteManager: !isBusy(id)
         case .backlog, .resume, .recheckCleanup: !isBusy(id) && !rechecking.contains(id)
         case .delete: !isBusy(id) && !rechecking.contains(id) && !deleting
         }
@@ -158,7 +164,7 @@ private struct PageActionMenu: ViewModifier {
             Haptics.play(.success)
         case .copyLink:
             PageAction.copyLink(to: target, baseURL: client.baseURL)
-        case .moveMachine, .startingBranch:
+        case .moveMachine, .startingBranch, .archive, .deleteManager:
             opened = Opened(action: action, target: target, machineID: machineID)
         case .backlog, .resume:
             write(action, id, title) {
@@ -186,7 +192,7 @@ private struct PageActionMenu: ViewModifier {
                 if await client.deleteTicketAfterQuestion(id, title: title) { await refresh() }
                 deleting = false; writing.remove(id)
             }
-        case .removeBlocker: break // The Ticket page removes its own blockers.
+        case .restore, .removeBlocker: break // Their pages run them.
         }
     }
 
@@ -211,7 +217,8 @@ private struct PageActionMenu: ViewModifier {
 /// Shows the sheets of the long-press menus. The shell holds it once.
 struct RowActionSheets: ViewModifier {
     @Bindable var actions: RowActions
-    let client: APIClient
+    let store: AppStore
+    private var client: APIClient { store.client }
 
     func body(content: Content) -> some View {
         content.sheet(item: $actions.opened) { opened in
@@ -220,6 +227,8 @@ struct RowActionSheets: ViewModifier {
                 LoadedSheet { try await client.ticket(id) } content: { ticket in
                     StartingBranchSheet(current: ticket.startingBranch) { try await client.setStartingBranch(id, branch: $0) }
                 }
+            } else if opened.action == .archive || opened.action == .deleteManager {
+                ManagerRetirementSheet(opened.action == .archive ? .archive : .delete, managerID: id, store: store)
             } else if opened.target.kind == "manager" {
                 LoadedSheet { () async throws -> ManagerDocumentContent in try await client.get(ManagerResources.content(id).key) } content: {
                     WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: $0.machineId)

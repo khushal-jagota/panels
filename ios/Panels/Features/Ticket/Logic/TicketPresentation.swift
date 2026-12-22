@@ -43,6 +43,10 @@ extension TicketDetail {
         default: "Worker"
         }
     }
+    /// The Reviewer of the current stage.
+    var currentReviewer: Principal { (stageReviewers?[stage] ?? nil) ?? ceilingHolder }
+    /// A note goes only with a move from the User to another Reviewer, and only to a home that knows it.
+    var canNoteReview: Bool { reviewNote != .unsupported && currentReviewer.kind == "owner" }
     var holders: [Principal] {
         [Principal(kind: "owner", id: "owner"), manager]
     }

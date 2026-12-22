@@ -33,6 +33,7 @@ A conflict keeps the draft. If the draft differs from the original, a swipe cann
 Cancel asks before it discards the edit. A successful change clears the old approval.
 Each unfinished row shows its Reviewer on the right, even when closed.
 A choice changes only that stage. A pending proposal requires a Reviewer.
+A waiting review opens the move sheet with a note. [Review](../../../Review.md) opens the same sheet from the same header.
 None leaves Paired work and requests for User permission unchanged.
 
 A proposal and its note appear inside the stage. The [Review card](../../../Review.md) shares the note and decisions.

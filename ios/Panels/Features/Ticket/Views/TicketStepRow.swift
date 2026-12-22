@@ -6,10 +6,9 @@ struct TicketStepRow: View {
     let presentation: TicketPresentation
     let decision: TicketDecisionState
     let refresh: () async -> Void
-    @State private var editReviewer = false
+    @State private var reviewerEdit: ReviewerEdit?
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var size
     @State private var disclosure: Bool?
     private var ticket: TicketDetail { presentation.ticket }
     private var current: Bool { field.id == presentation.currentField }
@@ -22,34 +21,17 @@ struct TicketStepRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                                 : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                Button {
-                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
-                } label: {
-                    HStack(spacing: 10) {
-                        mark
-                        Text(InlineMarkdown.label(field.label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(current ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
-                    .multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 6)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(field.id)")
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            StageHeader(label: field.label, current: current, row: .init(id: field.id, expanded: expanded) {
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
+            }) { mark } reviewer: {
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
-                    ReviewerKey(ticket: ticket, stage: stage, open: editReviewer,
-                                name: reviewer.map(ticket.reviewerRole) ?? "None") { editReviewer = true }
+                    ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil,
+                                name: reviewer.map(ticket.reviewerRole) ?? "None") {
+                        reviewerEdit = ReviewerEdit(ticket: ticket, stage: stage)
+                    }
                         .disabled(decision.pending || decision.busyAction != nil)
-                        .sheet(isPresented: $editReviewer) {
-                            StageReviewerSheet(ticket: ticket, stage: stage, save: { original, person in
-                                try await store.client.setReviewer(original, stage: stage, reviewer: person)
-                                await refresh()
-                            }, found: { _, _ in await refresh() })
-                        }
+                        .sheet(item: $reviewerEdit) { edit in reviewerSheet(edit) }
                 }
             }
             if expanded {
@@ -85,6 +67,25 @@ struct TicketStepRow: View {
         .panelsCard(expanded ? (proposal == nil ? PanelsTheme.Web.surface2 : PanelsTheme.Web.cardFill) : .clear,
                     radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
         .onChange(of: current) { _, _ in disclosure = nil }
+    }
+
+    /// The Ticket as it was when the sheet opened, so a proposal that arrives does not change the sheet.
+    private struct ReviewerEdit: Identifiable {
+        let id = UUID(), ticket: TicketDetail, stage: String
+        var movesReview: Bool { stage == ticket.stage && ticket.pendingProposal != nil }
+    }
+    @ViewBuilder private func reviewerSheet(_ edit: ReviewerEdit) -> some View {
+        if edit.movesReview {
+            ReviewMoveSheet(ticket: edit.ticket, save: { original, person, note in
+                _ = try await DecisionScopeChange().save(api: store.client, ticket: original, holder: person, note: note)
+                await refresh()
+            }, found: { _, _ in await refresh() })
+        } else {
+            StageReviewerSheet(ticket: edit.ticket, stage: edit.stage, save: { original, person in
+                try await store.client.setReviewer(original, stage: edit.stage, reviewer: person)
+                await refresh()
+            }, found: { _, _ in await refresh() })
+        }
     }
 
     @ViewBuilder private var mark: some View {
@@ -171,7 +172,7 @@ private struct StageResult: View {
         .resourceDemand(resource)
         .sheet(isPresented: $editing) {
             SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
-                      hasUnsavedChanges: draft != original, action: action, confirm: {
+                      hasUnsavedChanges: draft != original, isFullHeight: true, action: action, confirm: {
                 action.start(recorded: {
                     guard try await store.client.ticketField(ticket.id, field: field.id).value == submitted else { return false }
                     // The home holds the last save. A later edit replaces that text.

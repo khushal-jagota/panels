@@ -1790,6 +1790,32 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: nextID)?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, ["photo", nextID])
     }
+    /// A message can wait offline while its Manager is archived. The server refuses it, and the
+    /// words stay in the composer until the person sends them again after Restore.
+    func testMessageToAnArchivedManagerKeepsItsWordsUntilANewSendAfterRestore() async throws {
+        let draftID = "conversation:manager/garden"
+        store.saveDraft("Water the beds", server: server, id: draftID)
+        let waiting = PendingWork(id: "waiting", created: .now, kind: .message, owner: .manager("garden"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Water the beds")], senderMessageId: "waiting", sentAtUnixMilliseconds: 123))
+        try store.outgoing.enqueue(waiting, server: server, capturedDraft: store.outgoing.captureDraft(server: server, id: draftID))
+        XCTAssertEqual(store.draft(server: server, id: draftID), "")
+        OfflineProtocol.state.messageStatus = 400
+        var outbox = Outbox(store: store)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "waiting")?.state, .failed)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "Water the beds")
+
+        OfflineProtocol.state.messageStatus = 200
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["waiting"], "Restore alone sends nothing")
+        let retried = await outbox.retry("waiting", api: api)
+        let nextID = try XCTUnwrap(retried)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: nextID)?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "")
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [nextID])
+    }
     func testNotificationReplySurvivesOfflineRelaunchAndLostResponseWithOneIdentity() async throws {
         var outbox = Outbox(store: store)
         let reply = NotificationReply(serverURL: api.baseURL, conversationID: "conversation", messageID: "conversation:7", owner: .ticket("ticket"))
@@ -2484,6 +2510,7 @@ private final class OfflineState: @unchecked Sendable {
             }
             let id = body["sender_message_id"] as! String
             values.writes.append(id); values.messageBodies.append((id, data))
+            if values.messageStatus == 400 { return Data(#"{"error":{"code":"validation","message":"Manager \"Garden beds\" is archived. Restore it before you send it a message."}}"#.utf8) }
             if values.messageStatus == 422 { return Data(#"{"detail":"unsupported or invalid conversation image"}"#.utf8) }
             if let answer = values.messageAnswer { return try JSONSerialization.data(withJSONObject: answer) }
             if values.refuseMessageIDs.contains(id) {

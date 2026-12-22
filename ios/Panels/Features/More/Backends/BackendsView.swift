@@ -89,18 +89,24 @@ private struct BackendMachineList: View {
         .accessibilityLabel("Machine, \(machine.name)").accessibilityIdentifier("backends.machine")
     }
 
-    private func machines(_ key: String, signOut: Bool = false) -> [BackendMachine] {
+    private func machines(_ key: String, _ action: BackendSignInAction) -> [BackendMachine] {
         store.machines.compactMap { machine in
-            guard let card = model.cards[machine.machineId]?.first(where: { $0.backendKey == key }), card.installed, signOut || card.canBeSignedIn else { return nil }
+            guard let card = model.cards[machine.machineId]?.first(where: { $0.backendKey == key }),
+                  card.canBeSignedIn || (action == .signOut && card.installed) || (action == .signIn && card.canBeInstalled) else { return nil }
             return BackendMachine(machineID: machine.machineId, name: machine.name, available: machine.available != false, card: card)
         }
     }
 
+    private func own(_ key: String) -> BackendCard? { model.own?.first { $0.backendKey == key } }
+
     private func row(_ backend: Row) -> some View {
         let key = backend.id
-        let card = model.own?.first { $0.backendKey == key }
-        let updating = model.updating.contains(key), result = model.results[key]
-        let actions = BackendRowActions(machines(key), signsOut: store.drivers?.driver(key)?.signsOut == true)
+        let card = own(key)
+        let updating = model.updating.contains(key), missing = card?.installed == false && !updating
+        let lastInstall = missing ? card?.installFailure.map { "The last install failed. " + $0 } : nil
+        // The machine's own reason is newer than the result that this page saw.
+        let result = lastInstall == nil ? model.results[key] : nil
+        let actions = BackendRowActions(machines(key, .signIn), signsOut: store.drivers?.driver(key)?.signsOut == true, chosen: machine.machineId)
         let status = BackendWords.status(card, checksForUpdates: backend.checksForUpdates, refreshing: model.refreshing, checkFailed: model.checkError != nil)
         let logins = BackendWords.logins(store.machines.map { machine in
             (machine.name, machine.available != false, model.cards[machine.machineId]?.first { $0.backendKey == key })
@@ -111,15 +117,17 @@ private struct BackendMachineList: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(backend.label).foregroundStyle(PanelsTheme.text)
                 note(status)
+                if let lastInstall { note(lastInstall) }
+                if missing, let first = card?.installNote { note(first) }
                 if let logins { note(logins) }
                 if card?.refreshFailure != nil, !model.refreshing { note(BackendWords.readFailure(backend.label, machine: machine.name, readAt: card?.readAt)) }
-            }.systemCopyText([backend.label, status, logins].compactMap { $0 }.joined(separator: "\n"))
+            }.systemCopyText([backend.label, status, lastInstall, missing ? card?.installNote : nil, logins].compactMap { $0 }.joined(separator: "\n"))
         } menu: {
             if !actions.menu.isEmpty { menu(backend, actions) }
         } below: {
             Group {
                 outcome(backend, result, updating: updating)
-                buttons(backend, card, result, updating: updating, needSignIn: actions.needSignIn)
+                buttons(backend, card, result, updating: updating, actions)
             }.padding(.top, PanelsTheme.Space.sm)
         }
     }
@@ -134,7 +142,7 @@ private struct BackendMachineList: View {
                 if result.workers ?? 0 > 0 { note("\(result.detail). New starts wait. Cancel to let them start without the update.") }
             } else if !updating {
                 if result.outcome == "failed" {
-                    MoreSelectableText("\(backend.label) update failed on \(machine.name). \(result.detail)", style: .footnote, color: PanelsTheme.error)
+                    MoreSelectableText("\(backend.label) \(own(backend.id)?.installed == false ? "install" : "update") failed on \(machine.name). \(result.detail)", style: .footnote, color: PanelsTheme.error)
                     if let output = result.outputTail, !output.isEmpty {
                         DisclosureGroup("Update output") {
                             Text(output).font(.footnote.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -146,23 +154,28 @@ private struct BackendMachineList: View {
         if let error = model.queueErrors[backend.id] { note(error, color: PanelsTheme.error) }
     }
 
-    @ViewBuilder private func buttons(_ backend: Row, _ card: BackendCard?, _ result: BackendUpdate?, updating: Bool, needSignIn: Set<String>) -> some View {
+    @ViewBuilder private func buttons(_ backend: Row, _ card: BackendCard?, _ result: BackendUpdate?, updating: Bool, _ actions: BackendRowActions) -> some View {
         let waits = result?.outcome == "queued" && result?.workers ?? 0 > 0
         // An update that is already current can still repair a broken installation.
         let canUpdate = card?.installed == true && card?.updateAdvisory?.updateCommand != nil
-        if waits || canUpdate || updating || !needSignIn.isEmpty {
+        let signIn = !actions.needSignIn.isEmpty && !(actions.nowhere && updating)
+        if waits || canUpdate || updating || signIn {
             HStack(spacing: PanelsTheme.Space.sm) {
                 if waits {
                     Button("Cancel update") { model.cancelUpdate(backend.id) }.disabled(machine.available == false)
                         .accessibilityLabel("Cancel \(backend.label) update on \(machine.name)")
                 } else if canUpdate || updating {
-                    Button(updating ? "Updating…" : "Update") { model.update(backend.id) }
+                    Button(!updating ? "Update" : card?.installed == false ? "Installing…" : "Updating…") { model.update(backend.id) }
                         .disabled(machine.available == false || updating || model.refreshing)
-                        .accessibilityLabel("\(updating ? "Updating" : "Update") \(backend.label) on \(machine.name)")
+                        .accessibilityLabel("\(!updating ? "Update" : card?.installed == false ? "Installing" : "Updating") \(backend.label) on \(machine.name)")
                         .accessibilityIdentifier("backends.update.\(backend.id)")
                 }
-                if !needSignIn.isEmpty {
-                    Button { open(backend, .signIn, ticked: needSignIn) } label: { Text("Sign in").foregroundStyle(PanelsTheme.surface) }
+                if signIn, actions.nowhere {
+                    let again = card?.installFailure != nil
+                    Button(again ? "Try again" : "Sign in") { open(backend, .signIn, ticked: actions.needSignIn) }
+                        .accessibilityLabel((again ? "Try again. " : "") + "Sign in to \(backend.label)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
+                } else if signIn {
+                    Button { open(backend, .signIn, ticked: actions.needSignIn) } label: { Text("Sign in").foregroundStyle(PanelsTheme.surface) }
                         .buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
                         .accessibilityLabel("Sign in to \(backend.label)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
                 }
@@ -174,6 +187,7 @@ private struct BackendMachineList: View {
         Menu {
             ForEach(actions.menu, id: \.self) { item in
                 switch item {
+                case .signInElsewhere: Button("Sign in on another machine") { open(backend, .signIn, ticked: actions.missing) }
                 case .switchAccount: Button("Sign in with another account") { open(backend, .switchAccount) }
                 case .signOut: Button("Sign out") { open(backend, .signOut) }
                 case .signInAgain: Button("Sign in again") { open(backend, .signIn, ticked: actions.notSignedOut) }
@@ -184,6 +198,7 @@ private struct BackendMachineList: View {
     }
 
     private func open(_ backend: Row, _ action: BackendSignInAction, ticked: Set<String>? = nil) {
-        sheet = .init(backend: backend.id, label: backend.label, action: action, machines: machines(backend.id, signOut: action == .signOut), ticked: ticked)
+        model.dropFailure(backend.id)
+        sheet = .init(backend: backend.id, label: backend.label, action: action, machines: machines(backend.id, action), ticked: ticked)
     }
 }

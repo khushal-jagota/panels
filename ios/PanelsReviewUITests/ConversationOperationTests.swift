@@ -279,6 +279,10 @@ final class ConversationOperationTests: XCTestCase {
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
+        // The chat opens at its end, so the first of the three cards is above the screen.
+        let firstCard = app.readableText("Read pull request counts for the Chief page charts.")
+        for _ in 0..<5 where !(firstCard.exists && firstCard.isHittable) { app.collectionViews["conversation-thread"].swipeDown() }
+        XCTAssertTrue(firstCard.isHittable, "The first key card does not come into view")
         let secret = app.secureTextFields["credential-secret"].firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
         let save = app.buttons["credential-save"].firstMatch
@@ -313,6 +317,11 @@ final class ConversationOperationTests: XCTestCase {
         capture(app, "credential-fields-request")
         let saveFields = app.buttons["credential-save"].firstMatch
         XCTAssertTrue(saveFields.isEnabled, "Every field and the file are entered")
+        // The keyboard can cover the end of the card.
+        if !saveFields.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25)))
+        }
         saveFields.tap()
         XCTAssertTrue(item("API key saved, App Store Connect").waitForExistence(timeout: 8))
 

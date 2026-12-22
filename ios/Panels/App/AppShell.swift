@@ -19,6 +19,8 @@ struct AppShell: View {
     @State private var sidebar = SidebarPresentation()
     /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
+    /// The time that iOS gives to a save after the app leaves the screen.
+    @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     /// Card closes still sliding over the page they opened.
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
@@ -119,7 +121,10 @@ struct AppShell: View {
         }
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
+            if phase == .background {
+                reviewSession.leaveApp(session: store.connectionSession)
+                saveWorkerTypes()
+            }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
         .onChange(of: destination) { _, _ in Haptics.play(.selection) }
@@ -129,11 +134,17 @@ struct AppShell: View {
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }
         }
+        .onChange(of: store.deletedManager) { _, deleted in
+            guard let deleted else { return }
+            paths[.manager(deleted.id)] = nil
+            for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
+            if destination == .manager(deleted.id) { showDestination(.chief) }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
-        .modifier(RowActionSheets(actions: rowActions, client: store.client))
+        .modifier(RowActionSheets(actions: rowActions, store: store))
         .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
             fakeNetwork = ConnectionTestHooks.networkAvailable
         }
@@ -170,6 +181,22 @@ struct AppShell: View {
             content.body = "\(name) is back."
             try? await center.add(UNNotificationRequest(identifier: NotificationActions.homeBack, content: content, trigger: nil))
         }
+    }
+
+    /// A text of a Worker type saves when the person leaves it, and that includes the app.
+    private func saveWorkerTypes() {
+        endSavingTime()
+        savingTime = UIApplication.shared.beginBackgroundTask { endSavingTime() }
+        Task {
+            await store.saveWorkerTypes()
+            endSavingTime()
+        }
+    }
+
+    private func endSavingTime() {
+        guard savingTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(savingTime)
+        savingTime = .invalid
     }
 
     // MARK: Destinations

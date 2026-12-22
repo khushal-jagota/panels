@@ -26,6 +26,11 @@ struct BackendCard: Decodable, Sendable {
     var readAt: String? = nil
     var refreshFailure: ReadFailure? = nil
     var canSignIn: Bool? = nil
+    var canInstall: Bool? = nil
+    /// What to do before this machine can install the agent.
+    var installNote: String? = nil
+    /// Why the last install failed. Only a refreshed read asks the machine.
+    var installFailure: String? = nil
     var pendingUpdate: BackendUpdate? = nil
 }
 struct BackendCards: Decodable, Sendable { let backends: [BackendCard] }
@@ -108,6 +113,8 @@ extension BackendCard {
         }
     }
     var canBeSignedIn: Bool { canSignIn == true && installed }
+    /// The sign-in can start with an install.
+    var canBeInstalled: Bool { canSignIn == true && canInstall == true && !installed }
 }
 
 struct BackendMachine: Identifiable, Sendable {
@@ -121,16 +128,27 @@ struct BackendMachine: Identifiable, Sendable {
 enum BackendSignInAction: String, Sendable { case signIn, signOut, switchAccount }
 
 struct BackendRowActions {
-    enum Item: Equatable { case switchAccount, signOut, signInAgain }
+    enum Item: Equatable { case signInElsewhere, switchAccount, signOut, signInAgain }
     let needSignIn: Set<String>
     let notSignedOut: Set<String>
+    let missing: Set<String>
+    /// No machine has the agent, so Sign in installs it first.
+    let nowhere: Bool
     let menu: [Item]
 
-    init(_ machines: [BackendMachine], signsOut: Bool) {
-        let available = machines.filter(\.available)
+    init(_ machines: [BackendMachine], signsOut: Bool, chosen: String? = nil) {
+        let missing = Set(machines.filter { $0.available && !$0.card.installed }.map(\.machineID))
+        self.missing = missing
+        nowhere = !missing.isEmpty && !machines.contains { $0.card.installed }
+        if nowhere {
+            if let chosen, missing.contains(chosen) { needSignIn = [chosen] } else { needSignIn = missing }
+            notSignedOut = []; menu = []
+            return
+        }
+        let available = machines.filter { $0.available && $0.card.installed }
         needSignIn = Set(available.filter { [.out, .unconfirmed].contains($0.card.login) }.map(\.machineID))
         notSignedOut = Set(available.filter { $0.card.login != .out }.map(\.machineID))
-        menu = notSignedOut.isEmpty ? [] : signsOut ? [.switchAccount, .signOut] : [.signInAgain]
+        menu = (missing.isEmpty ? [] : [.signInElsewhere]) + (notSignedOut.isEmpty ? [] : signsOut ? [.switchAccount, .signOut] : [.signInAgain])
     }
 }
 
@@ -188,6 +206,11 @@ extension APIClient {
     }
     func queuedBackendUpdate(_ key: String, machineID: String, updateID: String, cancel: Bool) async throws -> BackendUpdate {
         let data = try await backendData("/\(key)/update/\(updateID)", machineID: machineID, method: cancel ? "DELETE" : "GET", timeout: 100)
+        return try Self.decoder().decode(BackendUpdate.self, from: data)
+    }
+    /// Starts the install with this number. Asked again, the machine says how that one goes.
+    func installBackend(_ key: String, machineID: String, installID: String) async throws -> BackendUpdate {
+        let data = try await backendData("/\(key)/install", machineID: machineID, method: "POST", body: ["install_id": installID], timeout: 100)
         return try Self.decoder().decode(BackendUpdate.self, from: data)
     }
     func startBackendSignIn(_ key: String, machineID: String) async throws -> BackendSignIn {

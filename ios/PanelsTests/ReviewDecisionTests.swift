@@ -360,7 +360,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(current.pendingProposal?.proposalID, proposal.proposalID)
         let captured = try XCTUnwrap(decision.captureApproval(api: api))
         let guidance = try XCTUnwrap(captured.guidance)
-        XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, readCount + 1)
+        XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, readCount + 2, "One read before the write and one after it")
         let readRequest = try XCTUnwrap(ReviewStub.state.scopeTicketReads.last)
         XCTAssertEqual(readRequest.cachePolicy, .reloadIgnoringLocalCacheData)
         XCTAssertTrue(readRequest.url!.query!.contains("detail=full"))
@@ -395,10 +395,80 @@ import UniformTypeIdentifiers
         XCTAssertTrue(Outbox.shared.entries("https://review.invalid").isEmpty)
 
         // Risk: the write is saved, only the read after it is lost, and the sheet says "Not done".
-        ReviewStub.state.failNextTicketRead()
+        ReviewStub.state.failNextTicketRead(after: 1)
         let unread = try await decision.scopeChange.save(api: api, ticket: reviewerOnly, holder: ticket.ceilingHolder)
         XCTAssertNil(unread)
         XCTAssertEqual(ReviewStub.state.writes.count, 3)
+    }
+
+    /// Risk: an older home refuses the whole move because of a key it does not know, a note goes where
+    /// the server refuses it, a move takes a proposal that the User did not read, or a lost move counts
+    /// as saved and its note is cleared.
+    func testReviewMovesWithItsNoteAndNeverWithAnUnreadProposal() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let old = try XCTUnwrap(decision.ticket)
+        let owner = Principal(kind: "owner", id: "owner")
+        func lastBody() throws -> [String: Any] {
+            let write = try XCTUnwrap(ReviewStub.state.writes.last)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(write.httpBody)) as? [String: Any])
+        }
+        XCTAssertEqual(old.reviewNote, .unsupported)
+        _ = try await decision.scopeChange.save(api: api, ticket: old, holder: old.manager, note: "Do the totals match?")
+        XCTAssertNil(try lastBody()["review_note"])
+
+        ReviewStub.state.setReviewNote("Do the totals match?")
+        let asked = try await api.ticket(old.id)
+        XCTAssertEqual(asked.reviewNote, .text("Do the totals match?"))
+        let back = try await decision.scopeChange.save(api: api, ticket: asked, holder: owner, note: "Not sent")
+        XCTAssertNil(try lastBody()["review_note"])
+        XCTAssertEqual(back?.currentReviewer, owner)
+
+        ReviewStub.state.setReviewNote(nil)
+        let ticket = try await api.ticket(old.id)
+        XCTAssertEqual(ticket.reviewNote, .empty)
+        let writes = ReviewStub.state.writes.count
+        ReviewStub.state.failNextTicketRead(.timedOut)
+        do { _ = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.manager, note: "Kept"); XCTFail("Nothing was read") }
+        catch { XCTAssertEqual(ServerActionFailure.message(error), ServerActionFailure.notDone) }
+        ReviewStub.state.replaceProposal()
+        do { _ = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.manager, note: "Kept"); XCTFail("The proposal is new") }
+        catch { XCTAssertEqual(error.localizedDescription, DecisionScopeChange.changedMessage) }
+        XCTAssertEqual(ReviewStub.state.writes.count, writes)
+
+        let read = try await api.ticket(old.id)
+        _ = try await decision.scopeChange.save(api: api, ticket: read, holder: read.manager, note: " Check the export. ")
+        XCTAssertEqual(try lastBody()["review_note"] as? String, "Check the export.")
+        _ = try await decision.scopeChange.save(api: api, ticket: api.ticket(old.id), holder: owner)
+        let mine = try await api.ticket(old.id)
+        _ = try await decision.scopeChange.save(api: api, ticket: mine, holder: mine.manager, note: "  ")
+        XCTAssertNil(try lastBody()["review_note"])
+
+        // After a lost answer, the saved move counts, and a next stage with the same Reviewer does not.
+        var home = try await api.ticket(old.id)
+        XCTAssertNotEqual(home.pendingProposal?.proposalID, mine.pendingProposal?.proposalID)
+        XCTAssertTrue(DecisionScopeChange.moved(mine, to: mine.manager, in: home))
+        ReviewStub.state.fileNextStage()
+        home = try await api.ticket(old.id)
+        XCTAssertEqual(home.currentReviewer, mine.manager)
+        XCTAssertFalse(DecisionScopeChange.moved(mine, to: mine.manager, in: home))
+    }
+
+    /// Risk: a move and an approval of one proposal go out together.
+    func testReviewerWaitsForASavedDecisionOfTheSameProposal() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let ticket = try XCTUnwrap(decision.ticket), proposal = try XCTUnwrap(decision.proposal)
+        let server = LocalStore.server(api.baseURL)
+        func held(_ number: Int) -> Bool {
+            DecisionGuidance.reviewerHeld(store: .shared, server: server, ticketID: ticket.id,
+                proposal: TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
+                                         createdAt: proposal.createdAt, proposalID: number))
+        }
+        XCTAssertFalse(held(proposal.proposalID))
+        // An approval without a note holds no draft.
+        try LocalStore.shared.outgoing.enqueue(PendingWork(id: "waits", created: .now, kind: .approval, ticketID: ticket.id,
+            proposal: proposal), server: server)
+        XCTAssertTrue(held(proposal.proposalID))
+        XCTAssertFalse(held(proposal.proposalID + 1))
     }
 
     /// Risk: a reviewer change leaves the note's files under the old number, where no screen
@@ -1243,8 +1313,17 @@ private final class ReviewStubState: @unchecked Sendable {
     private var nextTicketReadFailure: URLError.Code?
     private var ticketReadRequests: [URLRequest] = []
     var scopeTicketReads: [URLRequest] { lock.withLock { ticketReadRequests } }
-    func failNextTicketRead(_ code: URLError.Code = .networkConnectionLost) {
-        lock.withLock { nextTicketReadFailure = code }
+    private var readsBeforeFailure = 0
+    func failNextTicketRead(_ code: URLError.Code = .networkConnectionLost, after reads: Int = 0) {
+        lock.withLock { nextTicketReadFailure = code; readsBeforeFailure = reads }
+    }
+    /// Nil sends null, as a home that knows the field does.
+    func setReviewNote(_ note: String?) {
+        lock.withLock {
+            var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
+            object["review_note"] = note ?? NSNull()
+            ticket = try! JSONSerialization.data(withJSONObject: object)
+        }
     }
     var protectedWrites: [URLRequest] { lock.withLock { operationRequests.filter { $0.httpMethod == "POST" } } }
     var protectedRequests: [URLRequest] { lock.withLock { operationRequests } }
@@ -1290,6 +1369,20 @@ private final class ReviewStubState: @unchecked Sendable {
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
     }
+    /// The proposal is approved elsewhere, and the next stage waits for the same Reviewer.
+    func fileNextStage() {
+        replaceProposal()
+        lock.withLock {
+            var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
+            var plan = object["stage_reviewers"] as! [String: Any], proposal = object["pending_proposal"] as! [String: Any]
+            plan["needs_implementation"] = object["ceiling_holder"]
+            proposal["field"] = "implementation"
+            object["stage"] = "needs_implementation"
+            object["stage_reviewers"] = plan
+            object["pending_proposal"] = proposal
+            ticket = try! JSONSerialization.data(withJSONObject: object)
+        }
+    }
     private func bumpProposalID(in object: inout [String: Any]) {
         guard var proposal = object["pending_proposal"] as? [String: Any] else { return }
         proposal["proposal_id"] = (proposal["proposal_id"] as! Int) + 1
@@ -1324,7 +1417,8 @@ private final class ReviewStubState: @unchecked Sendable {
             }
             if request.httpMethod == "GET", request.url!.path == "/api/tickets" {
                 ticketReadRequests.append(request)
-                if let code = nextTicketReadFailure { nextTicketReadFailure = nil; return (code.rawValue, Data()) }
+                if nextTicketReadFailure != nil, readsBeforeFailure > 0 { readsBeforeFailure -= 1 }
+                else if let code = nextTicketReadFailure { nextTicketReadFailure = nil; return (code.rawValue, Data()) }
             }
             if request.url!.path.contains("/decision-operations/") {
                 operationRequests.append(request)

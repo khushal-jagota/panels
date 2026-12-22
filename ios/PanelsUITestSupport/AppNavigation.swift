@@ -45,6 +45,17 @@ extension XCUIApplication {
         XCTAssertTrue(skip.waitForExistence(timeout: timeout), "Review stayed on its summary", file: file, line: line)
     }
 
+    /// Taps a word on the keyboard on the screen. The first letter is a capital in an empty message box.
+    /// `typeText` can hide the keyboard on the screen, as a hardware keyboard does, so a test that
+    /// checks where the keyboard goes next must tap the keys.
+    func tapKeys(_ word: String, file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard on the screen", file: file, line: line)
+        for letter in word {
+            keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
+        }
+    }
+
     func openSidebar(timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(sidebarButton.waitForExistence(timeout: timeout), "No Sidebar button: not on a root page", file: file, line: line)
         sidebarButton.tap()

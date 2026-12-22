@@ -14,6 +14,22 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    /// Edits of Worker types that this home does not have yet. No other home gets them.
+    private let workerTypes = WorkerTypeEditors()
+    func workerTypeEditor(_ type: String) -> WorkerTypeEditor {
+        _ = baseURL
+        return workerTypes.editor(type) { [client, resources] in
+            let handle = resources.handle(SettingsResources.workerType(type)), types = resources.handle(SettingsResources.workerTypes)
+            return .init(read: { try await client.workerType(type) },
+                         save: { try await client.saveWorkerType($0, editedFrom: $1) },
+                         saved: { record in
+                             handle.accept(record)
+                             // The list shows the number of stages.
+                             if types.value != nil { Task { await types.refreshNow() } }
+                         })
+        }
+    }
+    func saveWorkerTypes() async { await workerTypes.saveAll() }
     /// The model list of a machine. An unknown machine means the owner's own.
     func modelCatalog(_ owner: ConversationOwner = .chief, machineID: String?) -> ResourceHandle<TicketBackendCatalog> {
         // Reading the address moves each screen to the new home's list after a server switch.
@@ -22,6 +38,8 @@ import SwiftUI
     }
 
     var restartingWorkers: Set<String> = []
+    /// The last Manager that this phone deleted. The shell leaves its pages.
+    private(set) var deletedManager: DeletedManager?
     var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
@@ -216,6 +234,7 @@ import SwiftUI
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
         sidebarCards = SidebarCards()
         updateActions.reset()
+        workerTypes.close()
         resources.configure(api: client)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
@@ -231,6 +250,7 @@ import SwiftUI
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]
+        workerTypes.close()
         closeStreams()
     }
 
@@ -417,6 +437,34 @@ import SwiftUI
             guard let ticket = presentation?.ticketsById[id] else { return nil }
             return .some(ticket.conversationId)
         }
+    }
+
+    /// When the Manager was archived, or nil while it is in use. The live row knows first, then
+    /// its page, then the list in Settings that opened the page.
+    func archivedAt(_ managerID: String) -> Double? {
+        if let row = presentation?.managersById[managerID] { return row.archivedAt }
+        if let page = resources.handle(ManagerResources.detail(managerID)).value { return page.archivedAt }
+        return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
+    }
+
+    /// Ends an archive or a delete that this phone asked for.
+    func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
+        if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
+        resources.invalidate([ManagerResources.archived.key])
+        Task {
+            // An archived Manager has no live row when its page opens from Settings.
+            if !outcome.deleted { await resources.handle(ManagerResources.detail(id)).refresh() }
+            await refresh()
+        }
+    }
+
+    /// Nil when the server restored the Manager. The live view can bring its row a moment later.
+    func restoreManager(_ id: String) async -> String? {
+        if let failure = await client.restoreManager(id) { return failure }
+        await resources.handle(ManagerResources.detail(id)).refresh()
+        resources.invalidate([ManagerResources.archived.key])
+        await refresh()
+        return nil
     }
 
     // MARK: Reload identities

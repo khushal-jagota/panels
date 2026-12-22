@@ -36,8 +36,8 @@ final class ReviewQueueTests: XCTestCase {
     }
 
     private func reconcile(_ queue: inout ReviewQueue, _ live: [ReviewItem], refusals: [ReviewRefusal] = [],
-                           moved: [String: String] = [:], fresh: Int? = nil) {
-        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh)
+                           moved: [String: String] = [:], fresh: Int? = nil, holding: Bool = false) {
+        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh, holding: holding)
     }
 
     /// Risk: a card read or handled elsewhere stays on screen, as the held-card rule let it.
@@ -237,6 +237,19 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertFalse(queue.cards([ask, chiefMessage], refusals: [again]).contains { $0.id == ask.id }, "Hidden until the window drops it")
         queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
         XCTAssertTrue(queue.handled.isEmpty)
+    }
+
+    /// Risk: the Worker files again while the Reviewer sheet is open, the new card slides in behind
+    /// it, and the next tap approves a proposal that the User did not read.
+    func testAnOpenReviewerSheetHoldsItsCard() {
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: [proposal]); reconcile(&queue, [proposal])
+        let next = ReviewItem(reviewItemType: "proposal", ticketId: proposal.ticketId, field: proposal.field, title: proposal.title,
+                              waitingSince: proposal.waitingSince + 60, proposalID: 99)
+        reconcile(&queue, [next], holding: true)
+        XCTAssertEqual(queue.shown?.id, proposal.id)
+        reconcile(&queue, [next])
+        XCTAssertEqual(queue.shown?.id, next.id)
     }
 
     /// Risk: a proposal that moved to another reviewer vanishes with no word, or its
