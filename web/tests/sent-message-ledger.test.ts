@@ -287,6 +287,19 @@ describe('the ledger', () => {
     ]);
   });
 
+  // A chat can feed the list it moves to before that list has read its saved copy.
+  it('keeps a saved message and its file when a chat feeds the list before it is read', async () => {
+    const rows = new Map<string, unknown>();
+    setSentMessageFileStoreForTest({ read: async key => rows.get(key), write: async (key, value) => { rows.set(key, value); },
+      remove: async key => { rows.delete(key); } });
+    const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
+    await saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })]);
+    const ledger = new SentMessageLedger('early', null);
+    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true });
+    expect(ledger.messages.map(entry => entry.messageId)).toEqual(['m']);
+    expect((await recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
+  });
+
   // Gap: a step back to the released build read none of the unsent messages, or could not edit them.
   it('saves what the released build can read: a listed pointer, and only the names it knows', async () => {
     const rows = new Map<string, unknown>();
