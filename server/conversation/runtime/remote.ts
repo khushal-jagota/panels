@@ -882,8 +882,9 @@ async function deliver_rewritten(
   running: RunningTurn,
   prompt: UndeliveredTurnPrompt,
 ): Promise<void> {
+  let saved: boolean;
   try {
-    await write_replayed_prompt(host, state, running, prompt, () => {
+    saved = await write_replayed_prompt(host, state, running, prompt, () => {
       if (host.shutting_down || state.running_turn !== running || running.ended)
         throw new DeliveryCancelled();
     });
@@ -908,7 +909,9 @@ async function deliver_rewritten(
   await recovery(host).close_rewritten(
     state.record.conversation_id,
     prompt.turn_number,
-    'Its message was written again to a fresh agent.',
+    saved
+      ? 'Its message was written again to a fresh agent.'
+      : 'A fresh agent took its message, but the home could not save that.',
   );
 }
 export async function resume_undelivered_prompt(

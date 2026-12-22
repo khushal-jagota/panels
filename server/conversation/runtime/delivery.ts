@@ -663,8 +663,6 @@ async function save_started_turn(
     mode: PromptDeliveryMode;
     composed_content_delivered: boolean;
     owner_read_through_sequence: number | null;
-    /** A restart can settle the prompt fact before a replay. A settled fact stays. */
-    prompt_fact_settled?: boolean;
   },
 ): Promise<ModelChangedEventPayload | null> {
   const [first, ...rest] = messages;
@@ -686,7 +684,7 @@ async function save_started_turn(
         model_change: change,
         lifecycle: [
           turn_fact(running.token, S.running),
-          ...(options.prompt_fact_settled ? [] : [prompt_fact(running.token, S.started)]),
+          ...open_prompt_fact(host, running.token, S.started),
         ],
         composed_content_delivered: options.composed_content_delivered,
         recording_receipt: first.recording_receipt,
@@ -711,18 +709,46 @@ async function save_started_turn(
     });
   state.has_delivered_prompt = true;
   state.delivery_uncertain = false;
-  set_phase(state, 'running');
+  // A Stop can wait for its result while a replay is accepted. It stays the owner of the ending.
+  if (state.phase !== 'ending') set_phase(state, 'running');
   return change;
 }
-
-/** Write a prompt that never ran again, on its original turn only. */
-export async function write_replayed_prompt(
+/** The sender of a queued or replayed message is gone, so its choice is remembered here. */
+async function announce_started_turn(
   host: DeliveryServices,
+  state: ConversationState,
+  change_to_remember: ModelChangedEventPayload | null,
+): Promise<void> {
+  if (host.shutting_down) return;
+  host.options.emit_change?.();
+  if (change_to_remember)
+    await host.options.on_held_model_change?.(
+      state.record.conversation_id,
+      change_to_remember.model,
+      change_to_remember.reasoning_effort,
+    );
+}
+/** The agent has this prompt, but no receipt says so. No sender sends it again. */
+function receipt_not_saved(state: ConversationState, error: unknown): string | null {
+  if (error instanceof Error && error.name === 'AbortError') throw error;
+  console.error(
+    `conversation ${state.record.conversation_id} delivered a prompt but could not save its receipt`,
+    error,
+  );
+  return recorded_failure_detail(`Receipt save failed: ${error_text(error)}`);
+}
+
+/**
+ * Write a prompt that never ran again, on its original turn only. False means that the agent took
+ * it, but the home could not save that.
+ */
+export async function write_replayed_prompt(
+  host: SqliteProcessConversationSystem,
   state: ConversationState,
   running: RunningTurn,
   prompt: import('../record/contracts.ts').UndeliveredTurnPrompt,
   check_owner: () => void,
-): Promise<void> {
+): Promise<boolean> {
   const { token } = running;
   const start_recorded = new Deferred<void>();
   const reservation: ReservedTurn = {
@@ -791,23 +817,39 @@ export async function write_replayed_prompt(
         automatic_compaction: prompt.automatic_compaction,
       }),
     );
+    const { store } = host.options;
+    const linked = recipient_messages_for_turn(store.start_admission_database, token);
+    const messages = linked.length ? linked : [message];
+    let not_saved: { detail: string | null } | null = null;
     await state.lock.run(async () => {
       check_owner();
-      const { store } = host.options;
       const id = state.record.conversation_id;
       if (!store.is_at_intent(id, K.turn, String(token.turn_number))) return;
-      const messages = recipient_messages_for_turn(store.start_admission_database, token);
       const bounds = messages.flatMap((sent) => sent.owner_read_through_sequence ?? []);
-      await save_started_turn(host, state, running, messages.length ? messages : [message], {
-        mode: prompt.mode,
-        composed_content_delivered: accepted.composed_content_delivered,
-        owner_read_through_sequence: bounds.length ? Math.max(...bounds) : null,
-        prompt_fact_settled: !store.is_at_intent(id, K.attempt, `prompt:${token.turn_number}`),
-      });
+      let change: ModelChangedEventPayload | null;
+      try {
+        change = await save_started_turn(host, state, running, messages, {
+          mode: prompt.mode,
+          composed_content_delivered: accepted.composed_content_delivered,
+          owner_read_through_sequence: bounds.length ? Math.max(...bounds) : null,
+        });
+      } catch (error) {
+        not_saved = { detail: receipt_not_saved(state, error) };
+        // As after a normal start, the turn is unknown to the home, and its agent is replaced.
+        state.running_turn = null;
+        return;
+      }
+      await announce_started_turn(host, state, change);
     });
+    if (not_saved !== null) {
+      const { detail } = not_saved as { detail: string | null };
+      await record_uncertainty_or_log(host, state, reservation, messages, messages, detail);
+      return false;
+    }
     if (accepted.agent_acceptance_proven && state.child === child)
       await host.accept_automatic_start(state, token);
     check_owner();
+    return true;
   } catch (error) {
     if (error instanceof NeedsRebind) {
       host.start_admission.bind_source(token, null);
@@ -842,6 +884,18 @@ function prompt_fact(token: TurnToken, status: LifecycleFact['status']): Lifecyc
     status,
     provider_identity: null,
   };
+}
+
+/** A restart can settle the prompt fact before a replay. A settled fact stays as it is. */
+function open_prompt_fact(
+  host: DeliveryServices,
+  token: TurnToken,
+  status: LifecycleFact['status'],
+): readonly LifecycleFact[] {
+  const fact = prompt_fact(token, status);
+  return host.options.store.is_at_intent(token.conversation_id, fact.kind, fact.identity)
+    ? [fact]
+    : [];
 }
 
 export function new_running_turn(
@@ -1239,26 +1293,12 @@ async function deliver_and_record(
           owner_read_through_sequence: boundary,
         });
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') throw error;
+        receipt_save_detail = receipt_not_saved(state, error);
         receipt_save_gave_up = true;
-        receipt_save_detail = recorded_failure_detail(`Receipt save failed: ${error_text(error)}`);
-        console.error(
-          `conversation ${state.record.conversation_id} delivered a prompt but could not save its receipt`,
-          error,
-        );
         return new PromptDeliveryUncertain();
       }
       host.finish_held_deliveries(state, reservation.messages);
-      if (!host.shutting_down) {
-        host.options.emit_change?.();
-        if (change && queued) {
-          await host.options.on_held_model_change?.(
-            state.record.conversation_id,
-            change.model,
-            change.reasoning_effort,
-          );
-        }
-      }
+      await announce_started_turn(host, state, queued ? change : null);
       return new PromptDeliveryStarted();
     } finally {
       if (state.phase !== 'starting') {
@@ -1270,18 +1310,13 @@ async function deliver_and_record(
   if (receipt_save_gave_up) {
     // The agent has this prompt, but its receipt save gave up. Record it as possibly
     // delivered, so no sender resends it.
-    await record_delivery_uncertainty(
+    await record_uncertainty_or_log(
       host,
       state,
       reservation,
       survivors,
       batch,
       receipt_save_detail,
-    ).catch((failure: unknown) =>
-      console.error(
-        `conversation ${state.record.conversation_id} could not record an uncertain delivery`,
-        failure,
-      ),
     );
     await state.lock.run(() => host.abandon_reservation(state, reservation, 'idle'));
   }
@@ -1301,6 +1336,17 @@ export function abandon_reservation(
   reservation.resolved.resolve();
 }
 
+async function record_uncertainty_or_log(
+  ...values: Parameters<typeof record_delivery_uncertainty>
+): Promise<void> {
+  const [, state] = values;
+  await record_delivery_uncertainty(...values).catch((failure: unknown) =>
+    console.error(
+      `conversation ${state.record.conversation_id} could not record an uncertain delivery`,
+      failure,
+    ),
+  );
+}
 async function record_delivery_uncertainty(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -1321,7 +1367,7 @@ async function record_delivery_uncertainty(
           state.record.conversation_id,
           [uncertain_row(message, reservation.mode, failure_detail)],
           {
-            lifecycle: [prompt_fact(reservation.token, S.unknown)],
+            lifecycle: open_prompt_fact(host, reservation.token, S.unknown),
             recording_receipt: message.recording_receipt,
           },
         ),
