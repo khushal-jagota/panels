@@ -58,7 +58,7 @@
   </div>
 {/snippet}
 
-{#snippet machine()}{#if loading}<VpsSkeleton shape="detail" />{:else if sample}{machineDescription(sample)}{/if}{/snippet}
+{#snippet machine()}<span class="vps-machine">{#if loading}<VpsSkeleton shape="detail" />{:else if sample}{machineDescription(sample)}{/if}</span>{/snippet}
 
 {#snippet body()}
   {#if unread}

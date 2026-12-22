@@ -7,6 +7,7 @@
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import LinkedText from "../LinkedText.svelte";
+  import { shownReadError } from "../../lib/connectionSign";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
@@ -50,6 +51,8 @@
     }
     return Array.from(rows.values());
   });
+  const hasBackends = $derived(drivers.data !== undefined || backends.length > 0);
+  const driversFailed = $derived(shownReadError(drivers.error, hasBackends) !== null);
   let refreshing = $state(false);
   let refreshError = $state<string | null>(null);
   let updating = $state<Partial<Record<ConversationBackendKey, boolean>>>({});
@@ -200,10 +203,9 @@
     };
   });
 
-  /** The Update button shows whenever Panels can run the update, as before the redesign:
-   *  an update that is already current can still repair a broken installation. */
+  /** Update shows only for a newer version that Panels can install. */
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
-    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_command);
+    return Boolean(snapshot?.installed && snapshot.update_advisory?.update_available && snapshot.update_advisory.update_command);
   }
 </script>
 
@@ -214,13 +216,13 @@
       {refreshing ? "Checking…" : "Check for updates"}
     </Button>
   {/snippet}
-  <!-- When the list itself has no answer, its own row says so. -->
-  {#if refreshError && !drivers.error}
-    <div class="backend-refresh-error" role="alert"><SettingsSection first>
+  <!-- One row at a time: while the list's own row shows a failure, its Retry also checks the versions. -->
+  {#if refreshError && !driversFailed}
+    <div class="backend-refresh-error"><SettingsSection first>
       <SettingsReadFailure title="Could not refresh backend versions." error={{ message: refreshError }} disabled={refreshing} onRetry={() => void refresh()} />
     </SettingsSection></div>
   {/if}
-  <SettingsRead error={drivers.error} hasData={drivers.data !== undefined || backends.length > 0} onRetry={() => Promise.all([drivers.refetch(), refreshError ? refresh() : null])} loadingText="Loading backends…" rows={5}>
+  <SettingsRead error={drivers.error} hasData={hasBackends} onRetry={() => Promise.all([drivers.refetch(), refreshError ? refresh() : null])} loadingText="Loading backends…" rows={5}>
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}

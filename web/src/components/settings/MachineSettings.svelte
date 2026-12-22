@@ -34,6 +34,8 @@
   const serverMove = createQuery(() => queries.serverMove());
   const workMoves = createQuery(() => queries.workMoves());
   const move = $derived(serverMove.data?.move ?? null);
+  /** The one machine that everything, or the Boss, can move to. */
+  const moveMachineId = $derived(workMoves.data?.move_everything_machine_id ?? null);
   let moveDialog = $state<ServerMoveDialog | null>(null);
   let everythingDialog = $state<WorkMoveDialog | null>(null);
   let bossDialog = $state<WorkMoveDialog | null>(null);
@@ -89,7 +91,7 @@
   function menu(machine: Machine): PageMenuEntry[] {
     const entries: PageMenuEntry[] = [{ id: "edit", label: "Edit", run: () => edit(machine) }];
     if (canMoveServerTo(machine, move)) entries.push({ id: "move-server", label: "Move the server here", run: () => void moveDialog?.openDialog(machine) });
-    if (workMoves.data?.move_everything_machine_id === machine.machine_id) entries.push(
+    if (moveMachineId === machine.machine_id) entries.push(
       { id: "move-everything", label: "Move everything", run: () => everythingDialog?.openDialog() },
       { id: "move-boss", label: "Move the Boss here", run: () => bossDialog?.openDialog() });
     return entries;
@@ -143,9 +145,9 @@
             {#if presence}<div data-machine-presence>{presence}</div>{/if}
           {/snippet}
           {#snippet actions()}
-            {#if !editingThis && workMoves.data?.move_everything_machine_id === machine.machine_id}
-              <WorkMoveDialog bind:this={everythingDialog} targetMachineId={machine.machine_id} everything trigger="status" />
-              <WorkMoveDialog bind:this={bossDialog} owner={{kind:"chief"}} targetMachineId={machine.machine_id} trigger="status" />
+            {#if !editingThis && moveMachineId === machine.machine_id}
+              {@render everythingDialog?.status()?.()}
+              {@render bossDialog?.status()?.()}
             {/if}
           {/snippet}
           {#snippet control()}
@@ -185,7 +187,12 @@
   </SettingsRead>
 </SettingsPage>
 
+<!-- The dialogs stand outside the rows, because a row hides its place for buttons while it is empty. -->
 <ServerMoveDialog bind:this={moveDialog} />
+{#if moveMachineId}
+  <WorkMoveDialog bind:this={everythingDialog} targetMachineId={moveMachineId} everything trigger="apart" />
+  <WorkMoveDialog bind:this={bossDialog} owner={{kind:"chief"}} targetMachineId={moveMachineId} trigger="apart" />
+{/if}
 
 <SettingsSheet bind:this={sheet} title={grant ? `Join ${newName.trim()} to Regular Staff` : "Add a machine"} wide={!!grant} scrimCancels onCancel={cancelAdding} data-add-machine>
   {#if !grant}

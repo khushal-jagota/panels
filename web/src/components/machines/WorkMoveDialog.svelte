@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { linkLabels } from "../../lib/markdownLinks";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
@@ -21,8 +22,9 @@
     everything?: boolean;
     triggerLabel?: string;
     /** "status": the button shows only a move that runs or waits to be seen. A page that
-     *  offers the move elsewhere opens the dialog with `openDialog`. */
-    trigger?: "always" | "status";
+     *  offers the move elsewhere opens the dialog with `openDialog`.
+     *  "apart": the dialog alone. The page puts that button where it wants it, with `status`. */
+    trigger?: "always" | "status" | "apart";
   } = $props();
   const machines = createQuery(() => queries.machines());
   const moves = createQuery(() => queries.workMoveOperations());
@@ -118,6 +120,10 @@
     dialog?.querySelector<HTMLElement>("[data-move-submit]")?.focus();
   });
 
+  /** The button of a move that runs or waits to be seen, for a page that keeps the dialog
+   *  apart. Null while there is none. */
+  export function status(): Snippet | null { return active || shown ? moveButton : null; }
+
   export function openDialog() {
     destination = targetMachineId ?? choices.find(machine => machine.available)?.machine_id ?? choices[0]?.machine_id ?? "";
     error = null;
@@ -144,7 +150,7 @@
   }
 </script>
 
-{#if trigger === "always" || active || shown}
+{#snippet moveButton()}
 <Button variant="ghost" onclick={openDialog} data-work-move={everything ? "everything" : owner?.kind}>
   {#if active}
     <span class="working-spinner" role="img" aria-label="Moving"></span>Moving · <span class="num">{workMoveDuration(totalMs)}</span>
@@ -154,7 +160,8 @@
     </span>{summary.ok ? title : "Move needs attention"}
   {:else}{triggerLabel}{/if}
 </Button>
-{/if}
+{/snippet}
+{#if trigger === "always" || (trigger === "status" && (active || shown))}{@render moveButton()}{/if}
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
   <form onsubmit={event => { event.preventDefault(); void move(); }}>
     <div class="head">

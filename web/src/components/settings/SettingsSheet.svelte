@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { closeDialog, openDialog } from "../../lib/motion/presence";
+  import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
   import "./settings.css";
 
   /* The one sheet of Settings: Add a machine, and signing a backend in or out. The page decides
@@ -23,7 +23,18 @@
   export function isOpen(): boolean { return dialog.open; }
   /** New content replaced the control that had focus. */
   export function focus(): void { dialog.focus(); }
+
+  /* Chromium closes a dialog after a few Escapes, also when `cancel` refuses every one. So the
+     key itself stops here. The window hears it, because a press that disables the focused
+     control ("Creating…") leaves the focus on the page. */
+  function escape(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || !dialog.open || event.defaultPrevented) return;
+    event.preventDefault();
+    if (!dialogClosing(dialog)) onCancel();
+  }
 </script>
+
+<svelte:window onkeydown={escape} />
 
 <!-- The click is for the pointer only. Escape and the sheet's own buttons close it from the keyboard. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->

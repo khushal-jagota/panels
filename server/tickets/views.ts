@@ -1,7 +1,7 @@
 import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
@@ -137,7 +137,7 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
-export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
+export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
   const ticket = data.read_ticket(sql, id),
@@ -147,7 +147,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
     send_back: current_send_back(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
-    ...reviewChoices(ticket),
+    ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     conversation_history: sql.all<{ conversation_id: string; created_at: number }>(
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
@@ -294,7 +294,7 @@ export function list_ticket_summaries_by_flags(
     // The iPhone orders loaded rows by activity_at, then by title.
     matches.push({
       ...summary_row(row, v),
-      ...(row.done_at != null ? { activity_at: row.done_at } : {}),
+      activity_at: row.done_at ?? v.updated_at,
     });
   }
   const tickets = matches.slice(page.offset, page.offset + page.limit);

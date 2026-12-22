@@ -115,6 +115,7 @@
 </section>
 </SettingsPage>
 <style>
-  .observed { margin:0 0 var(--space-3); min-height:1.4em; color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
+  .observed { margin:0 0 var(--space-3); color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
+  .observed:empty { margin:0; }
   .error { color:var(--accent-error); font-size:var(--type-body); }
 </style>

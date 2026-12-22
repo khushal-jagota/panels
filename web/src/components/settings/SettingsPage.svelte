@@ -21,7 +21,7 @@
   let back = $derived(parent ?? { label: "Settings", href: "#/settings" });
 </script>
 
-<div class="settings-page" data-settings-page>
+<div class="settings-page" tabindex="-1" data-settings-page data-settings-focus>
   <a class="button button--ghost settings-page-back" href={back.href}>
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>{linkLabels(back.label)}
   </a>
@@ -39,6 +39,7 @@
 
 <style>
   .settings-page { max-width:var(--page-measure); margin:0 auto; padding:var(--page-top) 0 var(--space-page-tail); animation:settings-page-in var(--motion-base) var(--motion-ease); }
+  .settings-page:focus { outline:0; }
   @keyframes settings-page-in { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
   .settings-page-head { margin-bottom:var(--page-body-gap); }
   .settings-page-title-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:34px; }

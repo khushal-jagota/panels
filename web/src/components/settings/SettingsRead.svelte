@@ -31,31 +31,34 @@
   }
 </script>
 
-{#if shown && !retrying}
-  <div class:settings-read-stale={hasData && first}>
-    <SettingsSection {first} title={hasData ? undefined : title}><SettingsReadFailure title={failure} error={shown} onRetry={() => void retry()} /></SettingsSection>
-  </div>
-{/if}
-{#if hasData}
-  {@render children()}
-{:else if !shown || retrying}
-  <span class="skeleton-status" role="status">{loadingText}</span>
-  <div class="settings-skeleton" aria-hidden="true">
-    <SettingsSection {first} {title}>
-      {#each Array.from({ length: rows }, (_, index) => index) as index (index)}
-        <div class="settings-item settings-skeleton-row">
-          <div class="settings-skeleton-label">
-            <span class="settings-skeleton-line" style:width={`${22 + ((index * 17) % 25)}%`}></span>
-            <span class="settings-skeleton-line settings-skeleton-line--description" style:width={`${42 + ((index * 23) % 26)}%`}></span>
+<div class="settings-read" tabindex="-1" data-settings-focus>
+  {#if shown && !retrying}
+    <div class:settings-read-stale={hasData && first}>
+      <SettingsSection {first} title={hasData ? undefined : title}><SettingsReadFailure title={failure} error={shown} onRetry={() => void retry()} /></SettingsSection>
+    </div>
+  {/if}
+  {#if hasData}
+    {@render children()}
+  {:else if !shown || retrying}
+    <span class="skeleton-status" role="status">{loadingText}</span>
+    <div class="settings-skeleton" aria-hidden="true">
+      <SettingsSection {first} {title}>
+        {#each Array.from({ length: rows }, (_, index) => index) as index (index)}
+          <div class="settings-item settings-skeleton-row">
+            <div class="settings-skeleton-label">
+              <span class="settings-skeleton-line" style:width={`${22 + ((index * 17) % 25)}%`}></span>
+              <span class="settings-skeleton-line settings-skeleton-line--description" style:width={`${42 + ((index * 23) % 26)}%`}></span>
+            </div>
+            {#if switches}<span class="settings-skeleton-switch"></span>{/if}
           </div>
-          {#if switches}<span class="settings-skeleton-switch"></span>{/if}
-        </div>
-      {/each}
-    </SettingsSection>
-  </div>
-{/if}
+        {/each}
+      </SettingsSection>
+    </div>
+  {/if}
+</div>
 
 <style>
+  .settings-read:focus { outline:0; }
   .settings-read-stale { margin-bottom:var(--page-block-gap); }
   /* The skeleton waits the shared skeleton delay before it fades in, so a quick read never flashes it. */
   .settings-skeleton { animation:settings-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }

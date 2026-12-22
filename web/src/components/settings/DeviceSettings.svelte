@@ -104,8 +104,9 @@
               description={`${page.title} will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.`}>
               {#snippet control()}
                 {#if confirming}
+                  <!-- This button comes up under the pointer, so the second click of a double click on "Remove…" does nothing. -->
                   <Button variant="ghost" disabled={removing} onclick={() => { confirming = false; error = null; }}>Cancel</Button>
-                  <Button class="device-remove" disabled={removing} onclick={() => void remove(shown, page.title)}>{removing ? "Removing…" : "Remove from Regular Staff"}</Button>
+                  <Button class="device-remove" disabled={removing} onclick={event => { if (event.detail <= 1) void remove(shown, page.title); }}>{removing ? "Removing…" : "Remove from Regular Staff"}</Button>
                 {:else}
                   <Button class="device-remove" onclick={() => { confirming = true; error = null; }}>Remove…</Button>
                 {/if}

@@ -8,7 +8,7 @@
      A row with `href` is a link with a chevron. A row with `openHref` is a link too, and its
      controls stand above that link. `rowId` names the row for a test.
      A `danger` row names a setting that removes a safeguard: its title is in the error color. */
-  let { label, tag, description, value, actions, control, lead, leadSize = "icon", after, error = null, href, openHref, rowId, stack = false, danger = false }: {
+  let { label, tag, description, value, actions, control, lead, leadSize = "icon", after, error = null, href, openHref, rowId, role, stack = false, danger = false }: {
     label: string;
     tag?: string;
     description?: string | Snippet;
@@ -24,6 +24,7 @@
     href?: string;
     openHref?: string;
     rowId?: string;
+    role?: "alert";
     /** On a phone the control takes its own line under the label. */
     stack?: boolean;
     danger?: boolean;
@@ -50,7 +51,7 @@
   {#if href}<svg class="settings-row-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5" /></svg>{/if}
 {/snippet}
 
-<div class="settings-item" class:settings-item--lead={lead} class:settings-item--avatar={lead && leadSize === "avatar"} data-settings-row={rowId}>
+<div class="settings-item" class:settings-item--lead={lead} class:settings-item--avatar={lead && leadSize === "avatar"} data-settings-row={rowId} {role}>
   {#if href}
     <a class="settings-row settings-row--link" class:settings-row--value={stackedValue} {href}>{@render body()}</a>
   {:else}
@@ -91,7 +92,7 @@
   .settings-row-control:has(> :global(.button--ghost:last-child)) { margin-right:calc(-1 * var(--button-pad-x)); }
   .settings-row-control:has(> :global(:is(.page-actions, .settings-menu-slot))) { margin-right:-7px; }
   .settings-row-actions { flex:none; display:flex; align-items:center; gap:var(--space-2); }
-  .settings-row-actions:not(:has(> :global(:not(dialog)))) { display:none; }
+  .settings-row-actions:not(:has(> :global(*))) { display:none; }
   .settings-row-actions + .settings-row-control { margin-left:calc(var(--space-2) - var(--space-4)); }
   .settings-row-control:has(> :global(.segmented:last-child)) { margin-right:-6px; }
   .settings-row-chevron { flex:none; width:14px; height:14px; margin-left:-6px; color:var(--tone-faint); transition:color var(--motion-fast) var(--motion-ease); }

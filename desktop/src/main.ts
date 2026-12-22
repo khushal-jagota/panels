@@ -14,6 +14,7 @@ import {
   powerMonitor,
   session,
   shell,
+  ShareMenu,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -32,7 +33,7 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen, storeNextServer } from './last_session';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
@@ -589,6 +590,13 @@ function answerBridgeCalls(): void {
       await openScreensWindow(lastScreenUrl(), true);
     }
     return result;
+  });
+  // Only a connect link, so an artifact cannot put other text in the share menu.
+  ipcMain.handle(bridgeChannel('shareLink'), (event, link: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can share a link.');
+    if (typeof link !== 'string' || !link.startsWith(`${IPHONE_CONNECT_PAGE}#`)) throw new Error('Only an iPhone connect link can be shared.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    new ShareMenu({ urls: [link] }).popup(window ? { window } : {});
   });
 }
 

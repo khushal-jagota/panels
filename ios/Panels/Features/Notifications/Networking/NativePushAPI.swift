@@ -15,6 +15,21 @@ struct NativePushAPI: NativePushRegistering {
     func unregister(_ device: NativePushRegistration) async throws {
         _ = try await write(device, method: "DELETE")
     }
+    /// Stops the notifications of a home that this iPhone left. This request goes past `APIClient`,
+    /// because a refusal from that home must not start an erase. True when it sends no more.
+    static func stop(_ registration: HomePushRegistration, session: URLSession) async -> Bool {
+        var request = URLRequest(url: registration.home.appending(path: "api/notifications/apns/devices"), timeoutInterval: 10)
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            request.setValue(try NativeClientIdentity.header(id: registration.deviceID), forHTTPHeaderField: "X-Panels-Client")
+            request.httpBody = try JSONEncoder().encode(registration.device)
+            let (data, response) = try await session.data(for: request)
+            guard DeviceRemoval.answered(by: registration.home, response: response.url) else { return false }
+            // A home that removed this iPhone deleted its token then.
+            return (response as? HTTPURLResponse)?.statusCode == 200 || DeviceRemoval.isRefusal(response, data: data)
+        } catch { return false }
+    }
     /// Tell the server this device's Live Activity tokens. The device must be registered first.
     func reportLiveActivity(_ device: NativePushRegistration, _ tokens: LiveActivityTokens, registrationVersion: Int, revision: Int, observedGeneration: Int) async throws -> LiveActivityReportResponse {
         var request = try client.request(try client.url("/api/notifications/apns/live-activity"))

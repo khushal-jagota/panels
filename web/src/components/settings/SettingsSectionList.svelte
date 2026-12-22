@@ -1,11 +1,13 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import AddIPhoneDialog from "./AddIPhoneDialog.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
   /* The Settings sections, each with its icon, in three groups that space separates. In the
      wide layout they open in the sidebar's bottom card while Settings is on the page; on a
      phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
+  let addIPhone = $state<AddIPhoneDialog | null>(null);
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
@@ -21,18 +23,19 @@
     </div>
   {/each}
   <div class="settings-sections-group">
-    <a class="settings-sections-item settings-iphone-link" href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">
-      <SettingsSectionIcon section="iphone" />Regular Staff for iPhone
-      <svg class="settings-sections-end" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16l8-8M9.5 8H16v6.5" /></svg>
-    </a>
+    <button type="button" class="settings-sections-item settings-iphone-link" onclick={() => addIPhone?.open()} data-add-iphone-open>
+      <SettingsSectionIcon section="iphone" />Add iPhone
+    </button>
   </div>
 </nav>
+<AddIPhoneDialog bind:this={addIPhone} />
 
 <style>
   .settings-sections { display:flex; flex-direction:column; }
   .settings-sections-group + .settings-sections-group { margin-top:var(--space-2); }
   .settings-sections-item { position:relative; display:flex; align-items:center; gap:10px; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
   .settings-sections-item :global(svg) { flex:none; width:16px; height:16px; color:var(--tone-tertiary); transition:color var(--motion-fast) var(--motion-ease); }
+  .settings-iphone-link { width:100%; border:0; background:none; font-family:inherit; text-align:left; cursor:pointer; }
   .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:is(:hover, [aria-current="page"]) :global(svg) { color:currentColor; }
