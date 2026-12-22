@@ -1,5 +1,5 @@
 import { current_attention } from './publication/attention.ts';
-import { read_question, shown_question } from './publication/questions.ts';
+import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
@@ -181,10 +181,12 @@ async function state_json(
   if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
   const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
   const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
-  const ask = runtime.record.database.read((sql) => {
+  const [permission, user_input] = runtime.record.database.read((sql) => {
     const attention = current_attention(sql, [conversation_id]).get(conversation_id);
-    const question = attention ? shown_question(attention) : null;
-    return question && read_question(sql, conversation_id, question);
+    const waiting = shown_of_each_kind(attention);
+    return [waiting.permission, waiting.user_input].map(
+      (question) => question && read_question(sql, conversation_id, question),
+    );
   });
   return {
     conversation_id: record.conversation_id,
@@ -229,11 +231,18 @@ async function state_json(
       delivery_uncertain: held.delivery_uncertain,
     })),
     pending_permission_ask:
-      ask?.kind === 'permission'
-        ? { ask_id: ask.ask_id, title: ask.title, detail: ask.detail, options: ask.options }
+      permission?.kind === 'permission'
+        ? {
+            ask_id: permission.ask_id,
+            title: permission.title,
+            detail: permission.detail,
+            options: permission.options,
+          }
         : null,
     pending_user_input:
-      ask?.kind === 'user_input' ? { request_id: ask.request_id, questions: ask.questions } : null,
+      user_input?.kind === 'user_input'
+        ? { request_id: user_input.request_id, questions: user_input.questions }
+        : null,
   };
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {

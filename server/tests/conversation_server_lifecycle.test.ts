@@ -718,7 +718,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     const [permission] = turn.pending_permission_ask_ids;
     const [question] = turn.pending_user_input_questions.keys();
     // Distinct risk: each place that says "this waits on the User" decided it alone, so an answer
-    // to the newer question lost the older one. All five must name the same question.
+    // to the newer question lost the older one. All five must follow the same list.
     const waits_on = async () => {
       const conversation = `${server.address}/api/conversation/conversations/${id}`;
       const record = (await (await fetch(conversation)).json()) as {
@@ -738,44 +738,50 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       return {
         sidebar: (await attention()).awaiting_answer,
         alert: alert !== undefined,
-        open_conversation: (status.pending_permission ?? status.pending_user_input)?.request_id,
+        open_conversation: [
+          status.pending_permission?.request_id,
+          status.pending_user_input?.request_id,
+        ],
         review:
           review_ask?.kind === 'permission'
             ? review_ask.ask_id
             : review_ask?.kind === 'user_input'
               ? review_ask.request_id
               : undefined,
-        record: record.pending_permission_ask?.ask_id ?? record.pending_user_input?.request_id,
+        record: [record.pending_permission_ask?.ask_id, record.pending_user_input?.request_id],
       };
     };
-    const everywhere = (request_id: string | undefined) => ({
-      sidebar: request_id !== undefined,
-      alert: request_id !== undefined,
-      open_conversation: request_id,
-      review: request_id,
-      record: request_id,
+    // Review shows the newest question. The open conversation and the record carry the newest of
+    // each kind: the iPhone app reads a missing kind as proof that its question is gone.
+    const everywhere = (shown?: string, permission?: string, input?: string) => ({
+      sidebar: shown !== undefined,
+      alert: shown !== undefined,
+      open_conversation: [permission, input],
+      review: shown,
+      record: [permission, input],
     });
-    expect(await waits_on()).toEqual(everywhere(question));
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
     // A question that failed waits for nobody, so the one before it shows again.
+    const broken = `${turn.token.turn_number}:user_input:broken`;
     await child.emit(new UserInputRequested({ request: { request_id: 'broken', questions: [] } }));
     await settle_backend_events();
-    expect(await waits_on()).toEqual(everywhere(`${turn.token.turn_number}:user_input:broken`));
+    expect(await waits_on()).toEqual(everywhere(broken, permission, broken));
     await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));
     await settle_backend_events();
-    expect(await waits_on()).toEqual(everywhere(question));
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
     // The newest shows, whatever its kind. Its answer brings back the one before it.
     await ask_permission('later');
     const later = `${turn.token.turn_number}:permission:later`;
-    expect(await waits_on()).toEqual(everywhere(later));
+    expect(await waits_on()).toEqual(everywhere(later, later, question));
     expect(await context.core!.answer_permission_ask(id, later, 'allow')).toBe('applied');
-    expect(await waits_on()).toEqual(everywhere(question));
+    expect(await waits_on()).toEqual(everywhere(question, permission, question));
     expect(
       await context.core!.answer_user_input(id, question, [
         new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
         new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
       ]),
     ).toBe('applied');
-    expect(await waits_on()).toEqual(everywhere(permission));
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
     // The routes carry the operation ID: a repeat gets the saved fate, and the lookup finds it.
     const answers = `${server.address}/api/conversation/conversations/${id}`;
     const answer = (body: object) =>
@@ -795,7 +801,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await (await fetch(`${answers}/answer-receipts/phone-op-2`)).json()).toEqual({
       receipt: null,
     });
-    expect(await waits_on()).toEqual(everywhere(undefined));
+    expect(await waits_on()).toEqual(everywhere());
     await child.emit(new BackgroundTaskStarted({ task_id: 'task', task_description: 'Task' }));
     await settle_backend_events();
     await child.finish();

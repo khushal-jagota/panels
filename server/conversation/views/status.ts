@@ -19,8 +19,8 @@ import { Selection } from './data/selection.ts';
 import { shown_in, turn_drawn_in, type RowRecord, type Segment } from './logic/layout.ts';
 import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
-import type { ConversationAttention } from '../contracts.ts';
-import { shown_question } from '../publication/questions.ts';
+import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
+import { shown_of_each_kind } from '../publication/questions.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
 /** The status reader consumes runtime output through this narrow synchronous seam. */
 export interface ViewStatusLiveOutput {
@@ -197,15 +197,16 @@ export function read_status(
       latest_tool = found?.kind === 'tool_call' ? found : null;
     }
   }
-  const question = running && attention ? shown_question(attention) : null;
-  const request: ViewRequestIdentity | null = question && {
-    kind: question.kind,
-    request_id: question.request_id,
-    row_key: `e${question.sequence}`,
-    source_sequence: question.sequence,
-  };
-  const permission = request?.kind === 'permission' ? request : null;
-  const user_input = request?.kind === 'user_input' ? request : null;
+  const waiting = shown_of_each_kind(running ? attention : undefined);
+  const request = (question: OpenQuestion | null): ViewRequestIdentity | null =>
+    question && {
+      kind: question.kind,
+      request_id: question.request_id,
+      row_key: `e${question.sequence}`,
+      source_sequence: question.sequence,
+    };
+  const permission = request(waiting.permission);
+  const user_input = request(waiting.user_input);
   const ask = permission ? _payload(sql, conversation_id, permission.source_sequence) : null;
   const permission_title =
     ask?.kind === 'permission_asked' ? excerpt(ask.title) || excerpt(ask.detail ?? '') : null;

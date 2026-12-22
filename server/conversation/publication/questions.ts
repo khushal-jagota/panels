@@ -52,6 +52,16 @@ export function shown_question(attention: ConversationAttention): OpenQuestion |
   return attention.open_questions.at(-1) ?? null;
 }
 
+/**
+ * The newest open question of each kind. The status and the record carry both, because the iPhone
+ * app reads a missing kind as proof that its unanswered question of that kind is gone.
+ */
+export function shown_of_each_kind(attention: ConversationAttention | undefined) {
+  const newest = (kind: OpenQuestion['kind']) =>
+    attention?.open_questions.findLast((question) => question.kind === kind) ?? null;
+  return { permission: newest('permission'), user_input: newest('user_input') };
+}
+
 /** The words and choices of an open question, from the event that asked it. */
 export function read_question(
   sql: ReadSql,
