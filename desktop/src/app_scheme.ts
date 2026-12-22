@@ -119,6 +119,17 @@ function refuseWritesFromOtherSites(): void {
   });
 }
 
+/**
+ * The home's address and trusted login, which only the app's own sharing steps set. An artifact
+ * runs at the screens' origin, so the forward cannot tell its write from the screens' own, and
+ * the screens never write this. The server decodes a path before it matches it, so do the same.
+ */
+export function isForTheAppAlone(pathname: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(pathname); } catch { return true; }
+  return /^\/api\/machines\/home-address\/*$/i.test(path.replace(/\/{2,}/g, '/'));
+}
+
 function screensFile(pathname: string): string | null {
   if (pathname === '/' || pathname === '/index.html') return 'web/dist/index.html';
   if (pathname.startsWith('/_app/')) return `web/dist/${pathname.slice('/_app/'.length)}`;
@@ -184,6 +195,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
  * The live feeds do not pass through here: the page opens its own WebSocket.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD' && isForTheAppAlone(url.pathname))
+    return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
   if (await server.compare() !== 'same') return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();

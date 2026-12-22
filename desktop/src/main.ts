@@ -36,7 +36,7 @@ import {
 import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
 import { ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
-import { ownerAnswer } from './home_api';
+import { ownerAnswer, sharedAddress } from './home_api';
 import { changingServer, compareServer, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
@@ -671,10 +671,15 @@ function answerBridgeCalls(): void {
     if (result.ok) await openScreensWindow(lastScreenUrl, true);
     return result;
   });
-  // Only a connect link, so an artifact cannot put other text in the share menu.
-  ipcMain.handle(bridgeChannel('shareLink'), (event, link: unknown) => {
+  // The app builds the link from the home's own address and takes nothing from the page, so an
+  // artifact cannot put a link of its own in the share menu, or open the menu without a click.
+  ipcMain.handle(bridgeChannel('shareLink'), async (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can share a link.');
-    if (typeof link !== 'string' || !link.startsWith(`${IPHONE_CONNECT_PAGE}#`)) throw new Error('Only an iPhone connect link can be shared.');
+    if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) throw new Error('Only a click can share the link.');
+    const address = serverAddress();
+    const home = address ? await sharedAddress(address) : null;
+    if (!home) throw new Error('This home has no address for other devices.');
+    const link = `${IPHONE_CONNECT_PAGE}#${new URL(home).host}`;
     const window = BrowserWindow.fromWebContents(event.sender);
     new ShareMenu({ urls: [link] }).popup(window ? { window } : {});
   });

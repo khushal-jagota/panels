@@ -308,6 +308,47 @@ test('the screens reach the server through the app, and links leave it', async (
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
 
+    await test.step('only the app itself, and no artifact, sets the address of the home', async () => {
+      const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+      const config = server.environment.PLAN_CONFIG_PATH!;
+      const before = readFileSync(config, 'utf8');
+      const post = async ({ url, body }: { url: string; body: unknown }) => {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return (await response.json() as { error?: { message: string } }).error?.message;
+      };
+      const artifact = page.frame({ name: 'artifact' })!;
+      // The second spelling is the same path to the server. The third skips the app's forward.
+      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address'])
+        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
+      await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
+        [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);
+      const browser = await (await newContext()).newPage();
+      await browser.goto(`${server.base}/files/tickets/${ticketId}/artifacts/bridge.html`);
+      await expect(browser.getByRole('heading', { name: 'Artifact' })).toBeVisible({ timeout: WAIT_MS });
+      expect(await browser.evaluate(post, { url: '/api/machines/home-address', body: settings })).toBe('A page cannot set the address of this home');
+      await browser.close();
+      expect(readFileSync(config, 'utf8')).toBe(before);
+
+      // The app's own call works on a new home, and on one that took the same address before.
+      const shared = await serverFactory({ appRoot, environment: {
+        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
+        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
+      } });
+      for (const home of [server.base, shared.base]) {
+        const answer = await desktop.app.evaluate(async ({ app }, [address, plan]) => {
+          const load = process.getBuiltinModule('node:module').createRequire(`${app.getAppPath()}/build/main.js`);
+          return load('./home_sharing_mac.js').macSharingSteps(address, 'iphone', async () => {}).setHome(plan);
+        }, [home, settings] as const);
+        expect(answer).toEqual({ kind: 'taken' });
+      }
+      expect(readFileSync(config, 'utf8')).toContain(settings.origin);
+      // The home received the artifact's direct write and the app's own call, and nothing from the forward.
+      const sent = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      expect(sent.filter(({ path, method }) => method === 'POST' && decodeURIComponent(path) === '/api/machines/home-address').map(({ origin }) => origin))
+        .toEqual(['panels://app', null]);
+    });
+
     await test.step('closed page streams release native upstream requests', async () => {
       const started = performance.now();
       for (let index = 0; index < 8; index++) {
@@ -420,7 +461,9 @@ test('the screens reach the server through the app, and links leave it', async (
     });
 
     await test.step('forwarded requests share identity and the server retains it', async () => {
-      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? []);
+      const forwarded = await desktop.app.evaluate(() => (globalThis as { forwardedRequests?: ForwardedRequest[] }).forwardedRequests ?? [])
+        // The artifact step above sent its write to the server directly.
+        .then((requests) => requests.filter(({ path }) => path !== '/api/machines/home-address'));
       for (const path of ['/api/meta', '/api/tickets', '/files/missing-client-identity-proof', '/api/notifications/desktop'])
         expect(forwarded.some((request) => request.path === path)).toBe(true);
       const identities = forwarded.map((request) => {

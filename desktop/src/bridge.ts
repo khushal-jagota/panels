@@ -143,8 +143,11 @@ export interface PanelsBridge {
   checkDeviceRemoved(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
-  /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
-  shareLink(link: string): Promise<void>;
+  /**
+   * Open the Mac share menu (AirDrop, Messages) with this home's iPhone connect link, after a
+   * click. The app builds the link itself. Shells before this call lack it, so the page checks for it.
+   */
+  shareLink(): Promise<void>;
   /**
    * Setup only: download the newest trusted home release and install it on this Mac, with no
    * terminal. A second call while setup runs joins that run. When it is done, the app stores the

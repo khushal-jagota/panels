@@ -67,8 +67,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   }));
   /* The Mac app sets the address of a home on the same Mac, with the login from Tailscale. The
      home keeps the settings in its config file and restarts through its supervisor to use them.
-     The answer goes out before the restart. */
+     The answer goes out before the restart. These settings decide who the owner is, so no page
+     can send them: an artifact runs at this server's own origin with the owner's authority.
+     A browser names the page's origin or site on each write, and the app's own call has neither. */
   app.post('/machines/home-address', async (request, reply) => {
+    const site = request.headers['sec-fetch-site'];
+    if (request.headers.origin !== undefined || (site !== undefined && site !== 'none'))
+      throw new PlannerError('agent_forbidden', 'A page cannot set the address of this home');
     const settings = home_address_settings(request.body);
     const config_path = process.env.PLAN_CONFIG_PATH;
     const control_socket = process.env.PLAN_SERVER_CONTROL_SOCKET;

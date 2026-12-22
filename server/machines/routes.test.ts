@@ -217,8 +217,8 @@ test('the home writes its Tailscale settings, keeps its other settings, and rest
     clock: buildClock(config),
     identity: () => ({ principal: OWNER, conversationId: null }),
   });
-  const send = (payload: Record<string, unknown>) =>
-    app.inject({ method: 'POST', url: '/machines/home-address', payload });
+  const send = (payload: Record<string, unknown>, headers = {}) =>
+    app.inject({ method: 'POST', url: '/machines/home-address', payload, headers });
   const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
   try {
     for (const payload of [
@@ -230,13 +230,23 @@ test('the home writes its Tailscale settings, keeps its other settings, and rest
       { ...settings, origin: 'https://panels.example.com' },
     ])
       expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    // An artifact is a page too, at this home's own origin, in the app or in a browser.
+    for (const headers of [
+      { origin: 'http://127.0.0.1:8790' },
+      { origin: 'panels://app' },
+      { origin: 'null' },
+      { 'sec-fetch-site': 'same-origin' },
+    ])
+      expect((await send(settings, headers)).json().error.code, JSON.stringify(headers)).toBe(
+        'agent_forbidden',
+      );
     expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
       port: 8790,
       update_repository: 'example/home',
     });
     expect(restart).not.toHaveBeenCalled();
 
-    const reply = await send(settings);
+    const reply = await send(settings, { 'sec-fetch-site': 'none' });
     expect(reply.statusCode).toBe(200);
     expect(reply.json()).toEqual({ restarting: true });
     expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({

@@ -21,6 +21,8 @@ export interface ServerOptions {
   databaseName?: string;
   /** Real screen files for desktop verification when build output lives outside the checkout. */
   appRoot?: string;
+  /** Settings of this server, such as a home that already trusts Tailscale. */
+  environment?: Record<string, string>;
 }
 
 export interface ServerHandle {
@@ -137,6 +139,7 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
     PLAN_SERVER_LISTENER_FD: '3',
     PLAN_SERVER_CONTROL_SOCKET: join(socketDirectory, 'control.sock'),
     PLAN_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
+    ...options.environment,
   });
   const log = openSync(logPath, 'w');
   let child: ChildProcess;
