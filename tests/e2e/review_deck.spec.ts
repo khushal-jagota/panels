@@ -373,15 +373,19 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     const action = ['Approve', 'Reply', 'Rapid Skip'][index];
     const exit = samples.filter(sample => sample.leaving);
     // A card is midway for more than 150 ms. A page that draws no frame for so long cannot show it there.
-    const drawn = samples.slice(1).every((sample, k) => sample.at - samples[k].at < 150);
+    const drew = (part: typeof samples, check: string) => {
+      const longest = Math.max(...part.slice(1).map((sample, k) => sample.at - part[k].at));
+      if (longest >= 150) console.log(`LEFT OUT: ${check} of ${action}. The page drew no frame for ${Math.round(longest)} ms.`);
+      return longest < 150;
+    };
     if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
-      if (drawn) expect(start.opacity).toBeLessThan(0.95);
+      if (drew(samples.filter(sample => !sample.leaving), 'the Skip midway')) expect(start.opacity).toBeLessThan(0.95);
       expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
       expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
     }
-    if (drawn) expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
+    if (drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
     expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
   }
