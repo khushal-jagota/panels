@@ -156,7 +156,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/worker-types', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { skill = null, edited_from = null, ...record } = request.body;
-    const definition = definition_from_json(JSON.stringify(record));
+    const definition = definition_from_json(JSON.stringify(record), false);
     if (edited_from !== null && (typeof edited_from !== 'object' || Array.isArray(edited_from)))
       throw new PlannerError('validation', 'edited_from must be a Worker type record', {});
     if (skill !== null && (typeof skill !== 'object' || Array.isArray(skill)))

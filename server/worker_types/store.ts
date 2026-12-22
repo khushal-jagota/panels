@@ -16,6 +16,7 @@ import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
+const STRUCTURE_SETTINGS = ['structure', 'design'] as const;
 function exact(value: unknown, keys: readonly string[], what: string): Record<string, unknown> {
   if (!record(value)) return fail(`${what} must be an object`, { allowed: keys });
   const missing = keys.filter((key) => !(key in value));
@@ -31,7 +32,9 @@ function text(value: unknown, what: string): string {
     });
   return value;
 }
-function stage(raw: unknown): StageDefinition {
+/** A saved stage can hold a structure and a design. New input cannot set them yet. */
+function stage(raw: unknown, saved: boolean): StageDefinition {
+  const settings = saved && record(raw) ? STRUCTURE_SETTINGS.filter((key) => key in raw) : [];
   const payload = exact(
     record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
     [
@@ -42,6 +45,7 @@ function stage(raw: unknown): StageDefinition {
       'ownership_mode',
       'instructions',
       'review_questions',
+      ...settings,
     ],
     'stage',
   );
@@ -62,6 +66,10 @@ function stage(raw: unknown): StageDefinition {
     return fail('stage ownership_mode must be worker, user, paired, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
+  if ('structure' in payload && !Array.isArray(payload.structure))
+    return fail('stage structure must be a list of parts', { stage: payload.id });
+  if ('design' in payload && !record(payload.design))
+    return fail('stage design must be an object', { stage: payload.id });
   return {
     id: text(payload.id, 'stage id'),
     label: text(payload.label, 'stage label'),
@@ -70,6 +78,7 @@ function stage(raw: unknown): StageDefinition {
     ownership_mode: ownership,
     instructions: payload.instructions,
     ...(questions.length ? { review_questions: questions } : {}),
+    ...Object.fromEntries(settings.map((key) => [key, payload[key]])),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -113,6 +122,8 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
       review_questions: s.review_questions,
+      structure: s.structure,
+      design: s.design,
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {
@@ -124,7 +135,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
     },
   });
 }
-export function definition_from_json(raw: string): WorkerTypeDefinition {
+export function definition_from_json(raw: string, saved = true): WorkerTypeDefinition {
   let decoded: unknown;
   try {
     decoded = JSON.parse(raw);
@@ -142,7 +153,7 @@ export function definition_from_json(raw: string): WorkerTypeDefinition {
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => stage(s, saved)),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,
@@ -256,7 +267,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => stage(s, saved)),
     fields: p.fields.map(field),
     specialist_skill,
   };

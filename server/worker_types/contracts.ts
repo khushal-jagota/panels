@@ -20,6 +20,10 @@ export interface StageDefinition {
   readonly ownership_mode: StageOwnershipMode | null;
   readonly instructions: string;
   readonly review_questions?: readonly string[];
+  /** The parts of the stage's proposal. A stage without it takes free text. */
+  readonly structure?: readonly unknown[];
+  /** How the card of those parts looks. The Worker does not get it. */
+  readonly design?: Readonly<Record<string, unknown>>;
 }
 export interface FieldDefinition {
   readonly id: string;
