@@ -332,6 +332,15 @@ enum NativeClientIdentity {
         return id
     }
 
+    /// A home that removed this iPhone before accepts it again under a new id.
+    static func adopt(_ id: String) throws {
+        try lock.withLock {
+            try keychain.store(Data(id.utf8))
+            UserDefaults.standard.removeObject(forKey: legacyKey)
+            cached = id
+        }
+    }
+
     /// After Remove: the next request comes from a new installation. Throws while the id stays.
     static func forget() throws {
         try forget(keychain: keychain, defaults: .standard)
@@ -362,8 +371,10 @@ enum NativeClientIdentity {
         let build: Int?
     }
 
-    static func header() throws -> String {
-        let identity = Identity(device_id: try deviceID(), name: name, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
+    static func header() throws -> String { try header(id: deviceID()) }
+
+    static func header(id: String) throws -> String {
+        let identity = Identity(device_id: id, name: name, version: NativeBuildGate.build, build: Int(NativeBuildGate.build))
         return String(decoding: try JSONEncoder().encode(identity), as: UTF8.self)
     }
 }

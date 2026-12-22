@@ -220,7 +220,7 @@ private struct HomeCompatibilityCover: View {
         }
         .accessibilityIdentifier("home-update-required")
         .sheet(isPresented: $editingAddress) {
-            ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString, save: store.changeTypedHome)
         }
     }
 }

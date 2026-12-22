@@ -336,7 +336,7 @@ import XCTest
             saved: { saved }, save: { saved = $0 },
             erase: { erases += 1; return true },
             keepsWrites: { keepsWrites.append($0) },
-            firstConnection: { FirstConnection(resume: $0, answers: { _ in true }, retryInterval: .milliseconds(10), defaults: defaults) }))
+            firstConnection: { FirstConnection(resume: $0, check: { _ in .ready(newDeviceID: nil) }, retryInterval: .milliseconds(10), defaults: defaults) }))
 
         let first = entry.firstConnection
         try await connect(entry, to: home)
@@ -369,7 +369,7 @@ import XCTest
         let relaunch = AppEntry(home: home, erasePending: true, effects: .init(
             saved: { nil }, save: { _ in XCTFail("No home is saved while the erase is pending") },
             erase: { true }, keepsWrites: { _ in },
-            firstConnection: { FirstConnection(resume: $0, answers: { _ in true }, defaults: defaults) }))
+            firstConnection: { FirstConnection(resume: $0, check: { _ in .ready(newDeviceID: nil) }, defaults: defaults) }))
         XCTAssertNil(relaunch.home)
         XCTAssertEqual(relaunch.removal, .erasing)
         XCTAssertEqual(relaunch.firstConnection.phase, .scanning)

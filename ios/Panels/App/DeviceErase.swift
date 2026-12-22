@@ -11,6 +11,13 @@ import WebKit
 
     static var pending: Bool { plan.pending }
 
+    /// Refuse new saves from the start of an erase, and accept them again at Start again.
+    static func keepsWrites(_ keeps: Bool) {
+        guard keeps else { return LocalStore.shared.refuseWrites() }
+        LocalStore.shared.acceptWrites()
+        Task { await ArtifactCopies.shared.acceptSaves() }
+    }
+
     /// One erase at a time. A second call waits for the one already running.
     static func run() async -> Bool {
         // Screens that leave during the erase must not save anything new. Start again reopens.
@@ -22,23 +29,29 @@ import WebKit
         return await task.value
     }
 
-    private static var plan: DeviceErasePlan { DeviceErasePlan(marker: DeviceErasePlan.defaultMarker, steps: [
+    private static var plan: DeviceErasePlan { DeviceErasePlan(marker: DeviceErasePlan.defaultMarker, steps: steps()) }
+
+    /// Tests run these same steps against a store, copies and settings of their own.
+    static func steps(store: LocalStore = .shared, directory: URL = LocalStore.directory, copies: ArtifactCopies = .shared,
+                      defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
+                      temporary: URL = FileManager.default.temporaryDirectory) -> [DeviceErasePlan.Step] { [
         .init(name: "address and id") {
             // Every forget runs, so a refused one never keeps the others; the first failure fails the step.
-            SettingsServerAddress.forget()
+            SettingsServerAddress.forget(in: defaults)
             let address = Result { try SharedServerAddress.forget() }
             let id = Result { try NativeClientIdentity.forget() }
-            try address.get(); try id.get()
+            let managers = Result { try ShareSuggestion.forgetSaved() }
+            try address.get(); try id.get(); try managers.get()
         },
         .init(name: "saved copy and outbox") {
             // A cached read already queued lands before the erase, not after it.
-            await LocalStore.shared.flushCache()
-            if LocalStore.shared.isOpen { try LocalStore.shared.eraseAll() }
+            await store.flushCache()
+            if store.isOpen { try store.eraseAll() }
             // A store that never opened holds nothing open; its files go from disk.
-            else if FileManager.default.fileExists(atPath: LocalStore.directory.path) {
-                try FileManager.default.removeItem(at: LocalStore.directory)
+            else if FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
             }
-            try await ArtifactCopies.shared.eraseAll()
+            try await copies.eraseAll()
         },
         .init(name: "notifications") {
             NotificationController.shared.forget()
@@ -50,17 +63,16 @@ import WebKit
             UNUserNotificationCenter.current().setBadgeCount(0, withCompletionHandler: nil)
         },
         .init(name: "settings and web data") {
-            if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
+            if let domain { defaults.removePersistentDomain(forName: domain) }
             try? await INInteraction.deleteAll()
             URLCache.shared.removeAllCachedResponses()
             HTTPCookieStorage.shared.removeCookies(since: .distantPast)
             await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-            let temporary = FileManager.default.temporaryDirectory
             for file in (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? [] {
                 try? FileManager.default.removeItem(at: file)
             }
         },
-    ]) }
+    ] }
 }
 
 /// What a removed iPhone shows while it erases itself, and after.
@@ -101,6 +113,7 @@ struct DeviceRemovedView: View {
             }
         }
         .padding(32)
+        .scrollsWhenTall()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelsTheme.surface)
         .accessibilityIdentifier("device-removed")

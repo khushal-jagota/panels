@@ -145,20 +145,60 @@ import SwiftUI
         return SettingsServerAddress.saved()
     }
 
-    func configure(baseURL: URL) {
+    enum HomeChange: Equatable {
+        case changed
+        /// The new home is not ready, so this iPhone still uses the one it had.
+        case kept(HomeCheck.Problem)
+        /// Canceled, or a later change or a removal came first.
+        case dropped
+    }
+    private var homeChanges = 0
+
+    /// The one way to another home, from a scanned code, a link or a typed address. The new home
+    /// answers first. Saved work stays on this iPhone, apart for each home.
+    func changeHome(to home: URL) async -> HomeChange {
+        homeChanges += 1
+        let change = homeChanges
+        if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
+        let answer = await HomeCheck.ask(home, session: session)
+        guard change == homeChanges, !Task.isCancelled else { return .dropped }
+        switch answer {
+        case .failed(let problem): return .kept(problem)
+        case .ready(let newDeviceID):
+            if let newDeviceID {
+                do { try NativeClientIdentity.adopt(newDeviceID) } catch { return .kept(.unreachable) }
+            }
+            // This home accepts the iPhone, also if it refused it earlier in this run.
+            DeviceRemoval.startAgain()
+            configure(baseURL: home)
+#if os(iOS)
+            // The share sheet and its suggestions must not name Managers of the old home.
+            ShareSuggestion.forgetHome()
+#endif
+            return .changed
+        }
+    }
+
+    private func configure(baseURL: URL) {
 #if canImport(UIKit)
         chatPreviews.reset()
 #endif
+        // Work above and here still belongs to the old home, and stops.
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
+        // The address becomes the new home here, in memory and on disk together. Everything
+        // below belongs to the new home.
         self.baseURL = baseURL
+        SettingsServerAddress.save(baseURL)
+#if os(iOS)
+        SharedServerAddress.publish(baseURL)
+#endif
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
         updateActions.reset()
         resources.configure(api: client)
-        SettingsServerAddress.save(baseURL)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
         settingsTab = AppStore.firstSettingsTab
@@ -169,6 +209,8 @@ import SwiftUI
 
     /// After Remove: nothing this store started may save again.
     func retire() {
+        // A new home that answers late must not be saved after the erase.
+        homeChanges += 1
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]

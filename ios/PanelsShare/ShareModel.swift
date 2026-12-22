@@ -31,25 +31,25 @@ import Observation
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
     @ObservationIgnored private var preparation: Task<Void, Never>?
-    @ObservationIgnored private let saved: UserDefaults
+    @ObservationIgnored private let saved: SavedShareManagers
     @ObservationIgnored private let finish: () -> Void
 
     /// No client means the app has not published a home address yet.
-    init(client: ShareClient?, suggestion: String? = nil, saved: UserDefaults = .standard, finish: @escaping () -> Void) {
+    init(client: ShareClient?, suggestion: String? = nil, saved: SavedShareManagers = .shared, finish: @escaping () -> Void) {
         self.client = client
         self.saved = saved
         self.finish = finish
-        guard let client else {
-            // No home address: the app was never set up, or the home removed this iPhone.
-            for key in saved.dictionaryRepresentation().keys where key.hasPrefix(Self.managersPrefix) { saved.removeObject(forKey: key) }
-            return
+        // Earlier builds kept a list for each home here, where the app cannot erase it.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("panels.share.managers.") {
+            UserDefaults.standard.removeObject(forKey: key)
         }
+        guard let client else { return }
         if let suggestion, suggestion != ShareSuggestion.identifier(home: client.baseURL, owner: .chief) {
             // A cached row cannot establish that a suggested Manager is still active.
             destination = .choose
             pendingSuggestion = suggestion
         } else {
-            managers = Self.savedManagers(client.baseURL, in: saved)
+            managers = saved.managers(for: client.baseURL)
         }
     }
 
@@ -90,7 +90,12 @@ import Observation
             let fresh = try await client.activeManagers()
             managers = fresh
             managersNote = nil
-            Self.save(fresh, for: client.baseURL, in: saved)
+#if os(iOS)
+            // The app can erase or change the home while the sheet is open.
+            if SharedServerAddress.read() == client.baseURL { saved.save(fresh, for: client.baseURL) }
+#else
+            saved.save(fresh, for: client.baseURL)
+#endif
             if let pendingSuggestion {
                 let match = fresh.first { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) == pendingSuggestion }
                 destination = match.map(Destination.manager) ?? .choose
@@ -107,7 +112,7 @@ import Observation
 #if os(iOS)
             if SharedServerAddress.read() == client.baseURL {
                 let ids = fresh.map { ShareSuggestion.identifier(home: client.baseURL, owner: .manager($0.id)) }
-                await ShareSuggestion.refresh(active: Set(ids + [ShareSuggestion.identifier(home: client.baseURL, owner: .chief)]), updates: [:])
+                await ShareSuggestion.refresh(home: client.baseURL, active: Set(ids + [ShareSuggestion.identifier(home: client.baseURL, owner: .chief)]), updates: [:])
             }
 #endif
         } catch let error as APIError where error.isUpdateRequired {
@@ -186,14 +191,5 @@ import Observation
         sentAt = Date()
         uploads = [:]
         frozenBody = nil
-    }
-
-    private static let managersPrefix = "panels.share.managers."
-    private static func managersKey(_ home: URL) -> String { managersPrefix + home.absoluteString }
-    private static func savedManagers(_ home: URL, in saved: UserDefaults) -> [ShareManager] {
-        saved.data(forKey: managersKey(home)).flatMap { try? JSONDecoder().decode([ShareManager].self, from: $0) } ?? []
-    }
-    private static func save(_ managers: [ShareManager], for home: URL, in saved: UserDefaults) {
-        if let data = try? JSONEncoder().encode(managers) { saved.set(data, forKey: managersKey(home)) }
     }
 }

@@ -45,7 +45,7 @@ enum DeviceRemovalState { case erasing, erased, failed }
         home = url
     }
 
-    /// The person switched to another home from a connect link.
+    /// The open home changed to another one.
     func switched(to url: URL) { home = url }
 
     /// A home refused this iPhone as removed. Only the saved home's refusal erases, once.

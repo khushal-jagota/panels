@@ -16,6 +16,11 @@ import UserNotifications
     private var registeredDevice: NativePushRegistration?
     private var registeredServer: URL?
     private var registering = false
+    /// A home that this iPhone left and that did not answer, for one message to the person.
+    private(set) var leftHomeStillNotifies: URL?
+    private var stopping = Set<URL>()
+    private let defaults: UserDefaults
+    private static let registrationsKey = "panels.push.registrations"
     private var liveActivityTokens = LiveActivityTokens()
     private var registrationVersion: Int?
     private var reportScope = UUID()
@@ -35,6 +40,7 @@ import UserNotifications
     init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsRegistrationEnabled") as? String) == "YES",
          environment: String = Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsEnvironment") as? String ?? "development",
          replyOutbox: Outbox? = nil,
+         defaults: UserDefaults = .standard,
          notificationAuthorization: @escaping () async -> UNAuthorizationStatus = {
              await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
          },
@@ -48,6 +54,7 @@ import UserNotifications
         self.registrationEnabled = registrationEnabled
         self.environment = environment
         self.replyOutbox = replyOutbox ?? .shared
+        self.defaults = defaults
         self.selectedServer = selectedServer
         self.postLocalNotification = postLocalNotification
     }
@@ -69,6 +76,7 @@ import UserNotifications
         }
         self.client = client
         refreshInventory?(observedGeneration)
+        defer { Task { await stopLeftHomes() } }
         authorization = await notificationAuthorization()
         if permissionAllowsDelivery {
 #if canImport(UIKit)
@@ -83,6 +91,7 @@ import UserNotifications
             defer { registering = false }
             do {
                 try await NativePushAPI(client: APIClient(baseURL: registeredServer, session: client.session)).unregister(registeredDevice)
+                registrations.removeAll { $0.home == registeredServer }
                 self.registeredDevice = nil
                 self.registeredServer = nil
                 self.registrationVersion = nil
@@ -92,6 +101,53 @@ import UserNotifications
             } catch { registrationMessage = "Could not disconnect this device: \(error.localizedDescription)" }
         }
     }
+
+    // MARK: Homes this iPhone left
+
+    /// Every home that can hold this iPhone's token. It is saved before the token leaves the
+    /// phone, so a lost answer or the end of the app cannot hide a registration.
+    private var registrations: [HomePushRegistration] {
+        get { defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? [] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.registrationsKey) }
+    }
+
+    private static func same(_ home: URL, _ other: URL?) -> Bool {
+        other.map { LocalStore.server($0) == LocalStore.server(home) } ?? false
+    }
+
+    private func remember(_ registration: HomePushRegistration) {
+        registrations = registrations.filter { !Self.same($0.home, registration.home) } + [registration]
+    }
+
+    /// Asks each home that this iPhone left to stop its notifications. A home that does not
+    /// answer stays on the list. `refresh` asks it again at each start and each return to the app.
+    private func stopLeftHomes() async {
+        guard registrationEnabled, let client else { return }
+        let left = registrations.filter { !Self.same($0.home, client.baseURL) && !stopping.contains($0.home) }
+        for registration in left { stopping.insert(registration.home) }
+        await withTaskGroup(of: (HomePushRegistration, Bool).self) { group in
+            for registration in left {
+                group.addTask { (registration, await NativePushAPI.stop(registration, session: client.session)) }
+            }
+            for await (registration, stopped) in group {
+                stopping.remove(registration.home)
+                if Self.same(registration.home, self.client?.baseURL) {
+                    // The person came back to this home meanwhile. Register again after the stop.
+                    registeredServer = nil
+                    await registerTokenIfPossible()
+                } else if stopped {
+                    registrations.removeAll { $0.home == registration.home }
+                } else if !registration.told, permissionAllowsDelivery, registrations.contains(registration) {
+                    var next = registration
+                    next.told = true
+                    remember(next)
+                    leftHomeStillNotifies = registration.home
+                }
+            }
+        }
+    }
+
+    func toldAboutLeftHome() { leftHomeStillNotifies = nil }
 
     func requestPermission() async {
         guard !requestingPermission else { return }
@@ -163,6 +219,7 @@ import UserNotifications
     /// stops asking Apple for one, and clears what it showed.
     func forget() {
         deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
+        defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
         client = nil; pendingOpen = nil; routingError = nil
         reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
         liveActivityTokens = LiveActivityTokens()
@@ -258,11 +315,19 @@ import UserNotifications
         guard device != registeredDevice || client.baseURL != registeredServer || registrationVersion == nil else { return }
         registering = true
         registrationMessage = "Connecting this device…"
+        guard let id = try? NativeClientIdentity.deviceID() else {
+            registering = false
+            registrationMessage = "Could not register this device. Unlock this iPhone and try again."
+            return
+        }
+        let registration = HomePushRegistration(home: client.baseURL, device: device, deviceID: id)
+        remember(registration)
         do {
             let version = try await NativePushAPI(client: client).registerForLiveActivity(device)
             guard self.deviceToken == device.deviceToken, self.client?.baseURL == client.baseURL, permissionAllowsDelivery else {
                 registering = false
                 await registerTokenIfPossible()
+                await stopIfLeft(registration)
                 return
             }
             reportScope = UUID()
@@ -282,7 +347,15 @@ import UserNotifications
         // that new pair, but leave failures to the explicit retry/next foreground.
         if self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
             await registerTokenIfPossible()
+            await stopIfLeft(registration)
         }
+    }
+
+    /// A registration that was under way during a change of home can land after the stop.
+    private func stopIfLeft(_ registration: HomePushRegistration) async {
+        guard let client, !Self.same(registration.home, client.baseURL) else { return }
+        remember(registration)
+        await stopLeftHomes()
     }
 }
 

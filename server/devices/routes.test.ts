@@ -93,6 +93,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     token('fern-token', 'fern-phone');
     token('willow-token', 'willow-phone');
     token('fern-token', null); // A registration without the header keeps the link.
+    token('early-token', null); // From before the ids. It can be the removed iPhone's.
     for (const name of ['birch', 'ash'])
       register_subscription(tx, {
         endpoint: `https://push.example/${name}`,

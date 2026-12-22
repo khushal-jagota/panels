@@ -2,8 +2,8 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-/// The first screen before any home is saved: the scanner, then Connecting, then the Tailscale
-/// waiting step when the home does not answer. "Type an address instead" stays in reach on the
+/// The first screen before any home is saved: the scanner, then Connecting, then the waiting
+/// step with its reason when the home cannot be used yet. "Type an address instead" stays in reach on the
 /// scanner, for a technical person or a phone without camera access. A scanned code goes to
 /// `scanned`, which asks before it connects. A typed address connects at once.
 struct FirstConnectionView: View {
@@ -25,16 +25,16 @@ struct FirstConnectionView: View {
                 ScanCodeScreen(found: scanned, typeAddress: { typing = TypedAddress(initial: "") })
             case .connecting(let home):
                 ConnectingScreen(home: home)
-            case .waitingForTailscale(let home):
-                TailscaleWaitingScreen(home: home, scanAgain: connection.scanAgain,
-                                       editAddress: { typing = TypedAddress(initial: home.absoluteString) })
+            case .waiting(let home, let problem):
+                WaitingScreen(home: home, problem: problem, scanAgain: connection.scanAgain,
+                              editAddress: { typing = TypedAddress(initial: home.absoluteString) })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelsTheme.surface.ignoresSafeArea())
         .foregroundStyle(PanelsTheme.text)
         .sheet(item: $typing) { typed in
-            ServerAddressSheet(initialAddress: typed.initial) { connection.connect(to: $0) }
+            ServerAddressSheet(initialAddress: typed.initial) { connection.connect(to: $0); return nil }
         }
     }
 }
@@ -106,9 +106,11 @@ private struct ScanCodeScreen: View {
                 .padding(.bottom, 12)
                 .accessibilityIdentifier("first-connection.type-address")
         }
+        .scrollsWhenTall()
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             // The person can allow the camera in Settings and come back.
-            if camera == .denied { camera = CameraAccess.current }
+            // The camera can also come back after a call or another app used it.
+            if camera == .denied || camera == .unavailable { camera = CameraAccess.current }
         }
     }
 }
@@ -121,61 +123,109 @@ private struct ConnectingScreen: View {
             Text("Connecting").font(.title2.weight(.semibold))
             HStack(spacing: 8) {
                 ProgressView()
-                Text("Connecting to your Regular Staff on \(home.host() ?? home.absoluteString)")
+                Text("Connecting to your Regular Staff on \(HomeCheck.name(home))")
                     .foregroundStyle(PanelsTheme.muted)
             }
         }
         .multilineTextAlignment(.center)
         .padding(24)
+        .frame(maxHeight: .infinity)
+        .scrollsWhenTall()
         .accessibilityIdentifier("first-connection.connecting")
     }
 }
 
-/// The same waiting step as the Mac: one button, and a plain line that the app carries on by itself.
-private struct TailscaleWaitingScreen: View {
+/// The waiting step, with what stops the connection. For Tailscale it is the same step as on the
+/// Mac: one button, and a plain line that the app carries on by itself.
+private struct WaitingScreen: View {
     let home: URL
+    let problem: HomeCheck.Problem
     let scanAgain: () -> Void
     let editAddress: () -> Void
+
+    private var title: String {
+        switch problem {
+        case .tailscaleOff: "Now Tailscale on this iPhone"
+        case .offline: "This iPhone is offline"
+        case .refused: "This iPhone was not accepted"
+        case .unreachable: "Your Regular Staff does not answer"
+        }
+    }
+    private var detail: String {
+        switch problem {
+        case .tailscaleOff: "This iPhone reaches your Regular Staff through Tailscale, as your Mac does. Get it and sign in with the account on your Mac. It will ask to add a VPN: that is how Tailscale links your devices. Tap Allow."
+        case .offline: "Connect it to Wi-Fi or mobile data."
+        case .refused, .unreachable: problem.text(for: home)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
-            Text("Now Tailscale on this iPhone").font(.title2.weight(.semibold))
-            Text("This iPhone reaches your Regular Staff through Tailscale, as your Mac does. Get it and sign in with the account on your Mac. It will ask to add a VPN: that is how Tailscale links your devices. Tap Allow.")
+            Text(title).font(.title2.weight(.semibold))
+            Text(detail)
                 .foregroundStyle(PanelsTheme.muted)
             HStack(spacing: 8) {
                 ProgressView()
-                Text("Regular Staff is waiting, and carries on by itself when Tailscale is on.")
+                Text("Regular Staff is waiting, and carries on by itself \(problem == .tailscaleOff ? "when Tailscale is on" : "when it can connect").")
                     .font(.footnote)
                     .foregroundStyle(PanelsTheme.muted)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            Link(destination: TailscaleWaitingScreen.appStore) {
-                Text("Get Tailscale").frame(maxWidth: .infinity, minHeight: 32)
+            if problem == .tailscaleOff {
+                Link(destination: Self.appStore) {
+                    Text("Get Tailscale").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(PanelsTheme.ink)
+                .accessibilityIdentifier("first-connection.get-tailscale")
+            } else if problem == .refused {
+                Button(action: TailscaleApp.open) {
+                    Text("Open Tailscale").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(PanelsTheme.ink)
+                .accessibilityIdentifier("first-connection.open-tailscale")
             }
-            .buttonStyle(.borderedProminent)
-            .foregroundStyle(PanelsTheme.ink)
-            .accessibilityIdentifier("first-connection.get-tailscale")
-            Text("Waiting for \(home.host() ?? home.absoluteString)")
+            Text("Waiting for \(HomeCheck.name(home))")
                 .font(.footnote)
                 .foregroundStyle(PanelsTheme.muted)
-            HStack(spacing: 24) {
-                Button("Scan a different code", action: scanAgain)
-                Button("Edit the address", action: editAddress)
-                    .accessibilityIdentifier("first-connection.edit-address")
+            // Side by side, or one below the other when the text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { otherWays }
+                VStack(spacing: 8) { otherWays }
             }
             .buttonStyle(.plain)
             .foregroundStyle(PanelsTheme.muted)
-            .frame(minHeight: 44)
         }
         .multilineTextAlignment(.center)
         .padding(24)
+        .scrollsWhenTall()
         .accessibilityIdentifier("first-connection.tailscale")
+    }
+
+    @ViewBuilder private var otherWays: some View {
+        Group {
+            Button("Scan a different code", action: scanAgain)
+            Button("Edit the address", action: editAddress)
+                .accessibilityIdentifier("first-connection.edit-address")
+        }
+        .frame(minHeight: 44)
     }
 
     /// The App Store page shows Open when Tailscale is already installed, so one button serves both.
     static let appStore = URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!
+}
+
+extension View {
+    /// Fills the screen, and scrolls when large text makes the content taller than it.
+    func scrollsWhenTall() -> some View {
+        GeometryReader { space in
+            ScrollView { frame(maxWidth: .infinity, minHeight: space.size.height) }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+    }
 }
 
 private enum CameraAccess: Equatable {

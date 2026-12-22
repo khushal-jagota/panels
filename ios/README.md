@@ -9,12 +9,16 @@ TestFlight, and the new app scans the same code. "Type an address instead", unde
 scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
 Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
 own window above the "can't reach" cover, because anyone's link can reach the app.
-The app saves the address only after the home answers `/api/meta`. Until then it shows
-the Tailscale step: "Get Tailscale" and a line that it is waiting, with "Edit the address"
-for a typing mistake. It checks again every three seconds and carries on by itself. The
+The app saves the address only after the home answers `/api/meta` (`HomeCheck`). Until then
+it waits and says why: Tailscale is off, the iPhone is offline, the home refused the Tailscale
+account, or the home does not answer. "Edit the address" corrects a typing mistake. It checks again every three seconds and carries on by itself. The
 home being tried stays on disk apart from the saved address, so the step resumes after
 iOS ends the app. The app keeps the saved address for later launches.
-To change the address, open Settings from the Sidebar.
+To change the address, open Settings from the Sidebar. A scanned code, a link and a typed
+address all change the home through `AppStore.changeHome`: the new home answers first, and the
+old one stays if it does not. The address becomes the new home at one point in `configure`.
+Unsent messages and drafts stay on the iPhone for each home. If the new home removed this
+iPhone before, the app takes a new device ID there and erases nothing.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
 `scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
@@ -444,8 +448,8 @@ Settings reads agent launch defaults, role skills, schedules and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
-The Server sheet changes only this app's stored HTTPS address. Its save closure
-can be replaced by a stub. Native notification permission, APNs token handling and tap routing are implemented.
+The Server sheet changes only this app's stored HTTPS address, after the new home answers.
+Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
 configured; see [the notification handoff](NOTIFICATIONS.md).
 

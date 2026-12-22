@@ -13,7 +13,7 @@ import SwiftUI
         saved: { SettingsServerAddress.saved() },
         save: { SettingsServerAddress.save($0) },
         erase: { await DeviceErase.run() },
-        keepsWrites: { $0 ? LocalStore.shared.acceptWrites() : LocalStore.shared.refuseWrites() },
+        keepsWrites: { DeviceErase.keepsWrites($0) },
         firstConnection: { FirstConnection(resume: $0) }))
     /// Conversation composers read whether the keyboard is up from their first frame.
     init() { _ = ConversationKeyboard.shared; ConnectionTestHooks.start() }
@@ -40,7 +40,15 @@ import SwiftUI
                 .tint(PanelsTheme.accent)
                 .onChange(of: scenePhase, initial: true) { _, phase in KeepAwake.shared.foreground = phase == .active }
                 // The share sheet reads the home address that this app last used.
-                .onChange(of: store?.baseURL, initial: true) { _, url in if let url { SharedServerAddress.publish(url) } }
+                .onChange(of: store?.baseURL, initial: true) { _, url in
+                    if let url { SharedServerAddress.publish(url); entry.switched(to: url) }
+                }
+                .task(id: notifications.leftHomeStillNotifies) {
+                    guard let left = notifications.leftHomeStillNotifies else { return }
+                    await ConnectQuestion.tell("Notifications from \(HomeCheck.name(left)) can still arrive",
+                        "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. To stop them now, remove this iPhone on a device that still uses \(HomeCheck.name(left)), in Settings, Devices.")
+                    if !Task.isCancelled { notifications.toldAboutLeftHome() }
+                }
                 // The home refused this iPhone. Any request or the live socket can learn it.
                 .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { note in
                     // Only the saved home's refusal erases, not a late answer from a home this app left.
@@ -65,8 +73,15 @@ import SwiftUI
     /// A connect link from the Camera or a code from the scanner. A new home asks first, with
     /// the home it would replace. Before any home is saved, Connect starts the first connection.
     @discardableResult private func opened(_ home: URL) -> Bool {
-        ConnectRoute(saved: store?.baseURL, firstConnection: entry.firstConnection, ask: ConnectQuestion.ask,
-                     switchHome: { store?.configure(baseURL: $0); entry.switched(to: $0) }).open(home)
+        ConnectRoute(saved: { store?.baseURL }, firstConnection: entry.firstConnection,
+                     ask: { home, current, connect in
+                         // The home can remove this iPhone while the question is open.
+                         ConnectQuestion.ask(home: home, replacing: current) { if entry.acceptsLinks { connect() } }
+                     },
+                     switchHome: { home in
+                         guard let store else { return }
+                         Task { await ConnectQuestion.change(store, to: home) }
+                     }).open(home)
     }
 
     @ViewBuilder private var home: some View {
