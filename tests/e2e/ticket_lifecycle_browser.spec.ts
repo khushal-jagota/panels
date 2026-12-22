@@ -177,9 +177,9 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const resumed = await api.get(server, path);
   expect(resumed.is_backlogged).toBe(false);
   expect(resumed.pending_proposal).toEqual(parked);
-  await expectLifecycleAction('Backlog ticket');
+  await expectLifecycleAction('Move to backlog');
   await page.reload();
-  await expectLifecycleAction('Backlog ticket');
+  await expectLifecycleAction('Move to backlog');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();

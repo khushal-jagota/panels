@@ -1635,7 +1635,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     // An old check-in proves nothing, so the restart is refused and says what it waits for.
     mac.leave();
     f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
-    await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Ticket');
+    await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Worker');
     expect(read(f.database, lost).conversation_id).toBe(conversation);
     await mac.come_back();
     await restart(lost);

@@ -149,7 +149,8 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM messages WHERE conversation_id=? AND (state='sending' OR (state='waiting' AND queue_order IS NULL)) ORDER BY message_order",
+      // The two states by name keep the search off the settled messages, which stay for good.
+      `SELECT payload FROM messages WHERE conversation_id=? AND ${OPEN} AND (state='sending' OR queue_order IS NULL) ORDER BY message_order`,
       [conversation_id],
     )
     .flatMap(({ payload }) => {

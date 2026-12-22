@@ -70,9 +70,9 @@
 </script>
 
 {#if deleted}
-  <ConversationItem icon="ticket" label="Ticket deleted" preview={name} data-conversation-row="ticket_created" />
+  <ConversationItem icon="ticket" label="Worker deleted" preview={name} data-conversation-row="ticket_created" />
 {:else}
-  <ConversationItem icon="ticket" label="Ticket created" preview={name} href={workspaceAddress({ kind: "ticket", id: ticketId })}
+  <ConversationItem icon="ticket" label="Worker created" preview={name} href={workspaceAddress({ kind: "ticket", id: ticketId })}
     bind:element={row} data-conversation-row="ticket_created" />
 {/if}
 {#if opened && !deleted}

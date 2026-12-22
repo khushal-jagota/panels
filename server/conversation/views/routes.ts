@@ -44,6 +44,8 @@ import { belongs as in_scope, changes_lens, type Segment } from './logic/layout.
 import { read_status } from './status.ts';
 import {
   ViewBodyChanged,
+  ViewBodyRequestInvalid,
+  ViewPageStale,
   body_content,
   render_item,
   open_turn,
@@ -253,28 +255,26 @@ function is_message_outcome(kind: ViewRowKind): kind is ViewMessageReceipt['fate
 }
 
 export function history_message_rows(
-  runtime: Pick<ConversationViewRuntime, 'database'>,
+  sql: ReadSql,
   conversation_id: string,
   events: readonly Pick<StoredConversationEvent, 'sequence'>[],
 ): HistoryMessageRows {
   if (!events.length) return {};
-  return runtime.database.read((sql) => {
-    const view = new Selection(sql, conversation_id);
-    const messages: HistoryMessageRows = {};
-    const first = events[0].sequence,
-      last = events.at(-1)!.sequence;
-    for (const segment of view.segments(first, false)) {
-      for (const { sequence, row_kind } of segment.rows.values())
-        if (
-          sequence >= first &&
-          sequence <= last &&
-          (row_kind === 'agent_message' || is_message_outcome(row_kind))
-        )
-          messages[sequence] = row_kind;
-      if (segment.last >= last) break;
-    }
-    return messages;
-  });
+  const view = new Selection(sql, conversation_id);
+  const messages: HistoryMessageRows = {};
+  const first = events[0].sequence,
+    last = events.at(-1)!.sequence;
+  for (const segment of view.segments(first, false)) {
+    for (const { sequence, row_kind } of segment.rows.values())
+      if (
+        sequence >= first &&
+        sequence <= last &&
+        (row_kind === 'agent_message' || is_message_outcome(row_kind))
+      )
+        messages[sequence] = row_kind;
+    if (segment.last >= last) break;
+  }
+  return messages;
 }
 function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
   return {
@@ -698,7 +698,7 @@ export function createConversationViewRoutes(
           await resolve_linked_media(runtime, page.items);
           return page;
         } catch (error) {
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewPageStale) {
             fail(409, error.message);
           }
           throw error;
@@ -729,7 +729,7 @@ export function createConversationViewRoutes(
           if (error instanceof ViewBodyChanged) {
             fail(409, error.message);
           }
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewBodyRequestInvalid) {
             fail(422, error.message);
           }
           throw error;
@@ -828,7 +828,7 @@ export function createConversationViewRoutes(
           if (error instanceof ViewBodyChanged) {
             fail(409, error.message);
           }
-          if (error instanceof Error && error.constructor === Error) {
+          if (error instanceof ViewBodyRequestInvalid) {
             fail(422, error.message);
           }
           throw error;

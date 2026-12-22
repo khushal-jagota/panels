@@ -93,11 +93,11 @@
   style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null}
   style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
     {#if !settled}
-      <div class="skeleton" role="status" aria-busy="true" aria-label="Loading Tickets" data-tickets-loading>
+      <div class="skeleton" role="status" aria-busy="true" aria-label="Loading Workers" data-tickets-loading>
         {#each [38, 30, 46] as width}<div class="skeleton-head"><span class="skeleton-line" style:width={`${width}%`}></span></div>{/each}
       </div>
     {:else if groups.length === 0}
-      <div class="manager-workspace-empty">No Tickets</div>
+      <div class="manager-workspace-empty">No Workers</div>
     {:else}
       {#each groups as group (group.key)}
         {@const open = isOpen(group.key)}
