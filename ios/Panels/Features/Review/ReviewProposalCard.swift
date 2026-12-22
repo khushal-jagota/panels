@@ -61,7 +61,7 @@ struct ReviewProposalCard: View {
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
-                if let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
+                if notice == nil, let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button(decision.changed ? "Reload proposal" : "Try again") {
                         Task { await store.refresh(); await decision.load(item: item, api: store.client, discardDraft: decision.changed, stamp: { stamp }) }
@@ -180,10 +180,10 @@ struct ReviewProposalDock: View {
                 guard notice == nil else { return }
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
-                busyAction = "reviewer"
+                busyAction = "reviewer"; decision.movingReviewer = true
                 let current: TicketDetail?
                 do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder) }
-                catch { busyAction = nil; throw error }
+                catch { busyAction = nil; decision.movingReviewer = false; throw error }
                 reviewerSaved(current, ticketID: ticket.id, holder: holder)
             },
             reviewerFound: { reviewerSaved($0, ticketID: $0.id, holder: $1) })
@@ -199,6 +199,7 @@ struct ReviewProposalDock: View {
         // Leaving clears the busy state.
         if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
         else { busyAction = nil }
+        decision.movingReviewer = false
         // The change is saved, so the sheet closes now. The refresh can take a
         // slow connection's full timeout, and it finishes in the background.
         Task {

@@ -31,7 +31,10 @@ no longer holds:
   its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
-  A move the owner makes from the card's own Reviewer sheet takes the card away.
+  A move gives the proposal a new number, so the phone knows it by Ticket, field and filing time.
+  A move the owner makes from the card's own Reviewer sheet takes the card away;
+- a proposal that the queue dropped while the live view still shows it with the owner. The card
+  waits for that view, which says if it moved, was decided, or is blocked or in the backlog.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
 never shows again before then; a refusal brings it back. A saved mark read or reply hides a

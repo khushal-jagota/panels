@@ -1771,6 +1771,8 @@ def main() -> int:
                     with lock:
                         ticket = tickets[name.split("/", 1)[1]]
                         ticket["ceiling_holder"] = {"kind": "chief", "id": "chief"}
+                        # Like the home, a move gives the proposal a new number.
+                        ticket["pending_proposal"]["proposal_id"] += 1
                         ticket["proof_revision"] = ticket.get("proof_revision", 1) + 1
                 elif REVIEW_LONG and name == "review-long-older":
                     # Fifteen proposals older than every card arrive, so the skipped cards no

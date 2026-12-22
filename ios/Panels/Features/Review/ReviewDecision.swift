@@ -214,6 +214,8 @@ struct ReviewFailedRead: Equatable {
     var olderHome: String? { approvalOff ?? (reviewerPressed ? ticket?.reviewerOff : nil) }
     private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
     private(set) var savingApproval = false
+    /// The owner's own move to another reviewer is being saved from this card.
+    var movingReviewer = false
 
     struct Approval {
         let server: String
