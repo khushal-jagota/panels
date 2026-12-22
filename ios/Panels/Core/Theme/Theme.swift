@@ -174,7 +174,7 @@ extension View { func quietOnPaper() -> some View { modifier(QuietOnPaper()) } }
 
 struct PanelsSectionTitle: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    nonisolated init(_ title: String) { self.title = title }
     var body: some View { Text(title).quietOnPaper() }
 }
 extension Section where Parent == PanelsSectionTitle, Content: View, Footer == EmptyView {
