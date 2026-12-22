@@ -35,6 +35,13 @@ const error_classes = {
   NeedsRebind: backend.NeedsRebind,
 };
 
+/**
+ * A stable synthetic session identifier for the faithful scripted child. A real driver mints and
+ * reports its session cursor on a fresh start; a fixed value is enough to model that, because the
+ * scripted process does not verify the cursor on resume.
+ */
+export const SCRIPTED_SESSION_CURSOR = 'scripted-session';
+
 export class ScriptedChild implements BackendChild {
   readonly stop_outside_lock = false;
   readonly #child = spawn(
@@ -55,10 +62,16 @@ export class ScriptedChild implements BackendChild {
   #stderr = '';
   readonly #sink: BackendEventSink;
   readonly #supervision: WorkerSupervisionRuntime | undefined;
+  readonly #binds_session_cursor: boolean;
 
-  constructor(sink: BackendEventSink, supervision?: WorkerSupervisionRuntime) {
+  constructor(
+    sink: BackendEventSink,
+    supervision?: WorkerSupervisionRuntime,
+    options: { binds_session_cursor?: boolean } = {},
+  ) {
     this.#sink = sink;
     this.#supervision = supervision;
+    this.#binds_session_cursor = options.binds_session_cursor ?? false;
     this.#child.stdin.on('error', (error) => this.#fail(error));
     this.#child.stderr.setEncoding('utf8');
     this.#child.stderr.on('data', (data: string) => {
@@ -154,6 +167,14 @@ export class ScriptedChild implements BackendChild {
       await this.#sink.record_local_child_custody(identity);
     }
     await this.#request('start', { resolved_start, ...options });
+    // A real driver mints and reports its session cursor on a fresh start, before any prompt, and
+    // resumes a saved cursor without reporting a new one. Model that so a bound conversation holds a
+    // non-null cursor and a restart resumes rather than looking like a never-bound one.
+    if (this.#binds_session_cursor && options.vendor_session_cursor === null)
+      await this.#sink.report(
+        null,
+        new backend.VendorSessionCursorRebound({ vendor_session_cursor: SCRIPTED_SESSION_CURSOR }),
+      );
   }
 
   async write_prompt(

@@ -71,7 +71,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
   }))
     vi.stubEnv(key, value);
   const failures = vi.spyOn(console, 'error');
-  const registry = new ScriptedBackendRegistry();
+  // A cursor-resuming driver reports a cursor on its first start, so a Home restart resumes that
+  // saved session rather than looking like a conversation that lost its binding.
+  const registry = new ScriptedBackendRegistry({ binds_session_cursor: true });
   let server: StartedServer | undefined;
   try {
     const start = () =>

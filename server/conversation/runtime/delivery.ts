@@ -16,6 +16,7 @@ import {
   PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   BackendAdapterError,
@@ -111,6 +112,22 @@ async function retire_recorded_source(
   if (await host.options.store.retire_idle_recorded_source(state.record.conversation_id))
     state.local_child_retirement_proven = true;
 }
+/**
+ * A conversation with a delivered-prompt record bound a session before. If its saved identifier is
+ * now missing, a start would create a new session and silently replace that binding. The signal is
+ * protective: a delivery record proves a prior binding, not that the agent executed the prompt. Its
+ * absence is not proof that no session ever bound. SavedSessionMissing is a SessionContinuityFailed,
+ * the one failure that holds the queue on every path and every driver, including an optional-resume
+ * driver whose plain load failure would settle the queue rows.
+ */
+export function missing_saved_session_identifier(
+  store: { has_delivered_prompt(conversation_id: string): boolean },
+  record: { vendor_session_cursor: string | null; conversation_id: string },
+): boolean {
+  return (
+    record.vendor_session_cursor === null && store.has_delivered_prompt(record.conversation_id)
+  );
+}
 async function ensure_child(
   host: DeliveryServices,
   state: ConversationState,
@@ -137,6 +154,14 @@ async function ensure_child(
     );
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
+  // A start here would create a new session: the factory mints a fresh child and session identity
+  // (executor/home_runs.ts assign_child -> randomUUID), it does not reconnect. So recognize a prior
+  // binding first, before any child is built, probed, assigned or bound to a retained run, and no
+  // phantom child outlives the refusal. A genuinely recovered child is already in state.child and was
+  // returned above; a retained reference alone is not that child (restore_retained_run keeps the
+  // reference for an unadopted or quarantined run), so it must not exempt this start.
+  if (missing_saved_session_identifier(host.options.store, state.record))
+    throw new SavedSessionMissing();
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -526,6 +551,8 @@ export async function deliver_prompt(
     reservation.prompt_write_attempted = false;
     host.start_admission.bind_source(reservation.token, null);
     rebound = true;
+    // Until ensure_child returns, `child` still names the retired child. Never discard that one again.
+    let replacement: BackendChild | null = null;
     await state.lock.run(() => {
       owned(host, state, reservation);
       if (state.child !== child) throw new DeliveryCancelled();
@@ -556,6 +583,7 @@ export async function deliver_prompt(
         ),
         () => ensure_child(host, state, reservation, first),
       );
+      replacement = child;
       owned(host, state, reservation);
       // Preparation can outlive an owner decision. Recheck the original envelopes.
       ({ decisions, interruption_notice } = await decide(recovery_turn_number));
@@ -576,9 +604,26 @@ export async function deliver_prompt(
       owned(host, state, reservation);
       return await write(child);
     } catch (next) {
+      // This attempt marked the failed child as recovered. No session was left to recover, so an
+      // explicit New conversation must not keep this one.
+      if (
+        next instanceof SavedSessionMissing &&
+        error.failed_child_recovery &&
+        state.reserved_turn === reservation
+      )
+        state.recovered_failed_child = false;
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      await host.discard_child(state, child);
+      // A refused ensure_child built no replacement, or already quarantined and discarded it. The
+      // exception is a remote child whose start failed: it stays assigned in state.child.
+      if (
+        replacement === null &&
+        !host.shutting_down &&
+        state.reserved_turn === reservation &&
+        !state.child_is_quarantined
+      )
+        replacement = state.child;
+      if (replacement !== null) await host.discard_child(state, replacement);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -592,9 +637,13 @@ export async function deliver_prompt(
       const attempt = refusal_or_throw(state, next);
       return { ...attempt, record_refusal: attempt.record_refusal || error.failed_child_recovery };
     } finally {
-      if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
+      if (
+        rebound &&
+        replacement !== null &&
+        !same_turn(state.reserved_turn?.token ?? null, reservation.token)
+      ) {
         // The replacement belongs only to this exact admitted delivery.
-        await host.discard_child(state, child);
+        await host.discard_child(state, replacement);
       }
     }
   }
@@ -634,6 +683,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return {
       ...backend_refusal(state, R.backend_did_not_start, error, true),
       continuity_failed: true,
+      saved_session_missing: error instanceof SavedSessionMissing,
     };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
@@ -965,6 +1015,7 @@ async function deliver_and_record(
             ? new TurnEndedEventPayload({
                 ending: 'failed',
                 error_summary: 'Messages remain queued. ' + detail,
+                saved_session_missing: error instanceof SavedSessionMissing,
               })
             : new SystemNoticeEventPayload({
                 notice_text:
@@ -1080,12 +1131,14 @@ async function deliver_and_record(
                     reservation.mode,
                     delivery.refusal_reason!,
                     delivery.refusal_detail,
+                    delivery.saved_session_missing,
                   ),
                   ...(index === 0 && delivery.continuity_failed
                     ? [
                         new TurnEndedEventPayload({
                           ending: 'failed',
                           error_summary: delivery.refusal_detail,
+                          saved_session_missing: delivery.saved_session_missing,
                         }),
                       ]
                     : []),

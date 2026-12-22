@@ -19,6 +19,8 @@ import { loadConfig } from '../core/config.ts';
 import {
   ConversationStartRequest,
   PromptDeliveryQueued,
+  PromptDeliveryRefused,
+  PromptDeliveryRefusalReason,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
@@ -40,6 +42,7 @@ import {
   type BackendChild,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
+import { row_body } from '../conversation/views/logic/bodies.ts';
 
 test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
   const f = setup({ behavior: { barrier: 'native' } });
@@ -244,7 +247,9 @@ test('durable admission releases two senders and another recipient before a nati
 
 // Previous restart tests prove uncertainty, but do not restore the held line for every sender.
 test('restart restores held prompts in order and delivers their real content once', async () => {
-  const f = setup();
+  // A cursor-resuming driver reports a cursor on its first start, so the restart resumes that saved
+  // session rather than looking like a conversation that lost its binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send('running');
   await f.send('pending earlier', 'earlier');
@@ -282,6 +287,49 @@ test('restart restores held prompts in order and delivers their real content onc
     );
     resume_recipient_deliveries(restarted.core);
     expect((await child.inspect()).delivered_text).toHaveLength(1);
+    // The Brief's loss scenario on this same established conversation: remove its whole saved
+    // identifier, restart, and try twice. Its cursor is now null exactly as a fresh conversation's
+    // is, but a delivered prompt is on record, so the guard must refuse each retry before any driver
+    // starts a replacement session. No prompt row and no new child reach the agent.
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    f.database.write((tx) =>
+      tx.run('UPDATE conversations SET vendor_session_cursor=NULL WHERE conversation_id=?', [
+        'core',
+      ]),
+    );
+    const delivered_before = restarted.store
+      .read_events_after('core', 0)
+      .filter((row) => row.kind === 'prompt').length;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const lost = setup({ restart_of: f.database });
+    try {
+      const refused = new PromptDeliveryRefused({
+        refusal_reason: PromptDeliveryRefusalReason.backend_did_not_start,
+      });
+      expect(await lost.send('after one', 'after-one')).toEqual(refused);
+      expect(await lost.send('after two', 'after-two')).toEqual(refused);
+      expect(lost.children).toHaveLength(0);
+      const events = lost.store.read_events_after('core', 0);
+      expect(events.filter((row) => row.kind === 'prompt')).toHaveLength(delivered_before);
+      const failed = events.filter(
+        (row) =>
+          row.kind === 'turn_ended' && (row.payload as { ending: string }).ending === 'failed',
+      );
+      expect(failed).toHaveLength(2);
+      expect((failed[0].payload as { error_summary: string }).error_summary).toContain(
+        'saved session identifier is missing',
+      );
+      // Both rows tell clients, by type, that no retry and no other model can help.
+      const refused_rows = events.filter((row) => row.kind === 'prompt_delivery_refused');
+      expect(refused_rows).toHaveLength(2);
+      for (const row of [...failed, ...refused_rows])
+        expect(row_body(row.payload, { created_at: row.created_at })).toMatchObject({
+          saved_session_missing: true,
+        });
+    } finally {
+      await lost.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+      logged.mockRestore();
+    }
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
@@ -1092,7 +1140,9 @@ test('the Chief door makes each app body whole against what runs', async () => {
   const { read_chief_settings } = await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
-  const f = setup();
+  // A cursor-resuming driver reports a cursor on its first start, so a fresh child for a model-default
+  // change resumes that saved session rather than looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   configure_conversation_start(f.database, {
     db_path: f.database_path,
     workspace_root: f.database_path,

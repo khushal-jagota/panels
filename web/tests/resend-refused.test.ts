@@ -11,6 +11,7 @@ import {
   type ResendRecordedMessage
 } from "../src/lib/conversation/resendRefused";
 import type { MessagePiece } from "../src/lib/conversation/wire";
+import { fateOfOwnerSend, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt_refused" }>;
 const withFiles: MessagePiece[] = [
@@ -65,6 +66,11 @@ describe("sending again a message that was not delivered", () => {
     expect(refusalOffersResend("backend_rejected_prompt")).toBe(false);
     expect(refusalOffersResend("no_such_conversation")).toBe(false);
     expect(promptOutcomeStatus(refused, true).next).toBe("Try again, or choose another model in the composer first.");
+    // The same reason with the saved session gone: neither step can work, so neither is offered.
+    expect(refusalOffersResend("backend_did_not_start", true)).toBe(false);
+    const missing = promptOutcomeStatus({ ...refused, savedSessionMissing: true });
+    expect(missing).toMatchObject({ title: "Not delivered. The saved session is missing.", detail: refused.sentence, action: "new-conversation" });
+    expect(missing.next).toMatch(/if this is the active conversation, use Edit to move a queued message.*to the composer, and save its words separately.*New conversation.*discards queued messages.*without this history/i);
   });
 
   it("shows Try again on the refused message, at rest, and names it in the next step", async () => {
@@ -82,5 +88,14 @@ describe("sending again a message that was not delivered", () => {
     expect(drawWith({ ...refused, reason: "backend_rejected_prompt" }, { available: () => true, resend: async () => true }))
       .not.toContain("data-conversation-resend-refused");
     expect(drawWith(refused, null)).not.toContain("data-conversation-resend-refused");
+    const missing = drawWith({ ...refused, savedSessionMissing: true }, { available: () => true, resend: async () => true });
+    expect(missing).not.toContain("Try again");
+    expect(missing).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The saved session is missing/);
+    // The browser's own copy, before the recorded row replaces it.
+    const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", reason: "gone", saved_session_missing: true })!;
+    const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };
+    const drawLocal = (message: SentMessage) => render(UserMessage, { props: { lens: "full", local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
+    expect(drawLocal(local)).not.toContain("data-conversation-held-send-again");
+    expect(drawLocal({ ...local, fate: { kind: "refused", reason: "gone" } })).toContain("data-conversation-held-send-again");
   });
 });

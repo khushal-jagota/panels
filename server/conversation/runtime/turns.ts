@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { RunningTurn, StoredConversationEvent } from '../record/contracts.ts';
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
+import { TurnEndedEventPayload } from '../events.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
@@ -57,6 +58,11 @@ export async function revoke_turn_requests(
   running.callbacks_revoked = true;
 }
 
+export interface TurnEndingOptions {
+  /** The saved turn is still at intent, so it settles as unavailable. */
+  readonly start_never_recorded?: boolean;
+  readonly saved_session_missing?: boolean;
+}
 export async function end_turn(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -64,6 +70,7 @@ export async function end_turn(
   ending: import('../events.ts').ConversationTurnEnding,
   error: string | null,
   cancel_fact: LifecycleFact | null = null,
+  { start_never_recorded = false, saved_session_missing = false }: TurnEndingOptions = {},
 ): Promise<StoredConversationEvent | null> {
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
@@ -74,12 +81,22 @@ export async function end_turn(
     running,
     host.options.store.lifecycle_facts(state.record.conversation_id),
   );
+  const payloads = saved_session_missing
+    ? interpreted.payloads.map((payload) =>
+        payload instanceof TurnEndedEventPayload
+          ? new TurnEndedEventPayload({ ...payload, saved_session_missing })
+          : payload,
+      )
+    : interpreted.payloads;
   const written = await host.persist(
     state,
     () =>
-      host.options.store.append_turn_ending(state.record.conversation_id, interpreted.payloads, {
+      host.options.store.append_turn_ending(state.record.conversation_id, payloads, {
         lifecycle: [
-          interpreted.lifecycle[0],
+          // Only a turn with a recorded start can fail or be interrupted. The event still tells why.
+          start_never_recorded
+            ? { ...interpreted.lifecycle[0], status: S.unavailable }
+            : interpreted.lifecycle[0],
           ...(cancel_fact ? [cancel_fact] : []),
           ...interpreted.lifecycle.slice(1),
         ],

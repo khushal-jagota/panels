@@ -60,6 +60,11 @@ describe("a turn's status line", () => {
     // The real next step stands under the line.
     expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
     expect(html).not.toMatch(/callout|cv-button/);
+    // A missing saved session names the one step that works, in words, and no retry or model.
+    const missing = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "The saved session identifier is missing.", null, true)! } }).body;
+    expect(missing).toContain("The saved session is missing");
+    expect(missing).toMatch(/data-conversation-status-new-conversation[^>]*>If this is the active conversation, use Edit.*without this history\./);
+    expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {

@@ -98,6 +98,9 @@ function event_delivery(event: {
     ...(payload instanceof PromptDeliveryRefusedEventPayload && payload.refusal_detail !== null
       ? { reason: payload.refusal_detail }
       : {}),
+    ...(payload instanceof PromptDeliveryRefusedEventPayload && payload.saved_session_missing
+      ? { saved_session_missing: true }
+      : {}),
   };
 }
 
@@ -189,6 +192,9 @@ function stored_owner_send(
         refusal_reason: outcome === 'refused' ? text(answer.refusal_reason) : null,
         // A message withdrawn for editing names no reason; its fate reads as refused.
         reason: outcome === 'discarded' || outcome === 'refused' ? text(answer.reason) : null,
+        ...(outcome === 'refused' && answer.saved_session_missing === true
+          ? { saved_session_missing: true as const }
+          : {}),
       },
       answer:
         outcome === 'pending'
@@ -208,14 +214,15 @@ function stored_owner_send(
         );
   if (journal && !(journal.state in SETTLED)) return pending();
   if (journal?.outcome != null) {
-    // A refusal's event carries its sentence; the journal keeps only the outcome.
-    const detail =
-      journal.state === 'refused' ? recorded_delivery(sql, keys, conversation_id)?.reason : null;
+    // A refusal's event carries its sentence and cause; the journal keeps only the outcome.
+    const event =
+      journal.state === 'refused' ? recorded_delivery(sql, keys, conversation_id) : null;
     return settled(
       {
         conversation_id,
         ...(JSON.parse(journal.outcome) as Record<string, unknown>),
-        ...(typeof detail === 'string' ? { reason: detail } : {}),
+        ...(typeof event?.reason === 'string' ? { reason: event.reason } : {}),
+        ...(event?.saved_session_missing === true ? { saved_session_missing: true } : {}),
       },
       SETTLED[journal.state],
     );

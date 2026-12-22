@@ -281,6 +281,7 @@ export function row_body(
         sender: source.sender,
         reason: source.refusal_reason,
         refusal_detail: source.refusal_detail,
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_uncertain':
@@ -476,6 +477,7 @@ export function row_body(
         ending: source.ending,
         error_summary: source.error_summary,
         automatic_compaction_result: source.automatic_compaction_result,
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
       };
     default:
       return null;

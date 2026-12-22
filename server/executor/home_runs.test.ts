@@ -32,6 +32,7 @@ import { accept_lease_in_transaction } from './home_presence_store.ts';
 import { decode_value, ExecutorValidationError } from './protocol.ts';
 import { machine_lease_request } from '../machines/fixture.ts';
 import type { Database } from '../core/database/contracts.ts';
+import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 
@@ -319,6 +320,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   });
   let retained_pending: WireValue<'ChildCommand'> | null = null;
   let retained_turn: WireValue<'TurnToken'> = { conversation_id: 'core', turn_number: 0 };
+  let incarnation_current = true;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
   const factory = Object.assign(() => proxy, {
     recover: () =>
@@ -332,7 +334,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         pending_prompt: retained_pending,
         delivery_uncertain: false,
         retirement_confirmed: false,
-        incarnation_current: true,
+        incarnation_current,
       }),
     ],
   });
@@ -425,13 +427,22 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   };
   return {
     ...f,
-    restore: (pending = true) => {
+    /** `replaced` restores a turn whose machine process is gone, with its prompt withdrawn. */
+    restore: (
+      pending = true,
+      replaced?: {
+        turn: WireValue<'TurnToken'>;
+        remote_recovery: NonNullable<ConversationCoreOptions['remote_recovery']>;
+      },
+    ) => {
       retained_pending = pending ? command : null;
-      retained_turn = command.turn!;
+      retained_turn = replaced?.turn ?? command.turn!;
+      incarnation_current = replaced === undefined;
       const restarted = setup({
         restart_of: f.database,
         core: {
           backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+          ...(replaced && { remote_recovery: replaced.remote_recovery }),
         },
       });
       runs.conversations = restarted.core;
@@ -1376,6 +1387,79 @@ test('a retained admission after Stop releases the next queued message without r
         .read_events_after('core', 0)
         .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
     ).toEqual(['sender', 'offline-correction']);
+    // Risk: a refused replay of a turn that never started left its turn open, hid the reason and
+    // refused all later work. This fixture's agent reported no cursor, so after two deliveries the
+    // conversation looks exactly like one that lost its saved identifier.
+    await restarted.core.take_backend_event(
+      f.prompts[1].turn!,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    const never_ran = restarted.send('never ran', 'never-ran');
+    void never_ran.catch(() => {});
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
+    for (const id of ['held-one', 'held-two'])
+      expect((await restarted.send(id, id)).constructor.name).toBe('PromptDeliveryQueued');
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    const turn = f.prompts[2].turn!;
+    const recover = vi.fn();
+    const lost = f.restore(false, {
+      turn,
+      remote_recovery: { retire_replaced() {}, close_rewritten() {}, recover },
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const turn_status = () =>
+        lost.store
+          .lifecycle_facts('core')
+          .find((fact) => fact.kind === 'turn' && fact.turn_number === turn.turn_number)?.status;
+      const held = () =>
+        f.database
+          .read((sql) =>
+            sql.all<{ id: string }>(
+              "SELECT json_extract(payload,'$.sender_message_id') AS id FROM conversation_held_prompts ORDER BY position",
+            ),
+          )
+          .map((row) => row.id);
+      expect(turn_status()).toBe('intent');
+      const content = text_message_content('never ran');
+      await lost.core.retire_replaced_remote_child(f.reference, {
+        replaced_by: 'replacement',
+        undelivered_prompt: {
+          turn_number: turn.turn_number,
+          content,
+          sender_content: content,
+          sender_label: 'Owner',
+          sender_message_count: 1,
+          mode: 'queue',
+          model_change: null,
+          reasoning_effort_change: null,
+          reasoning_effort_is_set: false,
+          automatic_compaction: false,
+        },
+      });
+      expect(turn_status()).toBe('unavailable');
+      expect(lost.core.runtime_turn('core')).toBeNull();
+      const reason = expect.stringContaining('saved session identifier is missing');
+      expect(lost.store.read_events_after('core', 0).at(-1)!.payload).toMatchObject({
+        kind: 'turn_ended',
+        ending: 'failed',
+        error_summary: reason,
+        saved_session_missing: true,
+      });
+      // The next attempt is refused with the same reason. It is not blocked by a stuck turn.
+      expect((await lost.send('again', 'again')).constructor.name).toBe('PromptDeliveryRefused');
+      expect(lost.store.sender_message_outcome('core', 'again')!.payload).toMatchObject({
+        kind: 'prompt_delivery_refused',
+        refusal_detail: reason,
+        saved_session_missing: true,
+      });
+      expect(f.prompts).toHaveLength(3);
+      expect(recover).not.toHaveBeenCalled();
+      expect(held()).toEqual(['held-one', 'held-two']);
+    } finally {
+      await lost.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+      logged.mockRestore();
+    }
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
