@@ -197,24 +197,35 @@ final class ReviewSkipsTests: XCTestCase {
 
     @MainActor func testReturningToServerKeepsSkipMadeDuringEarlierSend() async throws {
         let address = URL(string: "https://review-\(UUID().uuidString.lowercased()).invalid")!
-        let app = AppStore(baseURL: address)
+        let other = URL(string: "https://review-other.invalid")!
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReviewMessageProtocol.self]
+        let app = AppStore(baseURL: address, session: URLSession(configuration: config))
         let server = LocalStore.server(address)
         let name = ReviewSkipStore.Name.scope("home")
         defer { try? LocalStore.shared.remove(server: server, kind: name.kind, id: name.id) }
-        let destination = Saved()
-        let first = ReviewSkipStore.local(name, server: server, send: { try await destination.accept($0) })
-        app.reviewSkipStores[server] = first
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        let first = ReviewSkipStore.shared(app, name)
         first.enqueue(proposal, at: 1, whole: true)
+        let delivery = ReviewRequestGate("skip")
+        stub.hold(send: delivery)
+        defer { delivery.release.signal() }
+        let sending = Task { await first.sendPending() }
+        await fulfillment(of: [delivery.started], timeout: 3)
+        app.baseURL = other
+        XCTAssertFalse(ReviewSkipStore.shared(app, name).pendingList.isSkipped(proposal))
+        app.baseURL = address
         let later = message("other", owner: "b", latest: 7)
-        destination.whileOut = {
-            app.baseURL = URL(string: "https://other.invalid")!
-            XCTAssertFalse(ReviewSkipStore.shared(app, name).pendingList.isSkipped(self.proposal))
-            app.baseURL = address
-            ReviewSkipStore.shared(app, name).enqueue(later, at: 2, whole: true)
-            destination.offline = true
-        }
-        _ = await first.sendPending()
-        let reopened = ReviewSkipStore.local(name, server: server, send: { _ in })
+        ReviewSkipStore.shared(app, name).enqueue(later, at: 2, whole: true)
+        // The first batch can finish, but the next must not go to the other server.
+        app.baseURL = other
+        delivery.release.signal()
+        let sent = await sending.value
+        XCTAssertTrue(sent)
+        XCTAssertEqual(stub.bodies.count, 1)
+        let restarted = AppStore(baseURL: address)
+        let reopened = ReviewSkipStore.shared(restarted, name)
         XCTAssertFalse(reopened.pendingList.isSkipped(proposal))
         XCTAssertTrue(reopened.pendingList.isSkipped(later))
     }

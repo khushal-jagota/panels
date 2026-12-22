@@ -984,7 +984,7 @@ import XCTest
     }
 }
 
-private final class ReviewMessageState: @unchecked Sendable {
+final class ReviewMessageState: @unchecked Sendable {
     private let lock = NSLock()
     private var _bodies: [[String: Any]] = []
     private var _refuse = false
@@ -1001,7 +1001,7 @@ private final class ReviewMessageState: @unchecked Sendable {
     private var _ask = false
     private var heldRead: ReviewRequestGate?
     private var heldSend: ReviewRequestGate?
-    func hold(read: ReviewRequestGate, send: ReviewRequestGate? = nil) {
+    func hold(read: ReviewRequestGate? = nil, send: ReviewRequestGate? = nil) {
         lock.withLock { heldRead = read; heldSend = send }
     }
     func takeGate(for request: URLRequest) -> ReviewRequestGate? {
@@ -1010,7 +1010,7 @@ private final class ReviewMessageState: @unchecked Sendable {
                 defer { heldRead = nil }
                 return heldRead
             }
-            if request.url?.path.hasSuffix("/send") == true {
+            if request.httpMethod == "POST" {
                 defer { heldSend = nil }
                 return heldSend
             }
@@ -1081,13 +1081,13 @@ private final class ReviewMessageState: @unchecked Sendable {
         }
     }
 }
-private final class ReviewRequestGate: Sendable {
+final class ReviewRequestGate: Sendable {
     let started: XCTestExpectation
     let release = DispatchSemaphore(value: 0)
     init(_ name: String) { started = XCTestExpectation(description: "held \(name) started") }
 }
 
-private final class ReviewMessageProtocol: URLProtocol, @unchecked Sendable {
+final class ReviewMessageProtocol: URLProtocol, @unchecked Sendable {
     static let state = ReviewMessageState()
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("review-") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
