@@ -167,6 +167,23 @@ struct ProposalText: View {
     }
 }
 
+/// Says that a command wrote the proposal, with its run record.
+struct CommandRunLine: View {
+    let proposal: TicketProposal
+    let ticketID: String
+    var body: some View {
+        if let run = proposal.commandRun {
+            VStack(alignment: .leading, spacing: 4) {
+                let words = "Proposed by the command · [Run record](\(run.recordPath(ticketID: ticketID)))"
+                Text(LocalizedStringKey(words))
+                if run.checkoutChanged { Text("Checkout changed during the run") }
+            }
+            .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+            .accessibilityIdentifier("proposal.commandRun")
+        }
+    }
+}
+
 /// A note and two explicit decisions. Files can carry the entire revision request.
 struct DecisionNoteActions: View {
     @Binding var note: String

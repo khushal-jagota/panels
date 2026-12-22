@@ -50,6 +50,7 @@ struct ReviewProposalCard: View {
                         }
                         .foregroundStyle(PanelsTheme.Web.secondary)
                         ProposalText(proposal: proposal, lead: true)
+                        CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.field == "brief" {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
                         }

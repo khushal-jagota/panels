@@ -501,7 +501,7 @@ private struct ConversationSurface: View {
                 let notDelivered = latest?.own == true && latest?.drawnNote != nil && latest?.note != ConversationItemPresentation.discardedNote
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        if dockActivity == .known && model.lastKnownStatus?.activity?.holdsWork == true { RingSpinner(size: .compact) }
+                        if runsCommand || (dockActivity == .known && model.lastKnownStatus?.activity?.holdsWork == true) { RingSpinner(size: .compact) }
                         Text(words).monospacedDigit().lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if notDelivered { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
@@ -530,8 +530,20 @@ private struct ConversationSurface: View {
         }
     }
 
+    /// The Ticket's command runs, which needs no conversation. The agent's own work and questions come first.
+    private var runsCommand: Bool {
+        guard case .ticket(let id) = owner, let live = store.presentation?.ticketsById[id],
+              live.agentState == TicketRowMark.runningCommandState,
+              !TicketMachine.activityUnknown(live.locale, health: store.executorHealth(live.machineId)) else { return false }
+        switch model.lastKnownStatus?.activity {
+        case .working, .background, .waitingForYou: return false
+        default: return true
+        }
+    }
+
     /// The dock's status words. A status not read yet leaves the line blank at its height.
     private func dockStatusWords(now: Date) -> String {
+        if runsCommand { return "Running command" }
         let status = model.lastKnownStatus
         let activity = status?.activity
         switch dockActivity {

@@ -648,6 +648,24 @@ import UniformTypeIdentifiers
         XCTAssertTrue(ReviewStub.state.writes.isEmpty)
     }
 
+    /// Risk: Review refuses to send back a command's proposal when the Ticket has no conversation.
+    func testSendBackOfACommandNeedsNoConversation() async throws {
+        let (decision, api, item) = try await setupDecision()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("ticket-full")) as? [String: Any])
+        object["conversation_id"] = nil
+        object["workflow"] = ["label": "Checks", "fields": [["id": "wireframe", "label": "Checks"]],
+            "advance": ["needs_wireframe": "done"], "ceiling_range": ["needs_wireframe", "done"], "stages": [
+                ["id": "needs_wireframe", "label": "Checks", "gating_field": "wireframe", "is_terminal": false, "ownership_mode": "command"],
+                ["id": "done", "label": "Done", "is_terminal": true]]]
+        ReviewStub.state.reset(ticket: try JSONSerialization.data(withJSONObject: object), manifest: Data("{}".utf8))
+        await decision.load(item: item, api: api)
+        XCTAssertNil(decision.ticket?.conversationId)
+        let saved = await decision.sendBack(api: api, message: "Check the totals too")
+        XCTAssertTrue(saved)
+        await settle(api)
+        XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
+    }
+
     func testSendBackPreservesGuidanceAndRefusalKeepsSavedDecision() async throws {
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failWrites = true

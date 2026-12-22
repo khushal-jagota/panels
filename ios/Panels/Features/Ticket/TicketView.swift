@@ -212,28 +212,45 @@ private struct WorkerErrorCard: View {
     let reason: String
     @Environment(AppStore.self) private var store
     @State private var expanded = false
+    @State private var rerunFailure: String?
 
     var body: some View {
+        let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
         let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
             machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             Button { expanded.toggle() } label: {
                 HStack {
-                    Text(words.line).multilineTextAlignment(.leading)
+                    Text(command?.line ?? words.line).multilineTextAlignment(.leading)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                 }.frame(minHeight: 44)
             }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.error)
                 .accessibilityIdentifier("ticket-worker-error")
             if expanded {
-                Text(words.explanation)
-                if words.uncertain {
+                Text(command?.explanation ?? words.explanation)
+                if let ends = command?.ends {
+                    Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.Web.strong)
+                }
+                if let file = command?.file, let url = URL(string: file.href, relativeTo: store.baseURL) {
+                    Link(file.label, destination: url).accessibilityIdentifier("ticket-command-file")
+                }
+                if let rerunFailure {
+                    Text(rerunFailure).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error)
+                        .accessibilityIdentifier("ticket-rerun-error")
+                }
+                if command == nil, words.uncertain {
                     Text("Restart and retry sends it again, so the Worker may receive it twice.")
                 }
                 HStack {
                     Button("Cancel") { expanded = false }
                     Spacer()
-                    WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
-                        .buttonStyle(.bordered)
+                    if command != nil {
+                        WorkerRestartButton(ticketID: ticket.id, label: "Rerun", rerunFailure: $rerunFailure)
+                            .buttonStyle(.bordered)
+                    } else {
+                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
         }
@@ -245,15 +262,18 @@ private struct WorkerErrorCard: View {
 struct WorkerRestartButton: View {
     let ticketID: String
     let label: String
+    /// Set for the Rerun of a command, whose failure the card shows itself.
+    var rerunFailure: Binding<String?>? = nil
+    private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store
     @State private var failure: String?
     @State private var action = ConfirmedAction()
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
 
     var body: some View {
-        if resource.value?.detail.workerErrorReason != nil {
+        if let detail = resource.value?.detail, detail.workerErrorReason != nil, detail.isCommandStage == rerun {
             let busy = store.restartingWorkers.contains(ticketID)
-            Button(busy ? "Restarting…" : label) { Task { await restart() } }
+            Button(busy ? (rerun ? "Rerunning…" : "Restarting…") : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
                 .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
@@ -265,15 +285,18 @@ struct WorkerRestartButton: View {
     private func restart() async {
         guard store.restartingWorkers.insert(ticketID).inserted else { return }
         defer { store.restartingWorkers.remove(ticketID) }
-        let conversation = resource.value?.detail.conversationId
+        let earlier = resource.value?.detail
+        rerunFailure?.wrappedValue = nil
         do {
-            // A restart ends the errored conversation. A repeat would end the new Worker's.
+            // A repeat would end the new Worker's conversation, or run the command twice.
             _ = try await action.run(recorded: {
-                let ticket = try await store.client.ticket(ticketID)
-                return ticket.workerErrorReason == nil || ticket.conversationId != conversation
-            }, send: { try await store.client.restartWorker(ticketID) })
+                try await store.client.ticket(ticketID).restarted(since: earlier, rerun: rerun)
+            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun) })
             await resource.refreshNow()
             await store.refresh()
-        } catch { failure = ServerActionFailure.message(error) }
+        } catch {
+            let message = ServerActionFailure.message(error)
+            if let rerunFailure { rerunFailure.wrappedValue = message } else { failure = message }
+        }
     }
 }

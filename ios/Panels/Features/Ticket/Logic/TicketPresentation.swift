@@ -16,12 +16,24 @@ struct TicketPresentation {
         return current > gate
     }
     var finalApproval: Bool { ReviewWorkerManifest(workflow: manifest).isFinalApproval(at: ticket.stage) }
+    var runsCommand: Bool { live?.stage == ticket.stage && live?.agentState == TicketRowMark.runningCommandState }
     var ceilingLabel: String {
         manifest.stages.first { $0.id == ticket.ceiling }?.label ?? ticket.ceiling
     }
 }
 
 extension TicketDetail {
+    /// Panels runs a command at this stage, and no Worker needs to exist.
+    var isCommandStage: Bool { workflow?.stages.first { $0.id == stage }?.ownershipMode == "command" }
+    /// A send back needs the Worker's conversation, or the next run of the command, which takes the note.
+    var canSendBack: Bool { conversationId != nil || isCommandStage }
+    /// Whether the home recorded a restart or rerun after `earlier` was read. A restart ends the
+    /// errored conversation. A rerun keeps it, but each run's reason names its own files.
+    func restarted(since earlier: TicketDetail?, rerun: Bool) -> Bool {
+        if workerErrorReason == nil { return true }
+        return rerun ? stage != earlier?.stage || workerErrorReason != earlier?.workerErrorReason
+            : conversationId != earlier?.conversationId
+    }
     var reviewerRole: String { reviewerRole(ceilingHolder) }
     func reviewerRole(_ principal: Principal) -> String {
         switch principal.kind {
@@ -57,6 +69,26 @@ extension TicketRecapDelivery {
             return "Not delivered · \(reasons[refusalReason ?? ""] ?? "the delivery was impossible")"
         default: return nil  // The recap request reached the server. Nothing more is worth saying.
         }
+    }
+}
+
+/// The port of `commandErrorWords` in web/src/lib/workerError.ts.
+struct CommandErrorPresentation {
+    struct File: Equatable { let label: String; let href: String }
+    let line = "The command failed."
+    let explanation: String
+    /// The last lines that the command wrote.
+    let ends: String?
+    /// The file that keeps the rest.
+    let file: File?
+
+    init(reason: String) {
+        let form = /(.*?)\. (?:Its (?:log|output) ends:\n(.*)\n)?(Log|Output|Run record): (\/files\/\S+)/.dotMatchesNewlines()
+        let match = reason.wholeMatch(of: form)
+        let said = match.map { String($0.1) } ?? reason
+        explanation = said.prefix(1).uppercased() + said.dropFirst() + "."
+        ends = match?.2.map(String.init).flatMap { $0.isEmpty ? nil : $0 }
+        file = match.map { File(label: String($0.3), href: String($0.4)) }
     }
 }
 

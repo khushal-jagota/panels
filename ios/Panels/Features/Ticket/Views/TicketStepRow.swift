@@ -59,12 +59,19 @@ struct TicketStepRow: View {
                             .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
                     }
                     if let proposal {
-                        ProposalText(proposal: proposal, lead: false)
+                        VStack(alignment: .leading, spacing: 12) {
+                            ProposalText(proposal: proposal, lead: false)
+                            CommandRunLine(proposal: proposal, ticketID: ticket.id)
+                        }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
                     } else if current {
+                        if presentation.runsCommand {
+                            Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
+                                .accessibilityIdentifier("ticket-running-command")
+                        }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                     } else {
                         StageResult(ticket: ticket, field: field, editable: complete, refresh: refresh).padding(.leading, 20)

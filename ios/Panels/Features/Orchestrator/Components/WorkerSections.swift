@@ -99,7 +99,7 @@ private struct TicketActivityMark: View {
             switch mark {
             case .message, .answer:
                 Circle().fill(colour).frame(width: 8, height: 8)
-            case .working, .settingUp:
+            case .working, .runningCommand, .settingUp:
                 RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary)
             case .review, .agentReview, .paired, .errored:
                 let agent = mark == .agentReview
