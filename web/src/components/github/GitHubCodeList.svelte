@@ -49,7 +49,7 @@
   .github-find input::placeholder { color:var(--tone-tertiary); }
   .github-rows { display:grid; grid-template-columns:minmax(0, 1fr); max-height:min(296px, 40vh); padding:6px 6px 56px; overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(#000 calc(100% - 96px), transparent); }
   .github-rows.end { padding-bottom:6px; mask-image:none; }
-  .github-rows button { display:flex; align-items:center; gap:var(--space-2); height:48px; padding:0 var(--space-3); border:0; border-radius:9px; background:none; color:var(--tone-tertiary); font:var(--type-small) var(--font-ui); text-align:left; cursor:pointer; --focus-offset:calc(-1 * var(--focus-width)); }
+  .github-rows button { position:relative; display:flex; align-items:center; gap:var(--space-2); height:48px; padding:0 var(--space-3); border:0; border-radius:9px; background:none; color:var(--tone-tertiary); font:var(--type-small) var(--font-ui); text-align:left; cursor:pointer; --focus-offset:calc(-1 * var(--focus-width)); }
   .github-rows button:disabled { opacity:.5; cursor:default; }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .github-rows button:not(:disabled):hover { background:var(--wash-context); } }
   .github-rows b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-strong); font-size:var(--type-body); font-weight:500; }
