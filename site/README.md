@@ -1,10 +1,28 @@
-# Landing page
+# Website
 
-`index.html` is the Regular Staff landing page. The page itself is one self-contained file: the font, pictures and brand marks are inside it, and it makes no outside requests. Open it in a browser, or serve this folder with any static server.
+`index.html` is the Regular Staff landing page. The font, the brand marks and the pictures of its rooms are inside it, and it makes no outside requests. The one exception to the single file is the packages section: its pictures and characters are files on this website, in `pictures/` and `characters/`. A browser loads them only when a visitor comes within one screen of the section. To see them, use a static server, because a browser does not load them from an opened file.
 
 The page is a set of rooms in a felt office. Each section is one picture, with its words on the empty wall to the left. Four sections also show a real screen of the app: the steps of a task, a Review note, a Manager's page, and the iPhone app's Review summary. The colours come from those pictures, not from the app. The font stack is the app's `--font-ui` from `assets/tokens.css`.
 
-The files beside the page are for link previews and icons. Chat apps and browsers read them as separate files, so they cannot live inside the page:
+`packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
+
+## The parts that come from the app
+
+`web/site/` builds the packages section of `index.html`, all of `packages.html`, `characters/` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. After a change there, or in `web/site/`, run this and commit the result:
+
+```sh
+npm --prefix web ci
+node web/site/build.mjs
+```
+
+The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
+
+- `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
+- `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
+
+## Other files
+
+The files beside the pages are for link previews and icons. Chat apps and browsers read them as separate files, so they cannot live inside the page:
 
 - `og.jpg`: the 1200 × 630 share picture for iMessage, Slack, X, WhatsApp and LinkedIn.
 - `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`: the helmet icon. `scripts/app-icons/make_app_icons.py` writes them with the app's own icons.
@@ -14,7 +32,7 @@ The iPhone app's connect link also lives here:
 
 - `connect.html`, served at `/connect`: the page that the code from Add iPhone opens when the app is not installed. It sends the person to the TestFlight invite. The home's address follows `#` in the link, so the site never receives it.
 - `.well-known/apple-app-site-association`: Apple's file that lets the Camera open `/connect` straight in the app. It names the app as `FB99BBDJBA.com.khushaljagota.panels`.
-- `_headers`: Cloudflare Pages serves the Apple file as `application/json`. Pages reads this file and does not serve it.
+- `_headers`: Cloudflare Pages serves the Apple file as `application/json`. It also sends the content security policy. Pages reads this file and does not serve it.
 
 The page links to them by relative paths. Only the preview tags (`canonical`, `og:url`, `og:image`) use the absolute address https://regularstaff.com, because chat apps need a full address.
 
@@ -46,10 +64,10 @@ The domain setup in Cloudflare:
 - "Always Use HTTPS" is on.
 - Cloudflare Pages serves `privacy.html` at `/privacy`, and redirects `/privacy.html` there.
 
-After a publish, check the landing page, `/privacy` and a link preview over
-HTTPS while signed out. Unknown paths return the landing page with 200, so also check
+After a publish, check the landing page, `/packages`, `/privacy` and a link preview over
+HTTPS while signed out. An unknown path shows `404.html` with status 404. Also check
 that `curl -sI https://regularstaff.com/.well-known/apple-app-site-association` shows
-`content-type: application/json` and that the body is the JSON file, not the landing page.
+`content-type: application/json` and that the body is the JSON file, and that `curl -sI https://regularstaff.com/` shows `content-security-policy`.
 Apple's own copy is at `https://app-site-association.cdn-apple.com/a/v1/regularstaff.com`.
 It can take a day to update. Use https://regularstaff.com/privacy in TestFlight Test
 Information. When the public beta opens, publish again so the landing page

@@ -1,3 +1,4 @@
+import { is_new_skill_name } from './new_name.ts';
 import { realpathSync, rmSync } from 'node:fs';
 import { is_record } from '../core/records.ts';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -15,7 +16,6 @@ import {
   capture_skill_version,
 } from './data.ts';
 import {
-  is_new_skill_name,
   parse_skill,
   normalize_skill_patch,
   render_new_skill,
