@@ -14,8 +14,8 @@ struct ConversationCredentialCard: View {
     var requester: String? = nil
     /// In the conversation thread the request is an item (the conversation items' design):
     /// a row with the ring and "Needs User input" that opens onto the form. Review keeps its card.
-    var inThread = false
-    @State private var threadCardOpen = true
+    /// The thread keeps whether it is open, so the row can leave the screen.
+    var threadOpen: Binding<Bool>? = nil
     @State private var showsKey = false
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -28,7 +28,7 @@ struct ConversationCredentialCard: View {
         let draft = drafts.draft(for: request)
         let current = CredentialRequestEntry.current(request, draft: draft)
         Group {
-            if inThread { threadItem(current, draft: draft) }
+            if let threadOpen { threadItem(current, draft: draft, open: threadOpen) }
             else if current.state != "pending" { settled(current, draft: draft) }
             else if readOnly {
                 quietLine("\(current.provider ?? "API") API key · \(current.name ?? "") · Requested")
@@ -241,7 +241,7 @@ struct ConversationCredentialCard: View {
 extension ConversationCredentialCard {
     /// The request as a conversation item. Waiting: the ring, "Needs User input" and the key it
     /// needs, open onto the form. Settled: one still row, "API key saved" and the provider.
-    @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
+    @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
         let provider = current.provider ?? "API"
         if current.state != "pending" {
             let label = current.state == "rejected" ? "API key declined" : current.state == "replaced" ? "API key replaced"
@@ -269,7 +269,7 @@ extension ConversationCredentialCard {
                     ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: "\(provider) API key"))
                 } else {
                     ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: CredentialRequestEntry.title(current)),
-                                        open: $threadCardOpen, note: current.use) {
+                                        open: open, note: current.use) {
                         threadForm(current, draft: draft)
                     }
                 }

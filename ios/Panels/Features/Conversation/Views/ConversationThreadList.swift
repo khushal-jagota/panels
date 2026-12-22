@@ -60,6 +60,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     let bottomInset: CGFloat
     /// A sent message enters 8 points low.
     let rises: (Entry) -> Bool
+    /// A reply that takes over the timer's bubble is there from its first frame.
+    var appearsAtOnce: (Entry) -> Bool = { _ in false }
     /// The space above each row.
     let gap: (Entry) -> CGFloat
     /// Rows that can hold the reader's place. Controls such as Earlier messages cannot: a page
@@ -103,6 +105,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         coordinator.endEditing = endEditing
         coordinator.layout.bottomAligned = bottomAligned
         coordinator.layout.rises = { [weak coordinator] id in coordinator?.entries[id].map(rises) ?? false }
+        coordinator.layout.appearsAtOnce = { [weak coordinator] id in coordinator?.entries[id].map(appearsAtOnce) ?? false }
         coordinator.layout.gap = { [weak coordinator] id in coordinator?.entries[id].map(gap) ?? 0 }
         coordinator.layout.holdsPlace = { [weak coordinator] id in coordinator?.entries[id].map(holdsPlace) ?? false }
         if view.contentInset.top != topInset || view.contentInset.bottom != bottomInset {
@@ -116,6 +119,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     }
 
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
+        coordinator.stopReturn()
         coordinator.setMoving(false)
     }
 
@@ -139,10 +143,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             self.view = view
             self.layout = layout
             layout.ids = { [weak self] in self?.order ?? [] }
-            layout.followsBottom = { [weak self] in
-                guard let policy = self?.scroll?.policy else { return true }
-                return policy.shouldFollowContent || policy.returningToLatest
-            }
+            layout.followsBottom = { [weak self] in self?.scroll?.policy.shouldFollowContent ?? true }
             view.boundsChanged = { [weak self] in self?.visibleHeightChanged() }
             view.laidOut = { [weak self] in self?.laidOut() }
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
@@ -200,12 +201,16 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private func laidOut() {
             for (id, viewport) in viewports { place(viewport, id: id) }
             laidOutDistance = distanceFromLatest
+            laidOutSize = view.contentSize
+            layout.settle()
             measure()
+            if !isMoving, scroll?.visibleRowIDs.isEmpty == true, view.window != nil { publishVisibleRows() }
         }
 
         /// How far the newest line was at the end of the last layout pass. A resize reads it before
         /// its own pass: a scroll callback during the resize already sees the new height.
         private var laidOutDistance: Double = 0
+        private var laidOutSize = CGSize.zero
 
         /// How far the newest line is, for Latest and for following again after a tap.
         private func measure() {
@@ -235,8 +240,14 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
             let structural = ids != order
             guard structural || !changed.isEmpty else { return }
-            let first = order.isEmpty
+            // Rows that find no message in the list open the thread, and rows that leave none
+            // close it. Neither is an arrival: nothing fades or slides.
+            let opens = !order.contains(where: layout.holdsPlace)
             entries = nextEntries
+            let closes = !ids.contains(where: layout.holdsPlace)
+            // History that loads above the first message is not an arrival either, such as above the
+            // User's own message that still waits to go out.
+            let history = ids.first(where: layout.holdsPlace).map { !order.contains($0) } ?? false
             var snapshot: NSDiffableDataSourceSnapshot<Int, String>
             if structural {
                 snapshot = NSDiffableDataSourceSnapshot()
@@ -253,9 +264,14 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             layout.retain(Set(ids))
             viewports = viewports.filter { nextEntries[$0.key] != nil }
             revisions = revisions.filter { nextEntries[$0.key] != nil }
-            if first {
-                dataSource.applySnapshotUsingReloadData(snapshot)
-                view.layoutIfNeeded()
+            if opens || closes {
+                stopReturn()
+                setMoving(false)
+                scroll?.update { $0 = ConversationScrollPolicy() }
+                owning {
+                    dataSource.applySnapshotUsingReloadData(snapshot)
+                    view.layoutIfNeeded()
+                }
                 layout.endUpdate()
                 scrollToLatest(animated: false)
                 publishVisibleRows()
@@ -268,7 +284,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 let target = self.layout.offset(for: anchor)
                 if abs(self.view.contentOffset.y - target) > 0.25 { self.view.contentOffset.y = target }
             }
-            if animated && structural && view.window != nil && layout.followsBottom() {
+            owns += 1
+            defer { owns -= 1 }
+            if animated && structural && !history && view.window != nil && layout.followsBottom() {
                 arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
                 UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
@@ -308,21 +326,81 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         func scrollToLatest(animated: Bool) {
             guard let view else { return }
+            stopReturn()
+            othersMove?.cancel()
+            othersMove = nil
             view.layoutIfNeeded()
-            let bottom = layout.offset(for: .bottom)
-            if animated && abs(view.contentOffset.y - bottom) > 0.5 {
+            if animated && abs(view.contentOffset.y - layout.offset(for: .bottom)) > 0.5 {
+                // Stop a glide, or a scroll of UIKit's own, where it is.
+                owning { view.setContentOffset(view.contentOffset, animated: false) }
                 setMoving(true)
-                view.setContentOffset(CGPoint(x: 0, y: bottom), animated: true)
+                returnStarted = CACurrentMediaTime()
+                returnProgress = 0
+                let link = CADisplayLink(target: self, selector: #selector(stepReturn))
+                link.add(to: .main, forMode: .common)
+                returnLink = link
             } else {
-                view.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                owning { view.setContentOffset(CGPoint(x: 0, y: layout.offset(for: .bottom)), animated: false) }
                 finishReturn()
+                setMoving(false)
+            }
+        }
+
+        // The animated return to Latest. Each frame closes part of the distance that is left now,
+        // so a composer that shrinks, or a row that arrives or is measured on the way, only changes
+        // the distance: the thread never moves back, and the return always ends at the newest line.
+        private var returnLink: CADisplayLink?
+        private var returnStarted: CFTimeInterval = 0
+        private var returnProgress: Double = 0
+
+        @objc private func stepReturn(_ link: CADisplayLink) {
+            let progress = PanelsTiming.move.progress(at: link.targetTimestamp - returnStarted)
+            let left = layout.offset(for: .bottom) - view.contentOffset.y
+            guard progress < 1, scroll?.policy.returningToLatest == true else {
+                stopReturn()
+                finishReturn()
+                setMoving(false)
+                return
+            }
+            let y = view.contentOffset.y + left * (progress - returnProgress) / (1 - returnProgress)
+            returnProgress = progress
+            owning { view.contentOffset.y = y }
+        }
+
+        fileprivate func stopReturn() {
+            returnLink?.invalidate()
+            returnLink = nil
+        }
+
+        // Who moves the thread. The list marks its own moves, and a finger reports itself. Any other
+        // scroll at an unchanged size is the reader's: VoiceOver, Page Up or a focus change.
+        private var owns = 0
+        private func owning(_ move: () -> Void) {
+            owns += 1
+            move()
+            owns -= 1
+        }
+        private var othersMove: Task<Void, Never>?
+
+        private func noticeOthersMove() {
+            guard owns == 0, !view.isLayingOut, view.hasLaidOutSize, laidOutSize == view.contentSize else { return }
+            if othersMove == nil {
+                guard scroll?.policy.userScrolling == false, abs(distanceFromLatest - laidOutDistance) > 0.5 else { return }
+                beginMove()
+            }
+            // Such a scroll may report no end, so it ends when the thread rests.
+            othersMove?.cancel()
+            othersMove = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, let self else { return }
+                self.endGesture()
             }
         }
 
         private func finishReturn() {
             guard scroll?.policy.returningToLatest == true else { return }
             scroll?.update { $0.finishReturn() }
-            view.setContentOffset(CGPoint(x: 0, y: layout.offset(for: .bottom)), animated: false)
+            owning { view.setContentOffset(CGPoint(x: 0, y: layout.offset(for: .bottom)), animated: false) }
             publishVisibleRows()
         }
 
@@ -349,15 +427,19 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             let fromTop = min(max(scrollView.contentOffset.y + scrollView.adjustedContentInset.top, 0), 48)
             if fromTop != lastScrolledFromTop { lastScrolledFromTop = fromTop; scrolledFromTop(fromTop) }
+            noticeOthersMove()
             measure()
             if !isMoving { publishVisibleRows() }
         }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { beginMove() }
 
-        /// The reader moves the thread, by a drag or a tap on the status bar. It stops following
-        /// and cancels a move to Latest that has not landed.
+        /// The reader moves the thread. It stops following and cancels a move to Latest that has
+        /// not landed.
         private func beginMove() {
+            stopReturn()
+            othersMove?.cancel()
+            othersMove = nil
             scroll?.update { $0.beginGesture() }
             dragStarted()
             setMoving(true)
@@ -378,11 +460,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { endGesture() }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-            finishReturn()
-            setMoving(false)
+            if returnLink == nil { endGesture() }
         }
 
         private func endGesture() {
+            othersMove?.cancel()
+            othersMove = nil
             if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest) } }
             setMoving(false)
         }
@@ -396,8 +479,13 @@ final class ConversationThreadCollectionView: UICollectionView {
     /// After each layout pass: rows may have moved without a scroll.
     var laidOut: () -> Void = {}
     private var visibleHeight: CGFloat = 0
+    private(set) var isLayingOut = false
+    /// The visible height is the one the last layout pass had.
+    var hasLaidOutSize: Bool { abs(bounds.height - adjustedContentInset.top - adjustedContentInset.bottom - visibleHeight) <= 0.5 }
 
     override func layoutSubviews() {
+        isLayingOut = true
+        defer { isLayingOut = false }
         let height = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
         if abs(height - visibleHeight) > 0.5 {
             let previous = visibleHeight
@@ -443,12 +531,17 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     var followsBottom: () -> Bool = { true }
     var bottomAligned = false
     var rises: (String) -> Bool = { _ in false }
+    var appearsAtOnce: (String) -> Bool = { _ in false }
     var holdsPlace: (String) -> Bool = { _ in true }
     var gap: (String) -> CGFloat = { _ in 0 }
     /// Whether a finger holds the thread. Host tests stand in for the finger here.
     var held: (() -> Bool)?
     private var isHeld: Bool { held?() ?? collectionView?.isTracking ?? false }
     private(set) var heights: [String: CGFloat] = [:]
+    /// The rows on screen after the last layout pass. Only their heights are certain. A row that
+    /// comes back can have another height, after a change of view, text size, width or content.
+    private var onScreen: Set<String> = []
+    func settle() { onScreen = Set(visibleIDs()) }
     private var order: [String] = []
     private var index: [String: Int] = [:]
     private var frames: [CGRect] = []
@@ -544,13 +637,13 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
 
     /// While following, the newest line. Otherwise the first row whose top is at or below the
     /// visible top: a row the reader scrolls into view from above grows upward, off screen.
-    /// A row already measured that grows across the visible top, such as a tapped row whose
+    /// A row already on screen that grows across the visible top, such as a tapped row whose
     /// top is above the screen, keeps its own top: what it opened grows below.
     func currentAnchor(keeping: Set<String>? = nil, resizing: Set<String> = []) -> Anchor {
         if followsBottom() { return .bottom }
         let top = visibleTop
         if let item = frames.indices.first(where: { frames[$0].minY < top && frames[$0].maxY > top }),
-           resizing.contains(order[item]), heights[order[item]] != nil {
+           resizing.contains(order[item]), onScreen.contains(order[item]) {
             return .row(order[item], frames[item].minY - top)
         }
         let places = frames.indices.filter { holdsPlace(order[$0]) && keeping?.contains(order[$0]) != false }
@@ -617,7 +710,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         guard frames.indices.contains(indexPath.item) else { return nil }
         let attributes = attributes(at: indexPath.item)
         let id = order[indexPath.item]
-        guard appearing.contains(id) else { return attributes }
+        guard appearing.contains(id), !appearsAtOnce(id) else { return attributes }
         attributes.alpha = 0
         if indexPath.item == order.count - 1, rises(id) { attributes.frame.origin.y += 8 }
         return attributes

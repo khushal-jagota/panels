@@ -39,6 +39,7 @@ struct ConversationComposer: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
     @State private var modelSheet: ConversationModel?
+    @State private var picking = AttachmentPicking()
     @State private var dropTargeted = false
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
@@ -56,6 +57,7 @@ struct ConversationComposer: View {
         .sheet(isPresented: Binding(get: { modelSheet != nil }, set: { if !$0 { modelSheet = nil } })) {
             if let modelSheet { ConversationModelSheet(model: modelSheet, owner: owner) }
         }
+        .modifier(AttachmentPickers(picking: $picking, multiple: turn != nil))
         .onChange(of: capturingSpeech) { _, capturing in
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
@@ -183,7 +185,7 @@ struct ConversationComposer: View {
                     }
                     Spacer(minLength: 0)
                 } else {
-                    AttachmentMenu(model: model, multiple: turn != nil, command: answeringQuestion ? nil : {
+                    AttachmentMenu(model: model, picking: $picking, command: answeringQuestion ? nil : {
                         if !model.draft.hasPrefix("/") { model.draft = "/" + model.draft }
                         commandRequest += 1
                         textEntry?.requestFocus(inputID)

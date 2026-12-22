@@ -360,6 +360,34 @@ import XCTest
         XCTAssertTrue(order([]).isEmpty)
     }
 
+    // Risk: the dock reads a status and no rows, and a question that only the dock saw is gone
+    // when the chat opens offline.
+    func testQuestionSeenOnlyInTheDockIsKeptWithoutRows() async throws {
+        let api = makeAPI()
+        defer { clean(api) }
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(
+            #"{"page":{"items":[],"projection_version":4},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}}"#.utf8))
+        func open() -> ConversationModel {
+            let chat = ConversationModel()
+            chat.selectConversation("spoken")
+            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            return chat
+        }
+        let dock = open()
+        _ = await dock.applyTail(.snapshot(snapshot), transcript: false, using: api)
+        await dock.finishDisplayWrites()
+        let page = open()
+        XCTAssertEqual(page.pendingRequests, snapshot.status.requests)
+        XCTAssertEqual(page.pendingRequests.count, 1)
+        XCTAssertTrue(page.transcriptLoading, "No rows were loaded, and the chat does not say that it is empty")
+
+        var closed = snapshot.status
+        closed.pendingUserInput = nil
+        _ = await dock.applyTail(.snapshot(.init(page: snapshot.page, status: closed)), transcript: false, using: api)
+        await dock.finishDisplayWrites()
+        XCTAssertTrue(open().pendingRequests.isEmpty)
+    }
+
     func testFailedQuestionRetriesOnCurrentFrameAndReopensOfflineInANewModel() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()

@@ -508,7 +508,8 @@ def main() -> int:
             with (output / "stub-requests.log").open("a") as log:
                 log.write(fmt % args + "\n")
 
-        def conversation_view(self, full: bool) -> dict[str, Any]:
+        def conversation_view(self, lens: str) -> dict[str, Any]:
+            full = lens == "full"
             latest = stub.items[-1]["body"]["value"]
             live = stub.live if full else None
             output = (
@@ -527,7 +528,13 @@ def main() -> int:
             # Only Full shows a row marked full_only, so a lens change grows the thread above the end.
             items = stub.items if full else [item for item in stub.items if not item.get("full_only")]
             return {
-                "page": {"items": items, "older": None},
+                # A long conversation: the newest page has an earlier one before it.
+                "page": {"items": items, "older": {
+                    "projection_version": 1,
+                    "lens": lens,
+                    "scope": {"kind": "timeline", "key": None},
+                    "order": {"sequence": 1, "slot": 0},
+                }},
                 "coverage": {"through_sequence": len(stub.items)},
                 "status": {
                     "authority": "current",
@@ -571,10 +578,10 @@ def main() -> int:
                             navigation_snapshot(json.loads(subscription["params"]["view"]))))]
                     # The app applies tail frames instead of reading /view again. A snapshot
                     # frame may arrive at any point, so the stub sends its current view.
-                    full = subscription["params"].get("lens") == "full"
+                    lens = subscription["params"].get("lens", "focus")
                     with stub.lock:
                         stub.tick()
-                        return [("snapshot", json.dumps(self.conversation_view(full)))]
+                        return [("snapshot", json.dumps(self.conversation_view(lens)))]
                 live_socket_stub.serve(
                     self, frames, periods={"navigation": 1, "conversation_view": 0.5},
                     changes=False, alive=lambda: not stub.offline,
@@ -852,8 +859,11 @@ def main() -> int:
                         }
                     )
                 elif path.endswith("/view"):
-                    full = parse_qs(urlparse(self.path).query).get("lens") == ["full"]
-                    self.respond(self.conversation_view(full))
+                    lens = parse_qs(urlparse(self.path).query).get("lens", ["focus"])[0]
+                    self.respond(self.conversation_view(lens))
+                elif path.endswith("/view/pages"):
+                    earlier = [row(f"earlier-{i}", f"Earlier note {i} from last week.") for i in range(1, 41)]
+                    self.respond({"items": earlier, "older": None})
                 elif path.endswith("/backends"):
                     self.respond(backends_body())
                 elif path.endswith("/conversations/stub") or path.endswith("/start-values"):

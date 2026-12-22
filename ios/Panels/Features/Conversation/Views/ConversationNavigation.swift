@@ -576,14 +576,17 @@ private struct ConversationControls: View {
     let viewportHeight: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var composerHeight: CGFloat = 0
+    @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
+    /// While the request loads, the box says nothing new.
+    private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
     private var messageLabel: String? {
-        guard let request else { return nil }
+        guard let request, !requestLoads else { return nil }
         if isPage, request.kind == "user_input", decision?.loaded != true {
             return "Message only · Question unavailable"
         }
@@ -628,7 +631,7 @@ private struct ConversationControls: View {
 
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
-        let rows = CGFloat(min(2, model.heldPrompts.count))
+        let rows = CGFloat(min(2, model.waitingPrompts.count))
         let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
@@ -641,7 +644,7 @@ private struct ConversationControls: View {
                                   resolved: { Haptics.play(.success) })
         }
         return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
-            placeholder: request == nil ? nil : "Or write a reply",
+            placeholder: request == nil || requestLoads ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
@@ -661,6 +664,9 @@ private struct ConversationControls: View {
             .scrollDismissesKeyboard(.never)
             .scrollClipDisabled(request == nil)
             .frame(height: min(controlsHeight > 0 ? controlsHeight : viewportHeight, max(1, viewportHeight - 20)))
+            .coordinateSpace(.named("conversation-controls"))
+            // Outside the scroll view, so nothing clips it: just above the box, over the request.
+            .overlay(alignment: .top) { if requestScrolls { commands.offset(y: composerTop) } }
         } else {
             controls
         }
@@ -670,7 +676,7 @@ private struct ConversationControls: View {
         VStack(spacing: 0) {
             requestForm
             VStack(spacing: -8) {
-                if isPage, !model.heldPrompts.isEmpty {
+                if isPage, !model.waitingPrompts.isEmpty {
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
                                           card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
                                           changingID: changingQueue, change: changeQueue)
@@ -679,16 +685,24 @@ private struct ConversationControls: View {
                 composer
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { [requestScrolls] in
+                requestScrolls ? $0.frame(in: .named("conversation-controls")).minY : 0
+            } action: { composerTop = $0 }
         }
-        .overlay(alignment: .top) {
-            if answer == nil, let query = model.commandQuery, let id = model.conversationID {
-                ConversationCommands(model: model, id: id, query: query)
-                    .id(id)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
+        .overlay(alignment: .top) { if !requestScrolls { commands } }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.waitingPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
+    }
+
+    /// At accessibility sizes the request scrolls with the box, and the scroll view clips both.
+    private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
+
+    @ViewBuilder private var commands: some View {
+        if answer == nil, let query = model.commandQuery, let id = model.conversationID {
+            ConversationCommands(model: model, id: id, query: query)
+                .id(id)
+        }
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
@@ -717,9 +731,13 @@ private struct ConversationControls: View {
 private struct VisibleConversationRows: View {
     let scroll: ConversationThreadScroll
     let model: ConversationModel
+    let openedRows: ConversationOpenedRows
 
     var body: some View {
-        Color.clear.onChange(of: scroll.visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
+        Color.clear.onChange(of: scroll.visibleRowIDs) { _, ids in
+            model.setVisibleRows(ids)
+            openedRows.trimOutputs(visible: ids)
+        }
     }
 }
 
@@ -778,6 +796,8 @@ private struct ThreadEntry: Identifiable, Equatable {
         case diagnosticsExpired
         case earlier(loading: Bool)
         case loading(failed: Bool)
+        /// The short break between two replies in one turn, above the second one.
+        case divider
         /// Team keeps a hidden turn's clock above its first task; Focus keeps it at the end.
         case workHead(ConversationStatus.BackgroundWork, activityUnknown: Bool)
         case row(ConversationRow, steps: [ConversationRow],
@@ -807,6 +827,7 @@ struct ConversationThread: View {
     @State private var loadingLineDue = false
     @State private var choosingModel = false
     @State private var scroll = ConversationThreadScroll()
+    @State var openedRows = ConversationOpenedRows()
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.pendingRequests
     }
@@ -838,7 +859,9 @@ struct ConversationThread: View {
                                                 conversationID: model.conversationID,
                                                 width: threadWidth, scale: replyScale)
         let layout = replies.display(current, for: request)
-        thread(layout)
+        // The rows and Earlier messages arrive together: until the replies are measured the
+        // list is empty, and then it opens at the newest line.
+        thread(layout.shown.isEmpty && !current.shown.isEmpty ? [] : entries(layout))
         .environment(\.focusDocuments, replies.documents)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { threadWidth = $0 }
         .onChange(of: model.projectionBuildCount) { _, _ in
@@ -879,7 +902,9 @@ struct ConversationThread: View {
             // need to redraw when the connection changes.
             let showsActivity = row.presentation == .turn || row.presentation == .tool
                 || row.presentation == .system || row.presentation == .workGroup
-            entries.append(.init(id: row.id, gap: layout.gapAbove[row.id] ?? 0, content: .row(
+            // The divider is not part of the row, so the row's top is where its words start.
+            if row.breakBefore { entries.append(.init(id: "~break|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .divider)) }
+            entries.append(.init(id: row.id, gap: row.breakBefore ? ConversationThreadLayout.contentSpacing : layout.gapAbove[row.id] ?? 0, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 activityUnknown: showsActivity && unknown,
                 note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
@@ -907,6 +932,11 @@ struct ConversationThread: View {
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
                     .padding(.bottom, 16)
                     .accessibilityIdentifier("conversation-transcript-loading")
+            case .divider:
+                Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
+                    .padding(.top, 4)
+                    .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
+                    .accessibilityHidden(true)
             case .workHead(let turn, let unknown):
                 workHead(turn, activityUnknown: unknown)
             case .row(let row, let steps, let unknown, let note, let handoff, _, _):
@@ -925,19 +955,25 @@ struct ConversationThread: View {
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
+        .environment(\.conversationOpenedRows, openedRows)
+        .environment(\.conversationListRow, entry.id)
     }
 
-    private func thread(_ layout: ConversationThreadLayout) -> some View {
+    private func thread(_ entries: [ThreadEntry]) -> some View {
         let focus = model.lens == .focus
         return ConversationThreadList(
-            entries: entries(layout), scroll: scroll, bottomAligned: focus,
+            entries: entries, scroll: scroll, bottomAligned: focus,
             animatesInserts: focus && !reduceMotion && appeared,
             topInset: ConversationTopFade.tail, bottomInset: focus ? 12 : 32,
             rises: { entry in if case .row(let row, _, _, _, _, _, _) = entry.content { row.own } else { false } },
+            appearsAtOnce: { entry in
+                guard case .row(let row, _, _, _, let handoff, _, _) = entry.content, row.presentation == .message else { return false }
+                return handoff != nil && handoff == clockSize.turn
+            },
             gap: \.gap,
             holdsPlace: { entry in
                 switch entry.content {
-                case .diagnosticsExpired, .earlier, .loading: false
+                case .diagnosticsExpired, .earlier, .loading, .divider: false
                 default: true
                 }
             },
@@ -950,7 +986,7 @@ struct ConversationThread: View {
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
-            .background { VisibleConversationRows(scroll: scroll, model: model) }
+            .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
@@ -966,6 +1002,7 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
+                openedRows.clear()
                 scroll.reset()
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
@@ -990,7 +1027,8 @@ struct ConversationThread: View {
                 if row.own && model.lens != .focus { Spacer(minLength: 28) }
                 ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
                                               answerNote: note, readOnly: readOnly, steps: steps,
-                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil)
+                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil,
+                                              open: openedRows.isOpen(row))
                         .layoutPriority(1)
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }

@@ -71,17 +71,16 @@ import UniformTypeIdentifiers
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
         }
         invalidateReader()
-        if let id = conversationID,
-           let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
-           let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
-           saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue {
+        if let id = conversationID, let saved = savedDisplay(id, api: api) {
             status = saved.status
             // Restore the question without granting the display live runtime authority.
             retainRequests([saved.status.pendingPermission, saved.status.pendingUserInput].compactMap { $0 })
-            items = saved.page.items; older = saved.page.older
-            loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
-            admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
-            retainDisplay(openingAtLatest: true)
+            if let page = saved.page {
+                items = page.items; older = page.older
+                loadedLens = lens; loadedConversationID = id; pageProjectionVersion = page.projectionVersion
+                admitHistoryScope(page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
+                retainDisplay(openingAtLatest: true)
+            }
         }
         syncOutbox(savedWork: savedWork)
     }
@@ -361,15 +360,24 @@ import UniformTypeIdentifiers
             return retained.bodies[String(key.dropFirst(9))] != nil
         }
     }
-    func saveDisplay(force: Bool = false) {
-        guard let api = persistenceAPI, let id = conversationID, let status,
-              loadedConversationID == id, loadedLens == lens,
+    private func savedDisplay(_ id: String, api: APIClient) -> ConversationDisplaySnapshot? {
+        guard let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
+              let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
+              saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue else { return nil }
+        return saved
+    }
+    /// `withoutRows` also saves what the dock read: the waiting question, beside the rows that
+    /// an earlier read saved, if there are any.
+    func saveDisplay(force: Bool = false, withoutRows: Bool = false) {
+        let loaded = loadedConversationID == conversationID && loadedLens == lens
+        guard let api = persistenceAPI, let id = conversationID, let status, loaded || withoutRows,
               force || Date().timeIntervalSince(lastDisplaySave) >= DisplayCacheConfiguration.checkpointInterval else { return }
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
             pendingPermission: pendingRequests.first { $0.kind == "permission" },
             pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
         let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
-            page: ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion), status: stale)
+            page: loaded ? ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion) : savedDisplay(id, api: api)?.page,
+            status: stale)
         let write = DisplayWrite(snapshot: saved, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
         lastDisplaySave = .now
         if displayEncodingTask != nil { pendingDisplayWrite = write }
@@ -641,8 +649,8 @@ import UniformTypeIdentifiers
         guard status != next else { return }
         let previous = pendingRequests
         status = next
-        // A dock-only update can close the saved question without another transcript read.
-        if !transcript, previous != pendingRequests { saveDisplay(force: true) }
+        // A dock-only update can bring or close the saved question without a transcript read.
+        if !transcript, previous != pendingRequests { saveDisplay(force: true, withoutRows: true) }
     }
 
     var status: ConversationStatus? {
@@ -1101,11 +1109,13 @@ import UniformTypeIdentifiers
         guard let row = latestMessage else { return "Conversation" }
         return row.previewText
     }
-    /// Held prompts whose rows have arrived: the server's queue has moved on.
-    var deliveredHeldPromptCount: Int {
+    /// The queue as the tray shows it: a held prompt whose row has arrived is in the thread.
+    var waitingPrompts: [ConversationConfiguration.HeldPrompt] {
         let received = Set(items.compactMap(\.senderMessageId))
-        return heldPrompts.filter { received.contains($0.senderMessageId ?? $0.heldPromptId) }.count
+        return heldPrompts.filter { !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
+    /// Held prompts whose rows have arrived: the server's queue has moved on.
+    var deliveredHeldPromptCount: Int { heldPrompts.count - waitingPrompts.count }
     func applyConfiguration(_ configuration: ConversationConfiguration) {
         conversationMachineId = configuration.machineId
         machineWaitingReason = configuration.machineWaitingReason

@@ -771,10 +771,16 @@ messages, loading and diagnostics rows never hold the place. Under a finger the
 held row stays where the finger put it, even past the top edge. Rows arrive and
 leave with one motion. A composer that shrinks during that motion, as after Send,
 joins it. Rows on screen are told to the model only when the thread is at rest.
-Gaps between rows are part of the layout, not padding inside a row.
+Gaps between rows are part of the layout, not padding inside a row, and the short
+divider between two replies is a row of its own. A list that holds no message opens
+at rest at the newest line, so Focus stays empty until its replies are measured. The
+list knows its own moves. Any other scroll, such as VoiceOver or Page Up, is the
+reader's and leaves Latest as a drag does. The thread keeps what the reader opened,
+because a row that leaves the screen loses its cell.
 `ConversationThreadListTests` runs the real thread in a window and checks what the
 reader sees: a held row under rows that change above it, a message after Earlier
 messages, the rows on screen after a return to Latest, rows measured late, and Send.
+It also runs the real chat for opening, the divider and the timer's bubble.
 
 A picture, video or file in the chat is one tile, whatever its source: a file
 attached to a message, a link to a conversation file, or a picture in a folder.
@@ -1153,7 +1159,8 @@ a refusal keeps them with the note.
 The plus button opens a menu with Photos, Camera, and Files in conversations and
 Review and Ticket notes. Photos opens the system picker for both photos and videos.
 Camera can capture either on supported devices. Files opens the system file browser.
-The conversation composer also offers Command below a divider. The phone copies the source into its
+The conversation composer also offers Command below a divider. The pickers belong to the
+composer, not to the plus button, so a question that arrives does not close them. The phone copies the source into its
 persistent store before the picker releases it. Drafts and outgoing work keep file
 references instead of base64 video bytes.
 
