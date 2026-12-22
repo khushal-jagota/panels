@@ -613,6 +613,8 @@ import SwiftUI
     /// stream, one snapshot is read.
     func pull() async {
         guard !Task.isCancelled else { return }
+        resources.invalidate([chiefResource.key, updateResource.key, machinesResource.key, reviewQueueResource.key]
+            + healthResources.map(\.key))
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         let api = client

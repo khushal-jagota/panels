@@ -88,7 +88,8 @@ the change. Who caused the change decides what happens. A person's action (a pul
 save, a menu action) stops the running read and reads again at once, so nobody waits for
 a read that hangs. A server signal (a Manager's record moved) lets the running read end
 and then reads once more, because many signals can otherwise stop every read. Many
-signals during one read give one more read. A caller waits for the last of these reads.
+signals during one read give one more read. A caller waits for the running read and for at
+most one read after it, so more signals never extend the wait.
 Page opens and views that ask together know of no change, so they share one read.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.

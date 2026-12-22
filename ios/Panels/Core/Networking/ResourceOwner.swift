@@ -134,8 +134,10 @@ fileprivate struct ResourceDecoder: Sendable {
     }
     /// For a change that a person made or asked to see: see `ResourceOwner.invalidate(_:)`.
     func refreshNow() async {
-        owner?.invalidate([entry.key])
-        await owner?.refresh(entry)
+        // The same key on a new home is another entry, and its read is not this one's to stop.
+        guard let owner, entry.server == owner.server else { return }
+        owner.invalidate([entry.key])
+        await owner.refresh(entry)
     }
     /// For a change that the server reported: see `ResourceOwner.invalidate(_:)`.
     func refreshAfterServerChange() async {
@@ -567,10 +569,17 @@ struct ResourceDeadlineClock: Sendable {
     fileprivate func refresh(_ entry: ResourceEntry, automatic: Bool = false) async {
         guard entry.server == server else { return }
         if automatic, entry.awaitingDeadlineRetry || Date() < entry.retryAt { return }
-        if entry.task == nil { startRead(entry) }
-        // The read that replaces or follows this one answers the caller too.
+        let running = entry.task
+        if running == nil { startRead(entry) }
+        // A running read can be older than what the caller knows, so the read that replaces or
+        // follows it answers the caller too. That one began after the call, so later signals
+        // never extend the wait. Only a stopped read hands the caller to the next one.
         var last: Task<Void, Never>?
-        while let task = entry.task, task != last { await task.value; last = task }
+        while let task = entry.task, task != last {
+            await task.value
+            if task != running, !task.isCancelled { return }
+            last = task
+        }
     }
     private func startRead(_ entry: ResourceEntry) {
         let expected = generation, readGeneration = entry.generation, api = api
