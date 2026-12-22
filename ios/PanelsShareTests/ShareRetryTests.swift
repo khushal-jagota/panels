@@ -18,6 +18,23 @@ import XCTest
         return (model, session)
     }
 
+    func testOpenSheetUsesTheNewAddressOnlyForTheVerifiedHome() async throws {
+        let old = URL(string: "https://first.invalid")!
+        let new = URL(string: "https://second.invalid")!
+        let opened = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        let moved = SavedHome(address: new, location: HomeLocation(address: new, id: "fern", number: 1))
+        let session = HomesStub.session()
+        defer { HomesStub.reset(); session.invalidateAndCancel() }
+        HomesStub.answer { _ in .json(#"{"server_id":"fern","move_number":1,"state":"active"}"#) }
+        let client = ShareClient(home: opened, session: session, read: { moved })
+        let current = try await client.current()
+        XCTAssertEqual(current.baseURL, new)
+        HomesStub.answer { _ in .json(#"{"server_id":"pine","move_number":2,"state":"active"}"#) }
+        let denied = try? await client.current()
+        XCTAssertNil(denied)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" && $0.httpMethod == "GET" })
+    }
+
     func testSuggestedManagerMustStillBeActiveAtThisHome() async throws {
         let (plain, session) = await model { }
         defer { session.invalidateAndCancel() }

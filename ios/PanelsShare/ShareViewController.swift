@@ -18,7 +18,7 @@ final class ShareViewController: UIViewController {
         // A host app can name what it shares; a link uses that as its title.
         let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in input.attributedTitle?.string } }
         let intent = extensionContext?.intent as? INSendMessageIntent
-        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) },
+        let model = ShareModel(client: SharedServerAddress.selection().map { ShareClient(home: $0) },
                                suggestion: intent.map { $0.conversationIdentifier ?? "" }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }

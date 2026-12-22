@@ -89,6 +89,7 @@ import Observation
 
     private func refreshManagers(_ client: ShareClient) async {
         do {
+            let client = try await client.current()
             let fresh = try await client.activeManagers()
             managers = fresh
             managersNote = nil
@@ -142,6 +143,7 @@ import Observation
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
         do {
+            let client = try await client.current()
             let body: ConversationSendBody
             if let frozenBody { body = frozenBody }
             else {
