@@ -138,17 +138,20 @@ export function install_slow_task_logging(app: FastifyInstance): void {
       );
     };
   });
-  // Between these two hooks, Fastify turns the answer into text.
+  // Between these two hooks, Fastify turns the answer into text. They must stay synchronous. The
+  // middleware refuses a request with a plain `send`. An async hook here delays that answer, so the
+  // next hooks still run and can change its status.
   const encoding = new WeakMap<object, { at: number; turn: number }>();
   const turn = () => performance.nodeTiming.uvMetricsInfo.loopCount;
-  app.addHook('preSerialization', async (request, _reply, payload) => {
+  app.addHook('preSerialization', (request, _reply, payload, done) => {
     encoding.set(request, { at: performance.now(), turn: turn() });
-    return payload;
+    done(null, payload);
   });
-  app.addHook('onSend', async (request) => {
+  app.addHook('onSend', (request, _reply, payload, done) => {
     const begun = encoding.get(request);
     if (begun?.turn === turn())
       note_work(() => request_work_name(request), performance.now() - begun.at);
+    done(null, payload);
   });
   app.addHook('onRequest', async (request) => {
     started.set(request, performance.now());
