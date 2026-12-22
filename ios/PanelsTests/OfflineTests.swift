@@ -689,6 +689,7 @@ import XCTest
             ceilingRange: ["needs_wireframe", "done"], advance: ["needs_wireframe": "done"])
         let pending = TicketPresentation(ticket: try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket), manifest: manifest)
         XCTAssertTrue(pending.finalApproval)
+        XCTAssertEqual(ApprovalWords(ends: pending.finalApproval).action, "Finish")
         XCTAssertTrue(ReviewWorkerManifest(workflow: manifest).selectionApprovesPending(ceiling: "done", waitingStage: "needs_wireframe"))
         var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: OfflineProtocol.state.ticket) as? [String: Any])
         payload["stage"] = "done"

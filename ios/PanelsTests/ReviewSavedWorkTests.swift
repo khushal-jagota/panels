@@ -146,8 +146,8 @@ import XCTest
             let proposal = TicketProposal(field: "plan", body: "Plan", proposedBy: "worker", createdAt: 1, proposalID: 1)
             try outbox.save(PendingWork(id: id, created: saved, kind: kind, ticketID: id, proposal: proposal), server: "a")
         }
-        func status(_ banner: ConnectionBannerState?, after seconds: Double) throws -> SavedDecisionStatus? {
-            try XCTUnwrap(store.outgoing.summary(server: "a", id: "approval")).decisionStatus(banner: banner, now: saved + seconds)
+        func status(_ banner: ConnectionBannerState?, after seconds: Double, ends: Bool = false) throws -> SavedDecisionStatus? {
+            try XCTUnwrap(store.outgoing.summary(server: "a", id: "approval")).decisionStatus(banner: banner, now: saved + seconds, ends: ends)
         }
         XCTAssertNil(outbox.waitingDecisions("a").goes(.network))
         try save("approval", .approval)
@@ -166,6 +166,7 @@ import XCTest
         XCTAssertEqual(try status(.offline, after: 0), SavedDecisionStatus(title: "Approved", detail: "Goes when you’re back online"))
         XCTAssertEqual(try status(.homeUnreachable, after: 9)?.detail, "Goes when it’s back")
         XCTAssertEqual(try status(.tailscaleOff, after: 9)?.detail, "Goes when it’s back on")
+        XCTAssertEqual(try status(.offline, after: 0, ends: true), SavedDecisionStatus(title: "Finished", detail: "Goes when you’re back online"))
 
         try save("note", .sendBack); try save("other", .approval)
         XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "3 decisions go when you’re back.")
@@ -178,7 +179,7 @@ import XCTest
         try store.outgoing.settle(server: "a", id: "approval", state: .sent)
         XCTAssertEqual(try status(nil, after: 60), SavedDecisionStatus(title: "Approved"))
         try store.outgoing.settle(server: "a", id: "note", state: .failed, note: "Not sent · sign in")
-        XCTAssertNil(try XCTUnwrap(store.outgoing.summary(server: "a", id: "note")).decisionStatus(banner: nil, now: saved + 60))
+        XCTAssertNil(try XCTUnwrap(store.outgoing.summary(server: "a", id: "note")).decisionStatus(banner: nil, now: saved + 60, ends: false))
         XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "Your approval goes when you’re back.")
     }
 }

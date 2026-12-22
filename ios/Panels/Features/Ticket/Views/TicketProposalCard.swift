@@ -253,13 +253,13 @@ struct TicketDecisionDock: View {
     var body: some View {
         Group {
             if let saved = decision.savedDecision,
-               let status = saved.decisionStatus(banner: store.serverConnection.banner, now: now) {
+               let status = saved.decisionStatus(banner: store.serverConnection.banner, now: now, ends: presentation.finalApproval) {
                 SavedDecisionView(status: status, approval: saved.kind == PendingWork.Kind.approval.rawValue, note: decision.guidance,
                                   attachments: decision.noteAttachments.attachments,
                                   undo: saved.canUndo ? { Task { await decision.undo() } } : nil)
             } else {
                 VStack(spacing: 10) {
-                    if let returned = decision.returned { ReviewInlineNote(tone: .info, title: returned.title, text: returned.text) }
+                    if let returned = decision.returned { ReviewInlineNote(tone: .info, title: returned.title(ends: presentation.finalApproval), text: returned.text) }
                     noteAndActions
                 }
             }
@@ -280,7 +280,7 @@ struct TicketDecisionDock: View {
                           savedVoice: { decision.noteDraftID.map { Outbox.shared.entries(server, draftID: $0) } ?? [] },
                           refreshSaved: {}, reloadDraft: { decision.reloadNote() }) { (voice: DecisionVoiceParts) -> DecisionNoteActions in
             DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.field != "brief",
-                canReturn: presentation.ticket.conversationId != nil, ready: ready,
+                canReturn: presentation.ticket.conversationId != nil, ready: ready, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 attachments: decision.noteAttachments,

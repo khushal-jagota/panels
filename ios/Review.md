@@ -146,6 +146,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 The proposal starts with the stage and Reviewer on one line. The name opens the Reviewer choices for this proposal.
 The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
+The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
 The note accepts text, voice and files. A file alone suffices for Send back.
 An empty request puts the cursor in the note. Brief omits Send back.

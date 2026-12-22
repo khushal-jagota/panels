@@ -178,8 +178,8 @@ point is a lane. One request runs per lane, so an owner's messages and answers g
 in the order they were saved, from any screen, and at most two run per server.
 
 An item is waiting (it looks done), sent, or failed. A waiting decision shows on its
-Ticket page as "Approved" or "Sent back" with its note and files. The line below ends the
-wait: "Goes when you’re back online", "Goes when it’s back" or "Goes when it’s back on".
+Ticket page as "Approved", "Finished" for the one that ends the Ticket, or "Sent back",
+with its note and files. The line below ends the wait: "Goes when you’re back online", "Goes when it’s back" or "Goes when it’s back on".
 It shows and leaves with the banner for the same cause. Undo takes the decision back
 until its first submit starts, also after a relaunch: the removal and the start of a
 submit are transactions on the same item, and a receipt lookup is not a submit.

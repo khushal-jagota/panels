@@ -752,7 +752,7 @@ import UniformTypeIdentifiers
             XCTAssertEqual(session.cards.map(\.isReturned), [true])
             session.startPass(.new)
             let returned = try XCTUnwrap(session.shown.flatMap { session.returnedDecision($0.id) })
-            XCTAssertEqual(returned.title, "Not sent back")
+            XCTAssertEqual(returned.title(ends: false), "Not sent back")
             XCTAssertEqual(returned.text, "The visible proposal changed", "The phone does not know this Ticket's state")
             XCTAssertEqual(try LocalStore.shared.note(server: review.server, id: XCTUnwrap(returned.draftID))?.text, "Please split the screens")
         }

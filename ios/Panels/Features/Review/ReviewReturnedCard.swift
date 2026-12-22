@@ -38,7 +38,7 @@ struct ReviewReturnedCard: View {
                         locked: locked, onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
                 if let returned {
-                    ReviewInlineNote(tone: .info, title: returned.title, text: reason(returned))
+                    ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: reason(returned))
                 }
                 if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
@@ -90,6 +90,11 @@ struct ReviewReturnedCard: View {
               let stage = manifest.stages.first(where: { $0.id == ticket.stage }) else { return returned.text }
         let version = ProposalVersion(ticketID: item.ticketId, field: item.field, createdAt: item.waitingSince, proposalID: proposalID)
         return returned.reason(version.settledReason(gate: stage.gatingField, pending: ticket.pendingProposal?.createdAt))
+    }
+    private var ends: Bool {
+        guard let manifest,
+              let stage = manifest.stages.first(where: { $0.gatingField == item.field }) else { return false }
+        return manifest.isFinalApproval(at: stage.id)
     }
     private func send() {
         guard !finished, let ticket else { return }

@@ -37,7 +37,7 @@ struct ReviewProposalCard: View {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
                 if let refusal {
-                    ReviewInlineNote(tone: .info, title: refusal.title, text: refusal.text)
+                    ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text)
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
@@ -150,7 +150,7 @@ struct ReviewProposalDock: View {
                           refreshSaved: { savedWork.refresh(LocalStore.server(api.baseURL)) },
                           reloadDraft: { decision.refreshVoiceDraft() }) { voice in
             DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.field != "brief",
-                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready,
+                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 attachments: decision.noteAttachments,

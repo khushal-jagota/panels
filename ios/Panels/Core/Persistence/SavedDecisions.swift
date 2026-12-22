@@ -67,6 +67,16 @@ struct WaitingDecisions: Equatable, Sendable {
     }
 }
 
+/// The words for an approval. The one that ends the Ticket says Finish, as on the web.
+/// `ReviewWorkerManifest.isFinalApproval(at:)` holds the rule.
+struct ApprovalWords {
+    let ends: Bool
+    var action: String { ends ? "Finish" : "Approve" }
+    var saving: String { ends ? "Finishing" : "Saving approval" }
+    var done: String { ends ? "Finished" : "Approved" }
+    var returned: String { ends ? "Not finished" : "Not approved" }
+}
+
 /// What stands in place of the note and its buttons after a decision is saved.
 struct SavedDecisionStatus: Equatable, Sendable {
     let title: String
@@ -103,7 +113,7 @@ struct ReturnedDecision: Equatable, Sendable {
         guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return text }
         return settled
     }
-    var title: String { approval ? "Not approved" : "Not sent back" }
+    func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }
     private static let prefix = "Not sent · "
 }
 
@@ -156,9 +166,9 @@ extension OutgoingStore.Summary {
     var canUndo: Bool { isDecision && state == PendingWork.State.waiting.rawValue && !attempted }
 
     /// Nil in the first moments, when the pressed button says enough, and after a refusal.
-    func decisionStatus(banner: ConnectionBannerState?, now: Date) -> SavedDecisionStatus? {
+    func decisionStatus(banner: ConnectionBannerState?, now: Date, ends: Bool) -> SavedDecisionStatus? {
         guard isDecision, !refused else { return nil }
-        let title = kind == PendingWork.Kind.approval.rawValue ? "Approved" : "Sent back"
+        let title = kind == PendingWork.Kind.approval.rawValue ? ApprovalWords(ends: ends).done : "Sent back"
         let wait = ConnectionWait(banner)
         guard wait != nil || now >= created.addingTimeInterval(ServerConnectionBannerTiming.show) else { return nil }
         guard state == PendingWork.State.waiting.rawValue else { return SavedDecisionStatus(title: title) }

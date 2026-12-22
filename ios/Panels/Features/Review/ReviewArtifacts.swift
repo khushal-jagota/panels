@@ -69,7 +69,7 @@ struct ReviewArtifactDock: ViewModifier {
             if notice != nil || refusal != nil || decision.changed {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    if let refusal { ReviewInlineNote(tone: .info, title: refusal.title, text: refusal.text) }
+                    if let refusal { ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text) }
                     else if decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }
