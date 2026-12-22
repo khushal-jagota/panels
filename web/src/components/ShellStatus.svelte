@@ -202,10 +202,9 @@
           <span class="poster-pill"><span class="spin"></span>{card.running}</span>
         {:else if done && card.done?.action}
           <span class="poster-pill">{card.done.action}</span>
-        {:else if phase === "sending"}
         {:else if done && !slim}
           <span class="poster-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
-        {:else if !done && action}
+        {:else if !done && phase !== "sending" && action}
           <span class="poster-pill">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
             <path d={card.statusAction === "reconnect" ? "M20 11a8 8 0 1 0-2 6M20 5v6h-6" : "M4 12h16m-7-7 7 7-7 7"}/>
           </svg></span>
