@@ -1,36 +1,36 @@
 <script lang="ts">
   import LinkedText from "../LinkedText.svelte";
   import { shownReadError } from "../../lib/connectionSign";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsMarkdownWell from "./SettingsMarkdownWell.svelte";
-  import SettingsModelRow from "./SettingsModelRow.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import PageIcon from "../pageKit/PageIcon.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-  import SettingsWorkflowSection from "./SettingsWorkflowSection.svelte";
-  import { mutateJson } from "../../lib/mutate";
+  import WorkerTypeModel from "./workerType/WorkerTypeModel.svelte";
+  import WorkerTypeSkeleton from "./workerType/WorkerTypeSkeleton.svelte";
+  import WorkerTypeWorkflow from "./workerType/WorkerTypeWorkflow.svelte";
+  import { fold } from "../../lib/motion/fold";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { launchModelParts } from "../../lib/settings/launchModel";
   import { labelize } from "../../lib/ui";
-  import type { EmployeeConfigurationSnapshot, WorkerManagementSettings } from "../../lib/types";
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
-     holds its model picker, its workflow preset and the specialist skill Panels generates
-     from that workflow. */
+     holds its model beside the title, the path of its stages with one open stage, and the
+     specialist skill that Panels generates from them. */
   let { detail }: { detail: string | null } = $props();
 
-  const queryClient = useQueryClient();
   const workers = createQuery(() => queries.workers());
   const manifests = createQuery(() => ({ ...queries.supportedWorkerTypeManifests(), enabled: detail === null }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: detail === null }));
   const drivers = createQuery(() => ({ ...queries.drivers(), enabled: detail === null }));
   const worker = createQuery(() => ({ ...queries.worker(detail ?? ""), enabled: detail !== null }));
+  const record = createQuery(() => ({ ...queries.workerTypeRecord(detail ?? ""), enabled: detail !== null }));
 
   let sortedWorkers = $derived(
     [...(workers.data?.workers ?? [])].sort(
@@ -50,6 +50,9 @@
   }));
   let manifestsByType = $derived(new Map((manifests.data?.worker_types ?? []).map((item) => [item.worker_type, item])));
   let workerDetail = $derived(detail !== null && worker.data?.settings.worker_type === detail ? worker.data : undefined);
+  // The page must read this from its first draw. A query tells only of the values that somebody read,
+  // so stages that arrive before the settings would stay unseen.
+  let workflow = $derived(detail !== null && record.data?.worker_type === detail ? record.data : undefined);
   let name = $derived.by(() => {
     if (detail === null) return "Worker types";
     return workerDetail?.manifest.label
@@ -59,23 +62,22 @@
   let skillOpen = $state(false);
   // Each Worker type's page opens with its generated skill hidden.
   $effect.pre(() => { void detail; skillOpen = false; });
-
-  async function saveLaunchDefaults(
-    workerType: string,
-    next: EmployeeConfigurationSnapshot,
-    original: EmployeeConfigurationSnapshot
-  ): Promise<EmployeeConfigurationSnapshot> {
-    const saved = await mutateJson<WorkerManagementSettings>(
-      `/api/workers/${encodeURIComponent(workerType)}/launch-defaults`,
-      { method: "PUT", body: { ...next, edited_from: original } }
-    );
-    // An earlier refresh can still carry the previous model after this save.
-    await queryClient.cancelQueries({ queryKey: queries.worker(workerType).queryKey, exact: true });
-    return saved.launch_defaults;
-  }
+  // The text stays while its row closes.
+  let skillShown = $state(false);
+  $effect.pre(() => { if (skillOpen) skillShown = true; });
+  let modelError = $state<string | null>(null);
 </script>
 
-<SettingsPage title={name} parent={detail === null ? undefined : { label: "Worker types", href: settingsHref("workers") }}>
+{#snippet model()}
+  {#if workerDetail}
+    {#key detail}<WorkerTypeModel workerType={workerDetail.settings.worker_type} value={workerDetail.settings.launch_defaults} bind:error={modelError} />{/key}
+  {/if}
+{/snippet}
+{#snippet modelProblem()}<span class="worker-model-error" role="alert">{modelError}</span>{/snippet}
+{#snippet skeleton()}<WorkerTypeSkeleton />{/snippet}
+
+<SettingsPage title={name} parent={detail === null ? undefined : { label: "Worker types", href: settingsHref("workers") }}
+  actions={detail === null ? undefined : model} meta={detail !== null && modelError ? modelProblem : undefined}>
   {#if detail === null}
     <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading Worker types…" rows={8}>
       <label class="settings-search">
@@ -103,30 +105,30 @@
     </SettingsRead>
   {:else}
     {#key detail}
-      <SettingsRead error={worker.error} hasData={Boolean(workerDetail)} onRetry={() => worker.refetch()} loadingText="Loading Worker type…" rows={1}>
-        {#if workerDetail}
+      <SettingsRead error={worker.error ?? record.error} hasData={Boolean(workflow && workerDetail)} onRetry={() => Promise.all([worker.refetch(), record.refetch()])} loadingText="Loading Worker type…" {skeleton}>
+        {#if workflow && workerDetail}
           {@const settings = workerDetail.settings}
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
-          <SettingsSection first>
-            <SettingsModelRow description="New Tickets of this type start with it." rowId={`workers:${settings.worker_type}:model`}
-              value={settings.launch_defaults} onSave={(next, original) => saveLaunchDefaults(settings.worker_type, next, original)} />
-          </SettingsSection>
-          <SettingsWorkflowSection workerType={settings.worker_type} {name} />
-          <SettingsSection>
-            <SettingsRow label="Generated specialist skill" description="Read-only. Regular Staff builds it from the workflow.">
-              {#snippet control()}
-                <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
-              {/snippet}
-              {#snippet after()}
-                {#if skillOpen}
-                  <div class="worker-settings-skill" id="worker-settings-skill" data-worker-skill>
-                    {#if skill.description}<p class="worker-settings-skill-description"><LinkedText text={skill.description} standalone /></p>{/if}
-                    <SettingsMarkdownWell markdown={skill.markdown_body} />
-                  </div>
-                {/if}
-              {/snippet}
-            </SettingsRow>
-          </SettingsSection>
+          <WorkerTypeWorkflow record={workflow} />
+          <div class="worker-skill">
+            <SettingsSection>
+              <SettingsRow label="Generated specialist skill">
+                {#snippet control()}
+                  <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
+                {/snippet}
+              </SettingsRow>
+              <div class="worker-skill-fold" id="worker-settings-skill" inert={!skillOpen} use:fold={{ open: skillOpen, onclosed: () => { skillShown = false; } }}>
+                <div>
+                  {#if skillShown}
+                    <div class="worker-skill-text worker-type-text" data-worker-skill>
+                      {#if skill.description}<p class="worker-skill-description"><LinkedText text={skill.description} standalone /></p>{/if}
+                      <SettingsMarkdownWell markdown={skill.markdown_body} />
+                    </div>
+                  {/if}
+                </div>
+              </div>
+            </SettingsSection>
+          </div>
         {/if}
       </SettingsRead>
     {/key}
@@ -134,6 +136,12 @@
 </SettingsPage>
 
 <style>
-  .worker-settings-skill { display:grid; gap:var(--space-3); }
-  .worker-settings-skill-description { margin:0; font-size:var(--type-small); color:var(--tone-tertiary); }
+  .worker-model-error { color:var(--accent-error); }
+  .worker-skill { margin-top:var(--space-6); }
+  .worker-skill :global(.settings-section) { margin-top:0; }
+  .worker-skill :global(.settings-row-title) { color:var(--tone-secondary); }
+  .worker-skill-fold { overflow:hidden; }
+  .worker-skill-text { display:grid; gap:var(--space-3); padding:0 var(--page-card-pad) var(--space-4); }
+  .worker-skill-text :global(.settings-well) { background:var(--stage-ground); box-shadow:none; color:inherit; font-size:inherit; line-height:inherit; }
+  .worker-skill-description { margin:0; font-size:var(--type-small); color:var(--tone-tertiary); }
 </style>

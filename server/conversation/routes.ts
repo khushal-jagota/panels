@@ -1,9 +1,10 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { current_attention } from './publication/attention.ts';
 import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
-import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
+import { accepted_unplaced_messages } from '../message_delivery/data/messages.ts';
 /** Product conversation HTTP surface, sharing the record and process runtime. */
 import { read_machine } from '../machines/data.ts';
 import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
@@ -212,11 +213,7 @@ async function state_json(
       conversation_machine_waiting_reason(sql, conversation_id, Date.now()),
     ),
     pending_messages: runtime.record.database.read((sql) =>
-      accepted_unplaced_messages(
-        sql,
-        conversation_id,
-        new Set(held_prompts.flatMap((held) => held.sender_message_id ?? [])),
-      ),
+      accepted_unplaced_messages(sql, conversation_id),
     ),
     held_prompts: held_prompts.map((held) => ({
       held_prompt_id: held.held_prompt_id,
@@ -228,7 +225,6 @@ async function state_json(
       sender: held.sender,
       recipient: held.recipient,
       queue_reason: held.queue_reason,
-      delivery_uncertain: held.delivery_uncertain,
     })),
     pending_permission_ask:
       permission?.kind === 'permission'
@@ -347,11 +343,15 @@ export function createRecordedConversationRoutes(
         const { conversation_id } = request.params;
         require_conversation(runtime, conversation_id);
         const { limit, offset } = integer_queries(request.query, ['limit', 'offset']);
-        if ((limit ?? 50) < 1 || (limit ?? 50) > 100 || (offset ?? 0) < 0)
+        if (
+          (limit ?? DEFAULT_LIST_LIMIT) < 1 ||
+          (limit ?? DEFAULT_LIST_LIMIT) > 100 ||
+          (offset ?? 0) < 0
+        )
           throw new HttpError(422, 'Use a limit from 1 to 100 and a nonnegative offset');
         return {
           cancellations: runtime.record.database.read((sql) =>
-            read_cancellations(sql, conversation_id, limit ?? 50, offset ?? 0),
+            read_cancellations(sql, conversation_id, limit ?? DEFAULT_LIST_LIMIT, offset ?? 0),
           ),
         };
       },

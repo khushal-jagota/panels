@@ -99,6 +99,9 @@ export function commandTarget(
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // A Manager can save a Worker type. The rule to ask the User first is for the agent.
+  if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
+    return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
@@ -209,6 +212,8 @@ export function commandTarget(
   if (
     family === 'previews' ||
     family === 'updates' ||
+    // The names of private code, and a sign-in of the owner's own account.
+    family === 'github' ||
     (family === 'server-move' && !section) ||
     // Device data includes APNs Live Activity history, even on a GET.
     (family === 'notifications' && (section === 'desktop' || section === 'apns'))

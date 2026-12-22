@@ -365,7 +365,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
           sender: held.sender,
           recipient: held.recipient,
           queue_reason: held.queue_reason,
-          delivery_uncertain: false,
         }),
     );
   }
@@ -466,6 +465,10 @@ export class InMemoryConversationSystem implements ConversationSystem {
     const state = this._conversations.get(conversation_id);
     for (const held of state?.held_prompts.splice(0) ?? [])
       this._observe_message(state!, 'prompt_discarded', held);
+  }
+  /** This system has no programs, so only a running turn shows one. */
+  agent_program_runs(conversation_id: string): Promise<boolean> {
+    return this.is_running(conversation_id);
   }
   async is_running(conversation_id: string): Promise<boolean> {
     return this._conversations.get(conversation_id)?.turn_is_running === true;

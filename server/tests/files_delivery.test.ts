@@ -70,6 +70,27 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(changed.statusCode).toBe(200);
     expect(changed.body).toBe('<h1>Two</h1>');
     expect(changed.headers.etag).not.toBe(first.headers.etag);
+    // Above 2 MB the server does not hash the content. The size and the modified time stay the
+    // same here, and an older date must not count as proof either.
+    const large = join(site, 'large.html');
+    const page = (letter: string) => Buffer.alloc(2 * 1024 * 1024 + 1, letter);
+    const ask = (headers = {}) => app.inject({ url: url.replace('index', 'large'), headers });
+    writeFileSync(large, page('a'));
+    utimesSync(large, 2000, 2000);
+    const kept = { 'if-none-match': String((await ask()).headers.etag) };
+    const unchanged = await ask(kept);
+    expect(unchanged.statusCode).toBe(304);
+    expect(unchanged.rawPayload.length).toBe(0);
+    writeFileSync(large, page('b'));
+    utimesSync(large, 2000, 2000);
+    for (const headers of [kept, { 'if-modified-since': new Date().toUTCString() }]) {
+      const fresh = await ask(headers);
+      expect(fresh.statusCode).toBe(200);
+      expect(fresh.rawPayload.equals(page('b'))).toBe(true);
+      expect(fresh.headers['x-panels-file-bytes']).toBe(String(page('b').length));
+    }
+    unlinkSync(large);
+    expect((await ask(kept)).statusCode).toBe(404);
     const escaped = await app.inject({
       url: `/files/tickets/${ticket.id}/site/escape.html`,
       headers: { 'x-panels-artifact-root': url },
@@ -176,10 +197,11 @@ test('a chat preview stops its job when nobody waits for it', async () => {
       return child;
     },
   } as unknown as OwnedOneShotChildren;
+  const previews = new ChatPreviews(slow);
   const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
     database,
     areas: [{ prefix: '', routes }],
-    chatPreviews: new ChatPreviews(slow),
+    chatPreviews: previews,
   });
   try {
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
@@ -190,22 +212,27 @@ test('a chat preview stops its job when nobody waits for it', async () => {
       });
       return { leave: () => leaving.abort(), gone: expect(answer).rejects.toThrow() };
     };
-    const [first, second] = [ask('a'), ask('b')];
-    await vi.waitFor(() => expect(started).toHaveLength(2));
+    /** Undefined when nobody waits for the preview. */
+    const readers = (name: string) => previews['cache'].get(`chief/${name}.png`)?.readers;
+    const until = (fact: () => void) => vi.waitFor(fact, { timeout: 5000 });
+    const first = ask('a');
+    await until(() => expect(started).toHaveLength(1));
+    const second = ask('b');
+    await until(() => expect(started).toHaveLength(2));
     const waiting = ask('c');
     const shared = ask('a');
-    await new Promise((done) => setTimeout(done, 50));
+    await until(() => expect([readers('c'), readers('a')]).toEqual([1, 2]));
     waiting.leave();
-    await new Promise((done) => setTimeout(done, 50));
     first.leave();
+    await until(() => expect([readers('c'), readers('a')]).toEqual([undefined, 1]));
     second.leave();
-    await vi.waitFor(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
+    await until(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
     expect(started[0]!.signalCode).toBeNull();
     shared.leave();
-    await vi.waitFor(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
+    await until(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
     expect(started).toHaveLength(2);
     const again = ask('c');
-    await vi.waitFor(() => expect(started).toHaveLength(3));
+    await until(() => expect(started).toHaveLength(3));
     again.leave();
     await Promise.all([first, second, waiting, shared, again].map((request) => request.gone));
   } finally {

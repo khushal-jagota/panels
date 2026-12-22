@@ -8,7 +8,7 @@
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
-  import type {ConversationViewReader,ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
+  import {compareItems,type ConversationViewReader,type ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
   import { tick, setContext, type Snippet } from "svelte";
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
@@ -32,7 +32,6 @@
   import { askShape, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
-    conversationThreadItemsForLens,
     nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
@@ -291,12 +290,14 @@
 
   let turnStartedAt = $derived(reader?.status
     ? reader.workStartedAt
-    : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
+    : reader?.pages.flatMap(page => page.items).filter(item => item.kind === "turn").sort(compareItems).at(-1)?.started_at_unix_milliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.
   let headTitle = $derived(paneTitleFor(title, roleLabel));
   const headElapsed = elapsedTurnTime(() => (running || activity === "background") && !activityUncertain ? turnStartedAt : null);
+  // Only the first copy of the code has a clock. The other setup steps take seconds.
+  const setupElapsed = elapsedTurnTime(() => workerSetup?.first_copy && !activityUncertain ? workerSetup.began_at * 1000 : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
@@ -317,6 +318,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null,
+      firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
@@ -328,7 +330,8 @@
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
     offline: activityUncertain,
-    turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds)
+    turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
+    setupClock: setupElapsed.seconds === null ? null : formatDuration(setupElapsed.seconds)
   }));
   let jump = $state<ConversationJump | null>(null);
   let workspaceCopied = $state(false);

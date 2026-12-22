@@ -1,19 +1,30 @@
 import { readFileSync } from 'node:fs';
 
 export const RELEASE_REPOSITORY = 'khushal-jagota/panels';
-export const PREVIOUS_RELEASE_REPOSITORY = 'khushal-jagota/headroom';
-// GitHub keeps a repository's numeric ID through a rename, so the bridge release can use it
-// before the new slug exists.
-export const RELEASE_REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
-
-export function release_source_matches(configured: string, published: unknown): boolean {
-  if (published === configured) return true;
-  return (
-    (configured === RELEASE_REPOSITORY && published === PREVIOUS_RELEASE_REPOSITORY) ||
-    (configured === PREVIOUS_RELEASE_REPOSITORY && published === RELEASE_REPOSITORY)
-  );
-}
+// GitHub keeps a repository's numeric ID through a rename.
+const RELEASE_REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
 export const TRUSTED_RELEASE_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
+const MAX_REDIRECTS = 5;
+
+/** Homes from before the rename keep the old name in their service file, which a failed update puts back. */
+export function current_release_repository(saved: string): string {
+  return saved === 'khushal-jagota/headroom' ? RELEASE_REPOSITORY : saved;
+}
+
+export function release_api(repository: string): string {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid release repository');
+  return repository === RELEASE_REPOSITORY
+    ? RELEASE_REPOSITORY_API
+    : `https://api.github.com/repos/${repository}`;
+}
+
+/** A release that the checks refuse. Its message is for the person. */
+export class UntrustedRelease extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UntrustedRelease';
+  }
+}
 
 export function release_request_headers(
   token_file: string | null,
@@ -23,4 +34,35 @@ export function release_request_headers(
   const token = readFileSync(token_file, 'utf8').trim();
   if (!token) throw new Error('The repository update credential is unavailable.');
   return { Accept: accept, Authorization: `Bearer ${token}` };
+}
+
+/** Follows each redirect itself: every hop stays on HTTPS, and the token stays with GitHub's API. */
+export async function fetch_release(
+  fetcher: typeof fetch,
+  address: string | URL,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<Response> {
+  let url = new URL(address);
+  let sent = headers;
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const response = await fetcher(url, {
+      method: 'GET',
+      headers: sent,
+      redirect: 'manual',
+      signal,
+    });
+    const location = response.headers.get('location');
+    if (![301, 302, 303, 307, 308].includes(response.status) || location === null) return response;
+    await response.body?.cancel();
+    const next = new URL(location, url);
+    if (next.protocol !== 'https:')
+      throw new UntrustedRelease('The release download redirect must use HTTPS.');
+    if (next.origin !== url.origin) {
+      const { Authorization: _token, ...anonymous } = sent;
+      sent = anonymous;
+    }
+    url = next;
+  }
+  throw new UntrustedRelease('The release request had too many redirects.');
 }

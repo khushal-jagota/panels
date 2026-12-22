@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
 import { install_server_link } from '../server_link/http.ts';
-import { startup_move_hold } from '../server_move/hold.ts';
+import { remove_copy_after_move, startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
 import { start_home_labels } from '../tickets/core/home_labels.ts';
@@ -35,6 +35,7 @@ import {
 } from '../conversation/routes.ts';
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { create_github_routes } from '../github/routes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -52,6 +53,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
+import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -208,7 +210,9 @@ export class ServerServices {
     });
     // The previous app is back in place. Exit, so the service manager starts it.
     if (interrupted === 'rolled_back')
-      throw new Error('An interrupted update was undone; Panels restarts on the previous version');
+      throw new Error(
+        'An interrupted update was undone; Regular Staff restarts on the previous version',
+      );
     this.assert_startup_open();
     require_application_schema(config.db_path);
     const database = createDatabase(config.db_path, {
@@ -365,6 +369,8 @@ export class ServerServices {
       executor.bind_updates(environments.machine_updates);
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
+      if (environments.exclude_home_moves)
+        executor.exclude_server_move(environments.exclude_home_moves);
     }
     return environments;
   }
@@ -480,6 +486,12 @@ export class ServerServices {
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
+          prefix: '/api',
+          routes: create_github_routes({
+            machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createBackendRoutes(backendServices, {
             available: conversationSystem !== undefined,
@@ -534,6 +546,7 @@ export class ServerServices {
     const { core, uploads } = conversation;
     if (!core) return;
     uploads.recover_and_cleanup();
+    context.database.write(remove_unused_stage_designs);
     this.assert_startup_open();
     const clean_proposal_files = () =>
       remove_unnamed_proposal_files(
@@ -598,6 +611,7 @@ export class ServerServices {
       this.app.own(app);
       install_request_lifetime(app, this.lifetime.request_lifetime);
       install_server_link(app, () => location);
+      await remove_copy_after_move(dirname(this.config.db_path));
       return this.listen(app);
     }
     // A server inside a move starts sealed, and only the move reopens it. A server behind an

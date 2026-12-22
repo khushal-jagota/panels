@@ -7,7 +7,7 @@
   import LocalMediaTile from "./LocalMediaTile.svelte";
   import type { LocalMediaPiece } from "../../lib/conversation/localSentMedia";
   import { mediaSizeOf } from "../../lib/mediaFrame";
-  import { base64DecodedByteCount } from "../../lib/conversation/pendingFiles";
+  import { base64DecodedByteCount } from "../../lib/encoding";
   import {
     conversationFileHref,
     type MessagePiece,

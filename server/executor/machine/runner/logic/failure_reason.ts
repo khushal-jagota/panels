@@ -17,6 +17,7 @@ export function failure_reason(error: unknown): string {
   if (error instanceof BackendPromptRejected) return 'Backend rejected the prompt';
   const known: [RegExp, string][] = [
     [/^Previous Worker cleanup is not proven/, 'Previous Worker cleanup not proven'],
+    [/Worker stop deadline expired/, 'Worker stop deadline expired'],
     [/^Ticket worktree unavailable/, 'Ticket worktree unavailable'],
     [/^Workspace unavailable/, 'Workspace unavailable'],
     [/^Workspace registration failed/, 'Workspace registration failed'],

@@ -60,7 +60,6 @@ import {
   SUPPORTED_CPU_FEATURES,
   SUPPORTED_PLATFORMS,
 } from '../environments/updates/logic/runtime_contract.ts';
-import { collect_vps_status } from '../environments/vps_status/collect.ts';
 import { instant } from '../environments/updates/logic/experience.ts';
 
 afterEach(() => {
@@ -284,7 +283,6 @@ async function owned_server(
             return mac_composition;
           },
           // The status collector is real and is never requested by these proofs.
-          collect_status: collect_vps_status,
         });
         startup?.configure_environment?.(environment);
         return environment;
@@ -300,6 +298,7 @@ async function owned_server(
       post('/api/chief/conversation/send', {
         content: [{ piece: 'text', text }],
         sender_label: 'Owner',
+        mode: 'queue',
         sender_message_id: text,
       });
     // A send answers at acceptance. Its stored outcome reports the delivery.

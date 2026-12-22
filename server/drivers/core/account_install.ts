@@ -25,7 +25,7 @@ export interface NpmAccountInstall extends AccountInstallBase {
 }
 export type AccountInstallPlatform = 'linux-x64' | 'darwin-arm64';
 /**
- * A TAR archive the engine downloads, checks and unpacks. In `archive` and `checksum`,
+ * An archive the engine downloads, checks and unpacks: TAR, or ZIP on a Mac. In `archive` and `checksum`,
  * `{version}` and `{platform}` stand for the version read and the vendor's platform name.
  */
 export interface ArchiveAccountInstall extends AccountInstallBase {
@@ -36,7 +36,7 @@ export interface ArchiveAccountInstall extends AccountInstallBase {
   readonly archive: string;
   /** Lines of `<sha256>  <file name>`. No line for the archive: the install stops. */
   readonly checksum: string;
-  /** The program inside the archive. */
+  /** The program inside the archive. `{name}` stands for the archive's file name without its ending. */
   readonly program: string;
 }
 /**

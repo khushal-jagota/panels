@@ -178,7 +178,7 @@
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
   const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
   let remote = $derived(locale === EXTERNAL_LOCALE);
-  const healthQuery = createQuery(() => ({...queries.executorHealth(machineId), enabled:remote}), () => queryClient);
+  const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),

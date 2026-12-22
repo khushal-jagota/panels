@@ -12,7 +12,9 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { loadConfig } from '../core/config.ts';
 import type { ServerMoveInstallRequest } from '../server_move/contracts.ts';
+import { secrets_to_move } from '../server_move/composition.ts';
 import { moved_home_settings } from './logic/move.ts';
 import { install_moved_home, remove_moved_home } from './move.ts';
 import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
@@ -29,6 +31,7 @@ async function move_fixture() {
   const staged = join(base, 'staged/data');
   mkdirSync(join(staged, 'secrets'), { recursive: true });
   writeFileSync(join(staged, 'secrets/update-token'), 'copied token\n');
+  writeFileSync(join(staged, 'secrets/voice-transcription-key'), 'voice key\n');
   writeFileSync(join(staged, 'planner.db'), 'copied database');
   const commands: string[] = [],
     active = new Set<string>();
@@ -69,6 +72,13 @@ async function move_fixture() {
     revision: f.request.revision,
     data_directory: staged,
     trusted_ingress: { provider: 'tailscale', allowed_login: 'owner@example.com' },
+    settings: {
+      apns_key_id: 'KEY1',
+      apns_team_id: 'TEAM1',
+      apns_bundle_ids: 'com.example.one, com.example.two',
+      dispatch_enabled: 'false',
+      tick_seconds: '30',
+    },
     held: {
       move_id: 'move-1',
       target_machine_id: 'machine-b',
@@ -148,8 +158,44 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.equal(settings.trusted_ingress_provider, 'tailscale');
     assert.equal(settings.trusted_ingress_allowed_login, 'owner@example.com');
     assert.equal(settings.trusted_ingress_canonical_origin, 'https://panels.example.com');
+    // The new service has none of the old one's variables, so its own files must be enough.
+    const config = loadConfig(join(f.root, 'data/config.yaml'), {});
+    assert.deepEqual(config.apns, {
+      key_path: join(f.root, 'data/secrets/apns-key.p8'),
+      key_id: 'KEY1',
+      team_id: 'TEAM1',
+      bundle_ids: ['com.example.one', 'com.example.two'],
+    });
+    assert.equal(config.voice_transcription_api_key, 'voice key');
+    assert.equal(config.dispatch_enabled, false);
+    assert.equal(config.tick_seconds, 30);
+    // The next move takes the same settings along.
+    assert.deepEqual(config.moved_settings, {
+      settings: f.request.settings,
+      local_settings: [],
+    });
+    // An address on the old machine itself would send the voice key to a stranger on the new one.
+    const local = loadConfig(join(f.root, 'data/config.yaml'), {
+      PLAN_PACKAGE_LIST_URL: 'http://[::1]:9000',
+      PLAN_VOICE_TRANSCRIPTION_BASE_URL: 'http://127.0.0.1:9001/v1',
+      PLAN_VOICE_TRANSCRIPTION_MODEL: 'small',
+    });
+    assert.deepEqual(local.moved_settings, {
+      settings: f.request.settings,
+      local_settings: [
+        'package_list_url',
+        'voice_transcription_base_url',
+        'voice_transcription_model',
+        'voice_transcription_api_key',
+      ],
+    });
+    assert.deepEqual(Object.keys(await secrets_to_move({ ...local, apns: null }, null)), []);
+    await assert.rejects(
+      install_moved_home({ ...f.request, settings: { db_path: 'other.db' } }, f.deps),
+      /Invalid moved setting: db_path/,
+    );
     // Without trusted ingress, the moved home must still answer to its new address.
-    assert.deepEqual(moved_home_settings({ ...f.request, trusted_ingress: null }), {
+    assert.deepEqual(moved_home_settings({ ...f.request, settings: {}, trusted_ingress: null }), {
       home_name: 'panels.example.com',
     });
     assert.deepEqual(readdirSync(f.units).sort(), [

@@ -25,7 +25,7 @@ const opener = { content: [{ piece: "text" as const, text: "Whole opener" }], se
 function draw(lens: "focus" | "full"): string {
   const row = rowForBody({ key: "e4", source_sequence: 4, created_at: 4 }, { ...opener, kind: "prompt", mode: "queue", sent_at_unix_milliseconds: 4000 });
   return render(ConversationTranscript, {
-    props: { rows: [], visibleRows: [], lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
+    props: { lens, conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
   }).body;
 }
 
@@ -80,11 +80,32 @@ describe("a Worker step opener", () => {
       body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
+    // A cause that the person can cure takes the line, and names the machine and the cure.
+    const cause = (reason: string) => workerErrorWords(`could not start (${reason}`, [], "Mac 1");
+    expect(cause("git_missing): Git is missing on Studio server.")).toMatchObject({
+      line: "Git is missing on Studio server.",
+      body: ["The Worker could not start. Install Git there, then press Restart and retry."],
+      warn: null,
+    });
+    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected on Mac no. 2.",
+      body: ["The Worker could not get acorn-books/shop."],
+      action: { kind: "connect_github", words: "Connect GitHub" },
+    });
+    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
+      line: "Git on Studio server cannot open acorn-books/shop.",
+      body: ["Git there uses the account sam."],
+      action: { kind: "use_for_git", words: "Use mira instead" },
+    });
+    // Any other text of the machine stays in the record.
+    expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
+      line: "The Worker could not start.", body: ["Mac 1 did not start the Worker."],
+    });
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
     // Uncertain delivery with ZERO decision feedback keeps the duplicate-send warning with or without a separate fixed detail.
-    const lineLimit = "Agent output exceeded the 50 MiB line limit. Panels closed the connection.";
+    const lineLimit = "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.";
     const unsupported = "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.";
     expect(workerErrorWords("delivery uncertain", [], "Mac 1")).toEqual({
       line: "The latest message may not have reached the Worker.",

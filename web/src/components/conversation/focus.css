@@ -82,7 +82,7 @@
   .message-action-glyph { width: 14px; height: 14px; }
 
   .chat-a .markdown, .chat-u .markdown { color: inherit; --cv-gap-block: 8px; }
-  .chat-a .markdown a:not(.pv-act, .pv-name), .chat-u .markdown a:not(.pv-act, .pv-name) {
+  .chat-a .markdown a:not(.pv-act), .chat-u .markdown a:not(.pv-act) {
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;

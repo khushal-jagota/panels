@@ -10,6 +10,7 @@
    *
    *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
@@ -45,13 +46,8 @@
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(status.detail ?? "");
-      copied = true;
-      setTimeout(() => (copied = false), COPIED_MARK_MS);
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(status.detail ?? "");
+    if (copied) setTimeout(() => (copied = false), COPIED_MARK_MS);
   }
 </script>
 

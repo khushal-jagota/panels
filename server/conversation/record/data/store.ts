@@ -1,16 +1,15 @@
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
-import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
-import { settle_held_prompt } from '../held_prompts.ts';
-import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
 import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
-import { read_ticket } from '../../../tickets/data/index.ts';
+import { read_known_stages, read_ticket, stages_for_worker } from '../../../tickets/data/index.ts';
+import { stage_change_note } from '../../../runtime/logic/stage_change_note.ts';
 import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
@@ -56,7 +55,7 @@ import type {
   ConversationRecordStore,
   AcceptedRecordEvent,
   RecordCommitParticipant,
-  WorkerStepMemoryNote,
+  WorkerNote,
   PromptAdmission,
   DeliveryEvidence,
 } from '../contracts.ts';
@@ -65,6 +64,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  RECOVERY_UNCERTAIN,
   recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
@@ -82,7 +82,8 @@ import {
   conversation_event_kinds_need_the_change_signal,
   PromptDiscardedEventPayload,
 } from '../../events.ts';
-import type { ConversationEventPayload } from '../../events.ts';
+import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 interface ConversationRow extends Omit<
   ConversationRecordValues,
@@ -400,6 +401,27 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
+  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean {
+    const last = this.database.read((sql) =>
+      sql.get<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+          "AND kind IN ('prompt','prompt_delivery_refused') ORDER BY sequence DESC LIMIT 1",
+        [conversation_id],
+      ),
+    );
+    const payload = last && stored_event(last).payload;
+    return (
+      payload instanceof PromptDeliveryRefusedEventPayload &&
+      payload.sender === null &&
+      payload.refusal_reason === refusal.refusal_reason &&
+      payload.refusal_detail === refusal.refusal_detail &&
+      isDeepStrictEqual(payload.content, refusal.content)
+    );
+  }
   withdrew_for_edit(conversation_id: string, edit_request: string): boolean {
     return this.database.read(
       (sql) =>
@@ -678,9 +700,7 @@ export class ConversationStore
           created_at,
         ],
       );
-      clear_owner_send_payload(tx, conversation_id, payload);
-      settle_held_prompt(tx, conversation_id, payload);
-      settle_recipient_event(tx, conversation_id, payload);
+      settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (
           'sender_message_id' in payload &&
@@ -715,10 +735,11 @@ export class ConversationStore
       lifecycle.filter((fact) => fact.status === S.refused || fact.status === S.unknown),
       {
         failure_reason: refusal
-          ? recovery_refusal(refusal.refusal_reason, refusal.refusal_detail)
-          : uncertain?.failure_detail
-            ? `Recovery delivery is uncertain. ${uncertain.failure_detail}`
+          ? recovery_refusal(refusal.refusal_reason)
+          : uncertain
+            ? RECOVERY_UNCERTAIN
             : null,
+        failure_detail: refusal?.refusal_detail ?? uncertain?.failure_detail,
       },
     );
     return written;
@@ -856,6 +877,12 @@ export class ConversationStore
           [through, conversation_id],
         );
       }
+      if (options.told_stages)
+        apply(tx, 'stages_told', options.told_stages.ticket_id, {
+          conversation_id,
+          told: options.told_stages.told,
+          now: this.integer_now(),
+        });
       this.#participate(tx, conversation_id, written);
       return { value: written, payloads };
     });
@@ -913,7 +940,7 @@ export class ConversationStore
   worker_step_memory_note(
     conversation_id: string,
     sender_message_ids: readonly string[],
-  ): WorkerStepMemoryNote | null {
+  ): WorkerNote | null {
     return this.database.read((sql) => {
       if (
         (this.#participants.may_start_turn?.(sql, conversation_id, null, 'idle_compaction') ??
@@ -929,9 +956,29 @@ export class ConversationStore
           after_sender_message_id: sender_message_id,
           sender_message_id: new_memory_notice_message_id(),
           text: worker_step_memory_loss_prompt(ticket, has_current_filed_text(sql, ticket)),
+          told_stages: { ticket_id, told: stages_for_worker(ticket.workflow) },
         };
       }
       return null;
+    });
+  }
+
+  stage_change_note(conversation_id: string): WorkerNote | null {
+    return this.database.read((sql) => {
+      const stale = read_known_stages(sql, conversation_id);
+      const text = stale && stage_change_note(stale.ticket, stale.known);
+      return text
+        ? {
+            after_sender_message_id: null,
+            // Not a `worker_step_` id: such a prompt counts as the answer to a memory loss.
+            sender_message_id: `stage_change_note_${randomUUID().replaceAll('-', '')}`,
+            text,
+            told_stages: {
+              ticket_id: stale.ticket.id,
+              told: stages_for_worker(stale.ticket.workflow),
+            },
+          }
+        : null;
     });
   }
 

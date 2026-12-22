@@ -33,7 +33,6 @@
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
   import { queries } from "../lib/queryCatalogue";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
   import { reviewAskHref, shownAsk } from "../lib/review/asks";
@@ -105,8 +104,7 @@
   let destroyed = false;
 
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
-  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
+  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : item.recap);
 
   let shown = $derived(shownAsk(item, view));
   let permission = $derived(shown.permission);

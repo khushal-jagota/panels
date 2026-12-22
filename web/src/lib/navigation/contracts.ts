@@ -3,7 +3,6 @@ import type { CredentialRequestRowBody } from "../conversation/view/contracts.ts
 import type { ConversationActivity } from "../../../../server/conversation/activity.ts";
 // Maintained by hand. It mirrors server/navigation/views/contracts.ts and server/navigation/contracts.ts.
 export const WIRE_VERSION = 2;
-export const VIEW_WIRE_VERSION = 3;
 export const VIEW_PROJECTION_VERSION = 8;
 export const SCHEMA_VERSION = 11;
 export const SUPPORTED_SEMANTICS = "attention-knowledge-v11-recap-freshness";
@@ -23,6 +22,8 @@ export interface WorkerSetup {
   step: "preparing_workspace" | "starting_worker";
   began_at: number;
   machine_id: string;
+  /** The machine has no copy of this code yet, so the first one can take minutes. */
+  first_copy?: true;
 }
 
 export interface TicketValue {
@@ -95,7 +96,7 @@ export interface ManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
@@ -395,12 +396,6 @@ export interface ViewRequest {
   windows: Array<ViewWindowRequest>;
 }
 
-export interface ViewContentReference {
-  owner: ViewOwner;
-  version: string;
-  utf8_bytes: number;
-}
-
 export interface ViewTicketValue extends TicketPresentation {
   stage_display?: { label: string; mark: string };
   title: string;
@@ -434,7 +429,6 @@ export interface ViewTicketValue extends TicketPresentation {
   terminal: boolean;
   locale: string;
   machine_id: string;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewBrokenTicketValue extends TicketPresentation {
@@ -457,7 +451,6 @@ export interface ViewBrokenTicketValue extends TicketPresentation {
   updated_at: number;
   created_at: number;
   is_backlogged: boolean;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewManagerValue {
@@ -468,11 +461,10 @@ export interface ViewManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ViewSettledManagerValue {
@@ -657,7 +649,6 @@ export interface ReviewMessageItem {
   waiting_since: number;
   latest_sequence?: number | null;
   recap: string;
-  recap_reference: ViewContentReference | null;
 }
 
 export interface ReviewTicketItem {
@@ -679,7 +670,6 @@ export interface ReviewAskItem {
   title: string;
   waiting_since: number;
   recap: string;
-  recap_reference: ViewContentReference | null;
   pending_ask: PendingAsk | null;
 }
 

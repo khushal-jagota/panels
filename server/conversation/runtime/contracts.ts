@@ -1,3 +1,4 @@
+import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AutomaticStartAdmission } from '../start_admission/index.ts';
 /** Process-local state and injected effects for the local conversation core. */
@@ -21,14 +22,13 @@ import type { SelectionChange } from '../logic/run_choice.ts';
 export type ConversationPhase = 'idle' | 'starting' | 'running' | 'ending' | 'draining';
 export interface Message {
   readonly requested_mode?: PromptDeliveryMode;
-  readonly held_prompt_id: string;
   readonly content: MessageContent;
   readonly sender_label: string;
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
-  readonly snapshot_sent_at_unix_milliseconds: number;
+  readonly accepted_at_unix_milliseconds: number;
   /** The whole model and effort this message asks for, or null to keep what runs. */
   readonly selection_change: SelectionChange | null;
   readonly owner_read_through_sequence: number | null;
@@ -37,25 +37,19 @@ export interface Message {
   readonly recording_receipt: NativeMessageOperation | null;
   readonly record_refusal?: boolean;
   readonly queue_reason: PromptQueueReason;
-  readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
   readonly internal_task_notice?: true;
-  readonly dispatch_memory_note?: boolean;
+  /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
+  readonly dispatch_note?: boolean;
+  readonly told_stages?: ToldStages;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
   /** The decisions a Worker step opener carries; carried onto its prompt row. */
   readonly step_decisions?: readonly StepDecision[];
 }
-export interface SenderAdmission {
-  readonly admitted?: Deferred<void>;
-  readonly message: Message;
-  readonly settled: Deferred<void>;
-}
 export interface ReservedTurn {
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
-  /** Only a replay has this. The events of its turn wait until the start is saved. */
-  readonly start_recorded?: Deferred<void>;
   readonly automatic_compaction: boolean;
   automatic_notice: boolean;
   memory_notice_only: boolean;
@@ -145,12 +139,6 @@ export interface ConversationCoreOptions {
     retire_replaced(
       reference: import('../backends/contracts.ts').ChildReference,
       replaced_by: string,
-      undelivered_message?: string,
-    ): void | Promise<void>;
-    close_rewritten(
-      conversation_id: string,
-      turn_number: number,
-      note: string,
     ): void | Promise<void>;
     recover(conversation_id: string): Promise<void>;
   };

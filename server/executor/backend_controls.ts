@@ -5,6 +5,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type {
   BackendInstaller,
   BackendSnapshotServiceContract,
+  BackendUpdateResult,
 } from '../conversation/snapshot/contracts.ts';
 import type { ExecutorCatalogSource } from '../drivers/core/executor.ts';
 import {
@@ -14,6 +15,8 @@ import {
 } from '../drivers/core/sign_in.ts';
 import { sign_in_json } from '../conversation/snapshot/presentation.ts';
 import type { RecordedUsageService, UsageSummaryInput } from '../conversation/usage/contracts.ts';
+import type { GitHubMachine } from '../github/machine.ts';
+import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
 import { UsageReadError, UsageServiceStopped } from '../conversation/usage/contracts.ts';
 export interface BackendRequestOwners {
   readonly signal?: AbortSignal;
@@ -23,11 +26,21 @@ export interface BackendRequestOwners {
     Partial<BackendInstaller>;
   /** This machine's own transcript scan. Only aggregated buckets leave the machine. */
   readonly recorded_usage?: Pick<RecordedUsageService, 'readSummary'>;
+  readonly github?: GitHubMachine;
+  readonly install_gh?: (signal?: AbortSignal) => Promise<BackendUpdateResult>;
 }
 export async function run_backend_request(
   request: BackendRequest,
   source: ExecutorCatalogSource | undefined,
-  { signal, resolve_secret, snapshots, recorded_usage, updates }: BackendRequestOwners = {},
+  {
+    signal,
+    resolve_secret,
+    snapshots,
+    recorded_usage,
+    updates,
+    github,
+    install_gh,
+  }: BackendRequestOwners = {},
 ): Promise<JsonObject> {
   try {
     if (request.operation === 'read_usage_summary') {
@@ -59,10 +72,13 @@ export async function run_backend_request(
       return { ...result };
     }
     if (request.operation === 'install_backend') {
-      const install = snapshots?.install_backend?.bind(snapshots);
-      if (install === undefined) throw new SignInUnavailable('This machine cannot install agents.');
       const key = parse_backend_instance_id(request.backend_key);
-      const perform = (signal?: AbortSignal) => install(key, { signal });
+      const install_agent = snapshots?.install_backend?.bind(snapshots);
+      const perform =
+        request.backend_key === GITHUB_CONTROL_KEY
+          ? install_gh
+          : install_agent && ((signal?: AbortSignal) => install_agent(key, { signal }));
+      if (perform === undefined) throw new SignInUnavailable('This machine cannot install agents.');
       // The same job list as updates: the install goes on when the asker leaves, and an install
       // and an update of one agent never run together.
       const result =
@@ -114,7 +130,33 @@ export async function run_backend_request(
         JSON.stringify(await source.allowance_usage.refresh({ signal })),
       ) as JsonObject;
     }
-    const service = source?.sign_in;
+    if (request.backend_key === GITHUB_CONTROL_KEY && github === undefined)
+      throw new SignInUnavailable('This machine cannot connect GitHub.');
+    switch (request.operation) {
+      case 'github_status': {
+        const status = await github!.status();
+        if (status.gh_installed) {
+          updates?.found(GITHUB_CONTROL_KEY);
+          return { ...status };
+        }
+        const failure = updates?.install_failure(GITHUB_CONTROL_KEY);
+        return {
+          ...status,
+          installing_gh: updates?.status(GITHUB_CONTROL_KEY) !== undefined,
+          ...(failure === undefined ? {} : { gh_install_failure: failure }),
+        };
+      }
+      case 'github_repositories':
+        return {
+          repositories: (await github!.repositories()).map((repository) => ({
+            ...repository,
+          })),
+        };
+      case 'github_use_for_git':
+        await github!.use_for_git();
+        return {};
+    }
+    const service = request.backend_key === GITHUB_CONTROL_KEY ? github?.sign_in : source?.sign_in;
     if (service === undefined)
       throw new SignInUnavailable('This backend cannot sign in from Regular Staff.');
     switch (request.operation) {

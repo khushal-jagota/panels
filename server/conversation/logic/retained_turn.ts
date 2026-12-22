@@ -44,7 +44,7 @@ export function kept_turn_number(
   facts: readonly LifecycleFact[],
   open_run: OpenRunTurn | null,
 ): number | null {
-  if (open_run === null) return null;
+  if (open_run === null || open_run.prompt_never_taken) return null;
   const number = open_run.turn_number;
   const turn = fact(facts, K.turn, number, O.turn);
   const prompt = fact(facts, K.attempt, number, O.prompt);
@@ -94,7 +94,8 @@ export function facts_after_restart(
     }
     if (
       open_run !== null &&
-      value.turn_number > open_run.turn_number &&
+      (value.turn_number > open_run.turn_number ||
+        (open_run.prompt_never_taken && value.turn_number === open_run.turn_number)) &&
       value.kind === K.attempt &&
       value.operation === O.prompt
     ) {

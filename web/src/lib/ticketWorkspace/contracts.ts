@@ -2,10 +2,15 @@ import type { ReviewChoices } from "../../../../server/tickets/logic/review_choi
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
+import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
+import type { WorkerSetup } from "../navigation/contracts.ts";
+import type { ProposalCard } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 export interface WorkspaceProposal {
   field: string;
   body: string;
+  /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
+  card?: ProposalCard;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -62,7 +67,14 @@ export interface WorkerTypeManifestField {
   label: string;
 }
 
-export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
+/** What the server decided about a Ticket. Its sidebar row carries the same facts. */
+export interface TicketState extends TicketPresentation {
+  awaiting_reply: boolean;
+  awaiting_answer: boolean;
+  worker_setup: WorkerSetup | null;
+}
+
+export interface ValidWorkspaceTicket extends TicketState, Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   id: string;
   title: string;
   worker_type: string | null;
@@ -94,6 +106,9 @@ export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConf
   recap_stage_changed?: boolean;
   recap_requested_at?: number | null;
   record_sha256: string;
+  /** Names `field_values` and the text of the proposal, so that a read can leave them out. */
+  text_sha256: string;
+  text_unchanged?: true;
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
   field_approvals: Record<string, TicketFieldApproval>;
@@ -119,6 +134,9 @@ export interface WorkspaceFieldBody {
   field: string;
   value: string;
   revision: string;
+  /** Both are present when the result has parts. */
+  card?: ProposalCard;
+  editable_text?: string;
 }
 
 export interface BrokenTicketProjection {
@@ -130,6 +148,12 @@ export interface BrokenTicketProjection {
   worker_type: string;
   stage: string;
   ticket_status: "errored";
+  machine_id: string;
+  /** A broken Ticket does not say where it runs. */
+  locale?: undefined;
+  conversation_id: string | null;
+  manager_id: string | null;
+  is_backlogged: boolean;
   integrity_error: TicketIntegrityIssue;
 }
 

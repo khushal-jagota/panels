@@ -92,19 +92,15 @@ function extensionOf(path: string): string {
 function managedTargets(markdown: string): ManagedFileTarget[] {
   return markdownLinkHrefs(markdown).flatMap((href) => {
     const preview = targetFromPreviewHref(href);
-    if (preview) return [preview];
+    if (preview) return isManagedFile(preview) ? [preview] : [];
     const target = targetFromHref(href);
     return isManagedFile(target) ? [target] : [];
   });
 }
 
-export function artifactChipIsOverflow(index: number, itemCount: number): boolean {
-  return itemCount > 6 && index >= 5;
-}
-
 export function managedFileTargetFromLinkHref(href: string | null): ManagedFileTarget | null {
   const preview = targetFromPreviewHref(href);
-  if (preview) return preview;
+  if (preview) return isManagedFile(preview) ? preview : null;
   const direct = href ? targetFromHref(href) : null;
   return direct && isManagedFile(direct) ? direct : null;
 }
@@ -129,40 +125,4 @@ export function ticketArtifactStripItems(
       target
     }))
   );
-}
-
-export function ticketPageArtifactItems(
-  ticketId: string,
-  artifacts: ManagerArtifact[] | undefined,
-  fieldIds: string[],
-  values: TicketFieldValues,
-  proposal: PendingTicketProposal | null
-): ArtifactStripItem[] {
-  const seen = new Set<string>();
-  function canonical(entries: ManagerArtifact[], parentKey = ""): ArtifactStripItem[] {
-    return entries.map((artifact) => {
-      const key = parentKey ? `${parentKey}/${artifact.name}` : artifact.name;
-      const target = artifact.opens ? managedFileTargetFromLinkHref(`/files/tickets/${ticketId}/${artifact.opens}`) : null;
-      if (target) seen.add(targetKey(target));
-      const children = canonical(artifact.children, key);
-      const dot = artifact.name.lastIndexOf(".");
-      return {key:`managed:${key}`, path:artifact.opens || key,
-        label:dot > 0 ? artifact.name.slice(0,dot) : artifact.name,
-        kind:artifact.opens ? extensionOf(artifact.opens) : String(children.length),
-        href:target ? previewHashHref(target) : null, target, children};
-    });
-  }
-  const managed = canonical(artifacts ?? []);
-  const linked = ticketArtifactStripItems(fieldIds, values, proposal).filter((item) => {
-    if (!item.target) return true;
-    const key = targetKey(item.target);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return [...managed, ...linked];
-}
-
-export function artifactPreviewLabel(target: ManagedFileTarget): string {
-  return resolvePreview(target).label;
 }

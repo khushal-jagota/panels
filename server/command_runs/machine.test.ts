@@ -48,6 +48,11 @@ let root: string;
 let processes: ChildProcesses;
 let children: OneShotChildren;
 let runtime: WorkerSupervisionRuntime;
+vi.mock('../worker_supervision/config.ts', async (original) => ({
+  ...(await original<typeof import('../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.05,
+}));
+
 /** Real processes, git and supervision are slower on a shared CI runner. */
 const TIMEOUT_MS = 60_000;
 let published: { entry: MachineOutputEntry; owner: unknown }[];
@@ -85,7 +90,7 @@ function make_runs(): MachineCommandRuns {
   });
 }
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-command-runs-')));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cmd-runs-')));
   // A run makes its temporary folder in the home folder.
   vi.stubEnv('HOME', join(root, 'home'));
   mkdirSync(join(root, 'home'));
@@ -146,6 +151,12 @@ async function ended(attempt_id: string): Promise<CommandRunEnded> {
   );
   expect(entry, `no result for ${attempt_id}`).toBeDefined();
   return entry!.entry.payload as unknown as CommandRunEnded;
+}
+/** A stop before the process exists sends no kill, and a run makes its output file before that. */
+async function printed(attempt_id: string): Promise<void> {
+  const output = join(root, 'tickets', ticket, 'artifacts/command-runs', attempt_id, 'output.md');
+  while (!existsSync(output) || readFileSync(output, 'utf8') !== 'started\n')
+    await new Promise((resolve) => setTimeout(resolve, 20));
 }
 function alive(pid: number): boolean {
   try {
@@ -325,6 +336,8 @@ test(
           download_ticket_file: async (_file: unknown, target: string) =>
             writeFileSync(target, plan),
           confirm_ticket_files: vi.fn(async () => {}),
+          list_served_artifacts: async () => ({ files: [], unsent: [] }),
+          confirm_home: async () => {},
           upload_ticket_file: async () => {},
           remove_ticket_file: async () => {},
         };
@@ -388,7 +401,7 @@ test(
   'a time limit, a stop and a replay after a restart each report why the run ended',
   async () => {
     const slow = runs.admit('cmd-slow', request('a_slow', 'sleep 30', { time_limit_seconds: 1 }))!;
-    const stopped = runs.admit('cmd-stop', request('a_stop', 'sleep 30'))!;
+    const stopped = runs.admit('cmd-stop', request('a_stop', 'echo started; sleep 30'))!;
     runs.begin(slow);
     runs.begin(stopped);
     expect(runs.identify(stopped.run_id, stopped.capability)).toEqual({
@@ -397,25 +410,38 @@ test(
     });
     expect(runs.identify(stopped.run_id, slow.capability)).toBeNull();
     expect(runs.identify('someone-else', stopped.capability)).toBeNull();
-    // Wait until the stopped command is running before the stop.
-    const started = join(
-      root,
-      'tickets',
-      ticket,
-      'artifacts',
-      'command-runs',
-      'a_stop',
-      'output.md',
-    );
-    while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
+    await printed('a_stop');
+    // The kill cannot be sent at first. The run repeats it and says so.
+    const unsent = { complete: false, reason: 'cgroup refused the kill', scope: '' };
+    const real_stop = WorkerSupervisor.prototype.stop;
+    let refuses = true;
+    const stop = vi.spyOn(WorkerSupervisor.prototype, 'stop').mockImplementation(async function (
+      this: WorkerSupervisor,
+      ...input
+    ) {
+      return refuses ? unsent : real_stop.apply(this, input);
+    });
+    expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
+    // The stop takes effect when the start is complete, which can take seconds on a busy runner.
+    await vi.waitFor(
+      () =>
+        expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+      20_000,
+    );
+    refuses = false;
     expect(await ended('a_slow')).toMatchObject({
       ending: 'timed_out',
       exit_status: null,
       detail: 'The command ran past its time limit of 1 seconds.',
     });
-    expect(await ended('a_stop')).toMatchObject({ ending: 'stopped', exit_status: null });
+    expect(await ended('a_stop')).toMatchObject({
+      ending: 'stopped',
+      exit_status: null,
+      detail: null,
+    });
+    expect(runs.unkilled()).toEqual([]);
     // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
     const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
     const broken = request('a_broken', 'true', { workspace_repository: missing });
@@ -439,6 +465,37 @@ test(
       ending: 'not_started',
       detail: 'Machine code is stopping.',
     });
+    // Risk: a command whose process is gone waits for a cleanup proof that can never come, as on a
+    // machine without cgroups. Its result says what is not proven.
+    for (const [id, lasting] of [
+      ['a_unproven', async () => unsent],
+      ['a_unread', () => Promise.reject(new Error('unreadable record'))],
+    ] as const) {
+      stop.mockImplementation(lasting);
+      runs.begin(runs.admit(`cmd-${id}`, request(id, 'echo good'))!);
+      expect(await ended(id)).toMatchObject({
+        ending: 'exited',
+        exit_status: 0,
+        output: 'good\n',
+        detail: expect.stringMatching(/^Process cleanup is not proven: /),
+      });
+    }
+    stop.mockImplementation(async function (this: WorkerSupervisor, ...input) {
+      await real_stop.apply(this, input);
+      return unsent;
+    });
+    runs.begin(runs.admit('cmd-late', request('a_late', 'sleep 30', { time_limit_seconds: 1 }))!);
+    const halted = runs.admit('cmd-halted', request('a_halted', 'echo started; sleep 30'))!;
+    runs.begin(halted);
+    await printed('a_halted');
+    runs.stop({ attempt_id: 'a_halted', ticket_id: ticket });
+    const note = 'Process cleanup is not proven: cgroup refused the kill';
+    expect(await ended('a_halted')).toMatchObject({ ending: 'stopped', detail: note });
+    expect(await ended('a_late')).toMatchObject({
+      ending: 'timed_out',
+      detail: expect.stringContaining(note),
+    });
+    stop.mockRestore();
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);
     const first = await ended('a_done');

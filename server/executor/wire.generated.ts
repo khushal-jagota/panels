@@ -104,7 +104,10 @@ export type BackendRequest = {
     | 'sign_in_cancel'
     | 'sign_in_return_url'
     | 'sign_out'
-    | 'read_usage_summary';
+    | 'read_usage_summary'
+    | 'github_status'
+    | 'github_repositories'
+    | 'github_use_for_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;
@@ -307,9 +310,39 @@ export type FileManifest = {
   scope: FileScope;
   sha256: string;
 };
-export type FileScope = 'ticket' | 'conversation' | 'manager';
+export type FileScope = 'ticket' | 'conversation' | 'manager' | 'home';
 export type FileSnapshot = { local_path: string; manifest: FileManifest };
 export type FileUploadRequest = { child: ChildReference; manifest: FileManifest };
+export type HomeEntry = {
+  byte_count?: number;
+  kind: 'file' | 'folder' | 'link';
+  mode: number;
+  modified_us: number;
+  relative_path: string;
+  sha256?: string;
+  target?: string;
+};
+export type HomeList = { byte_count: number; sha256: string };
+export type HomeMoveAnswer = {
+  folder?: string;
+  list?: HomeList;
+  place?: HomePlace;
+  special_files?: string[];
+  special_files_count?: number;
+};
+export type HomeMoveQuestion = {
+  after_stop?: boolean;
+  job_id: string;
+  previous_manager_id?: string;
+  step: 'place' | 'list' | 'send';
+};
+export type HomePlace = {
+  folder: string;
+  free_bytes: number;
+  ignores_case: boolean;
+  ignores_unicode_form: boolean;
+  path_limit: number;
+};
 export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
@@ -357,10 +390,12 @@ export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
+  brings_homes?: boolean;
   brings_ticket_files?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
+  github?: boolean;
   going_to_sleep?: boolean;
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
@@ -543,6 +578,7 @@ export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
+  home_list?: HomeList;
   kind?: 'start';
   move_id?: string;
   move_note?: string;
@@ -630,6 +666,7 @@ export type WaitingConversation = { conversation_id: string; oldest_sequence: nu
 export type WorkMoveProof = { published_branch: string | null; published_revision: string | null };
 export type WorkMoveSourceRequest = {
   files_only?: boolean;
+  home?: HomeMoveQuestion;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
   repository?: WorkspaceRepository;
@@ -640,6 +677,7 @@ export type WorkMoveSourceResult = {
   files_refused?: string[];
   files_refused_count?: number;
   files_sending?: boolean;
+  home?: HomeMoveAnswer;
   proof: WorkMoveProof | null;
 };
 export type WorkerCleanupUncertainty = {
@@ -809,5 +847,6 @@ export interface WireTypes {
   CommandRunCredentialRead: CommandRunCredentialRead;
   CommandRunCredentialValue: CommandRunCredentialValue;
   TicketFileListLine: TicketFileListLine;
+  HomeEntry: HomeEntry;
 }
 export type WireRootName = keyof WireTypes;

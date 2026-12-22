@@ -8,7 +8,6 @@ import { read_recovery_facts } from './recovery.ts';
 import { request_control } from '../../lifecycle/control.ts';
 import { assert_installer_path } from './installer/configuration.ts';
 import { home_machine_id } from '../../machines/home.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -56,6 +55,7 @@ import type {
   UpdateStatus,
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { UntrustedRelease } from '../release/source.ts';
 
 export const RESTARTED_DETAIL =
   'Regular Staff restarted before the update began, so nothing changed.';
@@ -151,6 +151,8 @@ export class UpdateService {
   private readonly record_now: () => string;
   private ready: PublishedUpdate | null = null;
   private last_checked = 0;
+  /** Why the newest release is refused, in words for the person. */
+  private refused_release: string | null = null;
   private discovery: 'not_checked' | 'check_unavailable' | 'up_to_date' = 'not_checked';
   private last_state: string | null = null;
   private running = false;
@@ -273,6 +275,10 @@ export class UpdateService {
       .catch((error: unknown) => {
         if (this.active(incarnation)) {
           this.discovery = 'check_unavailable';
+          this.refused_release =
+            error instanceof UntrustedRelease
+              ? `${error.message} No update installs until this is corrected.`
+              : null;
           this.ready = null;
           this.prepare_snapshot(null);
           this.options.changes.emit();
@@ -408,6 +414,9 @@ export class UpdateService {
         : this.interruption(available_machines);
     const [state, allowed_actions, resolved_detail, deadline_at] = resolve(attempt, available);
     let detail = resolved_detail;
+    const refused = this.discovery === 'check_unavailable' ? this.refused_release : null;
+    if (refused !== null && available === null && (state === 'up_to_date' || state === 'failed'))
+      detail = detail === null ? refused : `${detail} ${refused}`;
     const interrupted = state === 'available' ? interruption.agents : [];
     if (interrupted.length)
       detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
@@ -539,9 +548,6 @@ export class UpdateService {
     if (attempt === null || machine === undefined)
       throw new UpdateConflict('The machine update changed or already moved on.');
     return { attempt, machine };
-  }
-  retry_mac(attempt_id: string): UpdateAttempt {
-    return this.retry_machine(ORIGINAL_MAC_MACHINE_ID, attempt_id).attempt;
   }
   start(): void {
     if (this.running) return;

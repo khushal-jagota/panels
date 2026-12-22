@@ -130,7 +130,7 @@ test('one streamed upload path accepts unrestricted files under its limits with 
     },
   });
   const destination = { kind: 'chief' as const, id: 'chief', expected_conversation_id: null };
-  for (const filename of ['proof.bin', 'page.html', 'icon.svg', 'invalid.mp4']) {
+  for (const filename of ['proof.bin', 'page.html', 'icon.svg', 'settings.yaml', 'invalid.mp4']) {
     const bytes = Buffer.from('<script>arbitrary bytes</script>');
     const upload = service.reserve(OWNER, { destination, filename, byte_count: bytes.length });
     const status = await service.transfer(

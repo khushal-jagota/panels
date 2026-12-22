@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyToClipboard } from "../../lib/clipboard";
   import { requestSignIn } from "../../lib/conversation/signInRequest";
   import type { ConversationLens } from '../../lib/conversation/lens';
   import MessagePieces from './MessagePieces.svelte';
@@ -161,7 +162,7 @@
   });
   async function copyError(): Promise<void> {
     if (!undelivered) return;
-    try { await navigator.clipboard.writeText(undelivered.detail ?? undelivered.title); } catch { /* Nothing to fall back to. */ }
+    await copyToClipboard(undelivered.detail ?? undelivered.title);
   }
   /** The rest, in the "…" menu: Edit, Choose another model, Copy error, then Dismiss. */
   const menuActions = $derived.by((): MessageMenuAction[] => {

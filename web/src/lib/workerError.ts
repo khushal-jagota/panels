@@ -15,6 +15,7 @@ export type WorkerErrorWords = {
   body: string[];
   /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
+  action?: { kind: "connect_github" | "use_for_git"; words: string };
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
    *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
   retry: { label: string; busyLabel: string; request: RestartRequest };
@@ -40,11 +41,23 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
 const RESTART: WorkerErrorWords["retry"] = { label: "Restart and retry", busyLabel: "Restarting…", request: {} };
 const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } };
 
-/** Fixed start causes that explain why the Worker could not start without leaking provider text. */
-function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body"> | null {
+/** What a person can cure, from the sentences of `server/ticket_workspaces/start_failures.ts`:
+ *  the first sentence is the red line, and the cure goes under it. The fixed agent failures of
+ *  `server/conversation/backends/safe_failures.ts` name their own cure. */
+function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "The Worker could not start.", body: [detail] };
-  return null;
+  // A machine's own name can hold a full stop.
+  const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
+  if (cause === "git_missing")
+    return { line, body: ["The Worker could not start. Install Git there, then press Restart and retry."] };
+  if (cause === "github_not_connected")
+    return { line, body: [rest], action: { kind: "connect_github", words: "Connect GitHub" } };
+  if (cause === "github_no_access")
+    return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
+  const accounts = /^Git there uses (the account \S+), not (\S+)\.$/.exec(rest);
+  if (cause !== "github_other_account" || accounts === null) return null;
+  return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

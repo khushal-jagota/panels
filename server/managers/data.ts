@@ -1,4 +1,5 @@
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
@@ -43,8 +44,8 @@ interface ManagerRow {
   goal: string;
   recap: string;
   recap_updated_at: number | null;
-  project_id: string;
-  project_name: string;
+  project_id: string | null;
+  project_name: string | null;
   manager_backend: string;
   manager_model: string;
   manager_reasoning_effort: string | null;
@@ -62,7 +63,7 @@ export function manager_agent_key(id: string): string {
 export function read_manager(sql: ReadSql, id: string): ManagerRead {
   const row = sql.get<ManagerRow>(
     'SELECT managers.*, projects.name AS project_name FROM managers ' +
-      'JOIN projects ON projects.id=managers.project_id WHERE managers.id=?',
+      'LEFT JOIN projects ON projects.id=managers.project_id WHERE managers.id=?',
     [id],
   );
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
@@ -165,16 +166,19 @@ export function update_launch_defaults(
   );
   return read_launch_defaults(tx);
 }
+export function validate_manager_title(title: string): void {
+  if (title.trim().split(/\s+/).length > 4)
+    throw new PlannerError('validation', 'A Manager title must have at most 4 words.');
+}
 export function create_manager(
   tx: TransactionSql,
-  options: { title: string; project_id: string; goal?: string; clock: Clock },
+  options: { title: string; project_id: string | null; goal?: string; clock: Clock },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
+  validate_manager_title(options.title);
   const id = newId(ID_PREFIXES.manager);
   const now = options.clock.nowUnix();
-  if (!tx.get('SELECT 1 FROM projects WHERE id=?', [options.project_id])) {
-    throw new PlannerError('validation', 'invalid project_id', { project_id: options.project_id });
-  }
+  if (options.project_id !== null) readProject(tx, options.project_id);
   tx.run('INSERT INTO agents(agent_key, conversation_id) VALUES (?, NULL)', [
     manager_agent_key(id),
   ]);
@@ -218,16 +222,11 @@ export function update_manager(
     throw new PlannerError('validation', 'field is not an editable item field', {
       field: invalid[0],
     });
-  read_manager(tx, id);
-  if (
-    'project_id' in options.edits &&
-    (options.edits.project_id === null ||
-      !tx.get('SELECT 1 FROM projects WHERE id=?', [options.edits.project_id!]))
-  ) {
-    throw new PlannerError('validation', 'invalid project_id', {
-      project_id: options.edits.project_id,
-    });
-  }
+  const { project_id: from, title } = read_manager(tx, id).item;
+  if (options.edits.title != null && options.edits.title !== title)
+    validate_manager_title(options.edits.title);
+  const to = 'project_id' in options.edits ? options.edits.project_id! : from;
+  if (to !== null) readProject(tx, to);
   const fields = Object.keys(options.edits);
   const now = options.clock.nowUnix();
   const values: (string | number | null)[] = fields.map((field) => options.edits[field]!);
@@ -253,7 +252,7 @@ export function update_manager(
       `UPDATE managers SET ${fields.map((field) => `${field}=?`).join(', ')}, updated_at=? WHERE id=?`,
       [...values, now, id],
     );
-    if ('project_id' in options.edits) apply(tx, 'manager_project_changed', id, now);
+    if (to !== null && to !== from) apply(tx, 'manager_project_changed', id, { from, to, now });
   }
   return read_manager(tx, id).item;
 }

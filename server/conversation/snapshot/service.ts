@@ -34,14 +34,14 @@ function output_tail_of(result: CommandOutcome): string {
     .join('');
 }
 /** Why the engine made no new copy, for an install and an update alike. */
-function stopped_because(backend_key: string, error: unknown): string {
+export function stopped_because(backend_key: string, error: unknown): string {
   if (error instanceof AccountInstallStopped) return error.message;
   if (error instanceof BackendCliIncompatible) return error.without_path;
   if (disk_is_full(error)) return DISK_FULL;
   console.error(`agent install failed backend=${backend_key}`, error);
   return 'It could not finish on this machine. Try again.';
 }
-function installer_failure(result: CommandOutcome): string {
+export function installer_failure(result: CommandOutcome): string {
   return /ENOSPC|EDQUOT|no space left on device/i.test(
     result.standard_output + result.standard_error,
   )

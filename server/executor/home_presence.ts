@@ -13,8 +13,6 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource, TrackedWait } from '../stalls/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import {
-  NEEDS_UPDATE,
-  ORIGINAL_MAC_MACHINE_ID,
   ProtocolRefused,
   refusal_reason_for_versions,
   supports_executor_versions,
@@ -64,7 +62,6 @@ function empty_record(): PresenceRecord {
     last_contact_at_ms: null,
     last_lease_at_ms: null,
     continuous_since_ms: null,
-    going_to_sleep_at_ms: null,
     lease: null,
     refusal: null,
   };
@@ -111,7 +108,7 @@ export class MachinePresenceService {
     this.database = database;
     this.mailbox = mailbox;
     this.options = options;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     this.clock = options.clock ?? now_ms;
     this.resource_join = new Promise((resolve, reject) => {
       this.resolve_join = resolve;
@@ -407,17 +404,6 @@ export class MachinePresenceService {
         Math.max(at - this.clock(), 0),
       );
   }
-  refuse_old_websocket(): Promise<void> {
-    this.admit();
-    return this.own(() =>
-      this.keep_refusal({
-        reason: NEEDS_UPDATE,
-        peer_identity: null,
-        server_identity: this.server_identity(),
-        refused_at_ms: this.clock(),
-      }),
-    );
-  }
   private async keep_refusal(refusal: ExecutorRefusal): Promise<void> {
     const stored = this.get_record()?.refusal ?? null;
     if (
@@ -515,7 +501,8 @@ export class MachinePresenceService {
       record?.lease?.backend_controls === true &&
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
       (operation !== 'install_backend' || record.lease.backend_installs === true) &&
-      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
+      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true) &&
+      (!operation?.startsWith('github_') || record.lease.github === true)
     );
   }
   supports_ticket_previews(): boolean {
@@ -527,6 +514,9 @@ export class MachinePresenceService {
   }
   brings_ticket_files(): boolean {
     return this.get_record()?.lease?.brings_ticket_files === true;
+  }
+  brings_homes(): boolean {
+    return this.get_record()?.lease?.brings_homes === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

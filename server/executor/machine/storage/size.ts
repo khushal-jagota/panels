@@ -1,10 +1,5 @@
 import { ProtocolRefused } from '../../../execution_identity.ts';
-import type {
-  ItemSubmission,
-  QueuedEnvelope,
-  FileManifest,
-  EnvelopeKind,
-} from '../../wire.generated.ts';
+import type { ItemSubmission, QueuedEnvelope, EnvelopeKind } from '../../wire.generated.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
 import { file_error } from '../file_metadata.ts';
 import type { ItemColumns } from './contracts.ts';
@@ -19,8 +14,7 @@ export function item_size_guard(
     value === null ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    !Object.hasOwn(value, 'payload') ||
-    !Object.hasOwn(value, 'files')
+    !Object.hasOwn(value, 'payload')
   )
     throw file_error('invalid stored outbox payload');
   const parts = value as Record<string, unknown>;
@@ -32,7 +26,6 @@ export function item_size_guard(
       submission_id,
       kind: columns.kind as EnvelopeKind,
       payload: parts.payload as QueuedEnvelope['payload'],
-      file_dependencies: parts.files as FileManifest[],
     },
     sender_refusal: null,
   };

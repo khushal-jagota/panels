@@ -7,23 +7,66 @@ import {
 } from '../core/http/numeric_json.ts';
 /** Private journals survive child exit, parent restart, and disposable scratch removal. */
 import { constants } from 'node:fs';
-import { lstat, open, readFile, rename, unlink } from 'node:fs/promises';
+import { lstat, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { flock } from '../core/locks/flock.ts';
+import type { WorkerSupervisionRuntime } from './runtime.ts';
 import type { WorkerProcessRecord } from './contracts.ts';
 import { process_from_json } from './logic/ownership.ts';
 
-export async function read(path: string): Promise<WorkerProcessRecord> {
-  if (!/^[0-9a-f]{32}\.json$/.test(basename(path)))
-    throw new Error('Invalid Worker process record name');
+const RECORD_NAME = /^[0-9a-f]{32}\.json$/;
+export async function read_for_cleanup(
+  path: string,
+  runtime: WorkerSupervisionRuntime,
+  ticket_id?: string,
+): Promise<WorkerProcessRecord | null> {
+  const known = runtime.record_tickets.get(path);
+  if (ticket_id !== undefined && known !== undefined && known !== ticket_id) return null;
+  let owner = known;
+  try {
+    const record = await read(path, (ticket) => {
+      owner ??= ticket;
+    });
+    runtime.record_tickets.set(path, record.ticket_id);
+    return ticket_id === undefined || record.ticket_id === ticket_id ? record : null;
+  } catch (error) {
+    if (is_missing(error)) return null;
+    const reason = `Cannot read Worker process record ${path}`;
+    console.warn(reason);
+    if (ticket_id !== undefined && owner !== undefined && owner !== ticket_id) return null;
+    throw new InvalidProcessRecord(reason, owner, { cause: error });
+  }
+}
+
+export class InvalidProcessRecord extends Error {
+  readonly ticket_id: string | undefined;
+  constructor(message: string, ticket_id: string | undefined, options: ErrorOptions) {
+    super(message, options);
+    this.ticket_id = ticket_id;
+  }
+}
+
+export async function read(
+  path: string,
+  identify?: (ticket: string) => void,
+): Promise<WorkerProcessRecord> {
+  if (!RECORD_NAME.test(basename(path))) throw new Error('Invalid Worker process record name');
   for (const candidate of [dirname(path), path]) {
     const info = await lstat(candidate);
     if (info.uid !== process.getuid!() || (info.mode & 0o077) !== 0 || info.isSymbolicLink())
       throw new Error('Worker process record is not private and owned');
   }
   const value: unknown = parse_numeric_json(await readFile(path, 'utf8'));
+  if (
+    value &&
+    typeof value === 'object' &&
+    'ticket_id' in value &&
+    typeof value.ticket_id === 'string' &&
+    value.ticket_id
+  )
+    identify?.(value.ticket_id);
   if (
     value === null ||
     typeof value !== 'object' ||
@@ -108,6 +151,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     'observation_error',
     'launchd_socket_directory',
     'launch_failed_step',
+    'scratch',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'string')
       throw new Error(`Invalid Worker record ${key}`);
@@ -120,6 +164,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     'boot_ended',
     'launch_failed',
     'cgroup_joined',
+    'killed',
     'worker_priority',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'boolean')
@@ -139,6 +184,41 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
   } as WorkerProcessRecord;
 }
 
+/** A scratch folder names the record of a killed process that can still hold its files. */
+const HOLDER = '.held-by-record';
+/** Saves an accepted kill. A restart then knows it, and the scratch folder stays meanwhile. */
+export async function mark_killed(path: string, record: WorkerProcessRecord): Promise<void> {
+  if (record.scratch)
+    await writeFile(join(record.scratch, HOLDER), path, { mode: 0o600 }).catch(
+      (error: NodeJS.ErrnoException) => {
+        // The kill is sent. A note that cannot be written changes nothing about it.
+        if (error.code !== 'ENOENT')
+          console.warn('A Worker scratch folder could not be held', record.scratch, error);
+      },
+    );
+  Object.assign(record, {
+    state: 'not_proven',
+    killed: true,
+    reason: 'The system accepted the kill',
+  });
+  await write(path, record);
+}
+export async function scratch_is_held(directory: string): Promise<boolean> {
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  };
+  const path = await readFile(join(directory, HOLDER), 'utf8').catch(missing);
+  // A crash can leave an empty note. It names no process, so it holds nothing.
+  if (!path || !RECORD_NAME.test(basename(path))) return false;
+  try {
+    const record = await read(path).catch(missing);
+    return record !== null && record.state !== 'complete';
+  } catch (error) {
+    console.warn('The holder of a Worker scratch folder could not be read', directory, error);
+    return true;
+  }
+}
 export async function write(path: string, record: WorkerProcessRecord): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.${randomUUID().replaceAll('-', '')}`);
   let created = false;
@@ -175,6 +255,10 @@ export async function write(path: string, record: WorkerProcessRecord): Promise<
 
 const lock_path = (path: string): string => path.slice(0, -5) + '.lock';
 
+/** Another program deleted this record after the folder was listed. */
+export function is_missing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
 /** Removes a record and its lock. The caller holds the record lock. */
 export async function remove(path: string): Promise<void> {
   for (const file of [path, lock_path(path)])

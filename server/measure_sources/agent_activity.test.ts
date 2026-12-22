@@ -322,7 +322,7 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
       { now, key_path: config.credential_key_path },
     ),
   );
-  // The Manager's Project wins over the Ticket's own, and each date counts on its own UTC day.
+  // The Ticket's own Project wins over the Manager's, and each date counts on its own UTC day.
   const dates = (id: string, created: string, done: string | null) =>
     database.write((tx) =>
       tx.run('UPDATE tickets SET created_at=?,done_at=? WHERE id=?', [
@@ -357,11 +357,12 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
       return [row.tickets_worked_on, row.agent_runs, row.tickets_created, row.tickets_finished];
     };
     expect(counts(2, 'project_vylo')).toEqual([1, 1, 1, 0]);
-    expect(counts(3, 'project_vylo')).toEqual([1, 3, 1, 0]);
-    expect(counts(3, 'project_other')).toEqual([0, 0, 0, 0]);
+    expect(counts(3, 'project_vylo')).toEqual([1, 3, 0, 0]);
+    // This Ticket kept its own project when it moved to a Manager with another one.
+    expect(counts(3, 'project_other')).toEqual([0, 0, 1, 0]);
     expect(counts(3, null)).toEqual([0, 0, 0, 1]);
     expect(counts(4, null)).toEqual([0, 1, 0, 0]);
-    expect(counts(5, 'project_vylo')).toEqual([0, 0, 0, 1]);
+    expect(counts(5, 'project_other')).toEqual([0, 0, 0, 1]);
   } finally {
     await app.close();
   }

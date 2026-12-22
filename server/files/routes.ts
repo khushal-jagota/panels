@@ -20,6 +20,7 @@ import {
 import { body_str } from '../tickets/routes.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import { read_filed_file } from '../tickets/proposal_files.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
   resolveFile,
@@ -65,7 +66,10 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     let modified: string;
     const handle = await open(file, 'r');
     try {
-      modified = (await handle.stat()).mtime.toUTCString();
+      const info = await handle.stat();
+      modified = info.mtime.toUTCString();
+      // A compressed answer has no length, and the Mac app reads this before it loads a page early.
+      reply.header('x-panels-file-bytes', info.size);
       // Read through EOF or one byte over the bound, even if the file grows.
       while (length < bytes.length) {
         const read = await handle.read(bytes, length, bytes.length - length, null);
@@ -104,6 +108,7 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
   await sendFile(request, reply, file, {
     mime: contentType,
     precompressed,
+    conditional: true,
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }
@@ -144,17 +149,23 @@ function text_part(text: string, start: string): FilePart {
   };
 }
 /**
+ * HTML of an agent often has no look of its own, because a card gives it one. Alone it gets a
+ * simple one, with the colour names that a card has. Every rule of the writer wins.
+ */
+const PLAIN_LOOK =
+  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;--text:CanvasText;--strong:CanvasText;--quiet:GrayText;--line:color-mix(in srgb,CanvasText 14%,transparent);--fill:color-mix(in srgb,CanvasText 7%,transparent);--page:Canvas;--accent:CanvasText;--good:#2e9e5b;--bad:#d9493a;--series-1:#3b8fd4;--series-2:#d9822b;--series-3:#1f9e8f;--series-4:#8a63d2}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
+/**
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
  * and cannot reach Panels. It also cannot move the outer page.
  */
 function send_sealed_page(reply: FastifyReply, html: string) {
-  const inside = html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  const inside = (PLAIN_LOOK + html).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
   return reply
     .header('cache-control', 'private, no-cache')
     .header('content-security-policy', 'sandbox allow-scripts allow-forms')
     .type('text/html; charset=utf-8')
     .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
     );
 }
 const requested_part = (request: FastifyRequest) =>
@@ -244,13 +255,23 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         },
       });
   }
+  // The HTML of a design, sealed like the HTML of an agent. The card reads it in parts.
+  app.get<{ Params: { sha256: string } }>(
+    '/files/stage-designs/:sha256/card.html',
+    async (request, reply) => {
+      const html = services.database.read((sql) => read_stage_design(sql, request.params.sha256));
+      if (html === null) throw new PlannerError('not_found', 'design not found', {});
+      const part = requested_part(request);
+      return part === undefined ? send_sealed_page(reply, html) : text_part(html, part);
+    },
+  );
   // The Chief's home has no writes and no owner ID. Only identified callers read it.
   for (const preview of [false, true]) {
     app.route({
       method: ['GET', 'HEAD'],
       url: `/files/${preview ? 'chat-previews/' : ''}chief/*`,
       handler: async (request, reply) => {
-        const missing = () => new PlannerError('not_found', 'Chief file not found', {});
+        const missing = () => new PlannerError('not_found', 'The Boss file not found', {});
         if (services.identity(request).principal.kind === 'unidentified')
           throw new PlannerError('agent_forbidden', 'this request has no Regular Staff identity');
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();

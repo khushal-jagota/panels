@@ -255,6 +255,10 @@ export async function dispatch_command(
     }
     if (!same_reference(child.reference, command.child))
       return outcome(command, 'uncertain', { reason: 'child_gone' });
+    // The start failed, and its process does not take the kill yet. This is no proof of a stop.
+    const failed = start_failed.get(command.child.child_id);
+    if (failed && same_reference(failed.child, command.child))
+      return outcome(command, 'refused', { error_message: outcome_detail(failed, 'unknown') });
     // A stale steer must reach the driver and refuse, so the prior turn's ending can settle.
     const waits_for_activation = command.arguments.kind !== 'steer';
     for (;;) {

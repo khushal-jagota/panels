@@ -20,6 +20,7 @@ import type { PromptDeliveryMode } from '../conversation/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { native_message_content } from '../executor/backend_events.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import { HomeExecutor } from '../executor/home_transport.ts';
@@ -57,6 +58,8 @@ export function new_home_database(): Database {
 /** The machine process. A replaced process has a new number and remembers what the old one took. */
 export class HandMachine {
   incarnation = 1;
+  /** Its agent loads a saved session before it takes a prompt. The next home knows it. */
+  loads_sessions = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -84,6 +87,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     db_path: fixture_path(database),
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
   });
   // The production order: settle turns that no open run holds, then adopt the open runs.
   const start_store = new ConversationStore(database, {
@@ -105,6 +109,11 @@ export async function open_home(database: Database, machine: HandMachine, joined
     },
   });
   core = f.core;
+  for (const entry of core.options.backend_registry.list())
+    if (entry.kind === 'live')
+      Object.assign(entry.instance.capabilities.sessions, {
+        requiresVerifiedResume: machine.loads_sessions,
+      });
   const app = Fastify({ logger: false });
   await app.register(
     createConversationRoutes({ record: { store: f.store, database }, core } as never),
@@ -183,14 +192,17 @@ export async function open_home(database: Database, machine: HandMachine, joined
       steer: { kind: 'steer_accepted', composed_content_delivered: true },
       cancel_running_turn: { cancellation: 'published', unread_steers: [] },
     })[command.operation as string] ?? {};
-  const item = (kind: 'backend_event' | 'child_stopped', payload: object) =>
-    endpoint.accept_items(machine.identity(), CONVERSATION, {
+  const item = (
+    kind: 'backend_event' | 'child_stopped',
+    payload: { child?: { conversation_id: string } },
+  ) =>
+    endpoint.accept_items(machine.identity(), payload.child!.conversation_id, {
       sender_id: 'machine',
       items: [
         {
           envelope: {
             sender_id: 'machine',
-            conversation_id: CONVERSATION,
+            conversation_id: payload.child!.conversation_id,
             sequence: ++machine.sequence,
             submission_id: `item-${machine.sequence}`,
             kind,
@@ -235,12 +247,13 @@ export async function open_home(database: Database, machine: HandMachine, joined
   /** Wait until the home hands over a command of this kind, and take it without an answer. */
   const take = async (operation: string): Promise<Command> => {
     let found: Command | undefined;
+    const wait = { timeout: 10_000, interval: 20 };
     await vi.waitFor(async () => {
       for (const command of await fetch())
         if (command.operation === operation) found = command;
         else await accept(command);
       if (!found) throw new Error(`no ${operation} yet`);
-    });
+    }, wait);
     return found!;
   };
   const get = async (path: string) => {
@@ -254,11 +267,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
     endpoint,
     lease,
     fetch,
+    /** The home hands its commands over, and the machine process ends before it reads them. */
+    lose_reply: () => endpoint.poll(machine.identity(), machine.taken_through, 0),
     answer,
     event,
     work,
     take,
     prove_stop,
+    accept,
     cancellations: async (): Promise<string[]> =>
       (await get(`/conversations/${CONVERSATION}/cancellations`)).cancellations.map(
         (row: { outcome: string }) => row.outcome,
@@ -284,14 +300,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
           reconciles_sequence: null,
           provided_fields: new Set(),
         },
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const delivered = await send_message(
             core,
             database,
             new RealClock(),
             { principal: OWNER, conversationId: null },
             CHIEF,
-            remember_destination(text_message_content(text)),
+            text_message_content(text),
             body.mode,
             { conversation_id: body.conversation_id, sender_message_id: id, recording_receipt },
           );
@@ -301,6 +317,13 @@ export async function open_home(database: Database, machine: HandMachine, joined
           };
         },
       ),
+    /** A message from Panels itself, which has no sender. */
+    notice: (id: string, text: string) =>
+      core.send(CONVERSATION, text_message_content(text), {
+        sender_label: 'Panels',
+        sender_message_id: id,
+        record_refusal: true,
+      }),
     /** The status that an app reads for one message. */
     status: (id: string) => owner_send_outcome(database, CHIEF, id)?.outcome ?? null,
     /** The rows of the chat: each message with its outcome, and each end of a turn. */
@@ -325,6 +348,11 @@ export async function open_home(database: Database, machine: HandMachine, joined
         text: string;
       }[],
     joined: () => leased,
+    /** A request of the machine that the home must finish before it stops. */
+    hold_door: (milliseconds: number) =>
+      (endpoint as unknown as { owned_work(work: () => Promise<void>): Promise<void> }).owned_work(
+        () => quiet(milliseconds),
+      ),
     /** The agent ends the turn that it works on. */
     end: async () => {
       const prompt = machine.open_prompt;
