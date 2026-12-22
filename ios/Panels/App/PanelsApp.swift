@@ -77,7 +77,10 @@ private struct OpenedAppView: View {
             .tint(PanelsTheme.accent)
             // The share sheet reads the home address that this app last used.
             .onChange(of: store?.baseURL, initial: true) { _, url in
-                if let url { SharedServerAddress.publish(url); entry.switched(to: url) }
+                if let url, let saved = SettingsServerAddress.selection(), saved.address == url {
+                    try? SharedServerAddress.publish(saved)
+                    entry.switched(to: url)
+                }
             }
             .task(id: notifications.leftHomeStillNotifies) {
                 guard let left = notifications.leftHomeStillNotifies else { return }

@@ -227,7 +227,7 @@ import SwiftUI
         self.baseURL = baseURL
         SettingsServerAddress.save(baseURL)
 #if os(iOS)
-        SharedServerAddress.publish(baseURL)
+        if let saved = SettingsServerAddress.selection() { try? SharedServerAddress.publish(saved) }
 #endif
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()

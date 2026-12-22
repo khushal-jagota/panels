@@ -137,7 +137,16 @@ extension APIClient {
 enum SettingsServerAddress {
     private static let key = "panels.baseURL"
 
-    static func saved(in defaults: UserDefaults = .standard) -> URL? {
+    static func saved(in defaults: UserDefaults = .standard) -> URL? { selection(in: defaults)?.address }
+
+    static func selection(in defaults: UserDefaults = .standard) -> SavedHome? {
+        if let data = defaults.data(forKey: key) {
+            return try? JSONDecoder().decode(SavedHome.self, from: data)
+        }
+        return legacyAddress(in: defaults).map { SavedHome(address: $0) }
+    }
+
+    private static func legacyAddress(in defaults: UserDefaults) -> URL? {
         guard let address = defaults.string(forKey: key) else { return nil }
 #if DEBUG
         return validated(address) ?? fixtureOrigin(address)
@@ -147,7 +156,17 @@ enum SettingsServerAddress {
     }
 
     static func save(_ url: URL, in defaults: UserDefaults = .standard) {
+        guard saved(in: defaults) != url else { return }
         defaults.set(url.absoluteString, forKey: key)
+    }
+
+    @MainActor static func select(_ home: SavedHome, in defaults: UserDefaults = .standard) throws {
+        let data = try JSONEncoder().encode(home)
+#if os(iOS)
+        if defaults === UserDefaults.standard { try SharedServerAddress.publish(home) }
+#endif
+        if home.location?.needsUpdate == true { NativeBuildGate.requireUpdate(home.address) }
+        defaults.set(data, forKey: key)
     }
 
     /// After Remove: the app opens at first launch.

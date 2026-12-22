@@ -22,9 +22,13 @@ enum SharedServerAddress {
     private static func simulatorKey(_ key: String) -> String { "simulator-keychain.\(key)" }
 #endif
 
-    static func read() -> URL? {
-        guard let data = data(for: account), let text = String(data: data, encoding: .utf8) else { return nil }
-        return URL(string: text)
+    static func read() -> URL? { selection()?.address }
+
+    static func selection() -> SavedHome? {
+        guard let data = try? read(account) else { return nil }
+        if let saved = try? JSONDecoder().decode(SavedHome.self, from: data) { return saved }
+        guard let text = String(data: data, encoding: .utf8), let url = URL(string: text), url.host != nil else { return nil }
+        return SavedHome(address: url)
     }
 
     static func data(for key: String) -> Data? {
@@ -36,10 +40,9 @@ enum SharedServerAddress {
         return data
     }
 
-    /// Writes only a changed address.
-    static func publish(_ url: URL) {
-        guard read() != url else { return }
-        write(Data(url.absoluteString.utf8), for: account)
+    static func publish(_ home: SavedHome) throws {
+        guard selection() != home else { return }
+        try store(JSONEncoder().encode(home), for: account)
     }
 
     /// After Remove: the share sheet no longer knows the home.
@@ -192,5 +195,17 @@ struct HomeLocation: Equatable, Codable, Sendable {
             }
         }
         throw URLError(.badServerResponse)
+    }
+}
+
+/// The old app saved only an address. It remains usable offline until that home identifies itself.
+struct SavedHome: Codable, Equatable, Sendable {
+    let address: URL
+    var location: HomeLocation?
+    var revision = UUID()
+
+    func accepts(_ proof: HomeLocation) -> Bool {
+        guard let location else { return false }
+        return proof.id == location.id && proof.number >= location.number
     }
 }
