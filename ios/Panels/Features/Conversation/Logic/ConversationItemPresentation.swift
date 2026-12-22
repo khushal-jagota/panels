@@ -326,6 +326,8 @@ enum ConversationItemPresentation {
     static func offersAnotherModel(reason: String?, note: String) -> Bool {
         if let reason { return reason == "model_resolution_failed" || reason == "backend_did_not_start" }
         let lowered = note.lowercased()
-        return ["model_resolution_failed", "backend_did_not_start"].contains { lowered.contains(ConversationDelivery.refusalText($0).lowercased()) }
+        // Messages that failed before the app took the web's words keep the old words.
+        let words = ["model_resolution_failed", "backend_did_not_start"].map { ConversationDelivery.refusalText($0) }
+        return (words + ["backend could not start", "model is unavailable"]).contains { lowered.contains($0) }
     }
 }

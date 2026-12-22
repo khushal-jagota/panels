@@ -102,7 +102,7 @@ extension APIClient {
               let entry = await copies.open(server: server, id: target.id) else { return nil }
         let prefix = target.owner.fileRoot
         let paths = Set(files.compactMap { url -> String? in
-            guard url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port,
+            guard ArtifactLink.sameServer(url, baseURL),
                   url.path.hasPrefix(prefix), url.path != page.path, ArtifactCopies.keepsPageFile(url.path) else { return nil }
             return url.path
         })

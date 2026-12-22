@@ -57,7 +57,7 @@ enum AppRoute: Hashable {
     /// Prose pushes a destination on the current stack so Back returns to the link.
     static func proseLink(_ url: URL, baseURL: URL, dock: ArtifactDock) -> AppRoute? {
         guard let resolved = URL(string: url.absoluteString, relativeTo: baseURL)?.absoluteURL else { return nil }
-        if let target = ArtifactTarget.from(resolved, baseURL: baseURL) {
+        if let target = ArtifactLink.pageFile(resolved, baseURL: baseURL) ?? ArtifactTarget.from(resolved, baseURL: baseURL) {
             return .artifact(target, dock: dock)
         }
         switch ArtifactLink.screen(resolved, baseURL: baseURL) {

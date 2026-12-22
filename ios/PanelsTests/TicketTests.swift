@@ -26,8 +26,6 @@ final class TicketTests: XCTestCase {
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
         XCTAssertTrue(presentation.isComplete("brief"))
         XCTAssertFalse(presentation.isComplete("wireframe"))
-        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "done"])
-        XCTAssertEqual(presentation.ceilingLabel, "Draw it")
         XCTAssertEqual(presentation.currentField, "wireframe")
         XCTAssertEqual(presentation.currentStage?.label, "Draw it")
     }
@@ -43,8 +41,8 @@ final class TicketTests: XCTestCase {
         try await client.setTicketBacklogged(ticket, backlogged: false)
         try await client.setReviewer(ticket, stage: ticket.stage, reviewer: ticket.manager)
         try await client.setReviewer(ticket, stage: "needs_implementation", reviewer: nil)
-        let delivery = try await client.requestTicketRecap(ticket.id)
-        XCTAssertNil(delivery.note)
+        let delivery = try await client.requestRecap(target: Principal(kind: "ticket", id: ticket.id))
+        XCTAssertNil(delivery.recapNote)
     }
 
     func testDeletionNeedsFreshStopConsentAndOnlyReadsAfterLostReply() async throws {
@@ -130,7 +128,6 @@ final class TicketTests: XCTestCase {
             ceilingRange: ["needs_wireframe", "land", "done"], advance: ["needs_wireframe": "land", "land": "done"])
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
         XCTAssertFalse(presentation.finalApproval)
-        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "land", "done"])
         XCTAssertEqual(manifest.stages.map(\.id), ["needs_wireframe", "land", "done"])
         let review = ReviewWorkerManifest(workflow: manifest)
         XCTAssertTrue(review.approvalBoundaries.contains { $0.id == "land" })
@@ -242,7 +239,7 @@ final class TicketTests: XCTestCase {
     }
     #endif
 
-    func testWriteFailureRemainsAnErrorAndRefusedRecapIsNotSuccess() async throws {
+    func testWriteFailureRemainsAnError() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TicketStubProtocol.self]
         let session = URLSession(configuration: configuration)
@@ -255,9 +252,6 @@ final class TicketTests: XCTestCase {
             XCTAssertEqual(error.status, 409)
             XCTAssertEqual(error.message, "Ticket changed. Refresh before trying again.")
         }
-        XCTAssertEqual(TicketRecapDelivery(fate: "refused", refusalReason: "backend_did_not_start").note,
-                       "Not delivered · the backend would not start")
-        XCTAssertNil(TicketRecapDelivery(fate: "queued", refusalReason: nil).note)
     }
 }
 

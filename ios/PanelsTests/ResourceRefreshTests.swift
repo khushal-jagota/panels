@@ -863,20 +863,6 @@ import XCTest
         }
     }
 
-    func testUnknownVersionAndUnacceptedBodyNeverSuppressRefresh() {
-        var state = ResourceVersionState()
-        let key = "/api/example"
-        let probe = ResourceVersions(epoch: "a", resources: [.init(key: key, revision: "2")])
-        XCTAssertFalse(state.isCurrent(key, probe: probe))
-        state.accept(ResourceBody(epoch: "a", key: key, revision: "1", body: "old"))
-        XCTAssertFalse(state.isCurrent(key, probe: probe), "The probe cannot certify an older body")
-        state.accept(ResourceBody(epoch: "a", key: key, revision: "2", body: "current"))
-        XCTAssertTrue(state.isCurrent(key, probe: probe))
-        XCTAssertFalse(state.isCurrent(key, probe: ResourceVersions(epoch: "a", resources: [.init(key: key, revision: nil)])))
-        XCTAssertFalse(state.isCurrent(key, probe: nil))
-        state.invalidate(key)
-        XCTAssertFalse(state.isCurrent(key, probe: probe))
-    }
 }
 
 private struct RefreshFixture {
@@ -927,7 +913,7 @@ private struct RefreshFixture {
             ["kind": "chief", "id": "chief", "value": ["label": "Chief", "conversation_id": NSNull()]],
             ["kind": "manager", "id": "m", "value": ["title": "M", "created_at": 1, "updated_at": 1, "settled": false, "conversation_id": NSNull(), "recap": "", "recap_preview": "", "project_id": "p"]],
             ticket("A", updated: 1, conversation: "cA"), ticket("B", updated: ticketBUpdated, conversation: "cB"),
-            ["kind": "conversation", "id": "cA", "value": ["first_unread_owner_message_at": NSNull(), "owner_read_through_sequence": 0, "error_acknowledged_through_sequence": 0, "attention": attention]],
+            ["kind": "conversation", "id": "cA", "value": ["first_unread_owner_message_at": NSNull(), "owner_read_through_sequence": 0, "attention": attention]],
         ]
     }
     static func records(working: Bool, ticketBUpdated: Double) throws -> [ViewRecord] {

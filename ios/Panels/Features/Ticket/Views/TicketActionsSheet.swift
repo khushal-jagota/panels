@@ -112,8 +112,8 @@ struct TicketActionsSheet: View {
     }
 
     private func askForRecap() async throws {
-        let delivery = try await client.requestTicketRecap(ticket.id)
-        if let note = delivery.note { throw APIError(status: 0, message: note) }
+        let delivery = try await client.requestRecap(target: Principal(kind: "ticket", id: ticket.id))
+        if let note = delivery.recapNote { throw APIError(status: 0, message: note) }
         await refresh()
     }
 

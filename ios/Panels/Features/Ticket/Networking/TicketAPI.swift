@@ -1,15 +1,6 @@
 import Foundation
 
 extension APIClient {
-    func ticketWorkerType(_ workerType: String?) async throws -> TicketWorkerType {
-        guard let workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
-        let response: TicketWorkerTypes = try await get("/api/worker-types/\(workerType)/manifest")
-        guard let manifest = response.workerTypes.first(where: { $0.workerType == workerType }) else {
-            throw APIError(status: 0, message: "This Worker type is unavailable.")
-        }
-        return manifest
-    }
-
     func setTicketBacklogged(_ ticket: TicketDetail, backlogged: Bool) async throws {
         struct Body: Encodable { let expected_record_sha256: String }
         _ = try await ticketWrite("/api/tickets/\(ticket.id)/\(backlogged ? "backlog" : "resume")",
@@ -32,13 +23,6 @@ extension APIClient {
     func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {
         let change = ["field_values": [field: value], "replaced_field_values": [field: original]]
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
-    }
-
-    func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
-        struct Body: Encodable { let target: Principal }
-        let data = try await ticketWrite("/api/recap-requests", method: "POST",
-                                         body: Body(target: Principal(kind: "ticket", id: id)))
-        return try Self.decoder().decode(TicketRecapDelivery.self, from: data)
     }
 
     func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?) async throws {

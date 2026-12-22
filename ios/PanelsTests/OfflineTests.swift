@@ -21,14 +21,14 @@ import UserNotifications
         XCTAssertEqual(entry.look, portrait)
     }
 
-    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
+    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("test.store")
         let store = LocalStore(url: url)
         try store.put(server: "a", kind: "draft", id: "text", data: Data("Keep my words".utf8))
         try store.outgoing.enqueue(pending("send"), server: "a")
-        for index in 0..<100 { try store.put(server: "a", kind: "cache", id: String(index), data: Data([1])) }
+        for index in 0..<100 { try await store.cacheResponse(server: "a", id: String(index), data: Data([1])) }
         let reopened = LocalStore(url: url)
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
@@ -379,7 +379,7 @@ import UserNotifications
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         store.saveDraft("Fictional unsent words", server: "a", id: "text")
         try store.outgoing.enqueue(pending("unsent"), server: "a")
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
         let video = directory.appendingPathComponent("videos/clip.mov")
         try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([1]).write(to: video)
@@ -525,15 +525,15 @@ import UserNotifications
         XCTAssertEqual(store.draft(server: "b", id: "text"), "A new start")
         XCTAssertNoThrow(try store.outgoing.enqueue(pending("new"), server: "b"))
     }
-    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() throws {
+    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         let outbox = Outbox(store: store)
         let changes = OSAllocatedUnfairLock(initialState: 0)
         withObservationTracking { _ = outbox.entries("a") } onChange: { changes.withLock { $0 += 1 } }
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([2]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([2]))
         try store.remove(server: "a", kind: "cache", id: "read")
         XCTAssertEqual(changes.withLock { $0 }, 0)
         try store.outgoing.enqueue(pending("stable", conversation: "c"), server: "a")
@@ -691,7 +691,7 @@ import UserNotifications
         let server = LocalStore.server(api.baseURL)
         defer { try? LocalStore.shared.remove(server: server, kind: "outbox", ids: Outbox.shared.entries(server).map(\.id)) }
         func message(_ id: String, _ state: PendingWork.State, note: String? = nil) -> PendingWork {
-            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · backend could not start" : ""), owner: .chief,
+            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · the backend did not start" : ""), owner: .chief,
                 message: ConversationSend(conversationId: "c", content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1))
         }
         try Outbox.shared.save(message("waiting", .waiting), server: server)
@@ -703,7 +703,7 @@ import UserNotifications
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[0].note, "A waiting message looks sent")
         XCTAssertNil(model.rows[0].retryID)
-        XCTAssertEqual(model.rows[1].note, "Not delivered · backend could not start")
+        XCTAssertEqual(model.rows[1].note, "Not delivered · the backend did not start")
         XCTAssertEqual(model.rows[1].retryID, "refused")
         XCTAssertEqual(model.rows[2].note, "Delivery unconfirmed", "An unconfirmed message does not look delivered")
         XCTAssertNil(model.rows[2].retryID, "An unconfirmed message is never resent")
@@ -1006,7 +1006,7 @@ import UserNotifications
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · backend could not start")
+        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · the backend did not start")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  refused  ")
         store.saveDraft("edited after refusal", server: server, id: draftID)
         XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
@@ -1716,7 +1716,7 @@ import UserNotifications
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .failed, "The later refusal reopens it")
         XCTAssertEqual(model.rows.map(\.id), ["late"])
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · backend could not start")
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · the backend did not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
         await model.retry("late")
@@ -1758,7 +1758,7 @@ import UserNotifications
         try LocalStore.shared.outgoing.enqueue(message("first", conversation: nil, at: 3), server: shared)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
-        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · backend could not start"), true)
+        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · the backend did not start"), true)
         let retried = await Outbox.shared.retry("first", api: api)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 5)

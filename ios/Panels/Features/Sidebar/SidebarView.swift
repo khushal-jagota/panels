@@ -417,20 +417,12 @@ private struct SidebarUsageCard: View {
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
     }
 
-    /// The one refresh, as on the Usage page: it answers as the run starts, and each account
-    /// then settles as its machines answer.
     @MainActor private func refresh() async {
         guard !busy else { return }
         refreshing = true
         defer { refreshing = false }
-        let client = store.client
-        var failure: String?
-        do { try await client.refreshUsageAccounts() } catch { failure = ServerActionFailure.message(error) }
-        guard store.baseURL == client.baseURL else { return }
-        store.resources.invalidate([resource.key])
-        await resource.refresh()
-        guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
-        refreshError = failure ?? resource.error
+        guard let failures = await UsageResources.refreshAccounts(using: store.client, in: store.resources) else { return }
+        refreshError = failures.first
     }
 }
 

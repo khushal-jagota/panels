@@ -234,8 +234,8 @@ final class SystemScreenTests: XCTestCase {
         let older = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.replacingOccurrences(of: #","resolved_display_name":"Family 4.7""#, with: "").utf8))
         XCTAssertEqual(older.backends.last?.choice("alias")?.name, "Alias", "Use the supplied display name without a resolved label")
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-26T00:30:00Z"))
-        let usage = try await client.usage(days: 7, now: now, timeZone: TimeZone(identifier: "Europe/London")!)
-        XCTAssertEqual(usage.days, 7)
+        let london = TimeZone(identifier: "Europe/London")!
+        let usage = UsageSummary(try await resources.read(UsageResources.summary(days: 7, now: now, timeZone: london)), days: 7)
         XCTAssertEqual(usage.periods.first?.label, "2026-10-20")
         XCTAssertEqual(usage.periods.last?.label, "2026-10-26")
         XCTAssertEqual(usage.periods.count, 7)
@@ -307,14 +307,14 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(limit(1, at: nil).percentLeft, 2)
     }
 
-    func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
+    @MainActor func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
         MachineContractStub.refreshed.removeAll()
         try await client.refreshUsageAccounts()
         XCTAssertEqual(MachineContractStub.refreshed, ["usage"], "One refresh for every machine, as on the web")
-        let value = try await client.usageAccounts()
+        let value = try await ResourceOwner(api: client).read(UsageResources.accounts)
         let now = try XCTUnwrap(UsagePresentation.date("2026-11-30T15:00:00Z"))
         XCTAssertEqual(value.accounts.map(\.backendKey), ["claude", "antigravity"])
         let claude = try XCTUnwrap(value.accounts.first), antigravity = try XCTUnwrap(value.accounts.last)
@@ -333,6 +333,20 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")
         XCTAssertEqual(UsagePresentation.hexColor("#d97757"), 0xd97757)
+    }
+    // Risk: an unreachable home reads as a finished refresh, so the button plays the success haptic.
+    @MainActor func testUsageRefreshSaysWhenTheHomeWasNotReached() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MachineContractStub.self]
+        let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
+        let resources = ResourceOwner(api: client)
+        MachineContractStub.offline = true
+        defer { MachineContractStub.offline = false }
+        let unreached = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(unreached, [ServerActionFailure.notDone])
+        MachineContractStub.offline = false
+        let updated = await UsageResources.refreshAccounts(using: client, in: resources)
+        XCTAssertEqual(updated, [])
     }
     func testMacActivityRequiresReadyIdentityAndNeverClearsUnread() throws {
         let signal = ConversationSignal(activity: .working, messageForOwner: true)
@@ -495,9 +509,17 @@ private let usageAccountsJSON = #"{"refresh":{"running":true,"accounts_checking"
 private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     nonisolated(unsafe) static var refreshed: [String] = []
+    nonisolated(unsafe) static var offline = false
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "machine.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
+        // A 404 makes a versioned read take the ordinary route, where the contracts below stand.
+        if ["/api/resource-body", "/api/resource-versions"].contains(request.url!.path) {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("{}".utf8)); client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let body: String
         switch request.url!.path {
         case "/api/conversation/backends":
