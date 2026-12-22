@@ -824,6 +824,36 @@ import XCTest
         XCTAssertEqual(outbox.work(key, id: "restart")?.state, .sent)
     }
 
+    func testConnectLinkBeforeMoveQuestionKeepsTheUpgradeDraftAndWaitingMessage() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still editing", server: server, id: "chief")
+        try store.outgoing.enqueue(message("link"), server: server)
+        let next = URL(string: "https://offline-test-renamed.invalid")!
+        let active = #"{"server_id":"fern","move_number":2,"state":"active"}"#
+        HomesStub.answer { request in
+            if request.url?.host == "offline-test.invalid" {
+                return .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil)
+            }
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            return .location(200, "{}", Data(active.utf8).base64EncodedString())
+        }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let result = await app.changeHome(to: next)
+        XCTAssertEqual(result, .changed)
+        XCTAssertEqual(app.baseURL, next)
+        let oldChecks = HomesStub.requests.filter { $0.url?.host == "offline-test.invalid" }
+        XCTAssertEqual(oldChecks.map { $0.url?.path }, ["/api/server-link"])
+        let key = LocalStore.server(app.baseURL)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still editing")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "link")?.state, .waiting)
+    }
+
     func testConnectAfterUpgradeCarriesTheOldDraftAndWaitingSendOnlyAfterProof() async throws {
         let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
         defer {
