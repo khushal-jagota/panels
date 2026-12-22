@@ -30,6 +30,7 @@ import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts
 import { executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
+import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
 import { qualify_installed_upgrade } from '../../environments/release/testing/installed_upgrade.ts';
 import {
   DEFAULT_BACKEND_PEER_REPLY,
@@ -472,6 +473,7 @@ try {
   }
   if (system === 'darwin') {
     const visual_started = performance.now();
+    await finish_home_setup(`http://127.0.0.1:${port}`);
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {

@@ -4,6 +4,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSyn
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { finish_home_setup } from '../../../server/environments/release/testing/finish_home_setup.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 export const FAKE_NOW = '2026-07-04T12:00:00';
@@ -175,6 +176,7 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
     }
     if (meta.status !== 200) throw new Error(`/api/meta -> ${meta.status}: ${await meta.text()}`);
     if ((await meta.json()).test_mode !== true) throw new Error('The server is not in test mode');
+    await finish_home_setup(base);
     const page = await fetch(`${base}/`);
     if (page.status !== 200 || !(await page.text()).includes('data-svelte-app'))
       throw new Error('The server does not serve the built web app. Build web/ first.');
