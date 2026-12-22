@@ -58,11 +58,15 @@ declare module 'fastify' {
   }
 }
 
+export interface HomeExecutorRegistryOptions extends Omit<HomeExecutorOptions, 'machine_id'> {
+  readonly original_enabled?: boolean;
+}
+
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
   private readonly clock: Clock;
-  private readonly options: HomeExecutorOptions;
+  private readonly options: HomeExecutorRegistryOptions;
   private readonly original_enabled: boolean;
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
@@ -85,11 +89,7 @@ export class HomeExecutorRegistry {
   private actual_stop: Promise<void> | undefined;
   private readonly completion = Promise.withResolvers<void>();
 
-  constructor(
-    database: Database,
-    clock: Clock,
-    options: HomeExecutorOptions & { readonly original_enabled?: boolean },
-  ) {
+  constructor(database: Database, clock: Clock, options: HomeExecutorRegistryOptions) {
     this.database = database;
     this.clock = clock;
     this.options = options;

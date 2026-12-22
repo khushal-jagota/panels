@@ -10,7 +10,7 @@ import { PRIVATE_TICKET_NAMES, served_files_root } from '../files/logic/paths.ts
 import { LOGS_DIRECTORY } from '../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY, ticket_folder } from '../files/logic/ticket_folder.ts';
 import { CHECKOUT_RECORD } from '../ticket_workspaces/filesystem/checkout_record.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
 import { MessageFileMissing } from '../conversation/record/message_files.ts';
 import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
@@ -117,14 +117,11 @@ export class FileStaging {
   private readonly tickets: string;
   private readonly managers: string;
 
-  constructor(db_path: string, machine_id = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(db_path: string, machine_id: string) {
     this.db_path = db_path;
     this.machine_id = machine_id;
     const root = dirname(resolve_path_sync(db_path));
-    this.staging =
-      machine_id === ORIGINAL_MAC_MACHINE_ID
-        ? join(root, 'executor-uploads')
-        : join(root, 'executor-uploads', safe_component(machine_id));
+    this.staging = join(root, 'executor-uploads', safe_component(machine_id));
     this.tickets = served_files_root(root, 'ticket');
     this.managers = served_files_root(root, 'manager');
   }

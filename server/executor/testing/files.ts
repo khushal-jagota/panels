@@ -32,10 +32,11 @@ import * as files from '../files.ts';
 import { ExecutorValidationError, parse_identity, decode_value } from '../protocol.ts';
 import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from '../configuration.ts';
 import { is_shutdown_business_cancellation } from '../../conversation/shutdown.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 
 export function file_fixture(database: Database, path: string) {
-  const staging = new FileStaging(path),
-    mailbox = new SqliteCommandMailbox(database);
+  const staging = new FileStaging(path, ORIGINAL_MAC_MACHINE_ID),
+    mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   const media = new AbortController();
   const authority = (child: WireTypes['ChildReference']): Principal => {
     const row = database.read((sql) =>
@@ -240,7 +241,7 @@ type Spec = {
 };
 async function main(raw: Spec): Promise<void> {
   if (raw.scope_only) {
-    const original = new FileStaging(raw.path),
+    const original = new FileStaging(raw.path, ORIGINAL_MAC_MACHINE_ID),
       other = new FileStaging(raw.path, raw.other_machine);
     process.stdout.write(
       JSON.stringify(
@@ -351,7 +352,7 @@ async function main(raw: Spec): Promise<void> {
       const alternate_input = await alternate.input_file(spec.identity, 'prompt', spec.ids[0]!);
       result.filename_roots = [
         alternate.staging === join(physical, 'executor-uploads') &&
-          new FileStaging(filename_alias).staging === alternate.staging,
+          new FileStaging(filename_alias, ORIGINAL_MAC_MACHINE_ID).staging === alternate.staging,
         alternate_input.sha256 ===
           (
             await files.file_digest(

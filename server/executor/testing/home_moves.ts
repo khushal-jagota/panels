@@ -7,8 +7,8 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
 import type { Database } from '../../core/database/contracts.ts';
-import { seed_packaged_skills } from '../../skills/data.ts';
-import { seed_chief_settings } from '../../worker_types/shipped.ts';
+
+import { seed_chief_settings, seed_shared_skills } from '../../worker_types/shipped.ts';
 import { read_work, write_work_destination } from '../../work_moves/data.ts';
 import { awaited_home_request } from '../../work_moves/homes_data.ts';
 import { ExecutorPaths, HOME_ARRIVING_FOLDER } from '../machine/configuration.ts';
@@ -129,7 +129,7 @@ export async function check_home_moves(options: Options): Promise<void> {
     ),
   );
   database.write((tx) => {
-    seed_packaged_skills(tx);
+    seed_shared_skills(tx);
     seed_chief_settings(tx);
   });
   for (const owner_id of [manager, 'chief']) {

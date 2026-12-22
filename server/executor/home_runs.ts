@@ -24,7 +24,7 @@ import { observe_shutdown, is_shutdown_business_cancellation } from '../conversa
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, supports_executor_versions } from '../execution_identity.ts';
+import { supports_executor_versions } from '../execution_identity.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
@@ -942,7 +942,7 @@ export class MachineRuns {
 }
 export class ReplacementStallSource implements StallSource {
   readonly machine_id: string;
-  constructor(machine_id: string = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(machine_id: string) {
     this.machine_id = machine_id;
   }
   tracked_waits(
