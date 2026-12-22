@@ -92,7 +92,6 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
       factory: () => () => ({
-        stop_outside_lock: false,
         withdraw_delivery: unexpected,
         detach: unexpected,
         steer: unexpected,

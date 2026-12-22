@@ -102,7 +102,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
-              stop_outside_lock: false,
               withdraw_delivery: unexpected,
               detach: unexpected,
               write_prompt: unexpected,
@@ -259,7 +258,6 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
         factory: (resolved) => () => ({
-          stop_outside_lock: false,
           withdraw_delivery: unexpected,
           detach: unexpected,
           write_prompt: unexpected,
@@ -585,7 +583,6 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       factory: () =>
         Object.assign(
           () => ({
-            stop_outside_lock: false,
             withdraw_delivery: unexpected,
             detach: unexpected,
             write_prompt: unexpected,

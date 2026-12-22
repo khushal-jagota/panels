@@ -30,7 +30,6 @@ import { failure_message, inspect_record, observe_unlocked, stop_record } from '
 import * as records from './records.ts';
 import { WorkerSupervisionRuntime } from './runtime.ts';
 import { read_launch_process, local_process_identity } from './identity.ts';
-import { cleanup_transport } from '../platform_runtime/darwin/launchd/transport.ts';
 import { app_launcher_start_budget } from '../platform_runtime/darwin/launchd/configuration.ts';
 import { launch_step_summary } from '../platform_runtime/darwin/launchd/steps.ts';
 
@@ -47,47 +46,6 @@ function app_launcher_failure(record: WorkerProcessRecord, reason: string): Erro
 }
 const expand_home = (path: string): string =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path;
-/**
- * Removes a finished record no custody row names. Pruning is best effort: a busy or unreadable
- * record, or an unknown set of records in use, leaves the record for a later scan.
- */
-async function prune_complete_record(
-  path: string,
-  runtime: WorkerSupervisionRuntime,
-  record_paths_in_use: () => ReadonlySet<string>,
-): Promise<void> {
-  // Record names are random and unique, so a name stays the same under any spelling of the
-  // root, including a symlinked or relocated data folder. A path string would not.
-  const in_use = () => new Set([...record_paths_in_use()].map((named) => basename(named)));
-  try {
-    if (in_use().has(basename(path))) return;
-    await records.locked(
-      path,
-      runtime.clock() + INSPECTION_SECONDS,
-      async () => {
-        let record: WorkerProcessRecord;
-        try {
-          record = await records.read(path);
-        } catch (error) {
-          // Locking a removed record created a fresh lock file. Remove that too.
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') await records.remove(path);
-          return;
-        }
-        // Ask again under the lock. A driver names its record before it spawns, so a finished
-        // record is named already or never will be; the earlier answer can miss a newer launch.
-        if (record.state !== 'complete' || in_use().has(basename(path))) return;
-        // A finished Mac job's transport directory is named only by its record.
-        if (record.launchd_socket_directory)
-          await cleanup_transport(record.launchd_socket_directory);
-        await records.remove(path);
-        runtime.active_jobs.delete(path);
-      },
-      { clock: runtime.clock, wait: false },
-    );
-  } catch {
-    /* Keeping a finished record costs one more scan entry; it never fails a launch. */
-  }
-}
 export class WorkerSupervisor {
   readonly environment: Record<string, string>;
   readonly working_directory: string;
@@ -174,8 +132,6 @@ export class WorkerSupervisor {
             validate_pending_shape(previous);
             runtime.active_jobs.delete(prior);
           }
-          if (runtime.record_paths_in_use)
-            await prune_complete_record(prior, runtime, runtime.record_paths_in_use);
           continue;
         }
         // After an accepted kill the old agent runs no more code. Cleanup goes on beside this one.

@@ -23,8 +23,6 @@ export class WorkerSupervisionRuntime {
   /** Source children whose kill the system accepted, also when their driver still waits. */
   readonly killed_children = new Set<string>();
   readonly clock: () => number;
-  /** Record paths a durable owner still names. Without it, no record is pruned. */
-  readonly record_paths_in_use: (() => ReadonlySet<string>) | undefined;
   readonly fresh: FreshProcessObservations;
   readonly observer: SharedProcessObserver;
   readonly #operations = new Set<Promise<unknown>>();
@@ -36,13 +34,11 @@ export class WorkerSupervisionRuntime {
     cgroups?: WorkerCgroupPrimitives;
     jobs?: WorkerJobPrimitives;
     clock?: () => number;
-    record_paths_in_use?: () => ReadonlySet<string>;
   }) {
     this.primitives = options.primitives;
     this.cgroups = options.cgroups;
     this.jobs = options.jobs;
     this.clock = options.clock ?? (() => performance.now() / 1000);
-    this.record_paths_in_use = options.record_paths_in_use;
     this.fresh = new FreshProcessObservations(this.clock);
     this.observer = new SharedProcessObserver((deadline) => this.context(deadline), this.clock);
   }

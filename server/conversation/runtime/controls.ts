@@ -201,7 +201,7 @@ export async function cancel_and_end_running_turn(
         ),
       );
       log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
-      await host.discard_child(state, child);
+      host.discard_child(state, child);
       cancel_fact = { ...attempt, status: S.unknown };
       return;
     }
@@ -329,7 +329,7 @@ export async function kill(
       background_settled = true;
     }
     try {
-      await host.confirm_killed_source(state, restart, origin);
+      await host.confirm_killed_source(state, restart);
     } catch (error) {
       // The machine still works on this stop, and the next start of the home gets its answer.
       if (host.shutting_down)
@@ -349,12 +349,7 @@ export async function kill(
       throw error;
     } finally {
       state.being_killed = false;
-      if (
-        !succeeded &&
-        !state.restart_retired &&
-        !state.dispatch_blocked &&
-        !host.options.store.blocked_local_conversations.has(state.record.conversation_id)
-      )
+      if (!succeeded && !state.restart_retired && !state.dispatch_blocked)
         host.schedule_drain(state);
     }
   }
@@ -372,11 +367,11 @@ export async function fail_after_save_failure(
   // Stop outside the lock, so an unfinished delivery cannot hold the stop back.
   const child = state.child;
   if (child) {
-    const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', {
+    const cancellation = begin_cleanup_cancellation(host, state, child, {
       reason: 'conversation_save_failure',
       subsystem: 'conversation_runtime',
     });
-    await host.discard_child(state, child, cancellation);
+    host.discard_child(state, child, cancellation);
   }
   if (host.shutting_down) return;
   const lease = await host.acquire_after_steers(state);
@@ -415,7 +410,7 @@ async function kill_owned(
       recover_retained_child(host, state);
       if (state.running_turn)
         await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
-      if (state.child) await host.discard_child(state, state.child);
+      if (state.child) host.discard_child(state, state.child);
     } finally {
       if (!host.shutting_down) settle_phase(state);
     }
@@ -445,17 +440,14 @@ export async function force_stop(
   state: ConversationState,
   origin: CancellationOrigin,
 ): Promise<boolean> {
-  await host.ensure_local_custody(state);
   if (!(await kill_initial_delivery(host, state, async () => {}, origin))) {
     recover_retained_child(host, state);
     const child = state.child;
     if (child !== null && state.retirement_task === null) {
       // The process ends in the middle of its turn. That is no failure of the turn.
       if (state.running_turn) state.running_turn.ending_is_the_cores = true;
-      const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', origin);
-      if (child.stop_outside_lock)
-        void schedule_child_retirement(host, state, child, false, cancellation);
-      else await host.discard_child(state, child, cancellation);
+      const cancellation = begin_cleanup_cancellation(host, state, child, origin);
+      void schedule_child_retirement(host, state, child, false, cancellation);
     }
   }
   await state.retirement_task;
@@ -590,7 +582,6 @@ async function attempt_steer(
       state.record.conversation_id,
       [message],
       token.turn_number,
-      child.reference ? 'mailbox' : 'local',
     );
     outcome = await with_recipient_attempts(recipient_attempts, () =>
       host.native_operation(() =>

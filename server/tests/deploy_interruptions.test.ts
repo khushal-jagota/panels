@@ -462,7 +462,6 @@ test('startup closes a deleted Ticket’s retained interruption once and preserv
       recovery_state: 'awaiting_action',
     });
     expect(f.database.read(select_recoveries).has('core')).toBe(false);
-    await restarted.store.prepare_reconciliation(new Map());
     f.database.write((tx) => restarted.store.reconcile_in_transaction(tx, new Map()));
     const closed = interruption();
     expect(closed).toMatchObject({ owner_kind: 'unknown', recovery_state: 'closed' });
@@ -749,6 +748,7 @@ test('a lost-task notice arrives before a competing automatic Mac recovery', asy
     import_captured_turns(tx, capture, { ended_by: 'A machine restart' });
   });
   const core = new SqliteProcessConversationSystem(f.core.options);
+  f.machine.attach(core);
   try {
     const references = f.database.read(select_recoveries).get('core')!;
     const recovery_id = recovery_message_identity(references.map((ref) => ref.interruption_id));
@@ -816,6 +816,7 @@ test('restart reports only the task IDs captured before this process starts work
   const core = new (await import('../conversation/system.ts')).SqliteProcessConversationSystem(
     f.core.options,
   );
+  f.machine.attach(core);
   let admit = false;
   const attempted: string[] = [];
   const try_start = core.start_admission.try_start.bind(core.start_admission);
@@ -866,6 +867,7 @@ test('shutdown drops a deferred lost-task notice before database ownership ends'
   const core = new (await import('../conversation/system.ts')).SqliteProcessConversationSystem(
     f.core.options,
   );
+  f.machine.attach(core);
   const attempted: string[] = [];
   vi.spyOn(core.start_admission, 'try_start').mockImplementation((request) => {
     attempted.push(request.identity);
