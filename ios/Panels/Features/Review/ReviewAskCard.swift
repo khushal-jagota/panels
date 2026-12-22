@@ -78,6 +78,7 @@ struct AgentAskForm: View {
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
+    var optionsMeasured: ((CGFloat) -> Void)?
     @Environment(AppStore.self) private var store
 
     private var from: String {
@@ -175,6 +176,7 @@ struct AgentAskForm: View {
         else {
             let size: GridItem.Size = typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 96)
             LazyVGrid(columns: [GridItem(size)], spacing: 4, content: content)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
         }
     }
 

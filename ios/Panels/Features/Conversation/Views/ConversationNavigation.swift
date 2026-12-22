@@ -322,6 +322,8 @@ private struct ConversationSurface: View {
     }
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
+    /// The machine lines above the thread take their height from the question and the box.
+    @State private var machineLinesHeight: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -471,6 +473,8 @@ private struct ConversationSurface: View {
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
+                    .onDisappear { machineLinesHeight = 0 }
             }
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
@@ -487,7 +491,7 @@ private struct ConversationSurface: View {
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp, viewportHeight: height)
+                                     keyboardUp: keyboardUp, viewportHeight: height - machineLinesHeight)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -578,6 +582,7 @@ private struct ConversationControls: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
+    @State private var permissionButtonsHeight: CGFloat = 46
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -606,7 +611,8 @@ private struct ConversationControls: View {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
-                             resolved: { Haptics.play(.success) })
+                             resolved: { Haptics.play(.success) },
+                             optionsMeasured: { permissionButtonsHeight = $0 })
                     .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)|\(model.askReadRevision)") {
                         guard !decision.loaded else { decision.refreshOperation(); return }
                         await decision.loadChat(request, id: id, owner: owner, api: store.client)
@@ -618,10 +624,11 @@ private struct ConversationControls: View {
         }
     }
 
-    // The viewport excludes the navigation bar and keyboard. Reserve the measured
-    // tray and editor, the card insets and either the picker or permission buttons.
+    // The viewport excludes the navigation bar, machine lines and keyboard. Reserve the measured
+    // tray and editor, the card insets and either the picker or the measured permission buttons.
+    // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = decision?.permission != nil ? 50 : 0
+        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : permissionButtonsHeight + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let send: CGFloat = question?.takesWords == false ? 50 : 0
         guard composerHeight > 0 else { return 48 }
