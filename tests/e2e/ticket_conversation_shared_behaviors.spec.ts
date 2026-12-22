@@ -124,10 +124,10 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   });
   // The file is whole and ready in the draft: named, with its size and no progress or failure.
   const file = box.locator('.chat-att', { hasText: fileName });
-  const ready = async () => {
-    await expect(file).toHaveCount(1, { timeout: WAIT_MS });
-    await expect(file.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
-    await expect(file).not.toHaveClass(/failed/);
+  const ready = async (attached = file) => {
+    await expect(attached).toHaveCount(1, { timeout: WAIT_MS });
+    await expect(attached.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
+    await expect(attached).not.toHaveClass(/failed/);
   };
   await ready();
   await post(server, `/api/test/signals/${conversationId}/backend-news`, {
@@ -302,6 +302,26 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await page.keyboard.press('2');
   await expect(option('Now')).toBeVisible();
   await expect(input).toHaveValue('After the review.');
+
+  // Each new live subscription reads the record again, and that read brings the open question as a new
+  // object. It must not reset the answer in progress, send it, or put the held file into its box.
+  await page.reload();
+  await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
+  const recordPath = `/api/conversation/conversations/${conversationId}`;
+  const recordRead = page.waitForRequest((sent) => sent.method() === 'GET' && sent.url().endsWith(recordPath));
+  await openConversationLayer(page);
+  const record = await (await (await recordRead).response())!.json();
+  expect(record.pending_user_input).toMatchObject({ can_decline: true });
+  await expect(option('Now')).toBeVisible({ timeout: WAIT_MS });
+  await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
+  await expect(input).toHaveValue('After the review.');
+  await expect(file).toHaveCount(0);
+  await panel.locator('[data-user-input-back]').click();
+  await expect(option('Preview')).toHaveAttribute('aria-pressed', 'true');
+  await panel.locator('[data-user-input-forward]').click();
+  await expect(option('Now')).toBeVisible();
+  await expect(input).toHaveValue('After the review.');
+  expect(replies).toEqual(['answers', 'declines', 'declines']);
   const declined = page.waitForResponse((response) => response.url().endsWith('/user-input-declines'));
   await confirmDecline();
   expect(await (await declined).json()).toEqual({ fate: 'applied' });
@@ -355,6 +375,39 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(input).toHaveValue('');
   expect(replies).toEqual(['answers', 'declines', 'declines', 'declines', 'answers', 'answers']);
   await captureSuccess(page, 'late-reply-keeps-unsent-file-only.png');
+
+  // Stop ends the turn under an open question. The typed answer goes nowhere, and the unsent message
+  // that the question set aside comes back whole.
+  const unsent = 'Read this after the stop.';
+  const stopFile = box.locator('.chat-att', { hasText: 'stop-notes.txt' });
+  await input.fill(unsent);
+  await box.locator('[data-conversation-file-input]').setInputFiles({
+    name: 'stop-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes for after the stop.\n'),
+  });
+  await ready(stopFile);
+  await raise('stop-1', [place]);
+  await expect(stopFile).toHaveCount(0);
+  await input.fill('An answer that never goes.');
+  const messages: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith('/conversation/send')) messages.push(sent.url());
+  });
+  const { latest_sequence: before } = await getJson(server, recordPath);
+  await page.locator('[data-stage-top-line] [data-page-actions]').click();
+  const stopped = page.waitForResponse((response) => response.url().endsWith('/interrupt'));
+  await page.locator('[data-page-action="conversation-stop"]').click();
+  expect((await stopped).ok()).toBe(true);
+  await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(unsent);
+  await ready(stopFile);
+  await expect(box.locator('.chat-att')).toHaveCount(1);
+  const { events } = await getJson(server, `${recordPath}/events?after=${before}`);
+  expect(events.filter((event: JsonObject) => event.kind === 'turn_ended').map((event: JsonObject) => event.payload))
+    .toMatchObject([{ ending: 'interrupted' }]);
+  expect(events.filter((event: JsonObject) => event.kind === 'user_input_answered')).toEqual([]);
+  for (const words of ['An answer that never goes.', unsent]) expect(JSON.stringify(events)).not.toContain(words);
+  expect(messages).toEqual([]);
+  expect(replies).toEqual(['answers', 'declines', 'declines', 'declines', 'answers', 'answers']);
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {

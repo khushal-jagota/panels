@@ -11,6 +11,7 @@ import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   expect,
   openReviewPass,
   proposeAsWorker,
@@ -101,6 +102,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await words.fill('After the review.');
     await decline.click();
     await expect(confirm.getByRole('heading', { name: 'Decline this question?' })).toBeVisible();
+    await captureSuccess(page, 'review-decline-asks-first.png');
     await confirm.locator('[data-decline-cancel]').click();
     await expect(confirm).toBeHidden();
     await expect(words).toHaveValue('After the review.');
