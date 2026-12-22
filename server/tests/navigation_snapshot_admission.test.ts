@@ -1039,6 +1039,33 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         }),
       );
     settle(true);
+    const window = {
+      group: 'all',
+      child_filter: 'all',
+      anchor: null,
+      direction: 'after',
+      limit: 60,
+    };
+    const settledParent = async (sections: { section: string; owner: object | null }[]) => {
+      const request = JSON.stringify({
+        ...JSON.parse(decodeURIComponent(view)),
+        windows: sections.map((section) => ({ ...window, ...section })),
+      });
+      const { content } = (
+        await f.app.inject(`/api/navigation/view/snapshot?view=${encodeURIComponent(request)}`)
+      ).json() as CurrentViewSnapshot;
+      return content.records.find(({ kind, id }) => kind === 'manager' && id === 'm-settled')
+        ?.value;
+    };
+    const settledList = { section: 'settled', owner: null };
+    expect(await settledParent([settledList])).not.toHaveProperty('recap');
+    // The list admits the Manager as a lean record first. Its Tickets then need the full one.
+    expect(
+      await settledParent([
+        settledList,
+        { section: 'children', owner: { kind: 'manager', id: 'm-settled' } },
+      ]),
+    ).toMatchObject({ recap: expect.any(String), project_id: 'project_vylo' });
     const active = (await f.app.inject('/api/navigation/view/working-agents')).json();
     const counts = (await f.app.inject(snapshotPath)).json().content.counts;
     expect(active.running_conversations).toBe(counts.running_conversations);

@@ -255,7 +255,6 @@ test.skipIf(!admitted)(
           archive: mini_builds?.a.archive ?? join(base, 'mini-app-fixture'),
           archive_sha256: mini_builds?.a.archive_sha256 ?? 'b'.repeat(64),
           revision: mini_builds?.a.manifest.app_sha ?? revision,
-          update_token: 'native-proof-update-token',
         };
         Object.assign(record, { root, service: service_name, port: request.port });
         const inspector = process_inspector();
