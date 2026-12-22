@@ -77,7 +77,8 @@ export class KeptWorkSearch {
       for (const name of await names_in(root)) {
         const id = ticket_of_folder(name);
         if (id) searches.push(() => this.ticket(id, join(root, name), own, signal));
-        else if (!is_rebuilt(name)) this.keep('', join(root, name), 'a folder beside those of the Workers');
+        else if (!is_rebuilt(name))
+          this.keep('', join(root, name), 'a folder beside those of the Workers');
       }
     };
     await add_tickets(paths.ticket_folders, true);
