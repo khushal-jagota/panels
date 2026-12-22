@@ -8,7 +8,7 @@
 .vps-controls .asof-mark { width:var(--space-1); height:var(--space-1); flex:none; border-radius:var(--radius-pill); background:currentColor; }
 .vps-controls .asof[data-current="false"] { color:var(--accent-attention); }
 [data-screen="vps"] .instruments { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
-[data-screen="vps"] .instrument { min-width:0; overflow:hidden; background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); --vps-line:var(--tone-secondary); }
+[data-screen="vps"] .instrument { min-width:0; overflow:hidden; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); --vps-line:var(--tone-secondary); }
 [data-screen="vps"] .instrument[data-state="raised"] { --vps-line:var(--accent-attention); }
 [data-screen="vps"] .instrument[data-state="wrong"] { --vps-line:var(--accent-error); }
 [data-screen="vps"] .instrument-body { display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-3) var(--space-4); }
@@ -50,6 +50,9 @@
 [data-screen="vps"] .row-value { flex:none; min-width:var(--space-7); text-align:right; color:var(--tone-secondary); font-variant-numeric:tabular-nums; font-size:var(--type-row); }
 [data-screen="vps"] .row-value--quiet { color:var(--tone-tertiary); font-size:var(--type-small); }
 [data-screen="vps"][data-current="false"] :is(.instrument-unit,.instrument-unavailable,.instrument-of,.waiting,.trend,.list-row) { opacity:.55; }
+/* On paper, old data dims its drawings and keeps its words readable. */
+:root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.instrument-unit,.instrument-unavailable,.instrument-of,.waiting,.trend,.list-row) { opacity:1; }
+:root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.waiting-track,.trend-plot,.trend-legend i,.row-share) { opacity:.55; }
 :is([data-screen="vps"], .vps-controls) .vps-block { display:block; width:calc(var(--space-7) + var(--space-2)); height:var(--type-small); border-radius:var(--radius-sm); background:var(--skeleton-line); animation:vps-shimmer var(--motion-loop-bounce) linear infinite alternate; }
 [data-screen="vps"] .vps-block--value { width:calc(var(--space-7) * 2); height:var(--type-chart-reading); }
 [data-screen="vps"] .vps-block--detail { width:min(100%,calc(var(--space-7) * 3)); }
