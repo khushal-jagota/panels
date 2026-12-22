@@ -369,6 +369,8 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   });
   /** The tab comes back, so the pane asks home about the message and then reads its receipt. */
   const refuseByReceipt = async (id: string) => {
+    // The pane asks about a message only after it has taken the answer to that message's own send.
+    await expect(page.locator(`[data-conversation-outgoing="${id}"][data-conversation-accepted="true"]`)).toHaveCount(1, { timeout: WAIT_MS });
     refused.set(id, { reads: 0, asked: Promise.withResolvers<void>() });
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(retry(id)).toHaveText('Try again', { timeout: WAIT_MS });
@@ -389,7 +391,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
     await expect(retry(first)).toBeEnabled();
     expect(sent).toHaveLength(1);
 
-    // An ordinary refusal: the words go once, as a new message, and the old copy leaves.
+    // An ordinary refusal: the words go once, as a new message that takes over the bubble.
     home = 'ordinary';
     await retry(first).click();
     await expect.poll(() => sent.length, { timeout: WAIT_MS }).toBe(2);
