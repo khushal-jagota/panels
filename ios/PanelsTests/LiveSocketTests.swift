@@ -86,15 +86,15 @@ final class LiveSocketTests: XCTestCase {
     func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
         XCTAssertEqual(LiveSocket.silence, .seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
         let transport = FakeLiveTransport()
-        // A signal each second here, with room for two missed ones, as with the real numbers.
-        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .milliseconds(2500))
+        // A signal each 1.6 seconds here, with room for two missed ones, as with the real numbers.
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))
         let changes = await socket.changes()
         let connection = try await transport.opened()
         connection.deliver(envelope(1, "ready", data: "{}"))
-        try await Task.sleep(for: .milliseconds(1900)) // The signal at one second is missing.
+        try await Task.sleep(for: .milliseconds(2500)) // The signal at 1.6 seconds is missing.
         XCTAssertFalse(connection.isClosed)
         connection.deliver(envelope(2, "heartbeat"))
-        try await Task.sleep(for: .milliseconds(1900))
+        try await Task.sleep(for: .milliseconds(2500))
         XCTAssertFalse(connection.isClosed, "Each signal starts the wait again")
         do { for try await _ in changes {}; XCTFail("Silence must end the stream") }
         catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }

@@ -229,6 +229,8 @@ import XCTest
         XCTAssertNil(connection.loss)
         XCTAssertTrue(connection.tellWhenBack, "The choice stays until the home answers")
         connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(402.9)
+        XCTAssertNil(connection.banner, "The note waits until the app is on the screen, or it comes twice")
         at(403)
         XCTAssertEqual(connection.banner, .homeBack, "The return shows the note he asked for")
         at(408)
@@ -337,7 +339,8 @@ import XCTest
     /// The clock stands still here, so each wait is read, not slept.
     func testTheOwnerWaitsLongerAfterEachLossAndStartsAgainOnAReturn() async throws {
         let home = URL(string: "http://127.0.0.1:8080")!
-        let connection = ServerConnection(server: home, now: { 0 })
+        var time: TimeInterval = 0
+        let connection = ServerConnection(server: home, now: { time })
         func lose() async throws {
             let attempt = await connection.nextTry(server: home)
             // A removed device or a refused certificate is no outage, and waits all the same.
@@ -374,6 +377,15 @@ import XCTest
         XCTAssertEqual(replaced, 1)
         XCTAssertEqual(connection.state, .lost)
         XCTAssertNil(connection.nextTryAt)
+        // The app left the screen offline and returned with a network. iOS says so a moment later,
+        // and the connection from after the return stays.
+        connection.networkAvailable = false
+        connection.pause(); time = 100; connection.begin()
+        let fresh = await connection.nextTry(server: home)
+        connection.connected(fresh)
+        connection.networkAvailable = true
+        XCTAssertEqual(replaced, 1, "A return must not connect twice")
+        XCTAssertTrue(connection.isConnected)
         let elsewhere = await connection.nextTry(server: URL(string: "http://127.0.0.1:9090")!)
         XCTAssertNil(elsewhere, "The old home's socket stays closed")
     }
@@ -936,6 +948,13 @@ import XCTest
         store.serverConnection.tryNow()
         try await until(within: .seconds(3)) { store.followsChanges && store.chief?.label == "Chief 2" }
         XCTAssertEqual(store.connectionSession, session + 1)
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 1)
+        // The network returns: the store replaces a socket that still looks open.
+        let old = try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket })
+        store.serverConnection.networkAvailable = false
+        store.serverConnection.networkAvailable = true
+        try await until(within: .seconds(3)) { store.connectionSession == session + 2 && store.followsChanges }
+        XCTAssertFalse(try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }) === old)
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 1)
     }
 

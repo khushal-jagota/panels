@@ -291,11 +291,15 @@ enum ConnectionTestHooks {
             guard networkAvailable != oldValue else { return }
             if networkAvailable {
                 restartLiveWait()
-                if let offlineSince, now() - offlineSince >= ServerConnectionBannerTiming.show { evidence.pause() }
+                let lostAt = offlineSince ?? now()
+                if now() - lostAt >= ServerConnectionBannerTiming.show { evidence.pause() }
                 offlineSince = nil
                 armDeadline()
-                startTriesAgain(.lost)
-                replaceSocket?()
+                // The app left the screen offline, and a socket from after its return is good already.
+                if !(isConnected && lostAt < returnedAt) {
+                    startTriesAgain(.lost)
+                    replaceSocket?()
+                }
             } else {
                 offlineSince = now()
                 deadlineTask?.cancel(); deadlineTask = nil
@@ -304,6 +308,8 @@ enum ConnectionTestHooks {
         }
     }
     @ObservationIgnored private var offlineSince: TimeInterval?
+    /// When the app last came to the screen.
+    @ObservationIgnored private var returnedAt: TimeInterval = 0
     /// When live updates stopped, or when the home came back while they were still stopped.
     @ObservationIgnored private var liveLostSince: TimeInterval?
 
@@ -320,6 +326,9 @@ enum ConnectionTestHooks {
     private(set) var banner: ConnectionBannerState?
     @ObservationIgnored private var pending: (goal: ConnectionBannerState?, since: TimeInterval)?
     @ObservationIgnored private var noteUntil: TimeInterval?
+    /// The home answered after a return to the app took the outage's banner away. "Is back" still
+    /// waits as long as a banner that leaves, so it comes when the app is on the screen.
+    @ObservationIgnored private var answeredAt: TimeInterval?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
     init(server: URL, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -344,6 +353,7 @@ enum ConnectionTestHooks {
         deadlineTask?.cancel(); deadlineTask = nil
         evidence.pause(); liveLostSince = nil
         generation += 1; foreground = true
+        returnedAt = now(); answeredAt = nil
         startTriesAgain(.connecting)
         // A new try starts now, so an old outage says nothing about this moment. The "Tailscale
         // is off" screen waits for that try's answer.
@@ -366,7 +376,7 @@ enum ConnectionTestHooks {
         pause(); self.server = LocalStore.server(server); evidence = ServerConnectionEvidence()
         startTriesAgain(.connecting)
         tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tellWhenBack = false
-        bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; banner = nil
+        bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; answeredAt = nil; banner = nil
     }
     func attempt(server: URL) -> Attempt? {
         guard foreground, LocalStore.server(server) == self.server else { return nil }
@@ -382,11 +392,7 @@ enum ConnectionTestHooks {
         deadlineTask?.cancel(); deadlineTask = nil
         if evidence.confirmed { restartLiveWait() }
         evidence.answered()
-        // A return to the app took the outage's banner away, so no banner is left to become the note.
-        if tellWhenBack, loss == nil, banner == nil {
-            banner = .homeBack; tellWhenBack = false; pending = nil
-            noteUntil = now() + ServerConnectionBannerTiming.note
-        }
+        if tellWhenBack, loss == nil, banner == nil, answeredAt == nil { answeredAt = now() }
         settleBanner()
     }
     func failed(_ error: any Error, attempt: Attempt?) {
@@ -458,6 +464,14 @@ enum ConnectionTestHooks {
             } else {
                 wake = min(wake ?? due, due)
             }
+        }
+        if let answeredAt {
+            if banner != nil || loss != nil || !tellWhenBack { self.answeredAt = nil }
+            else if time >= answeredAt + ServerConnectionBannerTiming.hide {
+                show(nil, after: .homeUnreachable, at: time)
+                self.answeredAt = nil
+                wake = noteUntil
+            } else { wake = min(wake ?? .infinity, answeredAt + ServerConnectionBannerTiming.hide) }
         }
         if loss == nil, let liveDue, time < liveDue { wake = min(wake ?? liveDue, liveDue) }
         bannerTask?.cancel(); bannerTask = nil

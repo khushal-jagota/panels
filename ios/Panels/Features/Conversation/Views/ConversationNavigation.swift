@@ -313,7 +313,10 @@ private struct ConversationSurface: View {
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
     var passesKeyboard = true
-    @State private var currentConversationConfirmed = false
+    /// The conversation that the home named as the owner's current one. It stays through a new
+    /// check of the same conversation, so the composer does not leave and come back.
+    @State private var confirmedConversation: String?
+    private var conversationKey: String { "\(store.baseURL)|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }
@@ -330,7 +333,7 @@ private struct ConversationSurface: View {
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
-        return !currentConversationConfirmed
+        return confirmedConversation != conversationKey
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
@@ -388,13 +391,14 @@ private struct ConversationSurface: View {
             }
             if checksCurrentConversation, store.currentConversationID(owner) == nil {
                 let generation = model.readerGeneration
-                currentConversationConfirmed = false
+                let key = conversationKey
                 do {
                     let current = try await store.client.currentConversation(owner)
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    currentConversationConfirmed = current == conversationID
+                    confirmedConversation = current == conversationID ? key : nil
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
+                    confirmedConversation = nil
                     model.reportReadFailure(error, transcript: false)
                 }
             }

@@ -562,7 +562,7 @@ import SwiftUI
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
                 resources.stop(); running = false; closeStreams(); viewState = .opening
-                endPulls(through: streamsOpened)
+                endPulls(through: .max)
             }
         }
         // A socket from before the app left the screen can be dead and still look open.
