@@ -21,6 +21,7 @@
 
 ## Database changes
 - A schema change is a new step in `server/core/database/schema_steps/`. The installer runs the steps, not the server start.
+- A step that builds a table again must create the triggers of that table again. SQLite drops them with the old table, and the schema check does not see it.
 - Register each step in [upgrade_assertions.ts](server/environments/updates/installer/testing/upgrade_assertions.ts), with the old state and the expected result.
 - Prove each change to stored data in its own pull request, with fictional records.
 - A rewrite, move or deletion of files at startup or update, without a schema step, needs its own check. Extend [the release fixtures](server/environments/updates/installer/testing/release_homes.ts).
