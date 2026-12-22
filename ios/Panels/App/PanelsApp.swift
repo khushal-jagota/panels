@@ -69,6 +69,7 @@ private struct OpenedAppView: View {
 #endif
         }
             .environment(notifications)
+            .modifier(MeasuresHomeBar())
             .preferredColorScheme(appearance.scheme)
             .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
             .tint(PanelsTheme.accent)
