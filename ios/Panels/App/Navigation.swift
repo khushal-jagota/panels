@@ -70,8 +70,12 @@ struct RouteDestination: View {
     @Environment(ReviewSession.self) private var reviewSession
     private var pageEdits: PageSessionRoute { store.pageEdits }
     var body: some View {
-        destination
+        page
             .onChange(of: pageEdits.unfinishedKeys) { _, _ in pageEdits.prune() }
+    }
+
+    @ViewBuilder private var page: some View {
+        if case .review = route { destination } else { destination.modifier(SaveErrorInset()) }
     }
 
     @ViewBuilder private var destination: some View {

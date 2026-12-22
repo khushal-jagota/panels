@@ -147,9 +147,6 @@ struct AppShell: View {
             for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
             if destination == .manager(deleted.id) { showDestination(.chief) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
-        }
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))

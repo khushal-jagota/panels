@@ -104,16 +104,13 @@ struct ArtifactViewerView: View {
                 PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if isPage {
-                        Button("Forward", systemImage: "chevron.forward") { browser.goForward() }.disabled(!canGoForward)
-                    }
-                    Button("Refresh", systemImage: "arrow.clockwise") { reloadPreview() }.disabled(isLoading)
-                    Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(pageURL) }
-                    Button("Copy link", systemImage: "link") { UIPasteboard.general.url = pageURL; Haptics.play(.success) }
-                    Button("Share", systemImage: "square.and.arrow.up") { Task { await share() } }
-                        .disabled((document == nil && htmlURL == nil) || isPreparingShare)
-                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
+                ArtifactMenu(isPage: isPage, canGoForward: canGoForward, canRefresh: !isLoading,
+                             canShare: (document != nil || htmlURL != nil) && !isPreparingShare,
+                             forward: { browser.goForward() }, refresh: { reloadPreview() },
+                             openInSafari: { UIApplication.shared.open(pageURL) },
+                             copyLink: { UIPasteboard.general.url = pageURL; Haptics.play(.success) },
+                             share: { Task { await share() } })
+                    .equatable()
             }
         }
         .alert("Couldn’t share artifact", isPresented: Binding(
@@ -332,6 +329,35 @@ struct ArtifactViewerView: View {
         guard pageSource == nil, let remote = try? store.client.artifactURL(target), page.path == remote.path else { return }
         let client = store.client, target = target
         Task.detached(priority: .utility) { _ = await client.refreshPageCopy(target, files: files) }
+    }
+}
+
+/// The file's "…" menu. Each live change from the home runs the viewer again, and a menu that
+/// redraws while it is open can lose a tap. So it redraws only when an item turns on or off.
+private struct ArtifactMenu: View, Equatable {
+    let isPage: Bool
+    let canGoForward: Bool
+    let canRefresh: Bool
+    let canShare: Bool
+    let forward: () -> Void
+    let refresh: () -> Void
+    let openInSafari: () -> Void
+    let copyLink: () -> Void
+    let share: () -> Void
+
+    nonisolated static func == (old: Self, new: Self) -> Bool {
+        old.isPage == new.isPage && old.canGoForward == new.canGoForward
+            && old.canRefresh == new.canRefresh && old.canShare == new.canShare
+    }
+
+    var body: some View {
+        Menu {
+            if isPage { Button("Forward", systemImage: "chevron.forward", action: forward).disabled(!canGoForward) }
+            Button("Refresh", systemImage: "arrow.clockwise", action: refresh).disabled(!canRefresh)
+            Button("Open in Safari", systemImage: "safari", action: openInSafari)
+            Button("Copy link", systemImage: "link", action: copyLink)
+            Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
+        } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
     }
 }
 

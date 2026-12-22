@@ -128,7 +128,7 @@ struct ConversationComposer: View {
 
     @ViewBuilder private var feedback: some View {
         if let sendError = replySendError ?? model.composerError {
-            ComposerReason(text: sendError)
+            ComposerReason(text: sendError).preference(key: CardErrors.self, value: replySendError.map { [$0] } ?? [])
         }
         if answeringQuestion, let chatTurn {
             if let error = chatTurn.composerError {

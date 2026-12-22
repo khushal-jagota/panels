@@ -347,7 +347,7 @@ struct DecisionNoteActions: View {
             }
             if let error {
                 Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("review.decisionError")
+                    .accessibilityIdentifier("review.decisionError").cardError(error)
             }
         }
         .foregroundStyle(PanelsTheme.Web.text)
