@@ -154,6 +154,17 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
+  // On a desktop, a card taller than the window scrolls inside, and the buttons that close it stay on screen.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1100, height: 460 });
+  const settings = page.locator('[data-stage-bottom-card] [data-stage-place="settings"]');
+  await settings.click();
+  const lastSection = page.locator('[data-stage-bottom-card] .settings-iphone-link');
+  await lastSection.scrollIntoViewIfNeeded();
+  await expect(lastSection).toBeInViewport({ ratio: 1 });
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  await settings.click();
+  await page.setViewportSize(viewport);
   // Settled opens in the sidebar's bottom card.
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
