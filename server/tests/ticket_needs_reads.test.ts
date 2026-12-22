@@ -247,15 +247,22 @@ test('the live list orders by need, pages after need filtering, and counts what 
     for (const scope of ['live', 'all'] as const)
       for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
         const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
-        const rest = { stages: [], excluded_stages: [], worker_types: [], search: null };
-        const steps = f.database.read((sql) =>
-          plans(sql, (seen) => list_ticket_summaries(seen, { ...filters, ...rest }, null, null)),
+        const rest = { stages: [], excluded_stages: [], worker_types: [] };
+        // A search takes its Tickets from the text index, and reads no other long text.
+        const steps = [null, 'agreed'].flatMap((search) =>
+          f.database.read((sql) =>
+            plans(sql, (seen) =>
+              list_ticket_summaries(seen, { ...filters, ...rest, search }, null, null),
+            ),
+          ),
         );
-        const reads = steps.filter((step) => !step.startsWith('USE TEMP B-TREE'));
-        expect(reads.length).toBeGreaterThan(3);
+        const reads = steps.filter(
+          (step) => !/^(USE TEMP B-TREE|LIST SUBQUERY|CREATE BLOOM FILTER)/.test(step),
+        );
+        expect(reads.filter((step) => step.startsWith('SCAN ticket_search '))).toHaveLength(1);
         for (const step of reads)
           expect(step).toMatch(
-            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_/,
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
           );
       }
 
@@ -283,6 +290,62 @@ test('the live list orders by need, pages after need filtering, and counts what 
         });
       }
     }
+
+    // Distinct risk: a write leaves the text index unlike the Ticket, and a search then misses the
+    // Ticket without an error. So each search must equal a plain read of the stored text.
+    f.database.write((tx) => {
+      const set = (name: string, column: string, value: string) =>
+        tx.run(`UPDATE tickets SET ${column}=? WHERE id=?`, [value, f.ids[name]!]);
+      set('approve', 'recap', 'Fähre "nine" 40% \\ row');
+      set('working', 'pending_proposal', JSON.stringify({ body: 'Zinnia\nplan' }));
+      set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', plan: 'Ash' }));
+      set('ready_new', 'title', 'Zinnia bed');
+      tx.run(
+        "UPDATE navigation_records SET value=json_set(value,'$.title','Zinnia bed') WHERE id=?",
+        [f.ids.ready_new!],
+      );
+      set('true,done,true,true', 'field_values', '{"brief":');
+      tx.run('DELETE FROM tickets WHERE id=?', [f.ids['false,done,false,false']!]);
+    });
+    // SQLite gives a new Ticket the index place of the deleted one.
+    f.ids.after = create(f.database, { title: 'after' }).id;
+    f.database.write((tx) =>
+      tx.run("INSERT INTO navigation_records VALUES ('ticket',?,?)", [
+        f.ids.after!,
+        JSON.stringify({ title: 'after', worker_type: 'coding', stage: 'needs_what_changes' }),
+      ]),
+    );
+    type Stored = Record<'id' | 'title' | 'recap' | 'field_values' | 'pending_proposal', string>;
+    const stored = f.database.read((sql) =>
+      sql.all<Stored>('SELECT * FROM tickets WHERE integrity_error_reason IS NULL'),
+    );
+    const texts = new Map(
+      stored.map((row) => [
+        row.id,
+        [
+          row.title,
+          row.recap,
+          ...Object.values(JSON.parse(row.field_values)),
+          JSON.parse(row.pending_proposal ?? '{"body":""}').body,
+        ].join('\n'),
+      ]),
+    );
+    const stale = 'false,done,false,false';
+    // The index cannot answer a search that is short or that holds a line break.
+    const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
+    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash'])
+      for (const list of ['&scope=all', '&include_terminal=true']) {
+        const query = `/tickets?detail=summary&limit=100${list}`;
+        const all: Placed[] = (await f.get(query)).tickets;
+        const found: Placed[] = (await f.get(`${query}&search=${encodeURIComponent(search)}`))
+          .tickets;
+        expect(found, search).toEqual(
+          all.filter((row) =>
+            (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
+          ),
+        );
+        expect(found.length > 0, search + list).toBe(!['"brief"', stale].includes(search));
+      }
   } finally {
     await f.app.close();
   }
