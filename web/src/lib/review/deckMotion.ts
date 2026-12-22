@@ -103,7 +103,7 @@ function goUnder(page: HTMLElement, moved: HTMLElement): TransitionConfig {
 
 /** What the page and the moves of its deck both know. */
 export class Deck {
-  /** True from when the artifact layer starts to rise until it is fully gone. */
+  /** True from when the artifact layer starts to rise until it starts to leave. */
   covering = false;
   /** How the artifact layer leaves: it drops, or it goes under the next item like a card. */
   layerExit: "drop" | "under" = "drop";
@@ -118,7 +118,7 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   // Under an artifact the old card is never seen again, only the artifact leaving.
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
-  return goUnder(node, node.parentElement!);
+  return goUnder(node, node.closest<HTMLElement>("[data-deck-place]")!);
 }
 
 /** The next item covers it. The title and every ready part show at once, and a slower part
@@ -188,6 +188,8 @@ export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): Transition
  *  it goes under the next item like a card instead. */
 export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (viewerFades()) return { duration: 0 };
+  // The card and its parts under the file have left by now. What leaves next is seen.
+  deck.covering = false;
   node.setAttribute(LEAVING, "");
   const tokens = readDeckTokens(node);
   const under = deck.layerExit === "under";

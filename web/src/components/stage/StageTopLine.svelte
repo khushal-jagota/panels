@@ -95,7 +95,7 @@
     };
     const follow = () => {
       frame = 0;
-      const found = panel.querySelector<HTMLElement>("[data-page-title]");
+      const found = panel.querySelector<HTMLElement>("[data-page-title]:not([data-deck-leaving] *)");
       if (found === title) return;
       words?.disconnect();
       sight?.disconnect();

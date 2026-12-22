@@ -170,13 +170,16 @@
   let landingCard = $state.raw<ReviewItem | null>(null);
   const landing = $derived(landingCard !== null);
 
+  // A card that leaves the queue by itself gives way to the next one in the same step. A step with
+  // no card would put an empty page on the deck.
+  const shownNow = $derived(queueAvailable ? reconcileShown(shown, choiceQueue(), (key) => cardsByKey.has(key)) : shown);
   const currentCard = $derived.by<WebReviewCard | null>(() => {
-    if (!queueAvailable || shown.kind !== 'card') return null;
-    return cardsByKey.get(shown.key) ?? null;
+    if (!queueAvailable || shownNow.kind !== 'card') return null;
+    return cardsByKey.get(shownNow.key) ?? null;
   });
   const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
-  const showFinal = $derived(queueLoaded && (shown.kind === 'end' || !queueAvailable));
+  const showFinal = $derived(queueLoaded && (shownNow.kind === 'end' || !queueAvailable));
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -243,9 +246,8 @@
       if (shown.kind !== 'end') untrack(() => { shown = { kind: 'end' }; });
       return;
     }
-    const now = shown;
-    const next = reconcileShown(now, choiceQueue(), (key) => cardsByKey.has(key));
-    if (!sameShown(now, next)) untrack(() => { shown = next; });
+    const next = shownNow;
+    if (!sameShown(untrack(() => shown), next)) shown = next;
   });
 
   /** Start a pass over the new cards or over the skipped ones. */
@@ -724,7 +726,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
-      in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onoutroend={() => { deck.covering = false; }} onclick={artifact.claimPress}>
+      in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
         history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
