@@ -658,9 +658,12 @@ the pick differs from what the conversation runs on. The server holds a message
 that names a model until a new turn, so an unchanged pick would turn every steer
 into a wait. The selection follows the conversation until the owner picks another
 value. An existing conversation keeps its backend.
-The plus menu accepts files, library pictures, camera photos and a slash command. A message
+The plus menu accepts several files or library items at once. Each successful item keeps its selection order.
+Command or a slash at the start of the draft opens a filtered list above the queue.
+The list uses the current conversation’s commands. A message
 uses the default delivery mode: steer, or queue when the conversation's backend cannot join
-a running turn. Stop interrupts the running turn. The separate
+a running turn. Stop interrupts the running turn and stays beside Send when a draft exists.
+A long press copies a whole message. New conversation asks for confirmation. A reset discards queued messages and keeps the unsent draft and its files. The separate
 microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
@@ -669,7 +672,7 @@ share one visual identity and position. Only a refusal shows: a "Not delivered"
 line with its reason under the message, Try again, and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
 delivery says why the message was not delivered. Only the full conversation shows
-the queue tray above the composer. It shows three lines, or two with the keyboard up.
+the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
 Scroll for older messages, tap a line to read it, or use its X to remove it.
 An open line and its context menu offer Steer on supported backends during a turn.
 Receipts settle delivery even when
@@ -725,8 +728,7 @@ item is quiet, and a failure says so in red. An item with more to show opens in 
 a card, with a copy button. A run of tool calls says what it did in one sentence, such as
 "Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
 asks, safety checks, commands, model changes and messages between agents are their own
-items. A request that still waits for the owner shows its answer card in place of its
-item. The words and icons are ported from the web's code, so both apps say the same thing.
+items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
 composer text and dock text use 15-point text with Dynamic Type. Markdown headings
@@ -741,9 +743,9 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 Chat and Review share the same answer cards. The conversation dock opens the current
-request in the thread. A permission card shows the requested access and the agent’s
-choices. Each question that allows a written answer has its own composer for text
-and files. [Review](Review.md) describes how the phone saves and sends answers.
+request above the message box. A permission keeps its own choices. The box holds a message for the end of the turn.
+A free-text question uses the box for an answer. Each answer has its own text and files.
+The chat draft returns when the question closes. [Review](Review.md) describes how the phone saves and sends answers.
 
 A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from

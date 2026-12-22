@@ -45,10 +45,21 @@ struct ConversationTranscriptRow: View {
                 if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, inThread: true) }
             case .ticket:
                 if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text, model: model) }
-            case .message, .narration: message
+            case .message, .narration:
+                if !row.text.isEmpty, row.item?.body?.reference == nil || row.body != nil {
+                    message
+                        .environment(\.wholeMessageCopy, copyMessage)
+                        .contentShape(Rectangle())
+                        .gesture(CardHold(excludingLinks: true, present: copyMessage))
+                } else { message }
             }
         }
         .font(ConversationTypography.body)
+    }
+
+    private func copyMessage() {
+        UIPasteboard.general.string = row.text
+        Haptics.play(.success)
     }
 
     // MARK: The turn's line
@@ -332,13 +343,13 @@ struct ConversationTranscriptRow: View {
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
             VStack(alignment: .leading, spacing: 0) {
-                ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), copyText: { body.text })
+                ConversationItemRow(line: ConversationItemPresentation.panelsMessage())
                 pieces.conversationNote()
             }
             .accessibilityIdentifier("conversation-panels-message")
         } else if let body = row.body, body.isPrompt, !row.own {
             let line = ConversationItemPresentation.messageReceived(body, name: agentName(body.sender, label: body.senderLabel))
-            agentMessage(line, body: body, failure: line.ended == nil ? nil : row.note, principal: body.sender)
+            agentMessage(line, body: body, failure: line.ended == nil ? nil : row.drawnNote, principal: body.sender)
         } else if model.lens == .focus {
             focusMessage
         } else {
@@ -406,11 +417,11 @@ struct ConversationTranscriptRow: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             if model.lens == .full {
-                ConversationItemRow(line: line, open: $open, copyText: { body.text }) {
+                ConversationItemRow(line: line, open: $open) {
                     ConversationItemWords { content }
                 }
             } else {
-                ConversationItemRow(line: line, copyText: { body.text })
+                ConversationItemRow(line: line)
                 content.conversationNote()
             }
         }
@@ -443,7 +454,7 @@ struct ConversationTranscriptRow: View {
     }
 
     @ViewBuilder private var focusMessage: some View {
-        let failed = row.note.map { ConversationItemPresentation.undeliveredLine($0).failed } ?? false
+        let failed = row.drawnNote.map { ConversationItemPresentation.undeliveredLine($0).failed } ?? false
         let deferred = row.item.map { $0.body?.reference != nil && model.expandedBodies[$0.key] == nil } ?? false
         VStack(alignment: row.own ? .trailing : .leading, spacing: 3) {
             if row.own {
@@ -470,7 +481,7 @@ struct ConversationTranscriptRow: View {
             if let key = row.item?.key, let error = model.bodyErrors[key] {
                 Text(error).font(.caption).foregroundStyle(PanelsTheme.Item.failure)
             }
-            if !row.own, let note = answerNote ?? row.note {
+            if !row.own, let note = answerNote ?? row.drawnNote {
                 Text(note).font(.footnote).foregroundStyle(PanelsTheme.Item.system)
             }
         }
@@ -502,7 +513,7 @@ struct ConversationTranscriptRow: View {
                 }
                 if !row.text.isEmpty { markdown(row.text) }
             }
-            if !row.own, let note = answerNote ?? row.note {
+            if !row.own, let note = answerNote ?? row.drawnNote {
                 PanelsSelectableText(note, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
             }
         }

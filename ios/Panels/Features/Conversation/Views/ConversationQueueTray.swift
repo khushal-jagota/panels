@@ -5,7 +5,6 @@ struct ConversationQueueTray: View {
     let model: ConversationModel
     let keyboardUp: Bool
     let card: Bool
-    let attachedToComposer: Bool
     let changingID: String?
     let change: (Prompt, Bool) -> Void
 
@@ -31,9 +30,25 @@ struct ConversationQueueTray: View {
 
     var body: some View {
         let prompts = model.heldPrompts
-        let bottomRadius: CGFloat = attachedToComposer ? 0 : 14
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: bottomRadius,
-                                           bottomTrailingRadius: bottomRadius, topTrailingRadius: 14)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
+        VStack(spacing: 0) {
+            if let reason = model.machineWaitingReason {
+                Text(reason).font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+            rows(prompts)
+        }
+        .background(PanelsTheme.Web.surface2)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(PanelsTheme.border).padding(.bottom, -1).clipped())
+        .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset) + 12)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(prompts.count == 1 ? "1 queued message" : "\(prompts.count) queued messages")
+    }
+
+    private func rows(_ prompts: [Prompt]) -> some View {
         ScrollView {
             VStack(spacing: 0) {
                 ForEach(prompts, id: \.heldPromptId) { prompt in
@@ -90,13 +105,6 @@ struct ConversationQueueTray: View {
                 Color.black
             }
         }
-        .background(PanelsTheme.Web.surface2)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(PanelsTheme.border).padding(.bottom, attachedToComposer ? -1 : 0).clipped())
-        .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset) + 12)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(prompts.count == 1 ? "1 queued message" : "\(prompts.count) queued messages")
     }
 
     private func row(_ prompt: Prompt, open: Bool) -> some View {
