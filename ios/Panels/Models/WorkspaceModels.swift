@@ -119,6 +119,26 @@ struct ExecutorHealth: Codable, Sendable {
     let connectionState: String
     let lastContactAtMs: Double?
     var presence: String? = nil
+    var sinceMs: Double? = nil
+    var refusal: Refusal? = nil
+    var update: Update? = nil
+    var cleanupUncertainties: [Cleanup]? = nil
+    var legacyCleanupNotice: String? = nil
+    struct Refusal: Codable, Sendable {
+        struct Version: Codable, Sendable {
+            let applicationRevision: String
+            let protocolVersion: Int
+            let spoolFormatVersion: Int
+            var text: String { "\(applicationRevision.prefix(12)) · protocol \(protocolVersion) · outbox \(spoolFormatVersion)" }
+        }
+        /// Completes a sentence that starts with the machine's name, such as "needs an update".
+        let reason: String
+        let peerIdentity: Version?
+        let serverIdentity: Version
+        let refusedAtMs: Double
+    }
+    struct Update: Codable, Sendable { let targetRevision: String; let phase: String; let detail: String? }
+    struct Cleanup: Codable, Sendable { let ticketId: String; let reason: String }
     var activityKnown: Bool {
         if let presence { return mode == "remote" && presence == "present" }
         return mode == "remote" && connectionState == "ready" && (identity?.connectionGeneration ?? 0) > 0
@@ -136,6 +156,10 @@ struct MachineCatalog: Decodable, Sendable {
         /// Whether the machine is connected now. An older server does not say.
         var available: Bool? = nil
         var isHome: Bool? = nil
+        var color: String? = nil
+        /// Nil: the home cannot tell.
+        var runningWorkers: Int? = nil
+        var waitingTickets: Int? = nil
     }
     let machines: [Machine]
 }

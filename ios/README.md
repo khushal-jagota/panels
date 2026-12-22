@@ -419,7 +419,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Usage, Devices, Machines, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -509,8 +509,8 @@ Opening the screen only reads stored values. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff and Worker types, then
-Usage, Devices, Machines and Diagnostics. Each row opens its page through
+Below are three groups: Appearance and Notifications, then Staff, Worker types and
+Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
@@ -518,11 +518,27 @@ A full-screen view follows the restart and shows a late or failed update if need
 Machine failures have one retry action that uses each machine’s own target.
 Update actions run once and never enter the message outbox.
 
-Diagnostics, the VPS page, reads machine measurements, CPU history, services and paged processes. Its
-15-second foreground poll preserves the loaded process window. CPU history offers
-5 minutes, 24 hours and 30 days; points do not connect across missing samples.
-The app never renews the server's activity lease. Stale readings keep their sample
-time and show “No feed”. Pull-to-refresh also reloads history.
+Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
+last one in the time zone of the schedule. It changes nothing.
+
+Machines shows each machine of the home with its work, its update and a refused connection.
+The "…" of a machine offers Edit, Move the server here, Move everything and Move the Boss
+here, each under the conditions of its button on the web (`MachineAction.offered`). While the
+home moves or a machine updates, the open page asks every three seconds, because no change
+signal comes. A new machine joins from the web or the Mac app.
+
+Backends shows the versions and the updates of the machine chosen at its top, and the logins
+on every machine. The machine owns the queue of updates, so the page only reads it.
+`BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
+A code and a return address stay in the sheet and go into no log and no error.
+
+Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
+services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
+or 30 days. A line breaks at a missing sample and at a restart. Processes of one name are one
+row, summed over every process of one sample. The page reads every 15 seconds while it is in
+the foreground, and never renews the server's activity lease. Old readings stay, with their
+age and "No feed". The limits and words match `web/src/lib/vpsMetrics/presentation.ts`.
 
 `SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
 link that copies its words, the switch that saves on the server, and a model in words. A
@@ -530,10 +546,17 @@ failed save keeps the confirmed value. The reason takes the place of the descrip
 Try again beside it, so the row keeps its height. Staff shows The Boss, the Managers and the
 Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
 Worker types shows each type with its number of stages and its model, and a search. A model
-or a reasoning level that is not set has no word. Models and skills are read-only here.
+or a reasoning level that is not set has no word. The page of a Worker type changes its
+model. The models of Staff and all skills are read-only here.
 Notification switches change the same server preferences as the web. Every age in these pages
 comes from `AgeText.ago`, the web's rule: "just now", "12 min ago", "3 h ago", "1 d ago",
 rounded down.
+
+`LaunchModelSheet` changes the model of The Boss, new Managers or a Worker type. It shares its
+inside, `ModelChoiceSections`, with the model sheet of a conversation. Only its button saves.
+`LaunchModelSave` sends the setup from when the sheet opened. If the home refuses, the record
+of the home decides: the same choice counts as saved, and another choice shows in the sheet.
+
 The Server sheet changes only this app's stored HTTPS address, after the new home answers.
 Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
@@ -1151,7 +1174,7 @@ Tailscale identity, microphone permissions, and actual APNs delivery.
 Ticket detail and Review identify the Ticket's machine. Navigation preserves that identity through generated Ticket wire fields and the native presentation adapter. Ticket and conversation labels use the stored machine name from the shared machines read. A rename reaches open screens through the ordinary resource refresh. Missing names retain the legacy locale label. Historical conversations use their own machine identity before the Ticket's current destination. An unknown or missing machine identity cannot authorize a working mark. Worker rows on Manager pages
 use the machine catalogue for identity and scoped health for current activity. A disconnected or
 reconciling Mac retains unread messages but shows activity as unknown. The full
-conversation and Settings show the last measured contact, rather than treating a
+conversation shows the last measured contact, rather than treating a
 saved running state as proof the Mac is still working. Ticket setup and conversation
 model pickers read the Ticket-scoped catalogue, including the server's last offline
 copy; Chief and Manager model pickers continue to read the VPS catalogue.

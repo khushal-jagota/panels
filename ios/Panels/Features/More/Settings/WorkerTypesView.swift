@@ -50,10 +50,11 @@ struct WorkerTypesView: View {
     }
 }
 
-/// One Worker type, to read. "Build Worker types on iPhone" replaces the inside of this page.
+/// One Worker type: its model, and its skill to read. "Build Worker types on iPhone" replaces the inside of this page.
 struct WorkerTypeDetailView: View {
     let workerType: String
     @Environment(AppStore.self) private var store
+    @State private var choosingModel = false
     private var resource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
     private var worker: SettingsWorker? { resource.value?.workers.first { $0.workerType == workerType } }
@@ -63,12 +64,17 @@ struct WorkerTypeDetailView: View {
             if let worker {
                 let configuration = worker.launchDefaults
                 let words = store.modelWords(configuration, in: catalog.value)
-                let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }
+                let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
+                // The mark shows the backend. VoiceOver and Copy say its name.
+                let said = ["Model", backend, words.text == backend ? nil : words.text].compactMap { $0 }
                 Section {
-                    MoreSelectableValue("Backend", value: backend?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend))
-                    MoreSelectableValue("Model", value: words.model)
-                    if let effort = words.effort { MoreSelectableValue("Reasoning", value: effort.capitalized) }
-                } header: { SettingsHeading("Launch Defaults") }.listRowBackground(PanelsTheme.raised)
+                    Button { choosingModel = true } label: {
+                        SettingsRow("Model") {
+                            HStack(spacing: PanelsTheme.Space.sm) { SettingsModelValue(words: words, backend: configuration.employeeBackend); SettingsChevron() }
+                        }
+                    }.foregroundStyle(.primary).accessibilityLabel(said.joined(separator: ", ")).systemCopyText(said.joined(separator: "\n"))
+                        .sheet(isPresented: $choosingModel) { LaunchModelSheet(.workerType(workerType), saved: configuration) }
+                }.listRowBackground(PanelsTheme.raised)
                 Section {
                     SettingsLink(route: .settingsPage(.skill(worker.specialistSkillName)), copies: worker.specialistSkillName) { Text("Role skill") }
                 }.listRowBackground(PanelsTheme.raised)

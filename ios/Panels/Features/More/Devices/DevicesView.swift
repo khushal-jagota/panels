@@ -85,7 +85,7 @@ struct DeviceDetailView: View {
             Section {
                 MoreSelectableValue("Kind", value: device.kindLabel)
                 MoreSelectableValue("Added", value: DeviceTimes.day(device.added))
-                MoreSelectableValue("Last used", value: device.thisDevice ? "Now, on this device" : AgeText.ago(device.lastUsed))
+                MoreSelectableValue("Last used", value: device.lastUsedLabel)
             }.listRowBackground(PanelsTheme.raised)
             Section {
                 if device.canRemove { removeRow } else {

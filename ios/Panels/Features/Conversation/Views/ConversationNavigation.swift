@@ -1083,88 +1083,29 @@ struct ConversationModelSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
-    @State private var loaded = false
+    @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
-    @State private var openingReadFailed = false
-    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
-    private var error: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
-    private var selected: TicketBackend? { backends.first { $0.id == picks.backend } }
-    private var choice: TicketBackend.Model? { picks.picked(in: selected) }
-    private var efforts: [String] { picks.efforts(in: selected) }
     private var locked: Bool { model.conversationID != nil }
 
-    private func seed() {
-        guard loaded, catalog.value != nil else { return }
+    private func start(_ backends: [TicketBackend]) -> ModelChoice {
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
         let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
         let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
         let sameBackend = backend == model.backendKey
-        picks.fill(from: ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
-                                     effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? ""), in: backends)
+        return ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
+                           effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? "")
     }
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    switch ModelListNote.of(loaded: loaded && catalog.value != nil, failed: error != nil, selected: selected) {
-                    case .loading: RingSpinner("Loading models…")
-                    case .unavailable: Text(picks.backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(picks.backend)) is unavailable on this machine.")
-                    case nil: EmptyView()
-                    }
-                    if loaded && !backends.isEmpty {
-                        Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
-                            if selected == nil { Text("Choose a backend").tag(picks.backend) }
-                            ForEach(backends) { entry in
-                                let name = entry.label(in: store.drivers)
-                                if backends.count <= 3 {
-                                    Text(name).tag(entry.id)
-                                } else {
-                                    ConversationBackendMark(backend: entry.id)
-                                        .accessibilityLabel(name).tag(entry.id)
-                                }
-                            }
-                        }.pickerStyle(.segmented).disabled(locked)
-                    }
-                } header: {
-                    if locked, let selected {
-                        Label("Backend locked to \(selected.label(in: store.drivers))", systemImage: "lock.fill")
-                            .foregroundStyle(PanelsTheme.text)
-                    } else { Text("Backend") }
-                }
-                Section(quiet: "Model") {
-                    Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
-                        ForEach(picks.rows(in: selected)) { item in Text(item.name).tag(item.id) }
-                    }.pickerStyle(.inline).labelsHidden()
-                }
-                if !efforts.isEmpty {
-                    Section(quiet: "Reasoning") { Picker("Reasoning", selection: Binding(get: { picks.effort }, set: { picks.effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
-                }
-                if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
-                Button {
-                    guard let selected else { return }
-                    model.choose(picks, on: selected)
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, locked: locked,
+                                    canUse: !locked || picks.backend == model.backendKey) { card in
+                    model.choose(picks, on: card)
                     Haptics.play(.success); dismiss()
-                } label: { Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44) }
-                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && picks.backend != model.backendKey))
+                }
             }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .resourceDemand(catalog)
-                .task(id: catalog.entry.server + catalog.key) {
-                    loaded = false; picks = ModelChoice()
-                    let catalog = catalog
-                    await catalog.refresh()
-                    guard !Task.isCancelled else { return }
-                    openingReadFailed = catalog.failure != nil
-                    loaded = true
-                    seed()
-                }
-                .onChange(of: catalog.entry.publication) { _, _ in seed() }
-                .onChange(of: catalog.failure == nil) { _, recovered in
-                    if recovered { openingReadFailed = false }
-                }
-                .onChange(of: picks.model) { _, _ in picks.dropMissingEffort(in: backends) }
-                .onChange(of: efforts) { _, _ in picks.dropMissingEffort(in: backends) }
+                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
         }.presentationDragIndicator(.visible)
     }
 }

@@ -338,6 +338,8 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var icon: Icon? = nil
     /// "#d97757": the driver's colour for usage bars. Optional for older servers.
     var accentColor: String? = nil
+    var checksForUpdates: Bool? = nil
+    var signsOut: Bool? = nil
 }
 enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)
