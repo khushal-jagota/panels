@@ -90,7 +90,7 @@ function make_runs(): MachineCommandRuns {
   });
 }
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-command-runs-')));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cmd-runs-')));
   // A run makes its temporary folder in the home folder.
   vi.stubEnv('HOME', join(root, 'home'));
   mkdirSync(join(root, 'home'));

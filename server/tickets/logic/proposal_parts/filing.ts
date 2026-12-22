@@ -262,8 +262,8 @@ export function editable_text(structure: ProposalStructure, filed_text: string):
   );
 }
 
-/** What the agent reads before it writes. */
-export function filing_instructions(structure: ProposalStructure): string {
+/** Each part, as the agent writes it. */
+export function part_instructions(structure: ProposalStructure): string {
   const parts = structure.map((part) => {
     const optional = part.optional ? '   (optional: leave out the line if you have nothing)' : '';
     const rule = is_items(part)
@@ -272,9 +272,13 @@ export function filing_instructions(structure: ProposalStructure): string {
     return `=== ${part.id}${optional}\n${rule}`;
   });
   return [
-    `File this stage with panels ticket propose, as one text on stdin. It has ${structure.length} part${structure.length === 1 ? '' : 's, in this order'}.\nStart each part with its === line. Write only that part's content below it.`,
+    `It has ${structure.length} part${structure.length === 1 ? '' : 's, in this order'}.\nStart each part with its === line. Write only that part's content below it.`,
     ...parts,
   ].join('\n\n');
+}
+/** What the agent reads before it writes. */
+export function filing_instructions(structure: ProposalStructure): string {
+  return `File this stage with panels ticket propose, as one text on stdin. ${part_instructions(structure)}`;
 }
 
 /** What the agent reads when Panels still has its last text. */

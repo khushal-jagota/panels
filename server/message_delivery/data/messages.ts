@@ -28,11 +28,7 @@ import {
 import { with_stored_selection_change } from '../../conversation/record/data/run_choice.ts';
 import type { Message } from '../../conversation/runtime/contracts.ts';
 import { outcome_fate } from '../../conversation/runtime/messages.ts';
-import {
-  doubt_step_opener,
-  settle_submission,
-  write_delivery_failure_notice,
-} from '../../needs/data.ts';
+import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
 import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
@@ -568,8 +564,7 @@ export function settle_message(
   // The agent took it and possibly dropped it unread. The needs already heard the delivery.
   const doubted = state === 'uncertain' && before?.state === 'delivered';
   if (before !== undefined) write_outcome(tx, before.message_order, state, outcome, doubted);
-  if (doubted)
-    return doubt_step_opener(tx, payload.sender_message_id, Math.floor(Date.now() / 1000));
+  if (doubted) return;
   tell_of_outcome(tx, before, payload.sender_message_id, state, outcome);
 }
 /** A refusal or a drop that wrote no row in the chat still ends the message. */
@@ -623,7 +618,7 @@ function tell_of_outcome(
   const now = Math.floor(Date.now() / 1000);
   const cause = outcome.refusal_reason ?? outcome.reason;
   const reason = typeof cause === 'string' ? cause : null;
-  settle_submission(tx, message_id, state, now, reason);
+  settle_submission(tx, message_id, outcome.fate === 'injected' ? 'joined' : state, now, reason);
   if (
     before !== undefined &&
     !FINAL.includes(before.state) &&

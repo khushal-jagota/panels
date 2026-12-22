@@ -489,7 +489,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(system.backend_prompt_writes(id)[0]).toMatchObject({
     content: expect.arrayContaining([
       expect.objectContaining({
-        text: expect.stringContaining('User approved the Brief proposal.'),
+        text: expect.stringMatching(/User approved the Brief proposal #\d+\./),
       }),
     ]),
   });
@@ -513,7 +513,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
     ).receipt?.outcome,
   ).toBe('applied');
   expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    'Not filed. The User sent back the What Changes proposal #',
   );
   const starts = new AutomaticStartAdmission({ clock: () => 0 });
   Object.assign(system, { start_admission: starts });
@@ -542,8 +542,20 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+    `Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
+  // An agent that names the note had it. The write is undone, because the restart is next.
+  expect(() =>
+    db.write((tx) => {
+      const { ticket: filed } = apply(tx, 'propose', ticket.id, {
+        body: 'Named.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      });
+      throw new Error(filed.pending_proposal!.body);
+    }),
+  ).toThrow('Named.');
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
@@ -579,12 +591,22 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
     tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
   });
   const awaiting = read(db, ticket.id);
-  expect(db.read((sql) => step_attempts.current_send_back(sql, awaiting))).toMatchObject({
+  expect(db.read((sql) => step_attempts.current_decision(sql, awaiting))).toMatchObject({
     delivery: 'unknown',
     message: command.message,
   });
-  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Delivery of the send-back reason is unconfirmed',
+  // No attempt holds the note, so only a restart brings its picture. The number alone does not.
+  expect(() =>
+    db.write((tx) =>
+      apply(tx, 'propose', ticket.id, {
+        body: 'Too early.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      }),
+    ),
+  ).toThrow(
+    `The note has 1 file. Its message did not arrive. Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
   // The running turn holds the opener, which has no note to give.
   expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
@@ -655,12 +677,35 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
   expect(writes).toHaveLength(2);
   expect(writes[1]!.text).toContain(pending.map((note) => note.text).join('\n\n'));
   system.complete_running_turn(id);
-  advance(db, read(db, ticket.id));
+  const last = propose(db, advance(db, read(db, ticket.id), 'needs_consequences'), 'Landed.');
+  db.write((tx) =>
+    apply(
+      tx,
+      'decide',
+      ticket.id,
+      'last-note',
+      {
+        decision: 'approve',
+        field: 'consequences',
+        proposal_id: last.proposal_id,
+        message: 'Last reason.',
+      },
+      OWNER,
+      now,
+    ),
+  );
   await start_ready_worker_step(ticket.id, options);
   expect(system.backend_prompt_writes(id)).toHaveLength(2);
-  // The approvals that reached Done opened no attempt, so their notes went nowhere.
+  // Done opens no attempt, so the supervisor gets the last note.
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
+  expect(
+    db.read((sql) =>
+      sql.all("SELECT recipient_kind,summary FROM needs WHERE kind='completion_notice'"),
+    ),
+  ).toEqual([
+    { recipient_kind: 'chief', summary: expect.stringContaining('The note:\nLast reason.') },
+  ]);
 });
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
   const { db, system, options } = setup();
