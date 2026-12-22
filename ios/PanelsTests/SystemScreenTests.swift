@@ -514,6 +514,12 @@ private final class MachineContractStub: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
+        // A 404 makes a versioned read take the ordinary route, where the contracts below stand.
+        if ["/api/resource-body", "/api/resource-versions"].contains(request.url!.path) {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("{}".utf8)); client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let body: String
         switch request.url!.path {
         case "/api/conversation/backends":
