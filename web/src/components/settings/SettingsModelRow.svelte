@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEmployeeConfigurationEditor } from "../../lib/conversation/employeeConfigurationEditor.svelte";
   import type { EmployeeConfigurationSnapshot } from "../../lib/types";
+  import { saveFailureText } from "../../lib/settings/saveFailure";
   import { errorMessage } from "../../lib/ui";
   import UnifiedModelPicker from "../conversation/UnifiedModelPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
@@ -25,10 +26,7 @@
   });
   const failure = "Could not save. Regular Staff did not change the model.";
   let error = $derived.by(() => {
-    if (editor.saveError) {
-      const detail = errorMessage(editor.saveError);
-      return detail === "request failed" ? failure : `${failure} ${detail}`;
-    }
+    if (editor.saveError) return saveFailureText(editor.saveError, failure);
     return editor.backendsError ? errorMessage(editor.backendsError) : null;
   });
 </script>

@@ -39,6 +39,11 @@ export class PlannerFetchError extends Error {
   }
 }
 
+/** Only a 4xx answer proves that a write changed nothing. */
+export function serverRefused(error: unknown): boolean {
+  return error instanceof PlannerFetchError && error.status !== undefined && error.status >= 400 && error.status < 500;
+}
+
 function makePlannerError(envelope: JsonObject, status: number): PlannerFetchError {
   return new PlannerFetchError(String(envelope.message || "request failed"), String(envelope.code), {
     detail: envelope.detail,
