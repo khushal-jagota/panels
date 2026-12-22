@@ -15,6 +15,7 @@ export async function savedHomeRemovedThisMac(
     const response = await fetchFromHome(`${address}/api/meta`, {
       headers,
       redirect: 'error',
+      cache: 'no-store',
       signal: AbortSignal.timeout(5_000),
     });
     if (response.status !== 410) return false;

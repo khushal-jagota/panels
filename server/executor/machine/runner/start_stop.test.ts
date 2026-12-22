@@ -376,7 +376,8 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
     );
     expect(localized.role_materials!.role_text).toContain(
       `Write reviewable artifacts and evidence under ${join(folder, 'artifacts')}, ` +
-        'and link them as /files/tickets/t_one/artifacts/<relative-path>.',
+        'and link them as /files/tickets/t_one/artifacts/<relative-path>. ' +
+        'To open a file that your Brief or a message names, run `panels file get <link>`.',
     );
     expect(
       new Map(localized.role_materials!.identity_environment_variables).get(

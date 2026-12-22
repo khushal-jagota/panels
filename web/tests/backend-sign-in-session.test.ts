@@ -204,7 +204,6 @@ describe("a stale read cannot overwrite a fresh result", () => {
 describe("starting and cancelling", () => {
   it("watches the sign-in it just started", async () => {
     const bench = new Bench();
-    bench.readings = [{ sign_in: signIn() }];
 
     await bench.session.start("codex");
 

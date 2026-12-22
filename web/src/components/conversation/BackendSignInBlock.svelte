@@ -2,6 +2,7 @@
   /* One machine's sign-in while it runs, inside the sign-in sheet: the page to open and the
    * code to enter there, or the box for what that page gives back. */
   import Button from "../Button.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { SignInPageState } from "../../lib/conversation/backendSignInSession";
 
   let { backendKey, state: signInState, onOpenPage, onCancel, onSubmit }: {
@@ -29,7 +30,7 @@
     try {
       await navigator.clipboard.writeText(code);
       copied = true;
-      setTimeout(() => (copied = false), 1_600);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }
