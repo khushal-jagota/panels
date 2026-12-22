@@ -1,4 +1,3 @@
-/** Native JSON values admitted by the shared executor schemas. */
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv';
 import { isDeepStrictEqual } from 'node:util';
@@ -150,13 +149,11 @@ export function decode_value<K extends WireRootName>(value: unknown, root: K): W
     throw new ExecutorValidationError('The lease lacks Worker cleanup evidence');
   return validate_value(value, root);
 }
-/** Native parser and serializer callbacks share the finite-number rule. */
 export function finite_json_value(_key: string, value: unknown): unknown {
   if (typeof value === 'number' && !Number.isFinite(value))
     throw new ExecutorValidationError('Executor JSON numbers must be finite.');
   return value;
 }
-/** The native JSON serializer is the one conversion from native classes to wire data. */
 export function encode_value<K extends WireRootName>(
   value: WireInput<NoInfer<K>>,
   root: K,

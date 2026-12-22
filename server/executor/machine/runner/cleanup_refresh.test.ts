@@ -1,6 +1,4 @@
-/** Gap: concurrent refreshes must not publish an older snapshot after a newer one.
- * Reuse native fixture options and inject only the snapshot, with no stores or children started.
- */
+/** Concurrent refreshes must not publish an older snapshot after a newer one. */
 import { expect, test, vi } from 'vitest';
 import { Deferred } from '../../../core/deferred.ts';
 import type {
@@ -41,7 +39,6 @@ test('refresh capture and publication share the same owner', async () => {
     ...unexpected_workspaces,
     ticket_files_unsent: files_unsent,
     incarnation: 'test',
-    // Refresh never reads these owners; no persistence or native work starts.
     journal: {} as AsyncCommandJournal,
     outbox: {} as OutboxStore,
     cleanup: {} as CleanupReconciliationDependencies,

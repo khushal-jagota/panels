@@ -57,7 +57,6 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
   sync_volume: () => disk.forced(),
 }));
 
-// File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
 beforeEach(() => {
   inherited_mask = process.umask(0o022);
@@ -202,7 +201,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     const { root, service: label } = f.request;
     mkdirSync(join(root, 'app/node/bin'), { recursive: true });
     writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
-    // A Darwin host plans the full auxiliary environment that launchd reports back.
     const plan = await create_darwin_home_service(
       f.request,
       { ...f.deps, system: 'darwin' },
@@ -243,7 +241,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       start_watchdog_on_read = 0;
     const ok = { code: 0, stdout: '', stderr: '' };
     const overrides = {
-      // The first inventory misses whatever the watchdog starts after it.
       processes: () => (snapshots++ === 0 ? new Map([[100, home_process]]) : new Map(running)),
       process: (pid: number) => running.get(pid) ?? null,
       async command(argv: readonly string[]) {
@@ -298,7 +295,6 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       /Loaded Mac job process identity is unavailable/,
     );
     assert.deepEqual(bootouts, []);
-    // The watchdog started after the first inventory. The stop captures again and completes.
     loaded.add(watchdog);
     running.set(200, watchdog_process);
     pids.set(watchdog, 200);
@@ -370,7 +366,6 @@ test('fresh database initialization closes its child before activation and faile
           )?.owner_time_zone,
           'Asia/Tokyo',
         );
-        // A fresh home starts with no projects.
         assert.deepEqual(sql.all('SELECT name FROM projects'), []);
         assert(
           (sql.get<{ count: number }>('SELECT count(*) AS count FROM managed_skills')?.count ?? 0) >
@@ -387,7 +382,6 @@ test('fresh database initialization closes its child before activation and faile
           registered?.credential_sha256,
           createHash('sha256').update(credential).digest('hex'),
         );
-        // The first machine is the server's own machine, with the home identity.
         assert.equal(identity.machine_id, HOME_MACHINE_ID);
         assert.equal(registered?.is_home, 1);
       });
@@ -432,7 +426,6 @@ test('fresh database initialization closes its child before activation and faile
     assert(!existsSync(f.request.root));
     assert(!existsSync(join(f.base, 'new-parent')));
     assert(!existsSync(f.unit));
-    // The command link and the account folders made for it leave with the rest.
     assert(!existsSync(join(f.account, '.local')));
     assert.equal(readFileSync(f.foreign, 'utf8'), 'existing account data');
   } finally {
@@ -667,7 +660,6 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
     assert.equal(statSync(command_link).mode & 0o777, 0o755 & ~process.umask());
-    // A second home refuses the existing command before it writes anything.
     const second = { ...f.request, root: join(f.base, 'second'), service: 'com.panels.other' };
     await assert.rejects(
       install_home(second, { ...deps, service: async () => f.service }),

@@ -588,7 +588,6 @@ test.skipIf(!admitted)(
       } finally {
         hostile_path?.mockRestore();
         save_report();
-        // Failed proofs also leave their retired inputs accessible after children settle.
         if (system === 'darwin' && case_children_settled && !report.build_cleanup_error)
           for (const name of [
             'retired-build-A',
@@ -599,7 +598,6 @@ test.skipIf(!admitted)(
             await chmod(join(base, name), 0o700).catch((error: NodeJS.ErrnoException) => {
               if (error.code !== 'ENOENT') throw error;
             });
-        // Failed cleanup retains fixture paths. The report records their exact root.
         await rmdir(base).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOTEMPTY') throw error;
         });
