@@ -64,6 +64,7 @@ export async function end_turn(
   ending: import('../events.ts').ConversationTurnEnding,
   error: string | null,
   cancel_fact: LifecycleFact | null = null,
+  start_never_recorded = false,
 ): Promise<StoredConversationEvent | null> {
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
@@ -79,7 +80,10 @@ export async function end_turn(
     () =>
       host.options.store.append_turn_ending(state.record.conversation_id, interpreted.payloads, {
         lifecycle: [
-          interpreted.lifecycle[0],
+          // Only a turn with a recorded start can fail or be interrupted. The event still tells why.
+          start_never_recorded
+            ? { ...interpreted.lifecycle[0], status: S.unavailable }
+            : interpreted.lifecycle[0],
           ...(cancel_fact ? [cancel_fact] : []),
           ...interpreted.lifecycle.slice(1),
         ],

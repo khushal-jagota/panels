@@ -855,7 +855,23 @@ async function interrupt_rewritten(
     error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
+    // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+    const start_never_recorded = host.options.store
+      .lifecycle_facts(state.record.conversation_id)
+      .some(
+        (fact) =>
+          fact.kind === K.turn &&
+          fact.turn_number === running.token.turn_number &&
+          fact.status === S.intent,
+      );
+    await host.end_turn(
+      state,
+      running,
+      failure ? 'failed' : 'interrupted',
+      failure,
+      null,
+      start_never_recorded,
+    );
     if (failure) {
       if (state.held_prompts.length) state.stop_hold = 'load_failed';
       if (state.child) await host.discard_child(state, state.child);
