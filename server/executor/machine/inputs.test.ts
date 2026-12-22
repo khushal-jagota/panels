@@ -177,7 +177,7 @@ describe('MachineCommandService input preparation', () => {
     await commands.run(write_prompt([image]));
     expect(report_failure).toHaveBeenCalledExactlyOnceWith(
       'command_failed',
-      'write prompt: Backend refused the request',
+      'write prompt: Input preparation failed. Cause unknown',
     );
     await commands.run(steer([{ text: 'see' }], [image]));
     expect(downloads).toEqual(['prompt', 'steer']);

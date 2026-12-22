@@ -202,7 +202,7 @@ export class MachineCommandQueues {
         const detail = preview_result?.error ?? work_move_result?.error;
         reason ??= detail ? failure_reason(detail) : snapshot?.failure_reason;
         if (!snapshot && !preview_result && !work_move_result) reason ??= 'Operation unavailable';
-        if (reason && !this.invocation.signal.aborted)
+        if (reason && !runner.admission_stopped && !this.invocation.signal.aborted)
           this.dependencies.report_failure?.('command_failed', operation + ': ' + reason);
       }
       const empty: CommandResult = {

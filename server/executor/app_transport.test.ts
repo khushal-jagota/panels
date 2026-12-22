@@ -1,3 +1,4 @@
+import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
 import { VideoUploadService } from '../conversation/video_uploads/service.ts';
@@ -398,7 +399,14 @@ test('machine code on the home account reaches executor routes, and only those, 
   });
   const previews = createPreviewRoutes();
   const attachment_core = attachment_test_core(database, registry);
+  const record_client_events = vi.fn(async () => {});
   const app = await createApp(config, {
+    executorRoutes: [
+      machine_event_routes(
+        { wall_clock: () => Date.now() / 1000, record_client_events },
+        { database, config },
+      ),
+    ],
     database,
     executor: registry,
     previews,
@@ -465,6 +473,23 @@ test('machine code on the home account reaches executor routes, and only those, 
       contact: 'not_heard_from',
       supported: true,
     });
+    const report = (kind: string) =>
+      client.report_failures(
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            events: [{ kind, at: 1, reason: 'Permission denied', count: 1 }],
+          }),
+        ),
+        new AbortController().signal,
+      );
+    expect(await report('command_failed')).toBe(200);
+    expect(await report('update_failed')).toBe(422);
+    expect(record_client_events).toHaveBeenCalledExactlyOnceWith(
+      ORIGINAL_MAC_MACHINE_ID,
+      'machine',
+      [expect.objectContaining({ kind: 'command_failed', count: 1 })],
+    );
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();

@@ -72,6 +72,7 @@ function startup_cleanup_failed(error: unknown): void {
 }
 export class MachineHostService {
   readonly configuration: MachineHostOptions;
+  private startup_failed = false;
   private readonly reports: MachineFailures;
   readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
@@ -518,8 +519,10 @@ export class MachineHostService {
       });
     })();
     void this.starting.catch((error) => {
-      if (!this.controller.signal.aborted)
+      if (!this.controller.signal.aborted) {
+        this.startup_failed = true;
         this.failed(error instanceof Error ? error : new Error(String(error)));
+      }
     });
     return this.starting;
   }
@@ -560,7 +563,7 @@ export class MachineHostService {
     if (!this.cleanup) {
       this.cleanup = Promise.resolve().then(() => this.drain());
       void this.cleanup.then(this.resolve_actual, this.reject_actual);
-      this.reports.stop(this.exit_code);
+      this.reports.stop(this.exit_code, this.startup_failed);
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();

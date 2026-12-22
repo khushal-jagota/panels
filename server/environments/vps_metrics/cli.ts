@@ -85,8 +85,19 @@ function failure_timeline(
       row.reason
     );
   });
-  if (!lines.length)
-    lines.push('No failures reported from ' + clock(since) + ' to ' + clock(until) + '.');
+  if (!lines.length) {
+    const incomplete = sources.some(
+      (source) => source.supported !== true || (source.contact && source.contact !== 'present'),
+    );
+    const summary =
+      (incomplete ? 'No records received' : 'No failures reported') +
+      ' from ' +
+      clock(since) +
+      ' to ' +
+      clock(until) +
+      '.';
+    return [...statuses, summary].join('\n');
+  }
   return [...lines, '', ...statuses].join('\n');
 }
 

@@ -112,10 +112,11 @@ async function stored<T>(read: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
+type EventRecorder = Pick<MetricsRuntime, 'wall_clock' | 'record_client_events'>;
 function event_intake() {
   const batches = new DeviceRateLimit(CLIENT_EVENT_BATCHES_PER_MINUTE);
   return async (
-    runtime: MetricsRuntime,
+    runtime: EventRecorder,
     reply: FastifyReply,
     device_id: string,
     kind: string,
@@ -149,7 +150,7 @@ function event_intake() {
 
 /** The local Unix socket admits only executor routes. Authenticate the machine, not a declared device id. */
 export function machine_event_routes(
-  runtime: MetricsRuntime,
+  runtime: EventRecorder,
   services: Pick<AreaServices, 'database' | 'config'>,
 ): FastifyPluginAsync {
   const accept = event_intake();

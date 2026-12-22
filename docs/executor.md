@@ -71,7 +71,11 @@ On each machine, background and start-time cleanup refreshes run in order. A sta
 
 Each machine has one current process incarnation. A restart replaces only that machine's old incarnation. The home refuses stale process requests. It retires the old process’s open work and checks the interrupted turn’s saved answer IDs for replies the agent can miss. The new process can replay its own machine's retained output under the existing assignments. It cannot replay another machine's output.
 
-The local machine log uses UTC on every line. The machine also reports service stops and restarts, Worker start and stop failures, and failed commands. It sends a short reason without messages, file contents, secrets or home paths. Repeats share a count. Reports wait on disk during an outage and never hold up work. See [Diagnostics](vps.md).
+The installed supervisor writes UTC on each machine log line. The automatic update replaces that supervisor on Mac and Linux. It needs no reinstall.
+
+The timeline marks a planned update on both the stop and restart. A failed service start can leave a local marker before the queue opens. The next launch reports that failure. Failures before the service entry point, an unwritable state folder or an abrupt exit can leave no record.
+
+The machine also reports service stops and restarts, Worker start and stop failures, and failed commands. It sends a short reason without messages, file contents, secrets or home paths. Repeats share a count. Reports wait on disk during an outage and never hold up work. See [Diagnostics](vps.md).
 
 ## Commands and output
 

@@ -55,6 +55,7 @@ interface Entry {
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
+  stop_failure_reported?: boolean;
   native_stop: Promise<void> | undefined;
 }
 export class MachineNativeChildren implements MachineNativeChildrenContract {
@@ -478,7 +479,8 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       });
     entry.native_stop = task;
     void task.catch((error) => {
-      if (!(error instanceof MachineChildAdmissionRefused)) {
+      if (!entry.stop_failure_reported && !(error instanceof MachineChildAdmissionRefused)) {
+        entry.stop_failure_reported = true;
         const worker = entry.owner.kind === 'ticket';
         this.options.report_failure?.(
           worker ? 'worker_stop_failed' : 'command_failed',
