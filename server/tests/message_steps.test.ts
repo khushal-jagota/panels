@@ -897,6 +897,24 @@ test('each choice for a busy agent delivers the message one time and in its orde
       error.message = `${choice}: ${error.message}`;
       throw error;
     });
+  // The home took back a child that still loads its saved session. No prompt left the home.
+  for (const move of [true, false])
+    await bench(async (b) => {
+      await load_session(b);
+      await b.restart('crash');
+      await quiet();
+      if (move) {
+        expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+        expect(await b.home.waiting()).toEqual(['two']);
+        await b.settle();
+        expect(b.machine.received).toEqual(['hello', OPENER, 'two']);
+        expect(b.home.status('two')).toBe('delivered');
+      } else {
+        await working(b, b.home.core.kill('core'));
+        expect(b.machine.received).toEqual(['hello']);
+        expect(b.home.status('two')).toBe('discarded');
+      }
+    });
 }, 60_000);
 
 // The agent process died while no turn ran, so it refuses the next prompt. Three rules had no test:
