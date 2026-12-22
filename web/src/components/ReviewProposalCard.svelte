@@ -31,7 +31,7 @@
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import type { PendingConversationImage } from "../lib/conversation/pendingImages";
   import {

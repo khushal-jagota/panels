@@ -27,7 +27,7 @@ import {
 } from '../conversation/contracts.ts';
 import { text_message_content, type MessagePiece } from '../conversation/message_content.ts';
 import { MAX_CONVERSATION_IMAGE_BYTES } from '../conversation/file_validation.ts';
-import type { CheckedVideoUpload } from '../conversation/video_uploads/contracts.ts';
+import type { CheckedAttachmentUpload } from '../conversation/attachment_uploads/contracts.ts';
 import { decision_attachment_admission } from './decision_attachment_admission.ts';
 import {
   conversation_message_content,
@@ -35,7 +35,7 @@ import {
   type SentPiece,
 } from '../conversation/http.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
@@ -88,7 +88,7 @@ export interface WorkerStepStartOptions {
   /** Keeps the pictures and files that travel with a decision. */
   message_files?: ConversationMessageFiles;
   /** The existing upload owner pins and adopts files from accepted decisions. */
-  upload_service?: VideoUploadService;
+  upload_service?: AttachmentUploadService;
 }
 /**
  * What the opener's decision notes record about their decisions, for its prompt row. The record
@@ -253,7 +253,7 @@ async function _admitted_start_ready_worker_step(
       let fate: PromptDeliveryFate;
       let admitted = false;
       const feedback_identity_prefix = `${sender_message_id}|decision|`;
-      const upload_checks: CheckedVideoUpload[] = [];
+      const upload_checks: CheckedAttachmentUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
         // The attempt's decision notes go first, each with the pictures and files its decide
@@ -311,7 +311,7 @@ async function _admitted_start_ready_worker_step(
               attachments.push(
                 ...(await conversation_message_content(options.message_files, sending_into, sent, {
                   sender_message_id: feedback_identity_prefix + row.decision_id,
-                  video_admission: decision_attachment_admission(
+                  attachment_admission: decision_attachment_admission(
                     options.upload_service,
                     ticket_id,
                     row.decision_id,

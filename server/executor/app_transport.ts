@@ -6,7 +6,7 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -84,7 +84,7 @@ export interface ExecutorHttpServices {
   readonly database: Database;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
-  readonly uploads?: VideoUploadService;
+  readonly uploads?: AttachmentUploadService;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();

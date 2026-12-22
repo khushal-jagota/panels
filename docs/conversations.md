@@ -139,6 +139,10 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 
+Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.
+
+When the conversation refuses a message, it keeps the files. **Try again** and **Edit** use those stored files: the server copies each one into a new upload, so any file that went once can go again. The server also still accepts small files inside a message, because the installed iPhone app sends them that way.
+
 Claude receives each picture inline with its local file path, even during a turn. Regular Staff keeps the path out of the chat record.
 
 A Manager can give one Worker a readable copy with `panels send-message --ticket <ticket-id> --message "Review these files" --file report.html --file screenshot.png`. Home accepts the message when it holds all the files and saves the delivery. Each file can be up to 250 MiB. The Worker's prompt lists local paths that the machine downloads before delivery.
@@ -352,7 +356,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 
 ## Code
 
-- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachments and video uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
 - `server/message_delivery/`: Send Message.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.

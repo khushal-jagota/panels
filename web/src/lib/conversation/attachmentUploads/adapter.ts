@@ -1,13 +1,14 @@
 import { clientFetch, withUpdateWritePause } from "../../clientIdentity";
 import { mutationHeaders } from "../../releaseMonitor";
-import type { VideoUploadAdapter, VideoUploadStatus } from "./contracts";
-const ROOT = "/api/conversation/video-uploads";
-async function responseBody(response: Response): Promise<VideoUploadStatus> {
+import { ATTACHMENT_COPY_LIMIT_MS } from "../../requestLimit/config";
+import type { AttachmentUploadAdapter, AttachmentUploadStatus } from "./contracts";
+const ROOT = "/api/conversation/attachment-uploads";
+async function responseBody(response: Response): Promise<AttachmentUploadStatus> {
   const body = await response.json();
   if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "File upload failed.");
-  return body as VideoUploadStatus;
+  return body as AttachmentUploadStatus;
 }
-export const videoUploadAdapter: VideoUploadAdapter = {
+export const attachmentUploadAdapter: AttachmentUploadAdapter = {
   reserve: async (destination, file, signal) => clientFetch(ROOT, {
     method: "POST", headers: await mutationHeaders({"Content-Type": "application/json"}), signal,
     body: JSON.stringify({destination, filename: file.name, byte_count: file.size})
@@ -35,6 +36,10 @@ export const videoUploadAdapter: VideoUploadAdapter = {
       else request.send(file);
     })).then(responseBody);
   },
+  copy: async (destination, stored) => clientFetch(`${ROOT}/copies`, {
+    method: "POST", headers: await mutationHeaders({"Content-Type": "application/json"}),
+    body: JSON.stringify({destination, filename: stored.fileName, conversation_id: stored.conversationId, stored_file_id: stored.storedFileId})
+  }, ATTACHMENT_COPY_LIMIT_MS).then(responseBody),
   status: uploadId => clientFetch(`${ROOT}/${encodeURIComponent(uploadId)}`).then(responseBody),
   cancel: async uploadId => { await clientFetch(`${ROOT}/${encodeURIComponent(uploadId)}`, {method: "DELETE", headers: await mutationHeaders()}); }
 };

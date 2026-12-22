@@ -15,7 +15,7 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
@@ -239,7 +239,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const created_conversation_id = conversation_start.new_conversation_id();
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
             files,
