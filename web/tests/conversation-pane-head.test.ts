@@ -74,6 +74,9 @@ describe("the dock's status line", () => {
     dockStatusFrom({ ...clocks, offline, conversation: { ...quiet, ...facts } });
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
+    const firstCopy = dockStatusFrom({ ...clocks, setupClock: "1m 12s", conversation: { ...quiet, workerSetup: true, firstCopy: true } });
+    expect(rest(firstCopy)).toContain("Getting the code for the first time · ");
+    expect(rest(firstCopy)).toContain("1m 12s");
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
     const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
     expect(failedSend).toContain("Message not delivered");

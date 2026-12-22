@@ -80,6 +80,27 @@ describe("a Worker step opener", () => {
       body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
       warn: null,
     });
+    // A cause that the person can cure takes the line, and names the machine and the cure.
+    const cause = (reason: string) => workerErrorWords(`could not start (${reason}`, [], "Mac 1");
+    expect(cause("git_missing): Git is missing on Studio server.")).toEqual({
+      line: "Git is missing on Studio server.",
+      body: ["The Worker could not start. Install Git there, then press Restart and retry."],
+      warn: null,
+    });
+    expect(cause("github_not_connected): GitHub is not connected on Studio server. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected on Studio server.",
+      body: ["The Worker could not get acorn-books/shop."],
+      action: { kind: "connect_github", words: "Connect GitHub" },
+    });
+    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
+      line: "Git on Studio server cannot open acorn-books/shop.",
+      body: ["Git there uses the account sam."],
+      action: { kind: "use_for_git", words: "Use mira instead" },
+    });
+    // Any other text of the machine stays in the record.
+    expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
+      line: "The Worker could not start.", body: ["Mac 1 did not start the Worker."],
+    });
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);

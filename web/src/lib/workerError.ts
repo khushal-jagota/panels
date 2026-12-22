@@ -12,6 +12,8 @@ export type WorkerErrorWords = {
   body: string[];
   /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
+  /** The cure that Regular Staff can start, said as a link after the last sentence of `body`. */
+  action?: { kind: "connect_github" | "use_for_git"; words: string };
 };
 
 export const MAY_RECEIVE_TWICE = "Restart and retry sends it again, so the Worker may receive it twice.";
@@ -27,6 +29,21 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
   return `${who}'s ${note.decision === "approve" ? "approval" : "send-back"} of ${note.field_label}`;
 }
 
+/** What a person can cure, from the sentences of `server/ticket_workspaces/start_failures.ts`:
+ *  the first sentence is the red line, and the cure goes under it. */
+function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
+  const line = /^.*?\.(?= |$)/.exec(detail)?.[0] ?? detail;
+  if (cause === "git_missing")
+    return { line, body: ["The Worker could not start. Install Git there, then press Restart and retry."] };
+  if (cause === "github_not_connected")
+    return { line, body: [detail.slice(line.length + 1)], action: { kind: "connect_github", words: "Connect GitHub" } };
+  if (cause === "github_no_access")
+    return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
+  const accounts = /uses (another account|the account \S+), not (\S+)\.$/.exec(detail);
+  if (cause !== "github_other_account" || accounts === null) return null;
+  return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
+}
+
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function workerErrorWords(reason: string, feedback: readonly UnresolvedDecisionFeedback[], machine: string): WorkerErrorWords {
@@ -40,8 +57,10 @@ export function workerErrorWords(reason: string, feedback: readonly UnresolvedDe
     };
   }
   const reached = stuck ? `${capitalized(stuck)} did not reach it.` : null;
-  const start = /^could not start \((\w+)\)$/.exec(reason)?.[1];
+  const [, start, detail] = /^could not start \((\w+)\)(?:: (.*))?$/s.exec(reason) ?? [];
   if (start !== undefined) {
+    const cure = detail === undefined ? null : startCure(start, detail);
+    if (cure !== null) return { ...cure, body: [...cure.body, ...(reached ? [reached] : [])], warn: null };
     const why = start === "model_resolution_failed" ? `${machine} could not find the Worker's model.` : `${machine} did not start the Worker.`;
     return { line: "The Worker could not start.", body: [why, ...(reached ? [reached] : [])], warn: null };
   }
