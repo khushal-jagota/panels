@@ -62,7 +62,7 @@ extension APIClient {
         let remoteURL = try artifactURL(target)
         var request = try self.request(remoteURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 30
+        request.timeoutInterval = FileWait.readLimit
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         let (download, response) = try await self.download(for: request)
         defer { try? FileManager.default.removeItem(at: download) }

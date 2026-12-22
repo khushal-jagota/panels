@@ -559,7 +559,8 @@ private struct ArtifactInlineMediaPreview: View {
     @Environment(\.openURL) private var openURL
     @State private var document: ArtifactDocument?
     @State private var image: UIImage?
-    @State private var error: String?
+    @State private var wait = FileWait()
+    @State private var retry = 0
     /// Set once this preview read the server's file. Until then the next connection reads again.
     @State private var isFresh = false
     @State private var playing = false
@@ -572,6 +573,7 @@ private struct ArtifactInlineMediaPreview: View {
         guard chat else { return nil }
         return store.chatPreviews.image(for: try? store.client.artifactURL(target))
     }
+    private var hasPicture: Bool { (image ?? cached) != nil || (video && document != nil) }
 
     var body: some View {
         ConversationMediaBox(limit: limit) {
@@ -596,12 +598,11 @@ private struct ArtifactInlineMediaPreview: View {
                     .modifier(ReviewStrip(always: true))
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
-            } else if let error {
-                LoadErrorView(message: error) { await load() }
-            } else { RingSpinner() }
+            } else { Color.clear }
         }
+        .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title) { retry += 1 }
         .clipped()
-        .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : store.connectionSession)") { await load() }
+        .task(id: "\(store.baseURL)|\(target.id)|\(retry)|\(isFresh ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $playing) {
             ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) {
                 let client = store.client
@@ -625,12 +626,13 @@ private struct ArtifactInlineMediaPreview: View {
                 throw APIError(status: 0, message: "This image could not be opened.")
             }
             preview = .init(image: loaded, artifact: result)
-            image = loaded; document = result; error = nil
+            image = loaded; document = result
         }
         return preview
     }
 
     private func load() async {
+        if !hasPicture { wait.start() }
         do {
             if chat {
                 let client = store.client
@@ -639,7 +641,7 @@ private struct ArtifactInlineMediaPreview: View {
                     try await readOriginal(client)
                 }
                 try Task.checkCancellation()
-                image = preview.image; document = preview.artifact; error = nil
+                image = preview.image; document = preview.artifact
             } else {
                 _ = try await readOriginal(store.client)
             }
@@ -647,7 +649,7 @@ private struct ArtifactInlineMediaPreview: View {
         } catch {
             // The server no longer has this file: its answer replaces the copy.
             if (error as? APIError)?.status == 404 { image = nil; document = nil }
-            if !Task.isCancelled, document == nil { self.error = ServerReadFailure.note(error) }
+            if !Task.isCancelled { wait.fail(error) }
         }
     }
 }

@@ -55,7 +55,7 @@ extension APIClient {
 
     func downloadChatOriginal(_ original: URL, fileName: String?) async throws -> ConversationMediaFile {
         var request = try self.request(original)
-        request.timeoutInterval = 60
+        request.timeoutInterval = FileWait.readLimit
         let (download, response) = try await self.download(for: request)
         do {
             // Error bodies contain server validation notes, never a media payload.

@@ -276,23 +276,29 @@ struct ConversationMediaViewer: View {
     @State private var document: ConversationMediaFile?
     @State private var image: UIImage?
     @State private var player: AVPlayer?
-    @State private var error: String?
+    @State private var wait = FileWait()
+    @State private var retry = 0
+    @Environment(AppStore.self) private var store
+    private var shown: Bool { image != nil || player != nil || (document != nil && !isImage && !isVideo) }
 
     var body: some View {
         NavigationStack {
             Group {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
-                else if let error { Text(error).foregroundStyle(PanelsTheme.muted).padding() }
                 else if let document, !isImage && !isVideo { ConversationFilePreview(url: document.url) }
-                else { RingSpinner() }
+                else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .fileWait($wait, place: shown ? nil : wait.place, name: name) { retry += 1 }
             .background(PanelsTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }
         }
-        .task {
+        // Until the file is there, the next connection reads again.
+        .task(id: "\(retry)|\(store.connectionSession)") {
+            guard !shown else { return }
+            wait.start()
             do {
                 let original = try await load()
                 try Task.checkCancellation()
@@ -300,8 +306,8 @@ struct ConversationMediaViewer: View {
                 if isImage {
                     let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: original.url.path) }.value
                     try Task.checkCancellation()
+                    guard let loaded else { throw APIError(status: 0, message: "This image could not be opened.") }
                     image = loaded
-                    if image == nil { error = "This image could not be opened." }
                 } else if isVideo {
                     let asset = AVURLAsset(url: original.url)
                     guard try await asset.load(.isPlayable) else {
@@ -312,9 +318,7 @@ struct ConversationMediaViewer: View {
                     player?.play()
                 }
             } catch {
-                if !Task.isCancelled {
-                    self.error = ServerReadFailure.note(error) ?? "This attachment could not load."
-                }
+                if !Task.isCancelled { wait.fail(error) }
             }
         }
     }
