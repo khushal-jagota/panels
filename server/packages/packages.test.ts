@@ -69,7 +69,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
   });
   const look = {
     avatar: { character: 'orbit', eyes: 'joy' },
-    colour: 'colour-9',
+    colour: 'colour-14',
   } as const;
   const author = database.write((tx) => {
     const { id } = create_manager(tx, { title: 'Private name', project_id: 'project_vylo', clock });
@@ -340,7 +340,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     service.sqlite.prepare('UPDATE packages SET removed = 1 WHERE id = ?').run(id);
     expect((await publish(5)).body.error.message).toContain('was removed from the list');
     const look_again = (colour: string) => call('PATCH', `/managers/${author}`, { colour });
-    await look_again('colour-9');
+    await look_again('colour-14');
     expect((await call('GET', own)).body.draft_revision).toBe(5);
     await look_again('colour-3');
     expect((await call('GET', own)).body).toMatchObject({

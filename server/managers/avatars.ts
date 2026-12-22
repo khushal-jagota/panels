@@ -10,9 +10,6 @@ import {
   next_default_avatar,
   type Avatar,
   type AvatarColour,
-  type ManagerColour,
-  NUMBERED_COLOURS,
-  AVATAR_COLOURS,
   current_colour,
   next_manager_colour,
 } from './logic/avatar.ts';
@@ -28,11 +25,11 @@ function stored_avatar(character: string | null, eyes: string | null): Avatar | 
 }
 
 /** The default a Manager created now stores, spread across the defaults already stored. */
-export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: ManagerColour } {
+export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: AvatarColour } {
   const rows = sql.all<{
     character: string | null;
     eyes: string | null;
-    colour: ManagerColour;
+    colour: AvatarColour;
     settled: number;
   }>(
     'SELECT avatar_default_character AS character, avatar_default_eyes AS eyes, COALESCE(colour, colour_default) AS colour, settled FROM managers',
@@ -80,10 +77,10 @@ export function set_chief_avatar(
 export function read_manager_avatar(
   sql: ReadSql,
   id: string,
-): { avatar: Avatar; colour: ManagerColour } {
+): { avatar: Avatar; colour: AvatarColour } {
   const entry = read_avatars(sql).managers.find((manager) => manager.id === id);
   if (!entry) throw new PlannerError('not_found', 'manager not found', { id });
-  return { avatar: entry.avatar, colour: entry.colour as ManagerColour };
+  return { avatar: entry.avatar, colour: entry.colour };
 }
 
 export function read_avatars(sql: ReadSql): AvatarsResponse {
@@ -94,8 +91,8 @@ export function read_avatars(sql: ReadSql): AvatarsResponse {
     avatar_default_eyes: string | null;
     avatar_character: string | null;
     avatar_eyes: string | null;
-    colour_default: ManagerColour;
-    colour: ManagerColour | null;
+    colour_default: AvatarColour;
+    colour: AvatarColour | null;
   }>(
     'SELECT id, settled, avatar_default_character, avatar_default_eyes, avatar_character, avatar_eyes, colour_default, colour FROM managers ORDER BY sidebar_position, id',
   );
