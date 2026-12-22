@@ -56,7 +56,7 @@ export function storedWorkflow(raw: string, context: DerivationContext): Workflo
       typeof stage.is_terminal !== 'boolean' ||
       (stage.gating_field !== null && typeof stage.gating_field !== 'string') ||
       (stage.ownership_mode !== null &&
-        !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode))
+        !['worker', 'user', 'command'].includes(stage.ownership_mode))
     )
       throw new Error('saved Ticket workflow stage is malformed');
   }

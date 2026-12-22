@@ -865,7 +865,7 @@ export function read_resume_attempt(
     facts.stage !== row.stage ||
     facts.stage_is_terminal ||
     facts.has_pending_proposal ||
-    (facts.ownership_mode !== 'worker' && facts.ownership_mode !== 'paired') ||
+    facts.ownership_mode !== 'worker' ||
     facts.conversation_id !== conversation_id ||
     !sql.get(
       'SELECT 1 FROM tickets t JOIN conversations c ON c.conversation_id=t.conversation_id ' +

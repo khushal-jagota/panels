@@ -263,7 +263,7 @@ describe("manager rail projection", () => {
     const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
     expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
     expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
-    expect(workspaceWorkerStage({...ticket, stage_ownership:"paired"}).current).toBe("Working with the User on Review");
+    expect(workspaceWorkerStage({...ticket, stage_ownership:"user"}).current).toBe("Working with the User on Review");
     expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Needs Manager review at Review · Reviewer The Boss", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Needs User review at Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Needs Manager review at Review · Reviewer Design");
@@ -326,10 +326,10 @@ describe('canonical navigation workspace presentation',()=>{
   it('carries the workflow limit and holder name into the hover facts',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
-      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'paired',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
+      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'user',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'hover');
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
-      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
+      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'user'});
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
     } finally {adapter.destroy();}
   });

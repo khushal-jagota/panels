@@ -26,7 +26,7 @@ const definition: WorkerTypeDefinition = {
       label: 'Alpha',
       gating_field: 'alpha',
       is_terminal: false,
-      ownership_mode: 'paired',
+      ownership_mode: 'worker',
       instructions: '',
     },
     {
@@ -71,7 +71,7 @@ const definition: WorkerTypeDefinition = {
 
 test('conversion accounts for exact prose, and stage subtitles, nested headings and examples keep their owner', () => {
   const stage = definition.stages[0];
-  const body = `# Owner instructions\n\nKeep every byte.\n\n## ${stage.label}\n\nDo exactly this.\n\n# Shared rules\n\nKeep these too.\n`;
+  const body = `# Owner instructions\n\nKeep every byte.\n\n## ${stage.label}\n\nDo exactly this.\n\n## Alpha\nDraft it.\n\n## Beta\nAsk the User.\n\n# Shared rules\n\nKeep these too.\n`;
   const source = `---\nname: probe-worker\ndescription: Probe\n---\n${body}`;
   const report = guidance_conversion_report(definition, source);
   expect(report.fragments.map((f) => f.text).join('')).toBe(body);
@@ -96,8 +96,12 @@ test('conversion accounts for exact prose, and stage subtitles, nested headings 
     ),
   ).toContain(render_workflow_guide(converted));
   const guide = render_workflow_guide(converted);
-  expect(guide).toContain('Stage: `needs_beta`. Owner: user (display name Paired).');
-  expect(guide).toContain('Stage: `needs_alpha`. Owner: paired (saved mode).');
+  expect(guide).toContain(
+    'Stage: `needs_beta`. Owner: user (display name Paired). Result: `beta`.\n\n## Beta\nAsk the User.',
+  );
+  expect(guide).toContain(
+    'Stage: `needs_alpha`. Owner: worker (display name Worker owned). Result: `alpha`.\n\n## Alpha\nDraft it.',
+  );
   const changed = {
     ...converted,
     stages: converted.stages.map((s) =>
@@ -111,7 +115,7 @@ test('conversion accounts for exact prose, and stage subtitles, nested headings 
   expect(same).toContain('Stage: `needs_brief`');
   // Older skills have one more blank line and no display name for the owner. A changed owner still counts.
   const older = render_new_skill('probe-worker', 'Probe', '\n' + guide).replaceAll(
-    / \((?:display name [^)]*|saved mode)\)/g,
+    / \(display name [^)]*\)/g,
     '',
   );
   expect(older).toContain('Owner: user. Result: `beta`.');
