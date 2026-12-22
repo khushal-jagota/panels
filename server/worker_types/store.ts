@@ -72,11 +72,23 @@ function stage(raw: unknown): StageDefinition {
     ...(questions.length ? { review_questions: questions } : {}),
   };
 }
-/** Only a saved Ticket workflow can hold a review note. */
+/**
+ * What only a saved stage can hold: the note of a review, and the structure and design of its
+ * proposal. New input cannot set them.
+ */
 function saved_stage(raw: unknown): StageDefinition {
-  if (!record(raw) || !('review_note' in raw)) return stage(raw);
-  const { review_note, ...rest } = raw;
-  return { ...stage(rest), review_note: text(review_note, 'review note') };
+  if (!record(raw)) return stage(raw);
+  const { review_note, structure, design, ...rest } = raw;
+  if (structure !== undefined && !Array.isArray(structure))
+    return fail('stage structure must be a list of parts', { stage: rest.id });
+  if (design !== undefined && !record(design))
+    return fail('stage design must be an object', { stage: rest.id });
+  return {
+    ...stage(rest),
+    ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
+    ...(structure === undefined ? {} : { structure }),
+    ...(design === undefined ? {} : { design }),
+  };
 }
 function field(raw: unknown): FieldDefinition {
   const p = exact(raw, ['id', 'label'], 'field');
@@ -119,6 +131,8 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
       review_questions: s.review_questions,
+      structure: s.structure,
+      design: s.design,
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {
@@ -130,7 +144,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
     },
   });
 }
-export function definition_from_json(raw: string): WorkerTypeDefinition {
+export function definition_from_json(raw: string, saved = true): WorkerTypeDefinition {
   let decoded: unknown;
   try {
     decoded = JSON.parse(raw);
@@ -148,7 +162,7 @@ export function definition_from_json(raw: string): WorkerTypeDefinition {
   return {
     worker_type: text(p.worker_type, 'worker type id'),
     label: text(p.label, 'label'),
-    stages: p.stages.map(stage),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
     fields: p.fields.map(field),
     worker_profile: profile(p.profile),
     guidance: p.guidance,
@@ -262,7 +276,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map(saved ? saved_stage : stage),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
     fields: p.fields.map(field),
     specialist_skill,
   };
