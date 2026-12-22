@@ -1,3 +1,6 @@
+import { SourceScheduleParticipant } from './scheduling.ts';
+import { save, schedule } from '../schedules/data.ts';
+import { CHIEF } from '../core/contracts.ts';
 /** Gap: route admission cannot prove concurrent execution ownership or shutdown drains.
  * Reuse the shared Ticket schema and a deferred runtime, without a browser or child host.
  */
@@ -263,7 +266,34 @@ test('source clock is off by default and shares dispatcher ownership and the sto
     });
     await admitted.start();
     expect(start).toHaveBeenCalledTimes(1);
-    await admitted.close({ deadline });
+    // Exercise the real server composition. A failed source cannot starve the next participant.
+    const now = context.clock.nowUnix();
+    database.write((tx) =>
+      save(
+        tx,
+        CHIEF,
+        'Orchard',
+        { note: 'Check pears', daily: true, times: ['18:30'], zone: 'UTC' },
+        now - 60,
+        false,
+      ),
+    );
+    const broken = new Error('source poll failed');
+    const source = vi
+      .spyOn(SourceScheduleParticipant.prototype, 'poll')
+      .mockImplementationOnce(() => {
+        throw broken;
+      });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      start.mock.instances[0]!.poll_once();
+      expect(database.read((sql) => schedule(sql, CHIEF, 'Orchard')).last_at).toBe(now);
+      expect(log).toHaveBeenCalledWith(expect.any(String), broken);
+    } finally {
+      log.mockRestore();
+      source.mockRestore();
+      await admitted.close({ deadline });
+    }
     expect(stop).toHaveBeenCalledWith({ deadline });
   } finally {
     start.mockRestore();

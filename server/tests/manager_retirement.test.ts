@@ -1,3 +1,4 @@
+import { run_due } from '../schedules/clock.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { TestClock } from '../core/clock.ts';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
@@ -10,7 +11,13 @@ import {
   restore_manager,
   set_manager_settled,
 } from '../managers/data.ts';
-import { save as save_schedule, schedule, settings } from '../schedules/data.ts';
+import {
+  save as save_schedule,
+  schedule,
+  settings,
+  list_schedules,
+  stop as stop_schedule,
+} from '../schedules/data.ts';
 import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { archive_manager, delete_manager } from '../managers/service.ts';
 import { list_managers, list_manager_summaries } from '../managers/views.ts';
@@ -111,7 +118,27 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   const restore = (principal: Principal) =>
     db.write((tx) => restore_manager(tx, garden, { principal, now: time() }));
   const forbidden = expect.objectContaining({ code: 'agent_forbidden' });
+  // Only the Manager that owns the schedule can read, edit or stop it.
+  expect(db.read((sql) => list_schedules(sql, to_orchard))).toEqual([]);
+  expect(() => db.read((sql) => schedule(sql, to_orchard, 'Water'))).toThrow('Schedule not found');
+  expect(() =>
+    db.write((tx) => save_schedule(tx, to_orchard, 'Water', { note: 'Wrong' }, now, true)),
+  ).toThrow('Schedule not found');
+  expect(() => db.write((tx) => stop_schedule(tx, to_orchard, 'Water'))).toThrow(
+    'Schedule not found',
+  );
+  const pending = () =>
+    db.read((sql) =>
+      sql.all("SELECT summary FROM needs WHERE kind='schedule_wake' AND state='open'"),
+    );
+  const queue = (name: string) => {
+    wake(name, once);
+    db.write((tx) => run_due(tx, schedule(tx, holder, name).id, due));
+    expect(pending()).toHaveLength(1);
+  };
+  queue('Settle');
   expect(settle(CHIEF, true)).toBe(true);
+  expect.soft(pending()).toHaveLength(0);
   expect(db.read(settings)).toEqual([]);
   db.write((tx) =>
     set_manager_settled(tx, garden, {
@@ -121,6 +148,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     }),
   );
   skipped('Water', 'The Manager was settled.');
+  expect
+    .soft(db.read((sql) => schedule(sql, holder, 'Settle')))
+    .toMatchObject({ result: 'skipped', last_at: due, reason: 'The Manager was settled.' });
   for (const principal of [CHIEF, OWNER]) {
     expect(settle(principal, true)).toBe(true);
     expect(settle(principal, false)).toBe(false);
@@ -148,6 +178,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 
+  queue('Archive');
   wake('Weed', once);
   wake('Daily', { daily: true });
   // Archive stops it in the middle of a turn and hands over its open work.
@@ -185,6 +216,10 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: due + 86400 }));
   skipped('Water', 'The Manager was settled.');
   skipped('Weed', 'The Manager was archived.');
+  expect.soft(pending()).toHaveLength(0);
+  expect
+    .soft(db.read((sql) => schedule(sql, holder, 'Archive')))
+    .toMatchObject({ result: 'skipped', last_at: due, reason: 'The Manager was archived.' });
   expect(db.read((sql) => schedule(sql, holder, 'Daily')).next_at).toBe(due + 2 * 86400);
   expect(state(garden)).toMatchObject({ settled: false, archived_at: null });
   expect(read(db, paths).manager_id).toBeNull();

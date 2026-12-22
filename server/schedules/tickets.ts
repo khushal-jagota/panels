@@ -38,6 +38,11 @@ export function ticket_input(changes: Json, prior?: SavedTicket | null) {
   if ('worker_type' in changes) {
     delete input.workflow;
     delete input.employee_backend;
+  }
+  if (
+    'worker_type' in changes ||
+    ('employee_backend' in changes && changes.employee_backend !== input.employee_backend)
+  ) {
     delete input.employee_launch_model;
     delete input.employee_launch_reasoning_effort;
   }
@@ -54,6 +59,10 @@ export function save_ticket(
   const input = ticket_input(changes, prior);
   admitCommand(sql, actor, 'POST', '/api/tickets', {}, input);
   const options = ticket_creation_options(sql, input, actor, now);
+  options.saved_model =
+    !!prior &&
+    input.employee_backend === prior.input.employee_backend &&
+    input.employee_launch_model === prior.input.employee_launch_model;
   if (!('worker_type' in changes) && !options.workflow)
     options.saved_preset = prior?.preset ?? prior?.workflow;
   const { context, workflow, preset, plan, m } = resolve_ticket_creation_context(sql, options);

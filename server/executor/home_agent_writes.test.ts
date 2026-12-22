@@ -1,3 +1,5 @@
+import { run_schedule_command } from '../schedules/cli.ts';
+import { save, list_schedules } from '../schedules/data.ts';
 import { setup as core_setup } from '../tests/conversation_core_fixture.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -332,9 +334,21 @@ test("a reset Manager's old child can no longer act for it", async () => {
 
 // Gap: existing Home tests inject native envelopes and miss CLI JsonNumber markers.
 // One connected case crosses the real IPC socket, gateway, spool, and Home route.
-test('CLI numeric JSON reaches the Home route unchanged through the relay', async () => {
+test('CLI relay preserves numeric JSON writes and schedule lists in both output formats', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
+  const actor = { kind: 'manager' as const, id: 'm_numeric' };
+  made.database.write((tx) =>
+    save(
+      tx,
+      actor,
+      'Water',
+      { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
+      0,
+      false,
+    ),
+  );
+  const rows = made.database.read((sql) => list_schedules(sql, actor));
   const app = Fastify();
   const scope = install_request_lifetime(app);
   const seen: unknown[] = [];
@@ -386,8 +400,11 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
     outbox: new ConnectedOutbox(store),
     presence: {} as GatewayOptions['presence'],
     client: {
-      async read() {
-        return { cli_request: true };
+      async read(request) {
+        if (request.path === '/api/executor/capabilities') return { cli_request: true };
+        return agent_response_json(200, JSON.stringify(rows), {
+          'content-type': 'application/json',
+        });
       },
     },
     request_exit() {},
@@ -416,6 +433,13 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
+    const list = (...flags: string[]) =>
+      run_schedule_command({
+        ...invocation,
+        ...parse(['schedule', 'list', ...flags], create_commands, environment),
+      });
+    expect((await list()).stdout).toContain('Water · Manager wake');
+    expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
     // Reject exact integers that the executor number contract cannot retain.
     for (const number of ['9007199254740993', '-9007199254740993'])
       await expect(

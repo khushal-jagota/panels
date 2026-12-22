@@ -357,7 +357,7 @@ export function archive_manager_rows(
     principal,
     now,
   });
-  pause_schedules(tx, id);
+  pause_schedules(tx, id, 'archived');
   drop_notices_to_manager(tx, id);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
@@ -426,7 +426,7 @@ export function set_manager_settled(
   ]);
   // The parent changes whether its current conversations need an answer, even without a new event.
   if (manager.settled !== options.settled) {
-    if (options.settled) pause_schedules(tx, id);
+    if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(
       "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",

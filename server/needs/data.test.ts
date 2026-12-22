@@ -153,11 +153,27 @@ test('the mover reopens unsent notices and reaches online Managers while offline
           tx,
           actor,
           name,
-          { daily: true, times: ['11:00'], zone: 'UTC', note: 'Old wake' },
+          { daily: true, times: ['11:00'], zone: 'UTC', note: 'First note' },
           now - 2 * 86400,
           false,
         ).next_at!;
         run_due(tx, schedule(tx, actor, name).id, first);
+        // A time edit cannot retract a pending note. A changed note must explain the skip.
+        const edit = (patch: Record<string, unknown>) =>
+          save_schedule(tx, actor, name, patch, first + 1, true);
+        const waiting = () =>
+          tx.get("SELECT summary FROM needs WHERE kind='schedule_wake' AND state='open'");
+        edit({ times: ['11:01'] });
+        expect.soft(waiting()).toBeTruthy();
+        expect
+          .soft(edit({ note: 'Old wake' }))
+          .toMatchObject({
+            last_at: first,
+            result: 'skipped',
+            reason: expect.stringMatching(/note changed/i),
+          });
+        expect(waiting()).toBeFalsy();
+        run_due(tx, schedule(tx, actor, name).id, schedule(tx, actor, name).next_at!);
         // Keep only the newest failure for each schedule in the same held batch.
         for (let day = 1; day <= 6; day++)
           needs.write_schedule_notice(

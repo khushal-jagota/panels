@@ -304,15 +304,16 @@ export function turn_stopped(tx: TransactionSql, need_key: string): void {
 
 /** Invalidate a held batch through the same pre-dispatch check as a withdrawn review. */
 function withdraw_schedule_notice(tx: TransactionSql, key: string) {
-  tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
-  tx.run(
+  const removed = tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
+  const stopped = tx.run(
     "UPDATE needs SET state='stopping',need_key=need_key||':stopping:'||submission_id WHERE need_key=? AND state='in_flight'",
     [key],
   );
+  return removed.changes + stopped.changes > 0;
 }
 
 export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
-  withdraw_schedule_notice(tx, 'schedule_wake:' + id);
+  return withdraw_schedule_notice(tx, 'schedule_wake:' + id);
 }
 
 export function write_schedule_notice(

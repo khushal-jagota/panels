@@ -3,38 +3,13 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { withdraw_schedule_wake } from '../needs/data.ts';
-import type { ScheduleDetails, ScheduleGroup, ScheduleSummary } from './contracts.ts';
+import type { ScheduleGroup } from './contracts.ts';
+import { active, details, summary, type ScheduleRow } from './rows.ts';
+import { run_due } from './clock.ts';
+import { skip_pending_wake } from './lifecycle.ts';
 import { timing, occurrences } from './logic/timing.ts';
 import { save_ticket } from './tickets.ts';
 
-export interface ScheduleRow extends Omit<ScheduleSummary, 'kind' | 'timing'> {
-  id: string;
-  actor_kind: 'manager' | 'chief';
-  actor_id: string;
-  timing: string;
-  note: string | null;
-  ticket: string | null;
-  last_ticket_id: string | null;
-}
-
-function summary(r: ScheduleRow): ScheduleSummary {
-  return {
-    name: r.name,
-    kind: r.note === null ? 'ticket' : 'wake',
-    timing: JSON.parse(r.timing),
-    next_at: r.next_at,
-    last_at: r.last_at,
-    result: r.result,
-    reason: r.reason,
-  };
-}
-export function details(row: ScheduleRow): ScheduleDetails {
-  return {
-    ...summary(row),
-    note: row.note,
-    ticket: row.ticket === null ? null : JSON.parse(row.ticket),
-  };
-}
 function find(sql: ReadSql, actor: Principal, name: string) {
   return sql.get<ScheduleRow>(
     'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND name=?',
@@ -54,7 +29,6 @@ export function list_schedules(sql: ReadSql, actor: Principal) {
     )
     .map(summary);
 }
-export const active = "s.actor_kind='chief' OR m.settled=0";
 export function settings(sql: ReadSql): ScheduleGroup[] {
   const rows = sql.all<
     ScheduleRow & { manager: string }
@@ -108,7 +82,10 @@ export function save(
   const encoded = JSON.stringify(rule);
   const saved = ticket ? JSON.stringify(ticket) : null;
   if (previous) {
-    withdraw_schedule_wake(tx, previous.id);
+    // The old definition owns the due slot even when the edit beats the next clock poll.
+    if (previous.next_at !== null && previous.next_at <= now) run_due(tx, previous.id, now);
+    if (note !== prior?.note)
+      skip_pending_wake(tx, previous.id, 'The note changed before delivery.');
     tx.run('UPDATE manager_schedules SET timing=?,next_at=?,note=?,ticket=? WHERE id=?', [
       encoded,
       next,

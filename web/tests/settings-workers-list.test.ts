@@ -2,11 +2,12 @@ import { render } from "svelte/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerTypeManifest, WorkerTypesResponse } from "../src/lib/lifecycle";
 import type { WorkersResponse } from "../src/lib/types";
+import ScheduleSettings from "../src/components/settings/ScheduleSettings.svelte";
 import WorkerSettings from "../src/components/settings/WorkerSettings.svelte";
 
 // The Workers list reads its stage counts from a second read that can be pending or fail
 // while the Worker types are known. It must never show a count it did not read.
-const reads = vi.hoisted(() => new Map<string, { data?: unknown; error: unknown; isFetching: boolean }>());
+const reads = vi.hoisted(() => new Map<string, { data?: unknown; error: unknown; isFetching: boolean; isError?: boolean }>());
 
 vi.mock("@tanstack/svelte-query", async (importOriginal) => ({
   ...await importOriginal<typeof import("@tanstack/svelte-query")>(),
@@ -78,4 +79,23 @@ describe("Settings Workers list", () => {
     expect(markup).not.toContain("Stages unavailable");
     expect(markup).not.toMatch(/0\s+stages/);
   });
+});
+
+it("shows schedule results, the empty list and a read error with retry", () => {
+  const page = (data?: unknown, error: unknown = null) => {
+    reads.set('["schedules"]', { data, error, isError: !!error, isFetching: false });
+    return render(ScheduleSettings).body.replace(/<!--[\s\S]*?-->/g, "");
+  };
+  const rows = page([{ manager_id: "garden", manager: "Garden", schedules: [{
+    name: "Water beds", kind: "wake", timing: { zone: "UTC", times: ["08:00"], repeat: { daily: true } },
+    next_at: 86400, last_at: 0, result: "failed", reason: "Machine unavailable."
+  }] }]);
+  expect(rows).toContain("Garden");
+  expect(rows).toContain("Water beds");
+  expect(rows).toContain("Next ·");
+  expect(rows).toContain("Failed. Machine unavailable.");
+  expect(page([])).toContain("No Tickets or Manager wakes are scheduled.");
+  const failed = page(undefined, new Error("Cannot read schedules"));
+  expect(failed).toContain("Cannot read schedules");
+  expect(failed).toContain("Retry");
 });

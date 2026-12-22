@@ -2,7 +2,7 @@ import type { SlotParticipant } from '../measure_sources/participants.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { write_schedule_notice } from '../needs/data.ts';
-import { active, details, type ScheduleRow } from './data.ts';
+import { active, details, type ScheduleRow } from './rows.ts';
 import { occurrences } from './logic/timing.ts';
 import { when } from './logic/display.ts';
 import { create_scheduled_ticket } from './tickets.ts';

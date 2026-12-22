@@ -1,3 +1,5 @@
+import { write_create_ticket } from '../tickets/routes.ts';
+import { claim_notice_submission } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
   bind_model_source,
@@ -403,12 +405,18 @@ test('a scheduled Ticket keeps the creation blocker ahead of its parked Brief', 
     ),
   ).next_at!;
   const id = db.read((sql) => schedule(sql, CHIEF, name).id);
+  // An edit at the due instant must commit the old Brief before it changes the schedule.
+  const edited = db.write((tx) =>
+    save_schedule(tx, CHIEF, name, { ticket: { brief: 'Pick apples.' } }, at, true),
+  );
+  expect.soft(edited.last_at).toBe(at);
   // A second pass can see the same slot before the first transaction commits.
   for (let i = 0; i < 2; i++) db.write((tx) => run_due(tx, id, at));
   const t = read(
     db,
     db.read((sql) => schedule(sql, CHIEF, name).last_ticket_id!),
   );
+  expect(t.pending_proposal?.body).toBe('Pick pears.');
   expect(t.workflow.specialist_skill).toBe(blocker.workflow.specialist_skill);
   expect(t.employee_launch_model).toBe(blocker.employee_launch_model);
   expect(db.read((sql) => sql.get('SELECT COUNT(*) AS count FROM tickets'))).toEqual({ count: 2 });
@@ -517,6 +525,62 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
+test('a schedule reuses a saved model, checks new choices and reports a disabled model', async () => {
+  const db = fixture();
+  const backend = parse_backend_instance_id('claude');
+  const input = { title: 'Pears', brief: 'Count pears.', worker_type: 'coding' };
+  const createSchedule = (name: string, ticket: Record<string, unknown>) =>
+    db.write((tx) =>
+      save_schedule(
+        tx,
+        CHIEF,
+        name,
+        { daily: true, times: ['13:00'], zone: 'UTC', ticket },
+        now,
+        false,
+      ),
+    );
+  const change = (name: string, ticket: Record<string, unknown>) =>
+    db.write((tx) => save_schedule(tx, CHIEF, name, { ticket }, now + 1, true));
+  createSchedule('Default', input);
+  const backendOnly = { employee_backend: 'claude' };
+  const error = 'a choice of another backend has to name its model';
+  expect(() =>
+    db.write((tx) => write_create_ticket(tx, { ...input, ...backendOnly }, CHIEF, now)),
+  ).toThrow(error);
+  expect.soft(() => change('Default', backendOnly)).toThrow(error);
+  const saved = createSchedule('Fruit', {
+    ...input,
+    ...backendOnly,
+    employee_launch_model: 'older-exact',
+  });
+  const src = new TicketModelSnapshots();
+  src.models = ['newer'];
+  src.model = 'newer';
+  const card = await src.snapshot(backend);
+  db.write((tx) => save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card));
+  expect.soft(() => change('Fruit', { title: 'Count fruit' })).not.toThrow();
+  expect(() => change('Fruit', { employee_launch_model: 'missing' })).toThrow('not offered');
+  const due = saved.next_at!;
+  const row = () => db.read((sql) => schedule(sql, CHIEF, 'Fruit'));
+  const id = row().id;
+  db.write((tx) => run_due(tx, id, due));
+  expect(row().result).toBe('created');
+  const first = read(db, row().last_ticket_id!);
+  expect(first.employee_launch_model).toBe('older-exact');
+  expect(first.title).toBe('Count fruit');
+  db.write((tx) => {
+    apply(tx, 'delete', first.id, { principal: OWNER, now: due });
+    write_model_enablement(tx, backend, 'older-exact', false);
+    run_due(tx, id, due + 86400);
+  });
+  expect(row().result).toBe('failed');
+  const notice = db.write((tx) =>
+    claim_notice_submission(tx, { kind: 'chief', id: 'chief' }, { now: due + 86401 }),
+  );
+  expect(notice?.message).toContain('“Fruit” failed');
+  expect(notice?.message).toContain('is disabled.');
+});
 test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));

@@ -69,7 +69,10 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
     action = inv.command.path[1];
   const root = '/api/schedules';
   if (action === 'list') {
-    const rows: (ScheduleSummary | ScheduleGroup)[] = await send(inv, 'GET', root);
+    type Rows = (ScheduleSummary | ScheduleGroup)[];
+    // The machine relay wraps non-object JSON answers in a data field.
+    const response: Rows | { data: Rows } = await send(inv, 'GET', root);
+    const rows = Array.isArray(response) ? response : response.data;
     const text = rows
       .map((row) =>
         'schedules' in row ? [row.manager, ...row.schedules.map(summary)].join('\n') : summary(row),

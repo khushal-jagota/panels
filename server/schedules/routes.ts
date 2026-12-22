@@ -5,7 +5,8 @@ import { is_record } from '../core/records.ts';
 import { discover_ticket_model } from '../tickets/routes.ts';
 import { ticket_input } from './tickets.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { details, list_schedules, save, schedule, settings, stop } from './data.ts';
+import { details } from './rows.ts';
+import { list_schedules, save, schedule, settings, stop } from './data.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
