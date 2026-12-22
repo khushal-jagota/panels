@@ -89,27 +89,31 @@ If verification fails, keep live stopped and select another snapshot.
 
 ### A machine that the home refuses after a restore
 
-An old snapshot can hold no credential for a machine, or an old one. A snapshot from before
-15 November 2026 holds none for Mac 1. The home then refuses the machine until it has a new
-credential. If the snapshot holds none, the home also refuses new messages to the agents of that
-machine. The machine keeps its ID, its Tickets and its folders. Do not join it again.
+When a credential was replaced after the snapshot, the restored home knows only the old one and
+refuses the machine. Messages to its agents wait. The machine needs a new credential. It keeps its
+ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
 
-1. On the home, make a new credential. This command prints it once:
+1. Ask The Boss to run these commands. On a home with trusted sign-in, a terminal without an agent
+   identity is refused, also over Tailscale, and the apps have no button for it. `panels machine
+   list` shows the machine ID.
 
    ```sh
-   panels machine replace-credential MACHINE_ID
+   umask 077
+   panels machine replace-credential MACHINE_ID --json > replacement-credential.json
    ```
 
-2. Transfer it privately to the machine as a JSON file with a `credential` field and mode `0600`.
-3. Save it on the machine and start the machine code again. On a Mac:
+   The command replaces the credential each time, and it shows the new one only once.
+   The Boss must run on a machine that the home accepts.
+2. Move the file privately to the machine and keep its mode `0600`.
+3. Save the credential and start the machine code again. On a Mac:
 
    ```sh
-   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file FILE
+   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file replacement-credential.json
    launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
    ```
 
-   On Linux, follow [credential replacement](../linux-executor/installation.md).
-4. Delete the file. Check in Settings → Machines that the machine is connected.
+   On Linux, use the commands in [Linux executor installation](../linux-executor/installation.md).
+4. Delete both copies of the file. In Settings → Machines, the machine must be connected.
 
 ## Daily local maintenance
 

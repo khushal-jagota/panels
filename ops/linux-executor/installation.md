@@ -38,7 +38,7 @@ A failed archive check blocks repeat downloads of that digest until a different 
 
 Do not join an initialized executor again. The join refuses existing data, releases, or service state.
 
-For credential replacement, run `panels machine replace-credential MACHINE_ID` on the home. Transfer the new credential privately as a JSON file with a `credential` field and mode `0600`. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat panels-executor-typescript.service`, then install the credential into the same data folder:
+For credential replacement, ask The Boss to run `panels machine replace-credential MACHINE_ID --json` and to write the answer to a file with mode `0600`. On a home with trusted sign-in, a terminal without an agent identity is refused. Transfer the file privately. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat panels-executor-typescript.service`, then install the credential into the same data folder:
 
 ```sh
 PLAN_EXECUTOR_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript/data" \

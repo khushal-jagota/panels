@@ -148,9 +148,9 @@ async function mac_server(database: ReturnType<typeof fixture>) {
   };
 }
 
-// Risk: a failed update locked the Mac out, because the version before had no key that the home
-// accepts (072d68031).
-test('an update that fails returns to a version that can still check in', async () => {
+// Risk: a failed update returns to the version before, and the home locks that version out
+// (072d68031).
+test('the first requests of the version before change no credential, and its saved one checks in', async () => {
   const database = fixture();
   const { credential } = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   const home = await mac_server(database);
@@ -204,8 +204,8 @@ test('an update that fails returns to a version that can still check in', async 
     expect(current.json()).toEqual({ confirmed: true });
     expect(row()).toEqual(before);
 
-    // The version before asks for a key at each start, and later closes its old sign-in. It goes
-    // on with its saved key after a refusal, so neither request may change or return a key.
+    // It asks for a credential at each start, and later closes its old sign-in. A refusal makes it
+    // go on with its saved credential.
     for (const [url, headers] of [
       ['/api/executor/credential', named],
       ['/api/executor/credential/handover/close', keyed],
@@ -222,34 +222,40 @@ test('an update that fails returns to a version that can still check in', async 
   }
 });
 
-test('a restored database from before the key of Mac 1 takes a new key, and the Mac checks in', async () => {
+test('a machine that a restored database refuses takes a new credential and checks in', async () => {
   const database = fixture();
   const ticket = create(database);
+  const replace = () =>
+    database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID)).credential;
+  const row = () =>
+    database.read((sql) =>
+      sql.get<Record<string, unknown>>(
+        'SELECT * FROM machine_executor_credentials WHERE machine_id=?',
+        [ORIGINAL_MAC_MACHINE_ID],
+      ),
+    )!;
+  replace();
+  const snapshot = row();
+  const present = replace();
   database.write((tx) => {
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, ticket.id]);
-    tx.run('UPDATE machine_executor_credentials SET credential_sha256=NULL WHERE machine_id=?', [
+    tx.run('UPDATE machine_executor_credentials SET credential_sha256=? WHERE machine_id=?', [
+      String(snapshot.credential_sha256),
       ORIGINAL_MAC_MACHINE_ID,
     ]);
   });
-  const stored = () =>
-    database.read((sql) =>
-      sql.get(
-        'SELECT legacy_closed_at_ms,pending_credential FROM machine_executor_credentials WHERE machine_id=?',
-        [ORIGINAL_MAC_MACHINE_ID],
-      ),
-    );
   const home = await mac_server(database);
   try {
-    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, 'k'.repeat(43))).toBe(403);
-    const grant = database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
-    expect(grant.machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
-    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, grant.credential)).toBe(200);
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, present)).toBe(403);
+    const credential = replace();
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, present)).toBe(403);
+    expect(await home.lease(ORIGINAL_MAC_MACHINE_ID, credential)).toBe(200);
     expect(home.registry.is_present(ORIGINAL_MAC_MACHINE_ID)).toBe(true);
     expect(
       database.read((sql) => sql.get('SELECT machine_id FROM tickets WHERE id=?', [ticket.id])),
     ).toEqual({ machine_id: ORIGINAL_MAC_MACHINE_ID });
-    // The previous version reads the closing time, so a new key must keep setting it.
-    expect(stored()).toEqual({
+    // The previous version reads the closing time, so a new credential must keep it.
+    expect(row()).toMatchObject({
       legacy_closed_at_ms: expect.any(Number),
       pending_credential: null,
     });

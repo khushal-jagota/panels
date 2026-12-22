@@ -70,7 +70,7 @@ export function machine_never_joins_refusal(
   if (!machine_can_never_join(machine_id, sql)) return null;
   return new PlannerError(
     MACHINE_UNAVAILABLE,
-    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.`,
+    `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".`,
     { ...detail, machine_id },
   );
 }

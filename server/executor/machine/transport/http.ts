@@ -13,7 +13,6 @@ import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
-import { is_os_error } from '../../../core/system_errors.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { read_credential } from '../../credential_file.ts';
@@ -33,7 +32,7 @@ import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
-import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
+import { http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
   lease: settings.MACHINE_LEASE_CONNECTOR,
@@ -51,37 +50,6 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
-const CERTIFICATE_ERRORS = new Set([
-  'CERT_HAS_EXPIRED',
-  'CERT_NOT_YET_VALID',
-  'CERT_REJECTED',
-  'CERT_SIGNATURE_FAILURE',
-  'CERT_UNTRUSTED',
-  'CRL_HAS_EXPIRED',
-  'CRL_NOT_YET_VALID',
-  'DEPTH_ZERO_SELF_SIGNED_CERT',
-  'SELF_SIGNED_CERT_IN_CHAIN',
-  'UNABLE_TO_GET_CRL',
-  'UNABLE_TO_GET_ISSUER_CERT',
-  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
-  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-]);
-export function executor_request_failure(error: unknown): boolean {
-  if (
-    error instanceof ExecutorHttpError ||
-    error instanceof HttpTimeout ||
-    error instanceof ExecutorValidationError ||
-    is_os_error(error)
-  )
-    return true;
-  if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string')
-    return false;
-  return (
-    /^(?:ERR_TLS_|ERR_SSL_|HPE_)/u.test(error.code) ||
-    error.code === 'ERR_STREAM_PREMATURE_CLOSE' ||
-    CERTIFICATE_ERRORS.has(error.code)
-  );
-}
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -131,7 +99,7 @@ export class MachineHttpClient {
       require_open();
       if (credential === null)
         throw new ExecutorValidationError(
-          'This machine has no saved credential. Replace its credential at the home, then save the new one with `panels executor credential --file FILE`.',
+          'This machine has no saved credential. Ask The Boss for a new one, and save it with "panels executor credential --file FILE".',
         );
       this.request_headers = Object.freeze({
         ...this.headers,

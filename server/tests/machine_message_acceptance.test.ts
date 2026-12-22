@@ -498,7 +498,7 @@ test('an owner message to a machine that can never join is refused and names why
     outcome: 'refused',
     refusal_reason: 'machine_unavailable',
     reason:
-      'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
+      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
   });
   expect(await pending_ids(conversation_id)).toEqual([]);
 }, 30_000);
