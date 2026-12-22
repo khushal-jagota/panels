@@ -5,6 +5,8 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  REVIEW_FRONT as FRONT,
+  reviewFront,
   settleAnimations,
   test,
   ticketPrincipal,
@@ -13,7 +15,6 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-const FRONT = '[data-deck-item]:not([data-deck-leaving])';
 // In the wide layout the front card's line (Skip, Open ticket) stands on the Stage's top line;
 // on a phone it stays in the card.
 const FRONT_SKIP = `${FRONT} button, [data-stage-top-line] button`;
@@ -82,7 +83,7 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     requestAnimationFrame(tick);
   });
   await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
-  await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   // The last frame is the card's settled place once the leaving card is gone and the arrival has ended.
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   await settleAnimations(page);
@@ -117,5 +118,5 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   // Review reads one server queue. Refuse every later read of it, direct or versioned.
   await context.route(/\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/, (route) => route.abort());
   await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
-  await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
 });

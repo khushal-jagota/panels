@@ -23,6 +23,7 @@ import {
   expect,
   openPage,
   openReviewPass,
+  reviewFront,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -422,8 +423,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await post(server, `/api/test/signals/${conversation}/finish`);
   // The reply finished the card. The newer message, which the original receipt did not read, waits
   // as new work: the final page counts it and does not move, and Review new opens it.
-  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
-  await page.locator('[data-review-return="new"]').click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
@@ -471,8 +472,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
   // The message that arrived after the read boundary waits as new work in the same way.
-  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
-  await page.locator('[data-review-return="new"]').click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText(

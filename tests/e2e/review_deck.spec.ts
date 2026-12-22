@@ -6,6 +6,7 @@
  * so only a real browser can show that the leaving card keeps its position and size and
  * that nothing moves vertically. The test reads the page on every frame of a move.
  */
+import type { Page } from '@playwright/test';
 import {
   api,
   decide,
@@ -14,6 +15,7 @@ import {
   expect,
   openReviewPass,
   proposeAsWorker,
+  reviewFront,
   settleAnimations,
   test,
   ticketPrincipal,
@@ -45,9 +47,41 @@ async function reviewTicket(server: ServerHandle, projectId: string, title: stri
   return id;
 }
 
+declare global {
+  interface Window {
+    /** Call `read` when the exit of `node` has run to its end. */
+    readAtMoveEnd: (node: Element, read: () => void) => void;
+  }
+}
+
 interface Frame {
   leaving: { left: number; top: number; width: number; height: number; opacity: number; titleTop: number; titleLeft: number } | null;
   arriving: { left: number; top: number; opacity: number } | null;
+}
+
+/**
+ * Give the page `readAtMoveEnd`. The page can be busy while a card ends its move, and then no frame
+ * shows the end. So the move itself says when it has ended, and the card is read there. A move that
+ * is cancelled and not replaced never ends, and gives no such reading.
+ */
+async function addMoveEndReader(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.readAtMoveEnd = (node, read) => {
+      const follow = async () => {
+        let last: Animation | undefined;
+        for (;;) {
+          const move = node.getAnimations().find((animation) =>
+            (animation.effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame));
+          if (!move || move === last) return;
+          last = move;
+          if (!await move.finished.then(() => true, () => false)) continue;
+          if (node.isConnected) read();
+          return;
+        }
+      };
+      new MutationObserver(() => void follow()).observe(node, { attributeFilter: ['data-deck-leaving'] });
+    };
+  });
 }
 
 test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, newContext }) => {
@@ -77,7 +111,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1280, height: 720 });
   const scroller = page.locator('[data-deck-scroll]');
-  const first = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const first = reviewFront(page);
   const title = first.locator('.review-ticket-title');
   await expect(title).toContainText(/Card [ABC]/);
 
@@ -102,6 +136,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     return { left: box.left, top: box.top, width: box.width, height: box.height, titleTop: title.top, titleLeft: title.left };
   });
 
+  await addMoveEndReader(page);
   // Record every frame of the move, starting before the key is pressed, until the test stops it.
   await page.evaluate(() => {
     const frames: Frame[] = [];
@@ -119,10 +154,14 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
       };
     };
-    const tick = () => {
+    const look = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
       const arriving = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
       frames.push({ leaving: leaving ? read(leaving) : null, arriving: arriving ? read(arriving) : null });
+    };
+    window.readAtMoveEnd(document.querySelector('[data-deck-item]')!, look);
+    const tick = () => {
+      look();
       if (!state.__deckStop) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -142,7 +181,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   const frames = recorded.slice(Math.max(0, recorded.findIndex((frame) => frame.leaving)));
 
   const leaving = frames.filter((frame) => frame.leaving).map((frame) => frame.leaving!);
-  expect(leaving.length, 'the card leaves over several frames').toBeGreaterThan(3);
+  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.opacity > 0.05 && frame.opacity < 0.9), 'the card is seen on its way').toBe(true);
   for (const frame of leaving) {
     // Same size and same height from the screen's top: nothing moves vertically.
     expect(frame.width).toBeCloseTo(before.width, 1);
@@ -204,7 +243,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   // Remove a pending card. The final screen must arrive before that read resolves.
   try {
     await page.keyboard.press('s');
-    await expect(page.locator('[data-review-return]')).toBeVisible();
+    await expect(reviewFront(page).locator('[data-review-return]')).toBeVisible();
     await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   } finally {
     release();
@@ -312,7 +351,8 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     await addMessage(await reviewTicket(server, String(project.id), title), title.toLowerCase());
   }
   await expect(page.locator('[data-review-count]')).toHaveText('3');
-  const front = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const front = reviewFront(page);
+  await addMoveEndReader(page);
   const moves = await page.evaluateHandle(() => {
     type Sample = { left: number; opacity: number; leaving: boolean };
     const cards = new Map<Element, Sample[]>();
@@ -325,6 +365,9 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     const tick = () => {
       for (const node of document.querySelectorAll('[data-deck-item]:not(.deck-item--final)')) {
         const samples = cards.get(node) ?? [];
+        if (!cards.has(node)) {
+          window.readAtMoveEnd(node, () => samples.push(read(node)));
+        }
         cards.set(node, samples);
         const frame = read(node);
         samples.push(frame);
@@ -359,7 +402,6 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   for (const [index, samples] of tracks.entries()) {
     const action = ['Approve', 'Reply', 'Rapid Skip'][index];
     const exit = samples.filter(sample => sample.leaving);
-    expect(exit.length, action).toBeGreaterThan(3);
     if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
