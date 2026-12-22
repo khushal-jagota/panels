@@ -660,7 +660,11 @@ backends keep their bundled marks; another backend shows its PNG icon, or its in
 The composer and Worker setup use the machine's catalog. Both show only installed
 backends with access and enabled models. An active chat shows all eligible backends
 with the backend control disabled. The server supplies model names, including
-the resolved name when available. Requests keep the model ID.
+the resolved name when available. The app also looks up disabled rows for display.
+Without a label, it formats the model ID like the web. Requests keep the model ID.
+Screens share a catalog per machine, or per conversation owner if the machine is unknown.
+Each picker refreshes the catalog. A failed refresh keeps the last good result.
+A home change clears the catalogs.
 The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message

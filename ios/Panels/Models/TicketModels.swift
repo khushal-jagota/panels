@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
@@ -96,6 +97,59 @@ struct TicketProposal: Codable, Sendable, Hashable {
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
+/// One cache per home. A failed refresh leaves the last successful result in place.
+@MainActor @Observable final class ModelCatalogs {
+    enum Key: Hashable {
+        case machine(String), owner(ConversationOwner)
+
+        init(_ owner: ConversationOwner, machineID: String?) {
+            self = machineID.map(Self.machine) ?? .owner(owner)
+        }
+    }
+
+    private var values: [Key: TicketBackendCatalog] = [:]
+    @ObservationIgnored private var reads: [Key: Task<TicketBackendCatalog, Error>] = [:]
+
+    subscript(key: Key) -> TicketBackendCatalog? { values[key] }
+
+    @discardableResult
+    func load(_ key: Key, refresh: Bool = false,
+              read: @escaping @MainActor () async throws -> TicketBackendCatalog) async throws -> TicketBackendCatalog {
+        if !refresh, let cached = values[key] { return cached }
+        if let pending = reads[key] { return try await pending.value }
+        let pending = Task { try await read() }
+        reads[key] = pending
+        defer { reads[key] = nil }
+        let catalog = try await pending.value
+        values[key] = catalog
+        return catalog
+    }
+}
+
+/// Match server/conversation/logic/model_name.ts even before the catalog arrives.
+enum ModelName {
+    static func display(_ id: String?, in backend: TicketBackend?) -> String? {
+        guard let id = id ?? backend?.defaultModelId else { return nil }
+        let row = backend?.availableModels.first { $0.id == id }
+            ?? backend?.availableModels.first { $0.resolvedModelId == id }
+        return row?.name ?? format(id)
+    }
+
+    static func format(_ id: String, label: String? = nil) -> String {
+        if let name = label?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name != id { return name }
+        if id.isEmpty { return "Tool default" }
+        var text = id
+        if let suffix = text.range(of: #"\[([^\]]+)\]$"#, options: .regularExpression) {
+            let size = text[suffix].dropFirst().dropLast().uppercased()
+            text.replaceSubrange(suffix, with: " (\(size))")
+        }
+        return text.replacingOccurrences(of: #"(\d)-(?=\d(?:\D|$))"#, with: "$1.", options: .regularExpression)
+            .split { $0.isWhitespace || "-_:/".contains($0) }
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+}
+
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
 
@@ -117,7 +171,7 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         /// The server's readable name for the model this one resolves to. Older servers omit it.
         var resolvedDisplayName: String? = nil
         var id: String { modelId }
-        var name: String { resolvedDisplayName ?? displayName ?? "Model" }
+        var name: String { ModelName.format(id, label: resolvedDisplayName ?? displayName) }
     }
     let backendKey: String
     struct Identity: Decodable, Sendable { let status: String }

@@ -3,9 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
-    @State private var catalog: TicketBackendCatalog?
     private func backend(_ configuration: EmployeeConfiguration) -> TicketBackend? {
-        catalog?.pickerChoices().first { $0.id == configuration.employeeBackend }
+        store.modelCatalogs[.owner(.chief)]?.backends.first { $0.id == configuration.employeeBackend }
     }
 
     private var section: String { store.settingsTab }
@@ -62,8 +61,7 @@ struct SettingsView: View {
         }
         .panelsNavigationTitle("Settings").panelsScreen()
         .task(id: section == "Config" ? store.baseURL : nil) {
-            catalog = nil
-            if section == "Config" { catalog = try? await store.client.conversationBackends(owner: .chief) }
+            if section == "Config" { try? await store.loadCatalog(.owner(.chief), owner: .chief) }
         }
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
@@ -98,7 +96,7 @@ struct SettingsView: View {
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
                         let card = backend(worker.launchDefaults)
-                        let subtitle = card?.choice(worker.launchDefaults.employeeLaunchModel)?.name
+                        let subtitle = ModelName.display(worker.launchDefaults.employeeLaunchModel, in: card)
                             ?? card?.label(in: store.drivers) ?? store.backendLabel(worker.launchDefaults.employeeBackend)
                         NavigationLink {
                             SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, backend: backend(worker.launchDefaults), skill: skills.first { $0.name == worker.specialistSkillName })
@@ -267,7 +265,7 @@ private struct SettingsAgentDetail: View {
         List {
             Section {
                 MoreSelectableValue("Backend", value: backend?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend))
-                MoreSelectableValue("Model", value: backend?.choice(configuration.employeeLaunchModel)?.name ?? (configuration.employeeLaunchModel == nil ? "Backend default" : "Unavailable"))
+                MoreSelectableValue("Model", value: ModelName.display(configuration.employeeLaunchModel, in: backend) ?? "Backend default")
                 MoreSelectableValue("Reasoning", value: configuration.employeeLaunchReasoningEffort?.capitalized ?? "Backend default")
             } header: { MoreSelectableText("Launch Defaults", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             if let skill {

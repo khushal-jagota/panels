@@ -50,6 +50,32 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: changedZone.key)?.queryItems?.first { $0.name == "untilDay" }?.value, hours == 23 ? "2026-03-29" : "2026-10-26")
         }
     }
+    func testModelNamesIncludeDisabledRowsAndWorkOffline() throws {
+        let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
+        XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
+        XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
+        XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
+        XCTAssertEqual(ModelName.display("vendor/next_4-2[1m]", in: catalog.backends.first), "Vendor Next 4.2 (1M)")
+        XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
+    }
+
+    @MainActor func testFailedRefreshKeepsSharedMachineCatalog() async throws {
+        let cache = ModelCatalogs()
+        let first = ModelCatalogs.Key(.ticket("first"), machineID: "mac")
+        let second = ModelCatalogs.Key(.ticket("second"), machineID: "mac")
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.utf8))
+        try await cache.load(first) { catalog }
+        try await cache.load(second) { XCTFail("The same machine needs one read"); return catalog }
+        do {
+            try await cache.load(second, refresh: true) { throw URLError(.notConnectedToInternet) }
+            XCTFail("The refresh must report its error")
+        } catch let error as URLError { XCTAssertEqual(error.code, .notConnectedToInternet) }
+        XCTAssertEqual(cache[first]?.backends.first?.id, "plain")
+        XCTAssertNil(cache[.owner(.ticket("first"))])
+    }
+
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
     func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral

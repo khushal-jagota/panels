@@ -14,6 +14,14 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    private(set) var modelCatalogs = ModelCatalogs()
+
+    func loadCatalog(_ key: ModelCatalogs.Key, owner: ConversationOwner, refresh: Bool = false) async throws {
+        try await modelCatalogs.load(key, refresh: refresh) { [client] in
+            try await client.conversationBackends(owner: owner)
+        }
+    }
+
     var restartingWorkers: Set<String> = []
     var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
@@ -153,6 +161,7 @@ import SwiftUI
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
+        if self.baseURL != baseURL { modelCatalogs = ModelCatalogs() }
         self.baseURL = baseURL
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()

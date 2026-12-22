@@ -2,11 +2,11 @@ import SwiftUI
 
 struct TicketWorkerSetup: View {
     let ticket: TicketDetail
-    @Binding var catalog: TicketBackendCatalog?
+    private var key: ModelCatalogs.Key { .init(.ticket(ticket.id), machineID: ticket.machineId) }
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private var backends: [TicketBackend] { loaded ? catalog?.pickerChoices() ?? [] : [] }
+    private var backends: [TicketBackend] { loaded ? store.modelCatalogs[key]?.pickerChoices() ?? [] : [] }
     @State private var backend: String
     @State private var model: String
     @State private var effort: String
@@ -21,8 +21,8 @@ struct TicketWorkerSetup: View {
         return selected.choice(model) != nil
     }
 
-    init(ticket: TicketDetail, catalog: Binding<TicketBackendCatalog?>, refresh: @escaping () async -> Void) {
-        self._catalog = catalog; self.ticket = ticket; self.refresh = refresh
+    init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
+        self.ticket = ticket; self.refresh = refresh
         _backend = State(initialValue: ticket.employeeBackend)
         _model = State(initialValue: ticket.employeeLaunchModel ?? "")
         _effort = State(initialValue: ticket.employeeLaunchReasoningEffort ?? "")
@@ -73,13 +73,13 @@ struct TicketWorkerSetup: View {
             }
             if let loadError { Text(loadError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-            .task {
-                do {
-                    catalog = try await store.client.conversationBackends(owner: .ticket(ticket.id))
-                    loaded = true
-                    model = originalChoice?.id ?? ""
-                }
+            .task(id: key) {
+                loadError = nil
+                do { try await store.loadCatalog(key, owner: .ticket(ticket.id), refresh: true) }
                 catch { loadError = error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                loaded = true
+                model = originalChoice?.id ?? ""
             }
             .onChange(of: backend) { _, _ in model = selected?.choice(selected?.defaultModelId)?.id ?? ""; effort = selected?.defaultReasoningEffort ?? "" }
             .onChange(of: model) { _, _ in if !efforts.contains(effort) { effort = "" } }

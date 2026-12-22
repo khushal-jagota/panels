@@ -110,8 +110,8 @@ struct StageKeyStyle: ButtonStyle {
 
 struct WorkerSetupLine: View {
     @Environment(AppStore.self) private var store
-    @State private var catalog: TicketBackendCatalog?
-    private var backend: TicketBackend? { catalog?.pickerChoices().first { $0.id == ticket.employeeBackend } }
+    private var key: ModelCatalogs.Key { .init(.ticket(ticket.id), machineID: ticket.machineId) }
+    private var backend: TicketBackend? { store.modelCatalogs[key]?.backends.first { $0.id == ticket.employeeBackend } }
     let ticket: TicketDetail
     let refresh: () async -> Void
     @State private var open = false
@@ -121,14 +121,12 @@ struct WorkerSetupLine: View {
                 TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
                 Button { open = true } label: {
                     Text([backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
-                          backend?.choice(ticket.employeeLaunchModel ?? backend?.defaultModelId)?.name,
+                          ModelName.display(ticket.employeeLaunchModel, in: backend),
                           ticket.employeeLaunchReasoningEffort?.capitalized]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
-                }.sheet(isPresented: $open) { TicketWorkerSetup(ticket: ticket, catalog: $catalog, refresh: refresh) }
-                .task(id: ticket.machineId) {
-                    catalog = try? await store.client.conversationBackends(owner: .ticket(ticket.id))
-                }
+                }.sheet(isPresented: $open) { TicketWorkerSetup(ticket: ticket, refresh: refresh) }
+                .task(id: key) { try? await store.loadCatalog(key, owner: .ticket(ticket.id)) }
             }
         }
     }

@@ -1126,7 +1126,8 @@ struct ConversationModelSheet: View {
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
+    private var key: ModelCatalogs.Key { .init(owner, machineID: model.presentedMachineId) }
+    private var backends: [TicketBackend] { store.modelCatalogs[key]?.pickerChoices() ?? [] }
     @State private var loaded = false
     @State private var backend = ""
     @State private var selection = ""
@@ -1145,13 +1146,13 @@ struct ConversationModelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Backend") {
+                Section {
                     if selected == nil && error == nil {
                         if !loaded { RingSpinner("Loading models…") }
                         else if backend.isEmpty { Text("No backends available on this machine.") }
                         else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
                     }
-                    if !backends.isEmpty {
+                    if loaded && !backends.isEmpty {
                         Picker("Backend", selection: Binding(get: { backend }, set: { selectBackend($0); Haptics.play(.selection) })) {
                             if selected == nil { Text("Choose a backend").tag(backend) }
                             ForEach(backends) { entry in
@@ -1162,6 +1163,11 @@ struct ConversationModelSheet: View {
                             }
                         }.pickerStyle(.segmented).disabled(locked)
                     }
+                } header: {
+                    if locked, let selected {
+                        Label("Backend locked to \(selected.label(in: store.drivers))", systemImage: "lock.fill")
+                            .foregroundStyle(PanelsTheme.text)
+                    } else { Text("Backend") }
                 }
                 Section("Model") {
                     Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
@@ -1184,22 +1190,20 @@ struct ConversationModelSheet: View {
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && backend != model.backendKey))
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .task {
-                    do {
-                        let catalog = try await store.client.conversationBackends(owner: owner)
-                        model.modelCatalog = catalog
-                        backends = catalog.pickerChoices()
-                        loaded = true
-                        let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-                        if locked { backend = model.backendKey ?? "" }
-                        else { backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
-                        let sameBackend = backend == model.backendKey
-                        let requested = sameBackend ? model.selectedModel : nil
-                        selection = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
-                        let currentEffort = sameBackend ? model.reasoningEffort : nil
-                        effort = currentEffort ?? (locked ? nil : selected?.defaultReasoningEffort) ?? ""
-                    }
+                .task(id: key) {
+                    error = nil
+                    do { try await store.loadCatalog(key, owner: owner, refresh: true) }
                     catch { self.error = error.localizedDescription }
+                    guard !Task.isCancelled else { return }
+                    loaded = true
+                    let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+                    if locked { backend = model.backendKey ?? "" }
+                    else { backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
+                    let sameBackend = backend == model.backendKey
+                    let requested = sameBackend ? model.selectedModel : nil
+                    selection = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
+                    let currentEffort = sameBackend ? model.reasoningEffort : nil
+                    effort = currentEffort ?? (locked ? nil : selected?.defaultReasoningEffort) ?? ""
                 }
                 .onChange(of: selection) { _, _ in if !effort.isEmpty && !efforts.contains(effort) { effort = "" } }
         }.presentationDragIndicator(.visible)

@@ -113,7 +113,7 @@ import UniformTypeIdentifiers
         heldPrompts = []; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []
         outgoingText = [:]; outgoingAttachments = [:]
-        modelCatalog = nil; backendKey = nil; selectedModel = nil; reasoningEffort = nil
+        backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
     }
@@ -811,7 +811,6 @@ import UniformTypeIdentifiers
     private var outgoingText: [String: String] = [:]
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
-    var modelCatalog: TicketBackendCatalog?
     var selectedModel: String?
     var reasoningEffort: String?
     // What the conversation runs on, as the server last said. The server holds a message
