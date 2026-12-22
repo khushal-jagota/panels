@@ -1,4 +1,5 @@
 import type {Block,HeadlineStatus} from './contracts';
+import {calendarDayText} from '../calendarDay';
 /** The server calendar owns date status. Undated values never acquire a tone. */
 export function deadlineTone(deadline:string|null|undefined,completed:boolean,today:string|undefined):HeadlineStatus {
  if(!deadline||!today)return 'neutral';
@@ -8,11 +9,8 @@ export function deadlineTone(deadline:string|null|undefined,completed:boolean,to
 export function deadlineColor(tone:HeadlineStatus):string {
  return tone==='bad'?'var(--accent-error)':tone==='attention'?'var(--accent-attention)':tone==='good'?'var(--accent-done)':'inherit';
 }
-/** The approved pages write a deadline as "Dec 31". Midday avoids a timezone day shift. */
 export function pageDateText(deadline:string|null|undefined):string|null {
- if(!deadline)return null;
- const date=new Date(deadline+'T12:00:00');
- return Number.isNaN(date.getTime())?deadline:date.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+ return deadline?calendarDayText(deadline):null;
 }
 export function updatePageBlock(blocks:Block[],id:string,update:(block:Block)=>Block):Block[]{
  return blocks.map(block=>{

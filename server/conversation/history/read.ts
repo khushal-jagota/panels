@@ -12,6 +12,15 @@ interface HistoryRow {
   conversation_id: string;
   created_at: number;
 }
+// The workspace includes the current conversation. The history picker excludes it.
+export function manager_conversation_history(sql: ReadSql, id: string): HistoryRow[] {
+  return sql.all<HistoryRow>(
+    `SELECT conversation_id,created_at FROM conversation_history_catalog
+     WHERE owner_kind='manager' AND owner_id=? ORDER BY created_at,conversation_id`,
+    [id],
+  );
+}
+
 export function read_history_page(sql: ReadSql, input: HistoryPageInput): ConversationHistoryPage {
   const { kind, owner_id, limit, selected, prefix, after, locale, timezone } = input;
   let { offset } = input;

@@ -28,7 +28,7 @@
     onclick={event => openMediaViewer({ href: src(), label: alt, kind: "image", downloadName: alt }, event.currentTarget)}>
     {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
     {#if visible}
-      <ChatMediaImage href={src()} kind="image" {alt} {outgoing} preview={!outgoing}
+      <ChatMediaImage href={src()} kind="image" {alt} {outgoing} preview={!outgoing} hasBackdrop={Boolean(backdrop)}
         inView={() => host?.dataset.visibleContentState === "active"} />
     {/if}
   </button>

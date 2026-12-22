@@ -33,6 +33,9 @@ export const MANAGER_RETIREMENT_LIMIT_MS = 300_000;
 export const WORK_MOVE_LIMIT_MS = 120_000;
 /** Move everything moves one owner after another, and the server sets no limit for it. */
 export const WORK_MOVE_EVERYTHING_LIMIT_MS = 600_000;
+/** A document in the file viewer. Its place says after 30 s that no answer came (fileWait.ts), and
+ *  the read goes on, so a slow one still appears. */
+export const FILE_READ_LIMIT_MS = 120_000;
 /** The server copies a kept file of up to 250 MiB, to send it again. */
 export const ATTACHMENT_COPY_LIMIT_MS = 120_000;
 /** How long a control that closes on save waits for its screen to show the saved value. */

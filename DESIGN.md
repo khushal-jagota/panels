@@ -202,6 +202,11 @@ starts at speed and slows to a stop on its target.
   sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
   came after the page drew. A wait under a second shows no placeholder. A placeholder that does
   show stays at least 400 ms, so it never flashes.
+- **A file on its way shows one ring.** A picture, a video, a sound, a page or a document has a
+  shape that nobody knows yet, so it has no skeleton. After the same second, a small ring turns in
+  the middle of its place, or around the play button (`FileWait.svelte`). The file replaces it as
+  soon as it can be read, and the ring never holds it back. If the file fails, or gives no answer in
+  30 seconds, the same place says so and offers Try again.
 - **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
   spinner, keep theirs (`--motion-loop-*`).
 - **Reduced motion** puts every move at its end at once. Review keeps its short fade.

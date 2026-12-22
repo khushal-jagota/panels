@@ -68,23 +68,30 @@ test('invalid definitions never reach storage', () => {
   ])
     expect(() => validate_definition({ ...definition, ...changes })).toThrow();
 });
-test('dimension parser rejects noncanonical declarations', () => {
-  for (const value of [
-    null,
-    {},
-    [{ name: 'country' }],
-    [{ name: 'country', label: 'Country', codes: [] }],
-  ])
-    expect(() => parse_dimensions(value)).toThrow();
-});
-test('field parser rejects noncanonical declarations', () => {
-  for (const value of [
-    null,
-    [],
-    [{ name: 'events', label: 'Events', unit: 'events', kind: 'ratio' }],
-    [{ name: 'events', label: 'Events', kind: 'count' }],
-  ])
-    expect(() => parse_fields(value)).toThrow();
+test('dimension and field parsers reject noncanonical declarations', () => {
+  const accepted = (parser: string, parse: (value: unknown) => unknown, values: unknown[]) =>
+    values.flatMap((value) => {
+      try {
+        parse(value);
+        return [{ parser, value }];
+      } catch {
+        return [];
+      }
+    });
+  expect([
+    ...accepted('dimensions', parse_dimensions, [
+      null,
+      {},
+      [{ name: 'country' }],
+      [{ name: 'country', label: 'Country', codes: [] }],
+    ]),
+    ...accepted('fields', parse_fields, [
+      null,
+      [],
+      [{ name: 'events', label: 'Events', unit: 'events', kind: 'ratio' }],
+      [{ name: 'events', label: 'Events', kind: 'count' }],
+    ]),
+  ]).toEqual([]);
 });
 test('result parser uses contract names and optional defaults', () => {
   expect(parse_result(result)).toEqual(result);

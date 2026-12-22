@@ -1,13 +1,14 @@
 <script lang="ts">
   /** The backend's own words behind a status's Details: kept whole and selectable, with a
    *  copy button. Open from the start when they are the only explanation there is. */
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { id, detail, open }: { id: string; detail: string; open: boolean } = $props();
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
     try {
       await navigator.clipboard.writeText(detail);
       copied = true;
-      setTimeout(() => (copied = false), 1_500);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }
