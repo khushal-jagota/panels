@@ -294,7 +294,7 @@ private struct PanelsMarkdownTable: View {
 
 /// Places a table's cells, row by row, at the given column widths. Each row is as tall as its
 /// tallest cell at those widths.
-private struct MarkdownTableLayout: Layout {
+struct MarkdownTableLayout: Layout {
     let widths: [CGFloat]
 
     private func rowHeights(_ subviews: Subviews) -> [CGFloat] {

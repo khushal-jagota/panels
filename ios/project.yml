@@ -34,6 +34,16 @@ targets:
         type: folder
         buildPhase: resources
         group: Artwork
+      # The proposal card runs HTML in the same sealed page as the web, with the same styles.
+      - path: ../web/src/lib/proposalCard/insideFrame.js
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../web/src/lib/proposalCard/insideFrame.css
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../web/src/components/proposalCard/card.css
+        buildPhase: resources
+        group: ProposalCard
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare

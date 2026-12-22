@@ -1,0 +1,139 @@
+/* The standard look of a proposal with parts. The page uses it, and so does the sealed frame of
+ * an author's design. The frame has no tokens of Panels, so each colour also names its own. */
+.sp-box { container: sp / inline-size; min-width: 0; }
+.sp-card {
+  --sp-strong: var(--tone-strong, var(--strong)); --sp-text: var(--tone-primary, var(--text));
+  --sp-quiet: var(--tone-tertiary, var(--quiet)); --sp-line: var(--border-color, var(--line));
+  --sp-fill: var(--surface-input-hover, var(--fill));
+  display: flex; flex-direction: column; gap: 28px; min-width: 0;
+  color: var(--sp-text); font-size: 14px; line-height: 1.55;
+}
+.sp-part { min-width: 0; }
+
+/* A section head for what you read, a small label for a fact. */
+.sp-label { display: flex; align-items: center; gap: 8px; min-height: 18px; margin: 0 0 11px; color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 20px; }
+.sp-label em { color: var(--sp-quiet); font-size: 12.5px; font-style: normal; font-weight: 450; }
+.sp-part[data-kind="text"] > .sp-label { margin-bottom: 4px; }
+.sp-part[data-kind="html"] > .sp-label { max-width: 580px; }
+.sp-full, .sp-close { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin-block: -5px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sp-quiet); cursor: pointer; }
+/* On a computer "The key" in app.css lights them. */
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :is(.sp-full, .sp-close):hover { background: var(--sp-fill); color: var(--sp-strong); } }
+.sp-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.sp-text { max-width: 580px; }
+.sp-card .sp-text .markdown { color: inherit; font: inherit; }
+.sp-card .sp-text .markdown > * { margin: 0 0 8px; }
+.sp-card .sp-text .markdown > :last-child { margin-bottom: 0; }
+/* The page trims free text at its edges. Here that would cut the last line in a strip. */
+.sp-box .sp-card .sp-text .markdown > p:nth-child(n) { text-box: normal; }
+.sp-card .sp-text .markdown :is(ul, ol) { padding-left: 20px; }
+.sp-card .sp-text .markdown > :is(h1, h2, h3, h4, h5, h6) { margin: 18px 0 4px; color: var(--sp-strong); font-size: 14px; font-weight: 600; line-height: 20px; }
+.sp-card .sp-text .markdown > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.sp-card .sp-part[data-lead] > .sp-text .markdown > p:first-child { color: var(--sp-strong); font-size: 15px; line-height: 23px; }
+
+.sp-figure { color: var(--sp-strong); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.2px; line-height: 28px; }
+.sp-figure small { margin-left: 5px; color: var(--sp-quiet); font-size: 12.5px; font-weight: 450; letter-spacing: 0; }
+.sp-part[data-lead][data-kind="choice"] + .sp-part[data-lead] { margin-top: -16px; }
+.sp-facts { display: flex; flex-wrap: wrap; gap: 16px 44px; }
+.sp-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 22px 28px; align-items: start; }
+
+/* A table stays a table while its rows fit. In a narrow place, a row of long cells is a block. */
+.sp-table-box { container: sp-table / inline-size; }
+.sp-table { width: 100%; border-collapse: collapse; }
+.sp-table :is(th, td) { border-bottom: 1px solid var(--sp-line); text-align: left; }
+.sp-table th { padding: 0 16px 7px 0; color: var(--sp-quiet); font-size: 12.5px; font-weight: 450; vertical-align: bottom; }
+.sp-table td { padding: 10px 16px 10px 0; font-variant-numeric: tabular-nums; line-height: 20px; vertical-align: top; }
+.sp-table td:first-child { color: var(--sp-strong); }
+.sp-table tr:last-child td { padding-bottom: 0; border-bottom: 0; }
+.sp-table :is(td, th):last-child { padding-right: 0; }
+.sp-table .n { text-align: right; }
+.sp-table .n + :not(.n) { padding-left: 20px; }
+.sp-rows { display: none; }
+.sp-rows > div { padding: 14px 0; border-top: 1px solid var(--sp-line); }
+.sp-rows > div:first-child { padding-top: 0; border-top: 0; }
+.sp-rows > div:last-child { padding-bottom: 0; }
+.sp-rows b { display: block; color: var(--sp-strong); font-weight: 500; line-height: 20px; }
+.sp-rows dl { display: grid; grid-template-columns: fit-content(38%) minmax(0, 1fr); gap: 4px 14px; margin: 6px 0 0; }
+.sp-rows[data-pairs] dl { grid-template-columns: fit-content(22%) minmax(0, 1fr) fit-content(22%) minmax(0, 1fr); gap: 4px 12px; }
+.sp-rows dt { color: var(--sp-quiet); font-size: 12.5px; line-height: 20px; }
+.sp-rows dd { margin: 0; line-height: 20px; }
+@container sp-table (max-width: 480px) {
+  .sp-table[data-blocks] { display: none; }
+  .sp-rows { display: block; }
+  .sp-table .n + :not(.n) { padding-left: 8px; }
+}
+
+/* A row to swipe runs to the edge of the card. The card says how far that is. */
+.sp-track { min-width: 0; }
+.sp-images figure { min-width: 0; margin: 0; }
+.sp-picture { display: block; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; }
+.sp-images img { display: block; width: 100%; border-radius: 8px; box-shadow: 0 0 0 1px rgb(var(--lift-rgb, 128 128 128) / 10%); }
+.sp-images figcaption { margin-top: 8px; color: var(--tone-secondary, var(--quiet)); font-size: 12.5px; line-height: 17px; }
+.sp-images[data-as="single"] .sp-picture { width: fit-content; max-width: 100%; }
+.sp-images[data-as="single"] img { width: auto; max-width: 100%; max-height: 420px; object-fit: contain; }
+:is(.sp-images, .sp-items)[data-as="strip"] > .sp-track { overflow-x: auto; margin-right: calc(-1 * var(--card-bleed, 0px)); scroll-snap-type: x mandatory; scrollbar-width: none; }
+.sp-images[data-as="strip"] .sp-track { display: flex; gap: 14px; padding: 1px calc(var(--card-bleed, 0px) + 1px) 1px 1px; }
+.sp-images[data-as="strip"] figure { flex: none; width: min-content; scroll-snap-align: start; }
+.sp-images[data-as="strip"] img { width: auto; max-width: none; height: 380px; }
+.sp-images[data-as="grid"] .sp-track { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.sp-images[data-as="cover"] .sp-track { display: flex; gap: 6px; overflow: hidden; }
+.sp-images[data-as="cover"] figure { flex: none; width: 100%; }
+.sp-images[data-as="cover"] img { aspect-ratio: 4 / 3; object-fit: cover; }
+.sp-images[data-as="cover"] figcaption { display: none; }
+.sp-dots { display: none; justify-content: center; gap: 6px; margin-top: 12px; }
+.sp-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--sp-quiet); opacity: .35; }
+.sp-dots i.on { opacity: 1; }
+
+.sp-file { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; color: var(--sp-text); text-decoration: none; }
+.sp-file small { color: var(--sp-quiet); font-size: 12.5px; }
+.sp-file .sp-icon { color: var(--sp-quiet); }
+.sp-card a:not(.sp-file) { color: var(--link-ink, var(--strong)); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+.sp-item { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sp-item-title { color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 21px; }
+.sp-item .sp-facts { gap: 10px 28px; }
+.sp-item .sp-figure { font-size: 18px; line-height: 24px; }
+.sp-facts .sp-label, .sp-item .sp-label { margin-bottom: 2px; color: var(--sp-quiet); font-size: 12.5px; font-weight: 450; line-height: 18px; }
+.sp-item .sp-part:is([data-kind="html"], [data-kind="table"]) > .sp-label { margin-bottom: 7px; }
+.sp-items[data-as="stack"] .sp-item + .sp-item { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--sp-line); }
+.sp-items[data-as="strip"] > .sp-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr); gap: 22px; padding-right: var(--card-bleed, 0px); }
+.sp-items[data-as="strip"] .sp-item { scroll-snap-align: start; }
+
+.sp-fold summary { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 20px; cursor: pointer; list-style: none; }
+.sp-fold summary::-webkit-details-marker { display: none; }
+.sp-fold summary::after { content: ""; width: 6px; height: 6px; margin: 0 3px 3px; border: solid var(--sp-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.sp-fold[open] summary { margin-bottom: 8px; }
+.sp-fold[open] summary::after { margin-bottom: -3px; transform: rotate(225deg); }
+
+.sp-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; color: var(--sp-quiet); font-size: 12.5px; line-height: 18px; }
+.sp-part > .sp-note { margin: -7px 0 11px; }
+
+.sp-part:has([data-frame-stopped]) .sp-full { display: none; }
+.sp-html:not(:last-child) { margin-bottom: 20px; }
+.sp-html:popover-open .sp-stopped { padding: 4px 16px; }
+.sp-html { position: relative; }
+.sp-html[data-part]:not(:popover-open) { max-width: 580px; }
+.sp-frame { display: block; width: 100%; height: 120px; border: 0; border-radius: 8px; background: transparent; }
+.sp-html[data-more] .sp-frame { mask: linear-gradient(#000 calc(100% - 72px), transparent); }
+.sp-more { position: absolute; bottom: 2px; left: 50%; height: 32px; min-height: 0; padding: 0 14px; border: 0; border-radius: 99px; background: var(--sp-fill); color: var(--sp-text); font: 450 13px/1 inherit; font-family: inherit; transform: translateX(-50%); cursor: pointer; }
+.sp-bar { display: none; }
+/* The whole screen, with the frame where it was, so that the HTML keeps its state. */
+.sp-html:popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; background: var(--page-ground, var(--stage-ground)); color: var(--sp-text); }
+.sp-html:popover-open .sp-bar { display: flex; align-items: center; flex: none; height: 52px; padding: 0 16px; color: var(--sp-strong); font-size: 15px; font-weight: 600; }
+.sp-html:popover-open .sp-bar button { margin-block: 0; }
+.sp-html:popover-open .sp-frame { flex: 1; box-sizing: border-box; width: 100%; max-width: 1080px; height: auto !important; min-height: 0; margin: 0 auto; padding: 4px 20px 20px; border-radius: 0; mask: none; }
+
+/* Two or three things stand beside each other on a wide card. */
+@container sp (min-width: 481px) {
+  .sp-items[data-as="strip"]:is([data-n="1"], [data-n="2"], [data-n="3"]) > .sp-track { grid-auto-columns: minmax(0, 1fr); margin-right: 0; padding-right: 0; }
+}
+@container sp (max-width: 480px) {
+  .sp-card { gap: 20px; }
+  .sp-facts { gap: 14px 30px; }
+  .sp-figure { font-size: 20px; line-height: 26px; }
+  .sp-images[data-as="strip"] .sp-track { gap: 10px; }
+  .sp-images[data-as="strip"] :is(figure, img) { width: 228px; }
+  .sp-images[data-as="strip"] img { height: auto; max-height: 444px; object-fit: cover; object-position: top; }
+  .sp-items[data-as="strip"] > .sp-track { grid-auto-columns: min(290px, 88%); gap: 14px; }
+  .sp-dots { display: flex; }
+}
