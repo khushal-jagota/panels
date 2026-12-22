@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { writeFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
@@ -540,7 +542,7 @@ function diskStore(t) {
     delete require.cache[json];
     delete require.cache[store];
     const { updateStore, forgetOtherUpdates } = require(store);
-    return { ...updateStore, forgetOtherUpdates };
+    return { ...updateStore, forgetOtherUpdates, folder };
   } finally {
     Module._load = load;
   }
@@ -1231,6 +1233,45 @@ test('a signed restart after commit still requires the selected machine and its 
   assert.equal(native.restarts(), 1, 'a machine retry cannot restart the app twice');
   assert.equal(store.load(home), null);
   run.stop();
+});
+
+test('an update that desktop 0.0.4638 started ends once in the new app', async t => {
+  // These files are what 0.0.4638 wrote before its restart. The next release reads them first.
+  const written = {
+    version: 1, savedAt: 1797977222525, address: home, retryStep: null, step: 'mac', macTarget: '0.0.9999', failure: null,
+    server: { from: 'old', to: 'next', priorAttempt: null, receipt: 'receipt', deadline: '2026-12-22T22:22:02.519Z',
+      machines: [{ machine_id: 'desk', target_build_id: 'new' }], minimumBridge: 3, expiresAt: '2026-12-23T22:07:02.524Z' },
+  };
+  for (const [press, record] of [['Mac', { ...written, awaitMachines: true }], ['iPhone', written]]) {
+    await t.test(`from the ${press}`, async t => {
+      const store = diskStore(t);
+      t.mock.timers.enable({ apis: ['Date'], now: written.savedAt + 60_000 });
+      store.save(record);
+      writeFileSync(join(store.folder, `handled-update-${createHash('sha256').update(home).digest('hex')}.json`),
+        JSON.stringify({ address: home, attemptId: 'receipt' }));
+      const machine = { attempt_id: 'receipt', machine_id: 'desk', name: 'Desk', state: 'updating', build_id: 'old' };
+      const status = { app_sha: 'next', writes_admitted: true, machines: [machine], attempt: {
+        attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'done', deadline_at: written.server.deadline,
+        confirmation: { mac: true, expires_at: written.server.expiresAt, minimum_bridge_version: 3, machines: written.server.machines } } };
+      const polls = [];
+      const run = testRun({
+        address: () => home, store, changed: () => {}, checkMac: async () => true,
+        installMac: () => assert.fail('a second Mac install'),
+        server: () => ({ status: async () => status, install: () => assert.fail('a second server install') }),
+        delay: () => new Promise(resolve => polls.push(resolve)),
+      });
+      run.restore('0.0.9999');
+      run.resume();
+      await settle();
+      if (press === 'Mac') assert.equal(run.view().step, 'machines');
+      Object.assign(machine, { state: 'current', build_id: 'new' });
+      polls.shift()?.();
+      await settle();
+      assert.deepEqual(run.result(), { attemptId: 'receipt', completedAt: Date.now() });
+      assert.equal(store.load(home), null);
+      assert.equal(await run.adopt(status, () => assert.fail('the finished update started again')), 'ignored');
+    });
+  }
 });
 
 test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
