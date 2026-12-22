@@ -238,7 +238,7 @@ struct ReviewQueue: Equatable, Sendable {
         cards.filter { $0.historyKey == item.historyKey && $0.id != item.id && !$0.isReturned }.allSatisfy(isSkipped)
     }
 
-    /// Resets pass state when the server installation changes.
+    /// Resets pass state when another server answers.
     mutating func replacePendingSkips(_ list: ReviewSkipList) {
         showSummary()
         pendingSkips = list
@@ -327,11 +327,11 @@ struct ReviewQueue: Equatable, Sendable {
     @ObservationIgnored private var readRefusals: () -> [ReviewRefusal] = { [] }
     @ObservationIgnored private var moved: (ReviewItem) -> String? = { _ in nil }
     /// The unsent skip store for a server. Tests supply their own.
-    @ObservationIgnored private let skipStores: (AppStore) -> ReviewSkipStore
+    @ObservationIgnored private let skipStores: (AppStore, ReviewSkipStore.Name) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?
-    @ObservationIgnored private var skipScope: (server: String, installation: String)?
+    @ObservationIgnored private var skipScope: (server: String, name: ReviewSkipStore.Name)?
 
-    init(skipStores: @escaping (AppStore) -> ReviewSkipStore = { ReviewSkipStore.shared($0) }) {
+    init(skipStores: @escaping (AppStore, ReviewSkipStore.Name) -> ReviewSkipStore = { ReviewSkipStore.shared($0, $1) }) {
         self.skipStores = skipStores
     }
 
@@ -384,7 +384,7 @@ struct ReviewQueue: Equatable, Sendable {
         }
         moved = { item in view.flatMap { presentation?.movedReviewer(for: item, in: $0) } }
         loaded = review != nil
-        loadPendingSkips(server: server, installation: review?.installationId, store: store)
+        loadPendingSkips(server: server, name: review?.skipStoreName, store: store)
         // The queue is its own read: a live connection can still show the old one.
         reconcile(freshSession: review?.current == true ? session : nil)
         noteReturns(decided, known: savedWork.key?.server == server)
@@ -413,13 +413,17 @@ struct ReviewQueue: Equatable, Sendable {
         decisionReturns += 1
     }
 
-    private func loadPendingSkips(server: String, installation: String?, store: AppStore) {
-        guard let installation, skipScope?.server != server || skipScope?.installation != installation else { return }
-        let replacing = skipScope != nil
-        let skipStore = skipStores(store)
-        self.skipStore = skipStore
-        skipScope = (server, installation)
-        let pending = skipStore.pendingList(installation)
+    private func loadPendingSkips(server: String, name: ReviewSkipStore.Name?, store: AppStore) {
+        guard let name, skipScope?.server != server || skipScope?.name != name else { return }
+        let previous = skipScope
+        skipScope = (server, name)
+        // The same store keeps a batch that is out from going a second time under the new name.
+        if previous?.server == server, let skipStore { skipStore.open(name) }
+        else { skipStore = skipStores(store, name) }
+        let pending = skipStore?.pendingList ?? ReviewSkipList()
+        var replacing = previous != nil
+        // The home at this address got its lasting name. It is the same home.
+        if let previous, previous.server == server, case .installation = previous.name, case .scope = name { replacing = false }
         if replacing {
             queue.replacePendingSkips(pending)
             exits += 1
@@ -429,13 +433,12 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     private func sendSkips(store: AppStore) {
-        guard let skipScope, let skipStore else { return }
-        let installation = skipScope.installation
+        guard let skipStore else { return }
         Task { [weak self] in
-            guard await skipStore.sendPending(installation), let self, self.skipStore === skipStore else { return }
+            guard await skipStore.sendPending(), let self, self.skipStore === skipStore else { return }
             await store.reviewQueueResource.refreshNow()
             guard self.skipStore === skipStore else { return }
-            self.queue.pendingSkips = skipStore.pendingList(installation)
+            self.queue.pendingSkips = skipStore.pendingList
             self.reconcile()
         }
     }
@@ -462,9 +465,9 @@ struct ReviewQueue: Equatable, Sendable {
         let whole = queue.skipsWholeEntry(current, in: cards)
         // The queue can already hold a message that arrived after the card read its run.
         let shown = item.isMessage ? messageDecisions.skipThrough(item.id) : nil
-        if let skipScope, let skipStore {
-            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown, for: skipScope.installation)
-            queue.pendingSkips = skipStore.pendingList(skipScope.installation)
+        if let skipStore {
+            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
+            queue.pendingSkips = skipStore.pendingList
         } else {
             queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
         }
