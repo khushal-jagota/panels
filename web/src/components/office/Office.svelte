@@ -23,14 +23,15 @@
     page?: () => Element | null;
   } = $props();
 
-  const office = $state<OfficeContext>({ opened: false, back: undefined });
+  const office = $state<OfficeContext>({ opened: false, back: undefined, backOf: undefined });
   provideOffice(office);
   let boss = $state<HTMLImageElement>();
+  let pictureReady = $state(false);
   let shown = $state(false);
-  onMount(() => {
-    office.opened = true;
-    // The Mac app holds a picture over a new page until this one has drawn (desktop/src/held_picture.ts).
-    void boss?.decode().catch(() => undefined).then(() => requestAnimationFrame(() => requestAnimationFrame(() => { shown = true; })));
+  onMount(() => { void boss?.decode().catch(() => undefined).then(() => { pictureReady = true; }); });
+  // The Mac app holds a picture over a new page until this one has drawn (desktop/src/held_picture.ts).
+  $effect(() => {
+    if (pictureReady && office.opened) requestAnimationFrame(() => requestAnimationFrame(() => { shown = true; }));
   });
 
   const FADE = timingProgress("state");
@@ -110,6 +111,8 @@
   .office :global(.office-link:hover) { color: var(--tone-strong); }
   .office :global(.office-problem) { margin: 0; color: var(--accent-error); font: 15px/22px var(--font-ui); overflow-wrap: anywhere; text-wrap: pretty; }
   .office :global(.office-problem a) { color: inherit; text-underline-offset: .2em; }
+  /* The chosen card of a set. The app's own held look is see-through, and the picture shows through it. */
+  .office :global([role="radio"]) { --key-held: linear-gradient(var(--surface-selected), var(--surface-selected)), var(--surface-1); --key-held-shadow: 0 0 0 2px var(--tone-strong); }
   /* The Mac window is never this narrow. A browser is: the words then stand on the plain wall. */
   @container (max-width: 899px) {
     .picture { display: none; }

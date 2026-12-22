@@ -58,11 +58,13 @@
       timer = setTimeout(onready, SHOW_ON_MS);
     } else timer = setTimeout(check, CHECK_EVERY_MS);
   }
+  /** Tailscale can come on while this step leaves. It must not go forward then. */
+  const back = $derived(onback && (() => { stopped = true; clearTimeout(timer); onback(); }));
   onMount(() => { timer = setTimeout(check, CHECK_EVERY_MS); });
   onDestroy(() => { stopped = true; clearTimeout(timer); });
 </script>
 
-<OfficeStep {name} title="Get Tailscale" {onback}>
+<OfficeStep {name} title="Get Tailscale" onback={back}>
   {#snippet lead()}
     {purpose === "join"
       ? "This Mac finds your Regular Staff through Tailscale, a free app that links your own devices privately. Sign in with the same account as your other devices."

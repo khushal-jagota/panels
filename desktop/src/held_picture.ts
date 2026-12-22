@@ -12,6 +12,7 @@ const NEW_PAGE_SHOWS = `!!document.querySelector('[data-office="shown"]')
   || document.documentElement.dataset.panelsReady === 'true' && !document.documentElement.hasAttribute('data-office-opens')
   || document.readyState === 'complete' && !document.querySelector('[data-svelte-app]')`;
 
+const nothingHeld = (): void => {};
 const within = <T>(work: Promise<T>, milliseconds: number): Promise<T | null> => Promise.race([
   work.catch(() => null),
   new Promise<null>((done) => { setTimeout(() => done(null), milliseconds); }),
@@ -20,14 +21,15 @@ const within = <T>(work: Promise<T>, milliseconds: number): Promise<T | null> =>
 /**
  * Setup and the screens are two pages, and the person sees one office. When the office shows,
  * keep a picture of it over the window until the new page shows, fails, or takes too long.
- * Call it before the new page loads. It resolves once the picture is up, or without one.
+ * Call it before the new page loads. It resolves once the picture is up, or without one. If the
+ * page then does not load, call the answer: it takes the picture away.
  */
-export async function holdOfficePicture(window: BrowserWindow): Promise<void> {
+export async function holdOfficePicture(window: BrowserWindow): Promise<() => void> {
   const page = window.webContents;
-  if (!window.isVisible() || window.isMinimized()) return;
-  if (!await within(page.executeJavaScript(OFFICE_SHOWS), PICTURE_LIMIT_MS)) return;
+  if (!window.isVisible() || window.isMinimized()) return nothingHeld;
+  if (!await within(page.executeJavaScript(OFFICE_SHOWS), PICTURE_LIMIT_MS)) return nothingHeld;
   const picture = await within(page.capturePage(), PICTURE_LIMIT_MS);
-  if (!picture || picture.isEmpty() || window.isDestroyed()) return;
+  if (!picture || picture.isEmpty() || window.isDestroyed()) return nothingHeld;
 
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const fill = () => { const { width, height } = window.getContentBounds(); view.setBounds({ x: 0, y: 0, width, height }); };
@@ -46,7 +48,11 @@ export async function holdOfficePicture(window: BrowserWindow): Promise<void> {
     page.off('did-fail-load', failed);
     page.off('render-process-gone', release);
     page.off('did-navigate', arrived);
-    if (!window.isDestroyed()) window.contentView.removeChildView(view);
+    if (!window.isDestroyed()) {
+      window.contentView.removeChildView(view);
+      // A click on the picture takes the keys away from the page.
+      if (window.isFocused()) page.focus();
+    }
     view.webContents.close();
   };
   // -3 is a load that a newer one replaced.
@@ -72,6 +78,7 @@ export async function holdOfficePicture(window: BrowserWindow): Promise<void> {
   await within(view.webContents.loadURL('about:blank')
     .then(() => view.webContents.executeJavaScript(`document.write(${JSON.stringify(html)}); document.images[0].decode()`)), PICTURE_LIMIT_MS);
   if (held) view.setVisible(true);
+  return release;
 }
 
 /** Setup has its own storage, so the choice of Light or Dark in the screens reaches it as the system's. */

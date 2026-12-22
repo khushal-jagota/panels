@@ -47,7 +47,9 @@
   const findOffered = canFindHome();
   let thisMac = $state<ThisMacSetupView | null>(null);
   let stopWatching: (() => void) | undefined;
-  const settingUp = $derived(thisMac?.phase === "running");
+  // After "done" the app opens the new home, so the page stays as it is until then.
+  let installing = $state(false);
+  const settingUp = $derived(thisMac?.phase === "running" || installing);
   // An app before bridge version 6 cannot set up this Mac, and shows the install command instead.
   const canSetUpHere = desktopBridge().setUpThisMac !== undefined;
   const setsUpHere = $derived(step === "install" && place === "local" && canSetUpHere);
@@ -59,7 +61,7 @@
   const megabytes = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`;
 
   onMount(async () => {
-    stopWatching = desktopBridge().onThisMacSetup?.(view => { thisMac = view; });
+    stopWatching = desktopBridge().onThisMacSetup?.(view => { follow(view); });
     [stored, local, thisMac, sharing] = await Promise.all([
       desktopBridge().storedServerAddress(),
       desktopBridge().localServerAddress(),
@@ -68,7 +70,7 @@
     ]);
     if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
-    else if (thisMac?.phase === "running") { place = "local"; have = "no"; step = "install"; }
+    else if (thisMac?.phase === "running") { place = "local"; have = "no"; step = "install"; void setUpThisMac(); }
     starting = false;
   });
   onDestroy(() => { clearTimeout(copyTimer); guideObserver?.disconnect(); stopWatching?.(); });
@@ -119,6 +121,10 @@
     addressFromFind = true;
     void show("connect");
   }
+  function follow(view: ThisMacSetupView): void {
+    installing = view.phase === "running" || installing && view.phase === "done";
+    thisMac = view;
+  }
   async function setUpThisMac(): Promise<void> {
     // After a problem the server that answered may have gone, so the next press checks again.
     if (thisMac?.phase === "found" && thisMac.address && (!problem || canContinueSharing)) {
@@ -127,8 +133,8 @@
       return;
     }
     clearProblem();
-    try { thisMac = await desktopBridge().setUpThisMac!(); }
-    catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
+    try { follow(await desktopBridge().setUpThisMac!()); }
+    catch (error) { follow({ downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }); }
   }
   function back(): void {
     if (busy || settingUp || finding) return;

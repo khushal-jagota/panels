@@ -19,12 +19,12 @@ Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, .
 const { holdOfficePicture } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'held_picture.js'));
 
 function officeWindow(newPageShows) {
-  const page = new EventEmitter();
+  const page = Object.assign(new EventEmitter(), { focused: 0, focus() { page.focused += 1; } });
   page.executeJavaScript = async (script) => (script.startsWith('!!') && !script.includes('||') ? true : newPageShows());
   page.capturePage = async () => ({ isEmpty: () => false, toDataURL: () => 'data:,' });
   const covers = new Set();
   return Object.assign(new EventEmitter(), {
-    webContents: page, covers, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false,
+    webContents: page, covers, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false, isFocused: () => true,
     getContentBounds: () => ({ width: 900, height: 700 }),
     contentView: { addChildView: (view) => covers.add(view), removeChildView: (view) => covers.delete(view) },
   });
@@ -32,7 +32,7 @@ function officeWindow(newPageShows) {
 const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await null; };
 
 // Risk: a new page that fails or never shows leaves the person behind a picture that takes every click.
-test('the picture goes when the new page shows, when it fails, and at the limit', async (t) => {
+test('the picture goes when the new page shows, when it fails, at the limit, and when no page loads', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
   let shows = false;
@@ -58,4 +58,9 @@ test('the picture goes when the new page shows, when it fails, and at the limit'
   silent.webContents.emit('did-navigate', {}, 'panels://app/');
   t.mock.timers.tick(5_000);
   assert.equal(silent.covers.size, 0);
+  assert.equal(silent.webContents.focused, 1);
+
+  const abandoned = officeWindow(() => false);
+  (await holdOfficePicture(abandoned))();
+  assert.equal(abandoned.covers.size, 0);
 });
