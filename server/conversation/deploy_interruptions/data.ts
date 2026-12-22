@@ -1,9 +1,3 @@
-/**
- * Deployment attribution and factual receipts use the caller's write door. The Ticket core resumes
- * a Ticket's interrupted step from the turn's own report, so only non-Ticket conversations receive
- * the recovery prompt. A Ticket's interruption notice can ride on its resume opener or on an
- * ordinary prompt that takes up that same attempt.
- */
 import { randomUUID } from 'node:crypto';
 import { manager_agent_key } from '../../managers/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -465,7 +459,6 @@ export function settle_delivery(
 function interruption_ticket_id(sql: ReadSql, row: InterruptionRow): string | null {
   if (row.owner_kind === 'ticket' && row.owner_id !== null) return row.owner_id;
   if (row.owner_kind !== 'ticket' && row.owner_kind !== 'unknown') return null;
-  // A Worker from before workspace registration can still have its recorded launch identity.
   return (
     ticket_id_for_conversation(sql, row.source_conversation_id) ??
     sql.get<{ ticket_id: string }>(
@@ -620,7 +613,6 @@ export function admit_recovery(
   return null;
 }
 
-/** A rewritten never-ran prompt closes its Mac interruption. */
 export function close_machine_interruption_of_turn(
   tx: TransactionSql,
   conversation_id: string,

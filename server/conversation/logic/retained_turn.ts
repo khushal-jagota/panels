@@ -1,4 +1,3 @@
-/** What a VPS restart keeps of an independently hosted Mac turn. */
 import type { TurnToken } from '../backends/contracts.ts';
 import type { UserInputQuestion } from '../events.ts';
 import type { OpenRunTurn, RunningTurn } from '../record/contracts.ts';

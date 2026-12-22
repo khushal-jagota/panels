@@ -1,4 +1,3 @@
-/** Facts use the write door's scoped capability, never another writable connection. */
 import type { ReadSql, TransactionSql } from '../../../core/database/contracts.ts';
 import { validate_fact, validate_transition } from '../../logic/lifecycle_transitions.ts';
 import type {
@@ -76,7 +75,8 @@ export function participate(
   candidate: LifecycleTransition,
 ): void {
   if (participant === null) return;
-  // TypeScript callers can evade a void signature. Reject a promise before commit.
+  // TypeScript accepts a function returning a promise where a void return type is declared, so
+  // the promise must be checked at runtime.
   const result: unknown = participant(tx, candidate);
   if (
     result !== null &&

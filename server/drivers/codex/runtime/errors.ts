@@ -1,4 +1,3 @@
-/** Failures of the Codex app-server wire. */
 export class CodexAppServerError extends Error {}
 export class CodexChildWouldNotStart extends CodexAppServerError {}
 export class CodexLoginIsDuplicated extends CodexChildWouldNotStart {}

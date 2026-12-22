@@ -1,4 +1,3 @@
-/** Production reads the transcript homes it is given. Tests read synthetic homes instead. */
 import { mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Config } from '../../core/config.ts';
@@ -14,7 +13,6 @@ import type {
 export interface UsageCompositionOptions extends Omit<UsageServiceOptions, 'now'> {
   readonly now?: () => Date;
   readonly transcriptDirs?: TranscriptDirectories;
-  /** Each backend instance's transcripts. Absent: no transcripts are read. */
   readonly transcriptSources?: readonly UsageTranscriptSource[];
   readonly stateDir?: string;
 }

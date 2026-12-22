@@ -5,7 +5,6 @@ import { isAbove } from '../core/authority/service.ts';
 import { workTarget, sameAuthor } from '../core/authority/logic.ts';
 import { require_recipient_available } from './data/lifecycles.ts';
 import { own_recipient_delivery } from './lifetime.ts';
-/** Resolve a Panels recipient through its canonical conversation send door. */
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
@@ -41,10 +40,6 @@ import { validate_launch_configuration } from '../managers/launch_settings.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { MessageRecordedToOwner } from './contracts.ts';
 import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
-/**
- * The label that opens a message. With `detail`, a Ticket or Manager sender also names its title
- * and Manager, so the recipient knows who wrote and which ID to reply to.
- */
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
   const sender = ctx.principal;
   if (sender.kind === 'owner') return 'owner';
@@ -73,12 +68,6 @@ function sender_conversation_id(database: Database, sender: Principal): string |
   }
   return null;
 }
-/**
- * An agent's message to another agent is also kept in the sender's own conversation, so its
- * thread shows what it sent ("Message sent to Chief") and, when Panels could not deliver
- * it, why. A sender with no conversation, Panels' own messages and the owner keep none. The
- * message was already delivered or refused, so a record that fails does not fail the send.
- */
 async function record_in_sender_conversation(
   conversations: ConversationSystem,
   database: Database,
@@ -94,7 +83,6 @@ async function record_in_sender_conversation(
   try {
     const conversation_id = sender_conversation_id(database, caller);
     if (conversation_id === null) return;
-    // Content that names files is made for the conversation that holds it.
     const resolved = typeof content === 'function' ? await content(conversation_id) : content;
     await conversations.record_message_to_agent(conversation_id, resolved, {
       sender_label: label,
@@ -119,7 +107,6 @@ export function sender_conversation_link_key(database: Database, sender: Princip
 export interface SendMessageOptions {
   conversation_id?: string | null;
   created_conversation_id?: string | null;
-  /** What the owner picked, as the body named it. It is made whole against what runs now. */
   named_choice?: NamedChoice;
   owner_read_through_sequence?: number | null;
   sender_message_id?: string | null;
@@ -129,7 +116,6 @@ export interface SendMessageOptions {
   system_message?: boolean;
   admission?: MessageAdmission | null;
   recording_receipt?: NativeMessageOperation | null;
-  /** Executor cancellation before a send to Chief reaches custody. */
   chief_admission_signal?: AbortSignal;
 }
 export function send_message(
@@ -167,7 +153,6 @@ async function send_message_owned(
   }
   if (recipient.kind !== 'owner')
     database.read((sql) => require_recipient_available(sql, recipient));
-  // The owner reads short labels in notifications. Agents get the full label.
   const label = system_message
     ? 'Panels'
     : recipient.kind === 'owner'
@@ -175,7 +160,6 @@ async function send_message_owned(
       : database.read((sql) => sender_label(ctx, sql));
   const content = typeof message === 'string' ? text_message_content(message) : message;
   const named = options.named_choice ?? {};
-  /** The one edge where a named choice becomes whole: against the target conversation, if any. */
   const pick_against = async (
     target: string | null,
     saved: () => RunChoice,
@@ -392,7 +376,6 @@ async function send_message_owned(
     );
     throw error;
   }
-  // A repeated send returns the first answer, which already has its record.
   if ('recipient' in delivered) return delivered;
   admission?.finish(delivered.fate);
   await record_in_sender_conversation(

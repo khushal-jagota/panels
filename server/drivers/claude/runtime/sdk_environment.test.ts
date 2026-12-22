@@ -1,4 +1,3 @@
-/** Inspect the real pinned SDK's catalog launch without starting any process. */
 import child_process from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -52,7 +51,6 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
   vi.stubEnv('NoDefaultCurrentDirectoryInExePath', undefined);
   const children = new OneShotChildren();
   try {
-    // Builtin process entry points are fail-closed before the real SDK loads.
     const server_environment = { ...process.env };
     const { CLAUDE_AGENT_SDK_VERSION } = await import('./sdk.ts');
     const expected_environment: NodeJS.ProcessEnv = {

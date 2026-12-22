@@ -1,4 +1,7 @@
-/** Read the saved Codex login without a refresh, network call, or retained secret. */
+/**
+ * Read the saved Codex login without refreshing it, because a refresh rotates the credential and
+ * breaks the CLI.
+ */
 import { is_record as object } from '../../../core/records.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -16,7 +19,6 @@ export const LOGIN_FILE_NAME = 'auth.json';
 export function codex_home(
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  // The default home belongs to this process, independent of the supplied overrides.
   return environment.CODEX_HOME || join(homedir(), '.codex');
 }
 
