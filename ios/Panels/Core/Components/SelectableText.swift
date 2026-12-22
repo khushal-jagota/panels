@@ -315,7 +315,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     /// Without this margin, a press on the edge of a link does not open it.
-    private static let linkReach: CGFloat = 8
+    private static let linkReach = CGSize(width: 8, height: 2)
 
     private func isOnLink(_ point: CGPoint) -> Bool {
         var found = false
@@ -323,7 +323,7 @@ struct PanelsSelectableText: UIViewRepresentable {
             guard link != nil, let start = position(from: beginningOfDocument, offset: range.location),
                   let end = position(from: start, offset: range.length), let letters = textRange(from: start, to: end) else { return }
             found = selectionRects(for: letters).contains {
-                !$0.rect.isEmpty && $0.rect.insetBy(dx: -Self.linkReach, dy: -Self.linkReach).contains(point)
+                !$0.rect.isEmpty && $0.rect.insetBy(dx: -Self.linkReach.width, dy: -Self.linkReach.height).contains(point)
             }
             stop.pointee = ObjCBool(found)
         }

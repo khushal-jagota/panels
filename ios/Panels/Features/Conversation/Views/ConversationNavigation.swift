@@ -1282,6 +1282,21 @@ struct ConversationCamera: UIViewControllerRepresentable {
     }
 }
 
+/// The list builds a row outside a view's body, so only a view of its own follows the model.
+private struct ConversationRetryButton: View {
+    let model: ConversationModel
+    let owner: ConversationOwner
+    let id: String
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+            .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
+            .disabled(model.sending || model.preparingPhoto)
+            .accessibilityIdentifier("conversation.retry")
+    }
+}
+
 extension ConversationThread {
     /// A failed step restarts the Worker. Only personal messages use the local outbox.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
@@ -1307,10 +1322,7 @@ extension ConversationThread {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
-                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
-                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
-                        .disabled(model.sending || model.preparingPhoto)
-                        .accessibilityIdentifier("conversation.retry")
+                    ConversationRetryButton(model: model, owner: owner, id: id)
                 }
                 Menu {
                     if let id = row.editableID {

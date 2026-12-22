@@ -2695,7 +2695,7 @@ import os
 
     func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
         let home = try XCTUnwrap(URL(string: "https://panels.example"))
-        let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words of this reply", baseURL: home))
+        let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
             .environment(\.wholeMessageCopy, {})
         let host = UIHostingController(rootView: row)
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
@@ -2709,11 +2709,12 @@ import os
         }
         let text = try XCTUnwrap(textView(in: host.view))
         let end = (text.attributedText.string as NSString).substring(to: 3).size(withAttributes: [.font: try XCTUnwrap(text.font)]).width
-        let middle = text.bounds.midY
+        let middle = text.bounds.height / 4
         XCTAssertTrue(text.point(inside: CGPoint(x: end / 2, y: middle), with: nil))
         XCTAssertTrue(text.point(inside: .zero, with: nil), "A screen test presses a link at its edge")
         XCTAssertTrue(text.point(inside: CGPoint(x: end + 5, y: middle), with: nil))
         XCTAssertFalse(text.point(inside: CGPoint(x: end + 40, y: middle), with: nil), "The message takes the long press on its words")
+        XCTAssertFalse(text.point(inside: CGPoint(x: end / 2, y: text.bounds.height * 0.65), with: nil), "The message takes the long press on the line below a link")
     }
 
     // The ordinary picture test measures an eager row. A virtual row can
