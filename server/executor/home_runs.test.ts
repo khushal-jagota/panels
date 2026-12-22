@@ -150,9 +150,10 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
       VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
-    tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
-      ORIGINAL_MAC_MACHINE_ID,
-    ]);
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES ('manager_m_existing','manager-conversation',?)",
+      [ORIGINAL_MAC_MACHINE_ID],
+    );
     tx.run("INSERT INTO manager_id_replacements VALUES ('si_existing','m_existing')");
   });
   try {
