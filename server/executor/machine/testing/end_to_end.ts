@@ -516,6 +516,11 @@ async function emit(
       }),
     );
   if (kind === 'end') return sink.report(token, new TurnEnded({ ending: 'completed' }));
+  if (kind === 'session')
+    return sink.report(
+      null,
+      new VendorSessionCursorRebound({ vendor_session_cursor: id ?? 'cursor' }),
+    );
   if (kind === 'tool')
     return sink.report(
       token,

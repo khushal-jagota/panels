@@ -489,6 +489,7 @@ test.each(['socket', 'https'] as const)(
             },
             (value) => isDeepStrictEqual(value, rows),
           );
+        await command('emit', { kind: 'session', conversation_id: blocked.conversation_id });
         await command('configure', { ignored_stops: [blocked.conversation_id] });
         const killing = server.core.kill(blocked.conversation_id);
         void killing.catch(() => {});
@@ -508,11 +509,12 @@ test.each(['socket', 'https'] as const)(
           async () => held(),
           (value) => !value,
         );
-        expect(
-          await server.core.send(blocked.conversation_id, text_message_content('Again'), {
-            sender_label: 'owner',
-          }),
-        ).toBeInstanceOf(PromptDeliveryStarted);
+        const again = await server.core.send(
+          blocked.conversation_id,
+          text_message_content('Again'),
+          { sender_label: 'owner' },
+        );
+        expect(again, JSON.stringify(again)).toBeInstanceOf(PromptDeliveryStarted);
         console.log(
           JSON.stringify({
             cancellation_seconds: (performance.now() - cancellation_started) / 1000,
