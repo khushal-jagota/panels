@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Network
 import XCTest
 @testable import Panels
@@ -58,6 +59,10 @@ import XCTest
         await other.load([])
         XCTAssertEqual(other.destination, .choose)
         XCTAssertFalse(other.canSend)
+
+        // iOS still holds the suggestion for The Boss that an older build made.
+        let older = SHA256.hash(data: Data((client.baseURL.absoluteString + "\n/api/chief/conversation").utf8))
+        XCTAssertEqual(open(older.map { String(format: "%02x", $0) }.joined()).destination, .chief)
 
         let manual = open(id)
         manual.destination = .chief
