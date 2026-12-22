@@ -780,7 +780,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     const identity = appFile(third, 'client-identity.json').device_id;
     expect(appFile(third, 'connection-events.json')).toHaveLength(1);
 
-    // The first clean-up fails. The second holds after it cleared, before the address is stored.
+    // The first clean-up fails. The second holds after it cleared, before the address
+    // is stored. The third is Remove, and holds too.
     await third.app.evaluate(({ session }) => {
       const state = (globalThis as unknown as { serverChange: ServerChange }).serverChange;
       const clear = session.defaultSession.clearStorageData.bind(session.defaultSession);
@@ -790,7 +791,7 @@ test('the app reopens with the last session, marks it until the server replaces 
         if (calls === 1) throw new Error('The disk is full');
         await clear(options);
         state.cleared += 1;
-        if (calls === 2) await new Promise<void>((release) => { state.release = release; });
+        if (calls === 2 || calls === 3) await new Promise<void>((release) => { state.release = release; });
       };
     });
     const cleared = () => third.app.evaluate(() =>
@@ -845,7 +846,13 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect.poll(cleared, { timeout: WAIT_MS * 2 }).toBe(2);
     await page.waitForURL('panels://setup/#removed');
     await expect(page.locator('body')).toContainText('removed');
+    // The same old notification cannot open the screens while Remove erases the app.
+    await third.app.evaluate(() =>
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'));
+    await page.waitForTimeout(1_000);
+    expect(await pageUrl(page)).toBe('panels://setup/#removed');
     expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
     await expect.poll(() => failureLogs(third), { timeout: WAIT_MS }).toEqual([]);
     for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
       expect(appFile(third, name), name).toBeNull();

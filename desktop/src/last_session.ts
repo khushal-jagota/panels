@@ -4,6 +4,7 @@
 import { session, type BrowserWindow } from 'electron';
 import { SCREENS_HOST, SCREENS_URL } from './app_scheme';
 import { forgetConnectionLog } from './connection_log';
+import { serverAddress, storeServerAddress } from './server_address';
 import { readJson, removeJson, writeJson } from './stored_json';
 
 type LastSession = { server: string; hash: string };
@@ -51,6 +52,23 @@ export async function keepLastSessionFor(server: string): Promise<void> {
   // Every kind of storage. This also clears the window's session storage, which Electron has no name for.
   await session.defaultSession.clearStorageData({ origin: `panels://${SCREENS_HOST}` });
   forgetConnectionLog();
-  last = { server, hash: '' };
-  writeJson('last_session.json', last);
+  // The file first. If the write fails, the session still names the old server here too.
+  const next = { server, hash: '' };
+  writeJson('last_session.json', next);
+  last = next;
+}
+
+/**
+ * Store the address after the clean-up. If that fails, the app stays with the old server, so the
+ * session belongs to it again: the next change clears, and a restart keeps what the person wrote.
+ */
+export function storeNextServer(address: string): void {
+  const previous = serverAddress() ?? '';
+  try {
+    storeServerAddress(address);
+  } catch (error) {
+    last = { server: previous, hash: '' };
+    writeJson('last_session.json', last);
+    throw error;
+  }
 }
