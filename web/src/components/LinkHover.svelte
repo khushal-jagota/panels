@@ -56,7 +56,10 @@
       const back = shown?.link === link;
       const read = preview.kind === "row" ? preview.read
         : preview.holder.kind === "chief" ? null : { kind: "holder-title" as const, holder: preview.holder };
-      if (read && !(back && found?.link === link)) void readLink(read, reading.signal).then((facts) => { if (!reading.signal.aborted) found = { link, facts }; });
+      // A link to a place in the page that it stands on: the page is open, so nothing is read.
+      const { URL: address, title } = link.anchor.ownerDocument;
+      if (read?.kind === "html-title" && new URL(address).pathname === read.href) found = { link, facts: { title: title || undefined } };
+      else if (read && !(back && found?.link === link)) void readLink(read, reading.signal).then((facts) => { if (!reading.signal.aborted) found = { link, facts }; });
       if (back) return () => reading.abort();
       const recent = shown !== null || performance.now() - closedAt < RECENT_MS;
       const opening = setTimeout(() => {
