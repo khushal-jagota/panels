@@ -1,5 +1,5 @@
-/** Remember which HTML runs now. In Safari, HTML with an endless loop stops the whole page, and
- *  then its mark stays. The next time, the card opens with that HTML off. The same HTML can run in
+/** Remember which HTML runs now. If the page ends while HTML does not answer, its
+ *  mark stays, and the next time the card opens with that HTML off. The same HTML can run in
  *  more than one window, so each window has a mark and a lock of the same name. The browser ends
  *  the lock with the window. */
 const start = (id: string) => `panels.running-html.${id}#`;

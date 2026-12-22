@@ -69,7 +69,7 @@
       await new Promise((resolve) => setTimeout(resolve, MARK_MS));
       if (gone) return;
       page = frameDocument(html, frameThemeCss(appearance.theme), part ? "part" : "design");
-      // In Chrome, an endless loop stops only the frame. Without this it would run on.
+      // Without this, HTML that does not answer would run on.
       const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } }, ANSWER_MS);
       const end = endRun;
       endRun = () => { clearTimeout(wait); end(); };
