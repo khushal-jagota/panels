@@ -33,6 +33,7 @@ import {
   rename_relative,
   rmdir_relative,
   symlink_relative,
+  sync_volume,
   unlink_relative,
 } from '../executor/machine/platform.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
@@ -530,12 +531,15 @@ export async function write_service_files(
     }
   }
 }
-/** The links that start the home at the next login. */
+/** The links that start the home at the next login. They are on the disk when this returns. */
 export async function write_start_links(
   service: HomeServicePlan,
   files: InstallationFiles,
 ): Promise<void> {
   for (const link of service.links) await files.link(link.path, link.target);
+  // The first link can also have made its folder, so force the volume, not only the folder.
+  const last = service.links.at(-1);
+  if (last) sync_volume((await files.ensure_directory(dirname(last.path))).fd);
 }
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
 export function home_command_wrapper(root_path: string): string {
@@ -609,10 +613,13 @@ export async function install_home(
     current_directory(data);
     assert_release_execution(deps.execution);
     deps.report_step?.('Starting the server.');
+    // The mark is the only sign that a power loss left a home that cannot start. So the whole home
+    // is on the disk before the mark goes, and the links that start it follow at once.
+    sync_volume(root.fd);
     remove_unfinished_mark(root);
+    await write_start_links(service, files);
     if (!request.skip_command_link)
       await files.file(command_link, home_command_wrapper(root_path), 0o755);
-    await write_start_links(service, files);
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);

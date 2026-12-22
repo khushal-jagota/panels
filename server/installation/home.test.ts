@@ -44,6 +44,19 @@ import { initialize_candidate_home_database } from './database.ts';
 import { require_application_schema } from '../core/database/admission.ts';
 import { createReadAccess } from '../core/database/index.ts';
 
+/** Each time the installer forces the disk, the test sees what a power loss would leave. */
+const disk = vi.hoisted(() => ({ forced: (): void => {} }));
+vi.mock('../executor/machine/platform.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../executor/machine/platform.ts')>();
+  return {
+    ...actual,
+    sync_volume: (descriptor: number) => {
+      actual.sync_volume(descriptor);
+      disk.forced();
+    },
+  };
+});
+
 // File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
 beforeEach(() => {
@@ -688,6 +701,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     service: async () => ({ ...f.service, files: [], async start_home() {} }),
     initialize_database: async (_app, path) => writeFileSync(path, 'new database'),
     healthy: async () => true,
+    prepare_machine: async (_app, runtime) => mkdirSync(runtime),
   };
   const again = { ...request, remove_unfinished: true };
   const listed = (root: string) => readdirSync(root, { recursive: true }).map(String).sort();
@@ -767,7 +781,19 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     rmSync(request.root);
 
     restore();
+    const on_disk: unknown[] = [];
+    disk.forced = () =>
+      on_disk.push({
+        mark: existsSync(join(request.root, UNFINISHED_FILE)),
+        machine: existsSync(join(request.root, 'machine/runtime')),
+        starts: readdirSync(f.account).includes('home.plist'), // the link has no target here
+      });
     assert.equal(await install_home(again, deps), `http://127.0.0.1:${request.port}`);
+    disk.forced = () => {};
+    assert.deepEqual(on_disk, [
+      { mark: true, machine: true, starts: false },
+      { mark: false, machine: true, starts: true },
+    ]);
     assert(!existsSync(join(request.root, UNFINISHED_FILE)), 'a complete home has no mark');
     assert(existsSync(command));
     assert.equal(readFileSync(join(request.root, 'data/planner.db'), 'utf8'), 'new database');
