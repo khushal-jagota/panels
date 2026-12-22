@@ -414,6 +414,25 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270109_ticket_list_index(tx) {
+    // The index is new and every Ticket survives. A list reads the index and never the Ticket row.
+    const facts = 'SELECT id,title,stage,field_values,updated_at FROM tickets ORDER BY id';
+    return {
+      read: (sql) => ({
+        tickets: sql.all(facts),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id,stage,is_backlogged,manager_kind,integrity_error_reason FROM tickets WHERE manager_id=? ORDER BY done_at,created_at',
+            ['fern'],
+          )
+          .map((row) => row.detail)[0],
+      }),
+      expected: {
+        tickets: tx.all(facts),
+        plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
