@@ -32,7 +32,7 @@ try {
   const mac = release?.mac;
   if (!mac || mac.artifact_source !== 'github-release')
     throw new Error('The published Mac home has no permanent machine package.');
-  await provider.download_artifact(mac.artifact_id, zip, undefined, mac.artifact_source);
+  await provider.download_artifact(mac.artifact_id, zip);
   await with_zip_member(zip, MAC_RUNTIME_ARCHIVE_NAME, (input) =>
     pipeline(input, createWriteStream(archive, { flags: 'wx' })),
   );
