@@ -587,6 +587,13 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     const state = this.conversation_state(conversation_id);
     return state === null || own_settlement(state, controls.force_stop(this, state, origin));
   }
+  end_move(conversation_id: string, { moved }: { moved: boolean }): void {
+    const state = this.conversation_state(conversation_id);
+    if (state === null || !state.moving) return;
+    if (moved) state.restart_retired = true;
+    state.moving = false;
+    this.schedule_drain(state);
+  }
   close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
     const state = this.conversation_state(conversation_id);
     if (state === null) return;
@@ -685,6 +692,16 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
           state,
           answers.answer_user_input(this, state, request_id, values, operation_id),
         )
+      : AnswerFate.refused;
+  }
+  async decline_user_input(
+    conversation_id: string,
+    request_id: string,
+    operation_id: string | null = null,
+  ): Promise<AnswerFate> {
+    const state = this.conversation_state(conversation_id);
+    return state
+      ? own_settlement(state, answers.decline_user_input(this, state, request_id, operation_id))
       : AnswerFate.refused;
   }
   /** Automatic answers on their way, so that a switch to off can wait for them. */

@@ -153,6 +153,7 @@ describe("an answer that reached the machine", () => {
   it("leaves no line of its own; only pending or unconfirmed answers say anything", () => {
     expect(executorAnswerSentence("applied")).toBeNull();
     expect(executorAnswerSentence("saved", "Mac 1")).toBe("Answer saved at home; delivery to Mac 1 is pending.");
+    expect(executorAnswerSentence("saved", "Mac 1", true)).toBe("Decline saved at home; delivery to Mac 1 is pending.");
     expect(executorAskUncertain("Studio")).toBe("This request is still pending. Its current availability on Studio is unknown.");
     expect(executorAnswerSentence("unconfirmed")).not.toBeNull();
   });

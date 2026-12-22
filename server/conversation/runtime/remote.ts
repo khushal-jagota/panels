@@ -1,3 +1,4 @@
+import { moves_with_its_recipient } from '../../message_delivery/data/moved_messages.ts';
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
@@ -28,9 +29,11 @@ import type {
   BackendEventValue,
 } from '../backends/contracts.ts';
 import {
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  RemoteCommandUncertain,
   SessionLoadFailed,
   MachineProcessReplaced,
   NeedsRebind,
@@ -57,6 +60,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  RECOVERY_UNCERTAIN,
   recovery_refusal,
 } from '../record/lifecycle.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
@@ -73,6 +77,7 @@ import {
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
 import { settle_cancelled_steers } from './interrupted_steers.ts';
+import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
 /** Undefined for a key with no live instance, such as a saved conversation on a removed driver. */
@@ -375,22 +380,24 @@ export function initialize_retained_runs(
       const turn_start = has_user_input
         ? host.options.store.current_turn_start_sequence(record.conversation_id)
         : null;
-      const questions = new Map(
+      const requests =
         turn_start !== null
           ? host.options.store
               .read_events_after(record.conversation_id, turn_start)
               .flatMap((row) =>
-                row.payload instanceof UserInputRequestedEventPayload
-                  ? [[row.payload.request_id, row.payload.questions] as const]
-                  : [],
+                row.payload instanceof UserInputRequestedEventPayload ? [row.payload] : [],
               )
-          : [],
+          : [];
+      const questions = new Map(requests.map((payload) => [payload.request_id, payload.questions]));
+      const user_input_can_decline = new Set(
+        requests.filter((payload) => payload.can_decline).map((payload) => payload.request_id),
       );
       const pending = run.incarnation_current && run.pending_prompt !== null;
       const running = pending
         ? null
         : adopted_running_turn(run.turn, facts, questions, {
             executor_process_current: run.incarnation_current,
+            user_input_can_decline,
           });
       if (running !== null)
         running.memory_notice_only = host.options.store.open_turn_holds_only_memory_notices(
@@ -458,6 +465,11 @@ function resume_pending_admission(
       let refused = false;
       let never_taken = false;
       let failure_reason: string | null = null;
+      let failure_detail: string | null = null;
+      let safe_event_detail: string | null = null;
+      // Defaults to the plain write-refusal reason; a driver-declared attachment refusal overrides it.
+      let refusal_reason: PromptDeliveryRefusalReason =
+        PromptDeliveryRefusalReason.write_to_backend_failed;
       try {
         const resume = child?.resume_prompt_admission?.bind(child);
         if (resume === undefined)
@@ -473,12 +485,28 @@ function resume_pending_admission(
           error instanceof BackendSpawnFailed ||
           error instanceof SessionLoadFailed ||
           error instanceof NeedsRebind;
-        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
-        failure_reason = refused
-          ? recovery_refusal(PromptDeliveryRefusalReason.write_to_backend_failed, detail)
-          : detail === null
-            ? 'Recovery delivery is uncertain.'
-            : `Recovery delivery is uncertain. ${detail}`;
+        if (error instanceof PromptAttachmentUnsupported) {
+          // The agent cannot read the attachment. Surface the dedicated reason with no backend
+          // detail, so the recovered refusal reads the same as a direct one and leaks no text.
+          refusal_reason = PromptDeliveryRefusalReason.attachment_not_supported;
+          failure_reason = recovery_refusal(refusal_reason);
+        } else {
+          safe_event_detail =
+            read_safe_backend_failure(
+              error instanceof RemoteCommandUncertain
+                ? error.safe_failure_reason
+                : error instanceof Error
+                  ? error.message
+                  : null,
+            )?.sentence ?? null;
+          // A child that asks to be replaced has not failed to start. The next send replaces it.
+          if (refused && safe_event_detail !== null && !(error instanceof NeedsRebind))
+            refusal_reason = PromptDeliveryRefusalReason.backend_did_not_start;
+          failure_detail =
+            safe_event_detail ??
+            recorded_failure_detail(error instanceof Error ? error.message : null);
+          failure_reason = refused ? recovery_refusal(refusal_reason) : RECOVERY_UNCERTAIN;
+        }
       }
       await state.lock.run(async () => {
         if (
@@ -530,6 +558,7 @@ function resume_pending_admission(
                 composed_content_delivered: accepted?.composed_content_delivered,
                 sender_message_ids: recipient_messages.map((message) => message.sender_message_id),
                 failure_reason,
+                failure_detail,
               },
             ),
           [field_mutation(state, 'running_turn', running)],
@@ -568,12 +597,12 @@ function resume_pending_admission(
               accepted !== null
                 ? prompt_row(message, reservation.mode)
                 : refused
-                  ? refused_row(
+                  ? refused_row(message, reservation.mode, refusal_reason, failure_detail)
+                  : uncertain_row(
                       message,
                       reservation.mode,
-                      PromptDeliveryRefusalReason.write_to_backend_failed,
-                    )
-                  : uncertain_row(message, reservation.mode, 'delivery uncertain'),
+                      safe_event_detail ?? 'delivery uncertain',
+                    ),
             ]),
           );
           host.note_written(state, rows);
@@ -972,13 +1001,20 @@ export async function kill_initial_delivery(
     set_phase(state, 'ending');
     await discard();
     const { discarded_row, uncertain_row } = await import('./messages.ts');
-    const payloads = reservation.messages
-      .filter(
-        (message) =>
-          !host.options.store.start_admission_database.read((sql) =>
-            message_has_outcome(sql, state.record.conversation_id, message.sender_message_id),
-          ),
-      )
+    const unsettled = reservation.messages.filter(
+      (message) =>
+        !host.options.store.start_admission_database.read((sql) =>
+          message_has_outcome(sql, state.record.conversation_id, message.sender_message_id),
+        ),
+    );
+    // No agent has these, so they move with their recipient.
+    const kept =
+      suppressed && state.moving
+        ? unsettled.filter((message) => moves_with_its_recipient(message))
+        : [];
+    for (const message of kept) host.hold_prompt(state, message);
+    const payloads = unsettled
+      .filter((message) => !kept.includes(message))
       .map((message) =>
         suppressed
           ? discarded_row(message, 'conversation_killed')
@@ -1009,10 +1045,13 @@ export async function kill_initial_delivery(
         }),
       ),
     );
-    const { PromptDeliverySuppressed, PromptDeliveryUncertain } = await import('../contracts.ts');
-    reservation.shutdown_fate = suppressed
-      ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
-      : new PromptDeliveryUncertain();
+    const { PromptDeliveryQueued, PromptDeliverySuppressed, PromptDeliveryUncertain } =
+      await import('../contracts.ts');
+    reservation.shutdown_fate = kept.length
+      ? new PromptDeliveryQueued({ queue_position: 1 })
+      : suppressed
+        ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
+        : new PromptDeliveryUncertain();
     state.last_ended_turn_token = reservation.token;
     state.reserved_turn = null;
     set_phase(state, 'idle');

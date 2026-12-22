@@ -44,12 +44,14 @@ export function refused_row(
   mode: PromptDeliveryMode,
   refusal_reason: PromptDeliveryRefusalReason,
   refusal_detail: string | null = null,
+  saved_session_missing = false,
 ): PromptDeliveryRefusedEventPayload {
   return new PromptDeliveryRefusedEventPayload({
     ...message,
     mode,
     refusal_reason,
     refusal_detail,
+    saved_session_missing,
   });
 }
 export function uncertain_row(

@@ -27,6 +27,7 @@ export type AnswerUserInput = {
   answers: UserInputAnswer[];
   kind?: 'answer_user_input';
   request_id: string;
+  user_input_action?: 'answer' | 'decline';
 };
 export type AskKind = 'permission' | 'user_input';
 export type AskReference = {
@@ -106,7 +107,8 @@ export type BackendRequest = {
     | 'read_usage_summary'
     | 'github_status'
     | 'github_repositories'
-    | 'github_use_for_git';
+    | 'github_use_for_git'
+    | 'github_install_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;
@@ -121,6 +123,7 @@ export type BackendSnapshot = {
   executable_path: string | null;
   identity: BackendIdentity | null;
   installed: boolean;
+  model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
   reasoning_effort_options: string[];
   update_advisory: BackendUpdateAdvisory | null;
@@ -134,7 +137,11 @@ export type BackendUpdateAdvisory = {
   update_available: boolean;
   update_command: string[] | null;
 };
-export type BackendUserInputRequest = { questions: UserInputQuestion[]; request_id: string };
+export type BackendUserInputRequest = {
+  can_decline?: boolean;
+  questions: UserInputQuestion[];
+  request_id: string;
+};
 export type BackgroundTaskEnded = { run_id?: string; task_id: string; task_status: string };
 export type BackgroundTaskStarted = {
   parent_task_id?: string;
@@ -264,6 +271,7 @@ export type DurableAnswer = {
   answer_id: string;
   ask: AskReference;
   option_id: string | null;
+  user_input_action?: 'answer' | 'decline';
   user_input_answers?: UserInputAnswer[] | null;
 };
 export type EnvelopeKind =
@@ -287,6 +295,7 @@ export type ExecutorIdentity = {
   executor_incarnation: string;
   protocol_version: number;
   spool_format_version: number;
+  supports_user_input_decline?: boolean;
   supports_work_moves?: boolean;
 };
 export type ExecutorRefusal = {
@@ -650,6 +659,7 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   question: string;
   question_id: string;
+  text_only?: boolean;
 };
 export type UserInputRequested = { request: BackendUserInputRequest };
 export type VendorSessionCursorRebound = { vendor_session_cursor: string };

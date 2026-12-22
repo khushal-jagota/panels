@@ -376,10 +376,8 @@ test('fresh database initialization closes its child before activation and faile
           (sql.get<{ count: number }>('SELECT count(*) AS count FROM managed_skills')?.count ?? 0) >
             0,
         );
-        assert(
-          (sql.get<{ count: number }>('SELECT count(*) AS count FROM worker_types')?.count ?? 0) >
-            0,
-        );
+        // Its Worker types come with the packages that the person adds.
+        assert.deepEqual(sql.all('SELECT worker_type FROM worker_types'), []);
         assert(sql.get('SELECT 1 FROM chief_page WHERE singleton=1'));
         const registered = sql.get<{ credential_sha256: string; is_home: number }>(
           'SELECT credential_sha256,is_home FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE machine_id=?',

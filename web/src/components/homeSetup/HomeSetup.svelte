@@ -4,16 +4,23 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { HomeSetup, HomeSetupStep } from "../../../../server/home_setup/contracts";
   import { desktopBridge } from "../../desktop/bridge";
-  import { clearDraft, sameAvatar, savedEntry, shownAvatar } from "../../lib/avatars/avatars.svelte";
+  import { bossLooksDifferent, clearDraft } from "../../lib/avatars/avatars.svelte";
+  import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
+  import { setupJustFinished } from "../../lib/homeSetup/justFinished.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import HelloStep from "../office/HelloStep.svelte";
   import { helloLight } from "../office/helloLight.svelte";
   import Office from "../office/Office.svelte";
+  import AgentDidNotInstall from "./AgentDidNotInstall.svelte";
+  import AgentStatus from "./AgentStatus.svelte";
   import ChooseAgents from "./ChooseAgents.svelte";
   import ChooseLook from "./ChooseLook.svelte";
   import ChooseModel from "./ChooseModel.svelte";
+  import ChoosePackages from "./ChoosePackages.svelte";
+  import ConnectGitHub from "./ConnectGitHub.svelte";
+  import GiveFirstTask from "./GiveFirstTask.svelte";
 
   let { unfinishedStep, joinedMachine, onjoined }: {
     /** Null: the home is in use, and only shows the agents of a machine that joined it. */
@@ -31,14 +38,15 @@
   const light = helloLight(() => saysHello);
   // The drawn Boss sits there until his look is another one.
   const avatars = createQuery(() => queries.avatars());
-  const saved = $derived(savedEntry(avatars.data, BOSS));
-  const look = $derived(shownAvatar(avatars.data, BOSS));
-  const picked = $derived(!!saved && !!look && !(sameAvatar(look.avatar, saved.avatar_default) && look.colour === saved.colour_default));
-  onDestroy(() => clearDraft(BOSS));
+  const picked = $derived(bossLooksDifferent(avatars.data));
+  homeAgents.inSetup = true;
+  onDestroy(() => { homeAgents.inSetup = false; clearDraft(BOSS); });
 
   /** What the person picked for The Boss, also when they go back. */
   let agentPick = $state<string | null>(null);
   let modelPick = $state<string | null>(null);
+
+  let why: AgentDidNotInstall;
 
   let home = $state<"this-mac" | "server" | null>(null);
   onMount(async () => {
@@ -68,9 +76,26 @@
     await save("look");
     step = "look";
   }
-  async function finish(): Promise<void> {
-    const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: {} });
+  // A query keeps only what something reads now, and the steps read this one later.
+  const packages = createQuery(() => ({ ...queries.packages(), notifyOnChangeProps: "all" as const }));
+  const hasCoding = $derived(!!packages.data?.packages.find(item => item.id === "coding")?.added_manager_id);
+  const hasPackage = $derived(!!packages.data?.packages.some(item => item.added_manager_id));
+  async function goTo(next: HomeSetupStep): Promise<void> { await save(next); step = next; }
+  let packagePicks = $state<string[]>([]);
+  async function packagesChosen(ids: string[]): Promise<void> {
+    const failure = ids.length === 0 ? null
+      : await mutateJson("/api/home-setup/packages", { method: "POST", body: { package_ids: ids } }).then(() => null, (cause: unknown) => ({ cause }));
+    // The home can add a package although its answer got lost. A failed read throws nothing here.
+    const { data } = await packages.refetch();
+    const here = (id: string) => !!data?.packages.find(item => item.id === id)?.added_manager_id;
+    if (failure && !ids.every(here)) throw failure.cause;
+    await goTo(ids.includes("coding") || here("coding") || hasCoding ? "github" : "task");
+  }
+  async function finish(task: string): Promise<void> {
+    const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: task ? { first_task: task } : {} });
+    setupJustFinished.here = true;
     window.location.hash = "#/workspace/chief-of-staff";
+    void client.invalidateQueries({ queryKey: queries.firstTask().queryKey });
     keep(setup);
   }
 
@@ -83,9 +108,10 @@
 <svelte:window onfocus={readAgain} />
 <svelte:document onvisibilitychange={readAgain} />
 
+{#snippet status()}{#if step !== "hello" && step !== "agents"}<AgentStatus onwhy={agent => why.open(agent)} />{/if}{/snippet}
 {#snippet boss(size: number)}<FeltAvatar owner={BOSS} {size} role="hero" changeMode="draft" />{/snippet}
 
-<Office page={() => document.querySelector(".board-workspace-right")} lightDown={!light.up} chair={boss} {picked}>
+<Office page={() => document.querySelector(".board-workspace-right")} lightDown={!light.up} chair={boss} {picked} {status}>
   {#if step === "hello"}
     <HelloStep lit={light.up} onnext={() => { step = "agents"; }} />
   {:else if step === "agents"}
@@ -94,7 +120,14 @@
     {/key}
   {:else if step === "model"}
     <ChooseModel bind:agentPick bind:modelPick onback={() => { step = "agents"; }} onchosen={modelChosen} />
+  {:else if step === "look"}
+    <ChooseLook onback={() => { step = "model"; }} onchosen={() => goTo("packages")} />
+  {:else if step === "packages"}
+    <ChoosePackages bind:chosen={packagePicks} onback={() => { step = "look"; }} ondone={packagesChosen} />
+  {:else if step === "github"}
+    <ConnectGitHub onback={() => { step = "packages"; }} ondone={() => goTo("task")} />
   {:else}
-    <ChooseLook onback={() => { step = "model"; }} onchosen={finish} />
+    <GiveFirstTask {hasPackage} onback={() => { step = hasCoding ? "github" : "packages"; }} ondone={finish} />
   {/if}
 </Office>
+<AgentDidNotInstall bind:this={why} onother={() => { step = "agents"; }} />

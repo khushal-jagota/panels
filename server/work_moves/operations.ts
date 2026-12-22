@@ -6,8 +6,10 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { read_machine } from '../machines/data.ts';
+import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
+import { recipients_that_need_a_first_prompt } from '../message_delivery/data/moved_messages.ts';
 import { read_work, unfinished_work, work_move_status } from './data.ts';
 import { move_work } from './service.ts';
 import type { WorkMoveServices } from './service.ts';
@@ -96,6 +98,13 @@ export function interrupt_operations(services: Pick<WorkMoveServices, 'database'
     }
   });
 }
+function active_owners(sql: ReadSql): ReadonlySet<string> {
+  return new Set(
+    read_active_operations(sql).flatMap((operation) =>
+      operation.items.filter((item) => item.result === null).map((item) => owner_key(item.owner)),
+    ),
+  );
+}
 export function create_operation(
   services: WorkMoveServices,
   machine_id: string,
@@ -110,38 +119,57 @@ export function create_operation(
         'Move everything is available on the new server machine after a successful server move.',
       );
     const owners = owner === undefined ? unfinished_work(tx) : [owner];
-    const active = new Set(
-      read_active_operations(tx)
-        .filter((operation) => operation.finished_at_ms === null)
-        .flatMap((operation) =>
-          operation.items
-            .filter((item) => item.result === null)
-            .map((item) => owner_key(item.owner)),
-        ),
-    );
+    const active = active_owners(tx);
     if (owners.some((selected) => active.has(owner_key(selected))))
       throw new PlannerError(
         'validation',
         'This work already has a move in progress. Follow its progress before another move.',
       );
-    const now = Date.now();
-    const operation: WorkMoveOperation = {
-      operation_id: randomUUID(),
-      machine_id,
-      everything: owner === undefined,
-      started_at_ms: now,
-      finished_at_ms: null,
-      items: owners.map((selected) => ({
-        conversation_id: null,
-        owner: selected,
-        title: read_work(tx, selected).title,
-        phase: 'queued',
-        phases: [{ phase: 'queued', started_at_ms: now, finished_at_ms: null }],
-        result: null,
-      })),
-    };
-    write_operation(tx, operation);
-    return operation;
+    return write_new_operation(tx, machine_id, owners, owner === undefined);
+  });
+}
+export function write_new_operation(
+  tx: TransactionSql,
+  machine_id: string,
+  owners: readonly WorkMoveOwner[],
+  everything: boolean,
+): WorkMoveOperation {
+  const now = Date.now();
+  const operation: WorkMoveOperation = {
+    operation_id: randomUUID(),
+    machine_id,
+    everything,
+    started_at_ms: now,
+    finished_at_ms: null,
+    items: owners.map((selected) => ({
+      conversation_id: null,
+      owner: selected,
+      title: read_work(tx, selected).title,
+      phase: 'queued',
+      phases: [{ phase: 'queued', started_at_ms: now, finished_at_ms: null }],
+      result: null,
+    })),
+  };
+  write_operation(tx, operation);
+  return operation;
+}
+/**
+ * The server stopped or closed before moved messages had their new conversation. Finish each such
+ * move. The messages of an archived Manager wait for its next start, and an ended Ticket gets no
+ * new Worker.
+ */
+export function resume_moves_with_messages(database: Database): WorkMoveOperation[] {
+  return database.write((tx) => {
+    const active = active_owners(tx);
+    const unfinished = new Set(unfinished_work(tx).map(owner_key));
+    return recipients_that_need_a_first_prompt(tx).flatMap((recipient) => {
+      const owner = (recipient.kind === 'chief' ? { kind: 'chief' } : recipient) as WorkMoveOwner;
+      if (active.has(owner_key(owner))) return [];
+      if (owner.kind === 'ticket' && !unfinished.has(owner_key(owner))) return [];
+      if (owner.kind === 'manager' && read_manager(tx, owner.id).item.archived_at !== null)
+        return [];
+      return [write_new_operation(tx, read_work(tx, owner).machine_id, [owner], false)];
+    });
   });
 }
 /** Setup reports carry the destination's actual recovery/start boundary. */

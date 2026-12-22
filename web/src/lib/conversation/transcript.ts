@@ -20,7 +20,7 @@ import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } fr
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
-export type UserInputState = "live" | "answered" | "failed" | "dead";
+export type UserInputState = "live" | "answered" | "declined" | "failed" | "dead";
 
 /** Why a dead ask is dead. Both are the same death — its turn is gone — but they are not
  *  the same story, and a reader who was told the wrong one would go looking for a turn
@@ -76,6 +76,8 @@ export type TranscriptRow =
       requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      /** Only a new conversation can continue. Sending again or another model cannot help. */
+      savedSessionMissing?: boolean;
       /** Present when the refused prompt opened a Ticket's Worker step. */
       workerStep?: ViewWorkerStepOpener | null;
     }
@@ -172,6 +174,8 @@ export type TranscriptRow =
       sequence: number;
       createdAt: number;
       requestId: string;
+      /** Whether the backend can take a decline of the whole request, distinct from stopping. */
+      canDecline?: boolean;
       questions: readonly UserInputQuestion[];
       state: UserInputState;
       deadReason: PermissionAskDeadReason | null;
@@ -204,6 +208,7 @@ export type TranscriptRow =
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
+  | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
   /** A proposal this agent filed, or a decision it made on one. */
   | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
@@ -215,6 +220,8 @@ export type TranscriptRow =
       ending: ConversationTurnEnding;
       errorSummary: string | null;
       automaticCompactionResult: AutomaticCompactionResult | null;
+      /** Only a new conversation can continue. Sending again or another model cannot help. */
+      savedSessionMissing?: boolean;
     }
   /** The agent's plan as of this row. It is never drawn as a line of its own — the plan
    *  strip is its rendering — so it exists here only to reach the turn it belongs to. */
@@ -240,6 +247,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   backend_did_not_start: "the backend did not start",
   session_did_not_load: "the backend could not open the conversation",
   write_to_backend_failed: "the backend did not receive it",
+  attachment_not_supported: "this agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again",
   no_running_turn_to_steer_into: "there was no running turn to steer into",
   backend_cannot_steer: "this backend cannot take a message during a turn",
   running_turn_changed_before_steer: "the running turn changed before delivery",
@@ -304,9 +312,17 @@ export type TranscriptStatus = {
    *  could not name a cause, so the words are the only explanation there is. */
   detailOpen?: boolean;
   /** The one real next step the status offers as a control, when there is one the person
-   *  can take from the thread. "choose-model" opens the composer's model picker. */
-  action?: "choose-model" | "sign-in" | null;
+   *  can take from the thread. "choose-model" opens the composer's model picker.
+   *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
+   *  its line instead of drawing a second control. */
+  action?: "choose-model" | "new-conversation" | "sign-in" | null;
 };
+
+/** The saved session is gone for good. New conversation discards the queue and does not carry
+ *  this history over, so the step says both before the person takes it. The line also shows in
+ *  an old transcript, which has none of these controls, so it names the active conversation. */
+const SAVED_SESSION_MISSING = "the saved session is missing";
+const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit to move a queued message you still need to the composer, and save its words separately. Then choose New conversation. It discards queued messages and starts without this history.";
 
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
@@ -315,6 +331,8 @@ export type TranscriptStatus = {
  *  for the conversation's backend with only its machine ticked. */
 const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
 const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
+  [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
+  [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
   [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
@@ -354,8 +372,13 @@ export function turnEndingStatus(
   errorSummary: string | null,
   /** How long the turn ran, when its head is known. A stopped turn then says it in its one
    *  line ("Stopped after 8m 45s"), and no head says it again above. */
-  durationSeconds: number | null = null
+  durationSeconds: number | null = null,
+  savedSessionMissing = false
 ): TranscriptStatus | null {
+  if (ending === "failed" && savedSessionMissing) {
+    return { tone: "error", title: "The saved session is missing.", detail: errorSummary?.trim() || null,
+      next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
+  }
   if (ending === "failed") {
     const said = errorSummary?.trim() || null;
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
@@ -436,8 +459,8 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
 };
 
 /** Whether a message refused for this reason offers Resend. */
-export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolean {
-  return RESEND_NEXT_STEPS[reason] !== undefined;
+export function refusalOffersResend(reason: PromptDeliveryRefusalReason, savedSessionMissing = false): boolean {
+  return !savedSessionMissing && RESEND_NEXT_STEPS[reason] !== undefined;
 }
 
 /** What became of a message the person sent, under the message rather than inside it: the
@@ -445,11 +468,15 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string; savedSessionMissing?: boolean } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return { tone: "neutral", title: "Discarded without being delivered", detail: null };
+  }
+  if (row.savedSessionMissing) {
+    return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
+      next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {

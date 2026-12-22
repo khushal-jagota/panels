@@ -459,6 +459,9 @@ export class LettaChild implements BackendChild {
   async answer_user_input(id: string): Promise<never> {
     throw new UserInputAnswerWriteFailed(id);
   }
+  async decline_user_input(id: string): Promise<never> {
+    throw new UserInputAnswerWriteFailed(id);
+  }
   async withdraw_delivery() {
     return true;
   }

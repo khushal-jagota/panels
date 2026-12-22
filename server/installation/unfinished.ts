@@ -157,7 +157,7 @@ function installer_runs(root: string, mark: UnfinishedInstallation): boolean {
 const INSTALLED = [
   /^(app|data|logs|workspaces|machine|agents)$/,
   /^installation-unfinished\.json(\.new)?$/,
-  /^data\/(config\.yaml|mac-home-installation\.json|unfinished_setup\.json|secrets|secrets\/update-token)$/,
+  /^data\/(config\.yaml|mac-home-installation\.json|unfinished_setup\.json(\.new)?|secrets|secrets\/update-token)$/,
   /^data\/planner\.db(\.new(-wal|-shm|-journal)?)?$/,
   /^machine\/(runtime|data|data\/identity\.json|data\/\.?machine-credential\.json(\.[0-9a-f]{32})?)$/,
   /^machine\/providers(\/[^/]+)?$/,

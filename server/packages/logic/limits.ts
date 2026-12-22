@@ -11,6 +11,7 @@ export const TEXT_LIMITS = {
   ticket_type_label: 40,
   ticket_type_line: 100,
   instruction_title: 40,
+  stage_label: 40,
 } as const;
 const MAX_DEPTH = 32;
 

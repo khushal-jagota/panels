@@ -107,9 +107,20 @@ export async function run_backend_request(
       };
     }
     if (request.operation === 'refresh_usage') {
-      if (source?.allowance_usage === undefined)
+      // No source means this machine does not run the backend: an absent source, not a confirmed
+      // lack of the feature. Keep it an error, as an offline machine and an unknown key stay.
+      if (source === undefined)
         return {
           outcome: 'unavailable',
+          backend_key: request.backend_key,
+          detail: 'This machine does not run this backend.',
+          observed_at: null,
+          windows: [],
+        };
+      // A known active backend with no allowance reader confirms that it does not report allowance.
+      if (source.allowance_usage === undefined)
+        return {
+          outcome: 'unsupported',
           backend_key: request.backend_key,
           detail: 'This backend does not report allowance.',
           observed_at: null,
@@ -141,6 +152,9 @@ export async function run_backend_request(
             ...repository,
           })),
         };
+      case 'github_install_git':
+        await github!.install_git();
+        return {};
       case 'github_use_for_git':
         await github!.use_for_git();
         return {};

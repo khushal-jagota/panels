@@ -16,18 +16,30 @@ import {
   quiet,
 } from './message_machine.ts';
 import { crashed_copy, create, fixture_path, now, read } from './ticket_fixture.ts';
-import { OWNER } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { machine_lease_request, seed_machine_lease } from '../machines/fixture.ts';
+import type { WorkMoveSource } from '../work_moves/contracts.ts';
+import { resume_moves_with_messages, run_operation } from '../work_moves/operations.ts';
+import { move_work, type WorkMoveServices } from '../work_moves/service.ts';
 import { RealClock } from '../core/clock.ts';
+import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { begin_message_attempt, decode_message } from '../message_delivery/data/messages.ts';
+import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
   configure_conversation_start,
   conversation_link_lock,
   read_agent_conversation,
+  reset_agent_conversation,
 } from '../runtime/conversation_start.ts';
 
+const CHIEF = { kind: 'chief', id: 'chief' } as const;
 const until = <T>(read: () => T | Promise<T>) =>
   vi.waitFor(read, { timeout: 10_000, interval: 20 });
 const PROMPT_ACCEPTED = {
@@ -368,9 +380,15 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     const early = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
     await quiet(30);
     await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('three')).toBe('delivered'));
+    // The Stop still owns the end of the turn, so Send now waits for it and asks for no second one.
+    expect(b.home.core.conversations.get('core')!.phase).toBe('ending');
+    await b.home.send('urgent', 'send_now');
+    await quiet();
     await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
     await early;
     await b.settle();
+    expect(b.home.commands('cancel_running_turn')).toBe(2);
     // The same, and the agent refuses the prompt.
     await b.home.send('four');
     const refused = await b.home.take('write_prompt');
@@ -383,7 +401,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     );
     await without_turn;
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'urgent', 'four']);
     expect(b.home.chat()[1]).toBe('turn interrupted');
     expect(await b.home.cancellations()).toEqual(['succeeded', 'succeeded', 'succeeded']);
   },
@@ -496,9 +514,373 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     expect(b.machine.received).toEqual(['hello', 'two']);
   },
 };
+/**
+ * The Boss moves while messages wait. One hand machine plays both places: the record names the
+ * home first, and the conversations run where the hand machine is.
+ */
+function start_move(b: Bench, proof: () => Promise<WorkMoveSource> = async () => PROOF) {
+  configure_conversation_start(b.database, {
+    db_path: fixture_path(b.database),
+    workspace_root: dirname(fixture_path(b.database)),
+  });
+  const services = {
+    database: b.database,
+    system: b.home.core,
+    now: () => now,
+    principal: OWNER,
+    registry: {
+      work_move_files_sent: async () => {},
+      work_move_source: proof,
+      begin_home_move: () => ({
+        prepare: async () => {},
+        finish: async () => ({ home: null, note: '' }),
+        end: async () => {},
+      }),
+    },
+  } as unknown as WorkMoveServices;
+  const run = () =>
+    working(
+      b,
+      move_work(services, { owner: { kind: 'chief' }, machine_id: ORIGINAL_MAC_MACHINE_ID }),
+    );
+  return {
+    run() {
+      b.database.write((tx) => {
+        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='chief_of_staff'", [
+          HOME_MACHINE_ID,
+        ]);
+        seed_machine_lease(tx, HOME_MACHINE_ID);
+        const lease = machine_lease_request();
+        tx.run('UPDATE machine_presence SET last_lease_at_ms=?,identity_json=?,lease_json=?', [
+          Number.MAX_SAFE_INTEGER,
+          JSON.stringify(lease.identity),
+          JSON.stringify(lease),
+        ]);
+      });
+      return run();
+    },
+    /** What the start of the server does. */
+    async resume() {
+      for (const operation of resume_moves_with_messages(b.database))
+        await working(b, run_operation(services, operation));
+    },
+  };
+}
+const PROOF = { published_branch: null, published_revision: null };
+/** The machine does its work until this is done. */
+async function working<T>(b: Bench, task: Promise<T>): Promise<T> {
+  let done = false;
+  void task.catch(() => {}).then(() => (done = true));
+  await until(async () => {
+    await b.home.work();
+    expect(done).toBe(true);
+  });
+  return task;
+}
+const OPENER = expect.stringContaining('This is a fresh conversation');
+const wait_in_order = async (b: Bench) => {
+  for (const id of ['removed', 'two', 'three']) await b.home.send(id);
+  const [first] = await b.home.queue();
+  await b.home.core.discard_held_prompt('core', first!.held_prompt_id);
+};
+const TWO_THREE = expect.stringMatching(/^two[^]*three$/);
+const MOVES: Record<string, (b: Bench) => Promise<void>> = {
+  async 'the queue goes along, after the first message'(b) {
+    await wait_in_order(b);
+    const from_agent = { sender_label: 'Billing', sender: { kind: 'manager', id: 'm_1' } } as const;
+    await b.home.core.send('core', text_message_content('four'), {
+      ...from_agent,
+      sender_message_id: 'four',
+      mode: 'queue',
+    });
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    expect(b.home.here()).not.toBe('core');
+    expect(await b.home.waiting()).toEqual(['two', 'three', 'four']);
+    await b.settle();
+    expect(b.machine.received).toEqual([
+      'hello',
+      OPENER,
+      expect.stringMatching(/^two[^]*three[^]*four$/),
+    ]);
+    expect(b.home.chat('core')).toEqual([
+      'hello delivered',
+      'removed discarded',
+      'turn interrupted',
+    ]);
+    expect(['removed', 'two', 'three'].map((id) => b.home.status(id))).toEqual([
+      'discarded',
+      'delivered',
+      'delivered',
+    ]);
+  },
+  async 'a move that fails leaves the queue'(b) {
+    await wait_in_order(b);
+    const failed = async () => {
+      throw new Error('not pushed');
+    };
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    await b.settle();
+    expect([b.home.here(), b.machine.received]).toEqual(['core', ['hello', TWO_THREE]]);
+  },
+  async 'a prompt that no machine fetched goes along'(b) {
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    await b.home.send('two');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(2));
+    await b.home.send('three');
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
+  async 'the server stops before the new machine is recorded'(b) {
+    await wait_in_order(b);
+    let copy!: Database;
+    let taken = 0;
+    await start_move(b, async () => {
+      copy = crashed_copy(b.database);
+      taken = b.machine.taken_through;
+      return PROOF;
+    }).run();
+    // The machine saw nothing of what came after the copy.
+    b.machine.taken_through = taken;
+    b.machine.received.splice(1);
+    await b.restart('crash', copy);
+    await start_move(b).resume();
+    await b.settle();
+    expect([b.home.here(), b.machine.received]).toEqual(['core', ['hello', TWO_THREE]]);
+  },
+  ...Object.fromEntries(
+    (['start_conversation', 'send'] as const).map((step) => [
+      `the server stops after the record, before ${step}`,
+      async (b: Bench) => {
+        await wait_in_order(b);
+        let copy: Database | undefined;
+        vi.spyOn(b.home.core, step).mockImplementationOnce(async () => {
+          copy = crashed_copy(b.database);
+          throw new Error('The server stopped.');
+        });
+        expect(await start_move(b).run()).toMatchObject({
+          moved: true,
+          error: 'The server stopped.',
+        });
+        await b.restart('crash', copy);
+        await quiet();
+        expect(b.machine.received).toEqual(['hello']);
+        // Another stop right after the start of the server changes nothing.
+        await b.restart('crash');
+        await start_move(b).resume();
+        await b.settle();
+        expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+        await start_move(b).resume();
+        await quiet();
+        expect(b.machine.received).toHaveLength(3);
+      },
+    ]),
+  ),
+  async 'an agent that does not start leaves them in the queue'(b) {
+    await wait_in_order(b);
+    const start = b.home.core.start_conversation.bind(b.home.core);
+    vi.spyOn(b.home.core, 'start_conversation').mockImplementationOnce(async (request) => {
+      await start(request);
+      vi.spyOn(b.home.core, 'send').mockResolvedValueOnce(
+        new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
+      );
+    });
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: expect.any(String) });
+    await quiet();
+    expect(await b.home.waiting()).toEqual(['two', 'three']);
+    // The next message of the person is then the first prompt.
+    await b.home.send('again');
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', expect.stringMatching(/again$/), TWO_THREE]);
+  },
+  async 'from a lost machine, only what a person wrote and no machine fetched goes along'(b) {
+    const takes = async (fetched: boolean) => {
+      await b.home.end();
+      await until(() => expect(b.home.turn_is_open()).toBe(false));
+      const id = fetched ? 'fetched' : 'not fetched';
+      const prompts = b.home.commands('write_prompt');
+      await b.home.send(id);
+      await until(() => expect(b.home.commands('write_prompt')).toBe(prompts + 1));
+      if (fetched) await b.home.take('write_prompt');
+      await b.home.core.send('core', text_message_content('mine'), {
+        sender_label: 'Billing',
+        sender: { kind: 'manager', id: 'm_1' },
+        sender_message_id: `of an agent, ${id}`,
+        mode: 'queue',
+      });
+      const copy = crashed_copy(b.database);
+      const boss = { kind: 'chief', id: 'chief' } as const;
+      return copy.write((tx) => {
+        take_waiting_messages(tx, 'core', boss, { sent_by: 'owner' });
+        return tx
+          .all<{ message_id: string }>(
+            'SELECT message_id FROM messages WHERE conversation_id IS NULL',
+          )
+          .map((row) => row.message_id);
+      });
+    };
+    expect(await takes(false)).toEqual(['not fetched']);
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('not fetched')).toBe('delivered'));
+    await b.home.end();
+    await b.settle();
+    expect(await takes(true)).toEqual([]);
+    // A delivery that comes too late finds no row, so it sends and writes nothing.
+    const { store } = b.home;
+    b.database.write((tx) => take_waiting_messages(tx, 'core', { kind: 'chief', id: 'chief' }));
+    const late = store.start_admission_database.read((sql) =>
+      sql.get<{ payload: string }>('SELECT payload FROM messages WHERE conversation_id IS NULL'),
+    )!;
+    const count = () =>
+      b.database.read((sql) => sql.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages')!.n);
+    const before = count();
+    expect(() =>
+      begin_message_attempt(b.database, 'core', [
+        b.database.read((sql) => decode_message(sql, 'core', late.payload)),
+      ]),
+    ).toThrow('moved to another conversation');
+    expect(count()).toBe(before);
+  },
+  async 'a new message does not pass moved ones, also after a second move that fails'(b) {
+    await wait_in_order(b);
+    // The new machine is away for a moment, so the first message of the move waits too.
+    const away = vi
+      .spyOn(b.home.core, 'execution_refusal')
+      .mockImplementation((id) => (id === 'core' ? null : new PlannerError('retry_later', 'Away')));
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    const moved_to = b.home.here();
+    await b.home.send('four');
+    expect(await b.home.waiting()).toHaveLength(4);
+    const failed = async () => {
+      throw new Error('not pushed');
+    };
+    // The stop of the second move drops that first message, and the agent stays with the queue.
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    expect([b.home.here(), b.machine.received]).toEqual([moved_to, ['hello']]);
+    expect(await b.home.waiting()).toEqual([
+      'two',
+      'three',
+      'four',
+      expect.stringMatching(/^work-move:/),
+    ]);
+    away.mockRestore();
+    b.home.core.schedule_drain(b.home.core.conversation_state(moved_to)!);
+    await b.settle();
+    expect(b.machine.received).toEqual([
+      'hello',
+      OPENER,
+      expect.stringMatching(/^two[^]*three[^]*four$/),
+    ]);
+  },
+  async 'a start that ends after the take-over sends and writes nothing'(b) {
+    // This agent loads its saved session before the home writes the prompt.
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    b.machine.replace();
+    b.machine.loads_sessions = true;
+    await b.restart('stop');
+    await b.home.send('two');
+    const start = await b.home.take('start');
+    b.database.write((tx) => take_waiting_messages(tx, 'core', { kind: 'chief', id: 'chief' }));
+    await b.home.accept(start);
+    await quiet();
+    await b.home.work();
+    expect(b.machine.received).toEqual(['hello']);
+    expect(b.home.chat()).toEqual(['hello delivered', 'turn completed']);
+    expect(b.home.status('two')).toBe('pending');
+    expect(
+      b.database.read((sql) => sql.all("SELECT 1 FROM messages WHERE message_id='two'")),
+    ).toHaveLength(1);
+  },
+  async 'a start that is taken back keeps the messages with the link'(b) {
+    await wait_in_order(b);
+    const { core } = b.home;
+    vi.spyOn(core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
+    await start_move(b).run();
+    const rows = () =>
+      b.database.read((sql) =>
+        sql.all<{ conversation_id: string | null }>(
+          "SELECT DISTINCT conversation_id FROM messages WHERE message_id IN ('two','three')",
+        ),
+      );
+    expect(rows()).toEqual([{ conversation_id: null }]);
+    const refuse = () =>
+      vi
+        .spyOn(core, 'send')
+        .mockResolvedValueOnce(
+          new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
+        );
+    // The stop of the refused conversation fails, so its link and its messages stay.
+    refuse();
+    const kill = core.kill.bind(core);
+    vi.spyOn(core, 'kill').mockImplementationOnce(async (...stop) => {
+      await kill(...stop);
+      throw new Error('No proof.');
+    });
+    await b.home.send('lost').catch(() => {});
+    const linked = b.home.here();
+    expect(linked).not.toBe('core');
+    expect(rows()).toEqual([{ conversation_id: linked }]);
+    await start_move(b).resume();
+    await start_move(b).resume();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
+  async 'a reset drops them as it drops a queue'(b) {
+    await wait_in_order(b);
+    vi.spyOn(b.home.core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
+    await start_move(b).run();
+    await reset_agent_conversation(b.home.core, b.database, 'chief_of_staff');
+    expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['discarded', 'discarded']);
+    await start_move(b).resume();
+    await quiet();
+    expect(b.machine.received).toEqual(['hello']);
+  },
+  async 'a queue behind an unconfirmed Stop keeps its hold'(b) {
+    b.machine.confirms_stops = true;
+    await b.restart('stop');
+    await wait_in_order(b);
+    const stopped = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+    void stopped.catch(() => {});
+    // The agent never answers this Stop.
+    await b.home.take('cancel_running_turn');
+    await b.restart('crash');
+    await quiet();
+    expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.home.send('four');
+    const held = ['two', 'three'];
+    const rest = async (received: unknown[]) => {
+      await until(async () => {
+        await b.home.work();
+        await b.home.end();
+        expect([b.machine.received, b.home.turn_is_open()]).toEqual([received, false]);
+      });
+      await quiet();
+      expect(
+        (await b.home.queue()).map((row) => [row.sender_message_id, row.queue_reason]),
+      ).toEqual(held.map((id) => [id, 'stop_unconfirmed']));
+    };
+    await rest(['hello', OPENER, 'four']);
+    await b.restart('crash');
+    await rest(['hello', OPENER, 'four']);
+    // The phone sends Steer, the web can send both. Each releases one message only.
+    for (const [id, mode] of [
+      ['three', 'steer'],
+      ['two', 'send_now'],
+    ] as const) {
+      held.splice(held.indexOf(id), 1);
+      void b.home.core.promote_held_prompt(b.home.here(), id, mode, {
+        reason: 'held_prompt_promotion',
+      });
+      await rest(['hello', OPENER, 'four', 'three', 'two'].slice(0, id === 'three' ? 4 : 5));
+    }
+  },
+};
 test('each choice for a busy agent delivers the message one time and in its order', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  for (const [choice, run] of Object.entries(BUSY))
+  for (const [choice, run] of Object.entries({ ...BUSY, ...MOVES }))
     await bench(async (b) => {
       await running_turn(b);
       await run(b);
@@ -796,7 +1178,43 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
     await until(() => expect(b.home.status('never fetched')).toBe('refused'));
     await b.home.work();
     expect(b.machine.received).toEqual(['hello']);
+    // Clients read the cause by type, and no turn stays open. The next message gets the same answer.
+    await b.home.send('next');
+    await until(() => expect(b.home.status('next')).toBe('refused'));
+    for (const id of ['never fetched', 'next'])
+      expect(owner_send_outcome(b.database, CHIEF, id)).toMatchObject({
+        saved_session_missing: true,
+      });
+    await b.home.work();
+    expect([b.machine.received, b.home.turn_is_open(), await b.home.waiting()]).toEqual([
+      ['hello'],
+      false,
+      [],
+    ]);
   });
+  // The first prompt of a conversation has no session to lose. It goes out one time, and so does
+  // the next one.
+  for (const restart of [false, true])
+    await bench(async (b) => {
+      await b.home.send('first');
+      await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+      b.machine.replace();
+      const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+      if (restart) {
+        await b.restart('crash', crashed);
+        await b.home.lease();
+      }
+      await b.settle();
+      await b.home.send('second');
+      await b.settle();
+      expect(b.machine.received).toEqual(['first', 'second']);
+      expect(b.home.chat()).toEqual([
+        'first delivered',
+        'turn completed',
+        'second delivered',
+        'turn completed',
+      ]);
+    });
   for (const restart of [true, false])
     for (const stop of ['none', 'before', 'after'] as const)
       await bench(async (b) => {

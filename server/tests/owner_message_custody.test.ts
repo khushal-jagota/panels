@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import { send_message, sender_conversation_link_key } from '../message_delivery/service.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import type { NativeMessageOperation } from '../conversation/contracts.ts';
 import type { StoredConversationEvent } from '../conversation/record/contracts.ts';
@@ -32,10 +32,7 @@ test('owner custody records and publishes once while native and conversation-lin
   const f = setup({ core: { publish_event: (event) => published.push(event) } });
   await f.start();
   f.database.write((tx) =>
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [
-      CHIEF_SETTINGS_KEY,
-      'core',
-    ]),
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [CHIEF_AGENT_KEY, 'core']),
   );
   const state = f.core.conversation_state('core')!;
   const release = new Deferred<void>();
@@ -161,10 +158,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     conversation_id: 'core',
   };
   f.database.write((tx) => {
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [
-      CHIEF_SETTINGS_KEY,
-      'core',
-    ]);
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [CHIEF_AGENT_KEY, 'core']);
     tx.run(
       'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
       [identity.executor_incarnation, ORIGINAL_MAC_MACHINE_ID],

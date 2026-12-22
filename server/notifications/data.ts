@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { NOTIFICATION_FRESHNESS_SECONDS } from './config.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -181,6 +182,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_kind: 'ticket',
         subject_id: row.id,
         notification_type,
+        conversation,
         active,
         occurred_at:
           ['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
@@ -198,7 +200,8 @@ export function reconcile_attention(sql: TransactionSql): void {
   }>(
     `SELECT a.agent_key,a.conversation_id,i.id item_id FROM agents a
      LEFT JOIN managers i ON a.agent_key='manager_' || i.id
-     WHERE a.agent_key='chief_of_staff' OR i.id IS NOT NULL ORDER BY a.agent_key`,
+     WHERE a.agent_key=? OR i.id IS NOT NULL ORDER BY a.agent_key`,
+    [CHIEF_AGENT_KEY],
   )) {
     const conversation = conversations.get(row.conversation_id ?? '');
     for (const [notification_type, active] of agent_attention_flags(
@@ -211,6 +214,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_kind: row.item_id ? 'manager' : 'agent',
         subject_id: row.item_id ?? row.agent_key,
         notification_type,
+        conversation,
         active,
         occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
       });
@@ -239,7 +243,7 @@ export function queue_deliveries(
   let decided = 0;
   for (const edge of rows) {
     const subject =
-      edge.subject_kind === 'agent' && edge.subject_id === 'chief_of_staff'
+      edge.subject_kind === 'agent' && edge.subject_id === CHIEF_AGENT_KEY
         ? { kind: 'chief' as const, id: 'chief' }
         : edge.subject_kind === 'ticket'
           ? { kind: 'ticket' as const, id: edge.subject_id }
@@ -267,6 +271,7 @@ export function queue_deliveries(
         ? {}
         : (JSON.parse(edge.context_json) as {
             subject_label?: string;
+            permission?: boolean;
             stage_label?: string;
             message?: NotificationMessage;
           });
@@ -274,6 +279,7 @@ export function queue_deliveries(
       key: edge,
       subject,
       subject_label: context.subject_label ?? label,
+      permission: context.permission,
       stage_label: context.stage_label ?? null,
       message: context.message ?? null,
       occurred_at: edge.occurred_at,

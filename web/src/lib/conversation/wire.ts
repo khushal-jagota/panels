@@ -38,7 +38,8 @@ export type PromptQueueReason =
   | "attachment"
   | "run_change"
   | "steer_refused"
-  | "command_needs_its_own_turn";
+  | "command_needs_its_own_turn"
+  | "stop_unconfirmed";
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
@@ -53,6 +54,7 @@ export type PromptDeliveryRefusalReason =
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"
+  | "attachment_not_supported"
   | "no_running_turn_to_steer_into"
   | "backend_cannot_steer"
   | "running_turn_changed_before_steer"
@@ -169,6 +171,8 @@ export type UserInputQuestion = {
   options: UserInputOption[];
   multi_select: boolean;
   allow_other: boolean;
+  /** The answer is words only: the agent cannot take a file with it. */
+  text_only?: true;
 };
 
 /** Upload pieces belong to the question whose free-text answer receives their file references. */
@@ -179,6 +183,9 @@ export type RecordedUserInputAnswers = Record<string, { answers: string[]; attac
 
 export type PendingUserInput = {
   request_id: string;
+  /** Whether this backend lets the person decline the whole request, distinct from stopping the
+   *  turn. An older server omits it, so a client that does not see it shows no decline. */
+  can_decline?: boolean;
   questions: UserInputQuestion[];
 };
 
@@ -370,6 +377,8 @@ export type ConversationEvent =
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
+  /** The Manager in this chat drafted its package. */
+  | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
   | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
@@ -408,7 +417,7 @@ export type PromptDeliveryFate =
   | { fate: "started" }
   | { fate: "queued"; queue_position: number }
   | { fate: "injected" }
-  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null }
+  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null; saved_session_missing?: true }
   | { fate: "uncertain" }
   | { fate: "suppressed"; reason: string };
 
@@ -477,6 +486,9 @@ export type BackendSnapshot = {
   default_reasoning_effort?: string | null;
   cached_usage: BackendCachedUsage | null;
   update_advisory: BackendUpdateAdvisory | null;
+  /** What the last model read lacks. Absent: nothing, or the machine does not say. `pending`: the
+   *  names are here and their reasoning levels follow. Only the other two are a finished read. */
+  model_read?: "pending" | "levels_missing" | "model_refused";
   diagnoses: string[];
   /** When the machine last answered for this card. Null: not since Panels kept the time. */
   read_at?: string | null;
@@ -616,6 +628,8 @@ export type OwnerSendOutcome = {
   outcome: "pending" | "delivered" | "refused" | "discarded" | "uncertain";
   refusal_reason: PromptDeliveryRefusalReason | null;
   reason: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 };
 
 /** A request the server answered with a refusal of the request itself.
@@ -824,6 +838,22 @@ export async function answerUserInput(
   );
 }
 
+/** Decline the whole interactive question, distinct from stopping the turn. The turn continues;
+ *  the backend hears a decline and decides what to do next. Only offered when the request says the
+ *  backend can take one. */
+export async function declineUserInput(
+  conversationId: string,
+  requestId: string
+): Promise<{ fate: AnswerFate }> {
+  const identity = JSON.stringify([conversationId, requestId, "decline"]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  const operationId = `decline-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  return request<{ fate: AnswerFate }>(
+    `/conversations/${encodeURIComponent(conversationId)}/user-input-declines`,
+    postJson({ request_id: requestId, operation_id: operationId })
+  );
+}
+
 /** Throw away one message that is waiting, by the name this browser gave it.
  *
  * A false is an ordinary answer: a held message runs the moment the agent frees up, so
@@ -884,7 +914,7 @@ export function installBackend(
 }
 
 export function queuedBackendUpdate(
-  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+  backendKey: ConversationBackendKey, machineId: string | undefined, updateId: string, cancel = false
 ): Promise<BackendUpdateResult> {
   const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
   return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
