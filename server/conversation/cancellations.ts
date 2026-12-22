@@ -11,6 +11,7 @@ export type CancellationReason =
   | 'worker_restart'
   | 'conversation_reset'
   | 'ticket_deleted'
+  | 'manager_archived'
   | 'manager_deleted'
   | 'work_moved'
   | 'ticket_sent_back'

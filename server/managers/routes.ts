@@ -27,7 +27,8 @@ import {
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { manager_lifecycle_lock, delete_manager } from './service.ts';
+import { archive_manager, manager_lifecycle_lock, delete_manager } from './service.ts';
+import { CHIEF_HOLDER, type ManagerTicketFate, type TicketHolder } from './contracts.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
@@ -49,6 +50,25 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
+}
+/** `chief` names The Boss. Any other word is a Manager id. */
+function ticket_holder(value: unknown): TicketHolder {
+  if (typeof value !== 'string' || !value.trim())
+    throw new PlannerError('validation', 'tickets_to must be chief or a Manager id');
+  return value === 'chief' ? CHIEF_HOLDER : { kind: 'manager', id: value };
+}
+function ticket_fate(query: {
+  tickets_to?: string;
+  delete_tickets?: string;
+}): ManagerTicketFate | null {
+  if (query.delete_tickets !== undefined && query.delete_tickets !== 'true')
+    throw new PlannerError('validation', 'delete_tickets accepts only true');
+  if (query.delete_tickets !== undefined && query.tickets_to !== undefined)
+    throw new PlannerError('validation', 'use only one of tickets_to or delete_tickets');
+  if (query.delete_tickets !== undefined) return { kind: 'delete' };
+  return query.tickets_to === undefined
+    ? null
+    : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
@@ -232,23 +252,28 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return reply.code(422).send({ detail: [error.payload()] });
       throw error;
     }
-    let settled: boolean | null = null;
-    const raw = get('settled');
-    if (raw !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) settled = true;
-      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase())) settled = false;
+    const flags: Record<'settled' | 'archived', boolean | null> = { settled: null, archived: null };
+    for (const name of ['settled', 'archived'] as const) {
+      const raw = get(name);
+      if (raw === undefined) continue;
+      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) flags[name] = true;
+      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase()))
+        flags[name] = false;
       else
         return reply.code(422).send({
           detail: [
             {
               type: 'bool_parsing',
-              loc: ['query', 'settled'],
+              loc: ['query', name],
               msg: 'Input should be a valid boolean, unable to interpret input',
               input: raw,
             },
           ],
         });
     }
+    const { settled, archived } = flags;
+    if (archived && settled !== null)
+      throw new PlannerError('validation', 'use only one of settled or archived');
     const level = parseReadDetail(get('detail'));
     const id = get('id');
     const search = get('search');
@@ -257,20 +282,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const result = database.read((sql) => {
       if (id !== undefined) {
         requireFullForOne(level);
-        rejectParameters('id', { search, settled, project, project_id, limit, offset });
+        rejectParameters('id', { search, settled, archived, project, project_id, limit, offset });
         const row = views.manager_detail(sql, current_manager_id(sql, id));
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
       if (level === 'full') {
         rejectParameters('detail=full', { search, settled, limit, offset });
-        const rows = views.list_managers(sql, resolved);
+        const rows = views.list_managers(sql, resolved, archived ?? false);
         return { response: { managers: rows }, rows };
       }
       const response = views.list_manager_summaries(
         sql,
         { limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 },
-        { project_id: resolved, search: search ?? null, settled },
+        {
+          project_id: resolved,
+          search: search ?? null,
+          settled,
+          archived: archived ?? false,
+        },
       );
       return { response, rows: response.managers };
     });
@@ -379,6 +409,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request) =>
       manager_lifecycle_lock(request.params.item_id).run(async () => {
         const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
+        if (item.archived_at !== null) throw data.manager_is_archived(item);
         const conversation_id = await conversation_start.reset_agent_conversation(
           conversations(services),
           database,
@@ -388,14 +419,55 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return { conversation_id };
       }),
   );
-  app.delete<{ Params: { item_id: string } }>('/managers/:item_id', async (request) => ({
+  app.post<{ Params: { item_id: string } }>(
+    '/managers/:item_id/archive',
+    async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const { tickets_to = null, ...rest } = request.body;
+      if (Object.keys(rest).length)
+        throw new PlannerError('validation', 'Only tickets_to is accepted');
+      const { manager, moved_ticket_ids } = await archive_manager(
+        conversations(services),
+        database,
+        request.params.item_id,
+        {
+          tickets_to: tickets_to === null ? null : ticket_holder(tickets_to),
+          principal: services.identity(request).principal,
+          now: () => clock.nowUnix(),
+        },
+      );
+      return {
+        ...database.read((sql) => views.manager_detail(sql, manager.id)),
+        moved_ticket_ids,
+      };
+    },
+  );
+  app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
+    manager_lifecycle_lock(request.params.item_id).run(async () =>
+      database.write((tx) => {
+        const { id } = data.restore_manager(tx, request.params.item_id, {
+          principal: services.identity(request).principal,
+          now: clock.nowUnix(),
+        });
+        return views.manager_detail(tx, id);
+      }),
+    ),
+  );
+  app.delete<{
+    Params: { item_id: string };
+    Querystring: { tickets_to?: string; delete_tickets?: string };
+  }>('/managers/:item_id', async (request) => ({
     ok: true,
     ...(await delete_manager(
       conversations(services),
       database,
       request.params.item_id,
       services.config.db_path,
-      services.identity(request).principal,
+      {
+        principal: services.identity(request).principal,
+        now: () => clock.nowUnix(),
+        tickets: ticket_fate(scalarQueries(request.query)),
+      },
     )),
   }));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id', async (request, reply) => {
