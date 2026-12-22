@@ -51,7 +51,7 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
                  the same key replaces it ────┘
 ```
 
-The packages of other people come from one list service, at `packages.regularstaff.com`. An author needs no account. The service limits size and number, and it does not check content, so nobody vouches for these packages. The official packages also ship inside each release, so a new home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home replace its package is in the database, so [backups](backups.md) and server moves carry it. A delete of the Manager removes the key, and the published package stays in the list.
+The packages of other people come from one list service, at `packages.regularstaff.com`. An author needs no account. The service limits size and number. It does not check content. The official packages also ship inside each release, so a new home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home replace its package is in the database, so [backups](backups.md) and server moves carry it. A delete of the Manager removes the key, and the published package stays in the list.
 
 ## Schedules
 

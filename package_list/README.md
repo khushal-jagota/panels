@@ -10,11 +10,9 @@ It is a Cloudflare Worker with one D1 database, in the Cloudflare account that a
 - It accepts at most 256 KB for a package, and 10 publishes a day from one network address. It does not check the content.
 - It keeps the address of a sender for that count only. A daily job deletes the addresses of earlier days.
 
-## Before the first publish
-
-The User decides when it goes live. **Anyone can publish, nothing checks a package, and nobody knows who the author is.** Agents follow the text of a package.
-
 ## First setup
+
+The User decides when the list goes live.
 
 Sign in with `npx wrangler login`. Then run these in this folder:
 

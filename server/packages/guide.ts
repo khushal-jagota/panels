@@ -9,7 +9,7 @@ A package lets a stranger start with your way of work. They have another product
 
 1. Go to your home and make a new folder \`package/\`. Start with empty files. Do not copy your files and then delete words from them.
 2. For each rule and lesson that you have, ask: does it help a person with a different product? If yes, write the general rule and its reason in new words. Leave out the event that taught it. If no, leave it out.
-3. Never write names of people, companies, customers or products, quotes, dates, money, addresses, links, paths, machine names, IDs, sign-ins, health, family or plans.
+3. Never write a password, a key or a sign-in. Never write names of people, companies, customers or products, quotes, dates, money, addresses, links, paths, machine names, IDs, health, family or plans.
 4. If a rule needs a value that differs for each person, write a question for it in \`questions\`. Do not write the old value.
 5. Leave out logs and the state of current work. Keep a lesson from them only if it passes step 2.
 6. Choose the types of Ticket that this work needs. Only a type starts as a copy. For each one, run \`panels worker-type show NAME --json > package/types/FILE.json\`. Read the guidance, each instruction and each review question in that file. Write again each line that fails step 2 or step 3. Your own type does not change.
