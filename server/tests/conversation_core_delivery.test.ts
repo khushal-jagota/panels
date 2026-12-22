@@ -945,7 +945,13 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     await child.finish();
     await f.core.wait_until_quiescent();
     stub_selection_plan(f, { type: 'reject', reason: 'This session cannot switch models.' });
-    expect(await f.send('two', 'two')).toEqual(
+    expect(
+      await f.core.send('core', text_message_content('two'), {
+        sender_label: 'Owner',
+        sender_message_id: 'two',
+        mode: 'steer',
+      }),
+    ).toEqual(
       new PromptDeliveryRefused({
         refusal_reason: PromptDeliveryRefusalReason.backend_rejected_prompt,
       }),
@@ -958,6 +964,9 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     ).toMatchObject([
       {
         sender_message_id: 'two',
+        // It started a turn, so it was not delivered as a steer. The sender's choice stays.
+        mode: 'queue',
+        requested_mode: 'steer',
         refusal_reason: 'backend_rejected_prompt',
         refusal_detail: 'This session cannot switch models.',
       },

@@ -292,7 +292,7 @@
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Interrupted" until the next turn.
+  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
