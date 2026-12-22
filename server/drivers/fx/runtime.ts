@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { child_lifetime } from '../../lifecycle/owned_processes.ts';
-import { VERSION_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
+import { CARD_READ_LIMIT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
@@ -31,14 +31,15 @@ function sign_in_error(error: unknown) {
 }
 
 // A version number alone cannot identify the coding agent. Check the command list away from the project and user settings.
-async function check_agent(host: Host) {
+async function check_agent(host: Host, signal?: AbortSignal) {
   const cwd = await mkdtemp(join(tmpdir(), 'panels-fx-'));
   try {
     const child = host.one_shot_children.spawn(host.executable, ['--help'], {
       cwd,
       env: { HOME: cwd, PATH: host.environment.PATH },
       stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: VERSION_PROBE_TIMEOUT_SECONDS * 1000,
+      timeout: CARD_READ_LIMIT_SECONDS * 1000,
+      signal,
       killSignal: 'SIGKILL',
     });
     let help = '';
@@ -57,8 +58,8 @@ async function check_agent(host: Host) {
 
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
-      await check_agent(host);
+    async environment(env, _cwd, signal) {
+      await check_agent(host, signal);
       return env.FX_HOME ? [['FX_HOME', env.FX_HOME]] : [];
     },
     driver,

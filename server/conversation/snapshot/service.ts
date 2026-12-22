@@ -14,10 +14,10 @@ import { cancellable_environment } from './cancellation.ts';
 import { with_previous_catalog } from './logic/catalog.ts';
 import { parse_version } from './logic/versions.ts';
 import {
+  CARD_READ_LIMIT_SECONDS,
   MACHINE_CATALOG_BACKSTOP_SECONDS,
   UPDATE_COMMAND_TIMEOUT_SECONDS,
   UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS,
-  VERSION_PROBE_TIMEOUT_SECONDS,
 } from './configuration.ts';
 export class BackendSnapshotService implements BackendSnapshotServiceContract {
   private readonly options: BackendSnapshotServiceOptions;
@@ -61,7 +61,11 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
   ): Promise<BackendSnapshot> {
     options.signal?.throwIfAborted();
     const source = this.source(backend_key);
-    const environment = cancellable_environment(this.options.environment, options.signal);
+    const card_signal = AbortSignal.any([
+      AbortSignal.timeout(CARD_READ_LIMIT_SECONDS * 1000),
+      ...(options.signal ? [options.signal] : []),
+    ]);
+    const environment = cancellable_environment(this.options.environment, card_signal);
     const refresh = options.refresh ?? false;
     const freshness_moved = this.freshness_has_moved(source);
     const executable_moved = this.executable_has_moved(source, environment);
@@ -78,7 +82,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
           let version: string | null = null;
           if (executable !== null) {
             const outcome = await environment.run([executable, '--version'], {
-              timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+              timeout_seconds: CARD_READ_LIMIT_SECONDS,
               home: source.home,
             });
             version = parse_version(outcome.standard_output + outcome.standard_error);
@@ -104,6 +108,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);
       if (kept) return kept;
+      card_signal.throwIfAborted();
       const reading_at = this.now();
       const probed_against = source.status.freshness_key?.(reading_at) ?? null;
       const probed_executable = this.executable_stamp(source, environment);
@@ -111,7 +116,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         environment,
         refresh,
         discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
-        signal: options.signal,
+        signal: card_signal,
         now: reading_at,
       });
       let probed: BackendSnapshot = { backend_key, ...draft };

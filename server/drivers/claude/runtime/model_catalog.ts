@@ -1,4 +1,5 @@
 /** Model choices come from the selected CLI's startup handshake, without a prompt. */
+import { CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { model_name } from '../../../conversation/logic/model_name.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
@@ -6,7 +7,6 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { run_claude_probe_session } from './probe_session.ts';
 import type { ClaudeProbeSessionOptions } from './probe_session.ts';
 
-export const MODEL_CATALOG_TIMEOUT_SECONDS = 30;
 export class ClaudeModelCatalogUnavailable extends Error {}
 export interface ClaudeModel {
   readonly model_id: string;
@@ -78,7 +78,7 @@ export async function probe_claude_model_catalog(
   options: ClaudeProbeSessionOptions = {},
 ): Promise<ClaudeModelCatalog> {
   const info = await run_claude_probe_session(claude_executable, children, options, {
-    timeout_seconds: MODEL_CATALOG_TIMEOUT_SECONDS,
+    timeout_seconds: CARD_READ_LIMIT_SECONDS,
     timed_out_message: 'claude did not finish its startup handshake in time',
     unavailable: ClaudeModelCatalogUnavailable,
     read: (cli): Promise<unknown> => cli.initializationResult(),

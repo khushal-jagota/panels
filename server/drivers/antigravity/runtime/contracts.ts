@@ -14,4 +14,7 @@ export type AntigravityCatalogRead =
       readonly after_selecting: ReadonlyMap<string, readonly SessionConfigOption[]>;
     };
 /** Reads what the agy at that path can run. Throws when it does not answer. */
-export type AntigravityCatalogSource = (executable: string) => Promise<AntigravityCatalogRead>;
+export type AntigravityCatalogSource = (
+  executable: string,
+  signal?: AbortSignal,
+) => Promise<AntigravityCatalogRead>;

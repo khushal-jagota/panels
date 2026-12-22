@@ -4,7 +4,7 @@ import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendSnapshotDraft, StatusProbeContext } from '../../drivers/core/status.ts';
 import { parse_version } from './logic/versions.ts';
 import { update_advisory } from './advisory.ts';
-import { VERSION_PROBE_TIMEOUT_SECONDS, IDENTITY_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
+import { CARD_READ_LIMIT_SECONDS } from './configuration.ts';
 import { cli_version_recorder } from '../backends/cli_compatibility.ts';
 
 /** What one driver gives the card probe. */
@@ -41,7 +41,7 @@ export async function probe_card(
   // The same read keeps the feature-floor verdict that later launches use without a spawn.
   const record_cli_version = await cli_version_recorder(parts.driver_kind, executable_path);
   const outcome = await environment.run([executable_path, '--version'], {
-    timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+    timeout_seconds: CARD_READ_LIMIT_SECONDS,
     home: parts.manifest.home,
   });
   record_cli_version(outcome.standard_output, outcome.exit_code);
@@ -53,7 +53,7 @@ export async function probe_card(
   let identity: BackendIdentity | null = null;
   if (recipe.identity_arguments !== null && parts.read_identity !== null) {
     const answer = await environment.run([executable_path, ...recipe.identity_arguments], {
-      timeout_seconds: IDENTITY_PROBE_TIMEOUT_SECONDS,
+      timeout_seconds: CARD_READ_LIMIT_SECONDS,
       home: parts.manifest.home,
     });
     identity = { ...parts.read_identity(answer), login_command: recipe.login_command };
@@ -64,6 +64,7 @@ export async function probe_card(
     executable_path,
     version,
     refresh: context.refresh,
+    signal: context.signal,
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
@@ -80,7 +81,11 @@ export async function probe_card(
     );
   diagnoses.push(...catalog.diagnoses);
   const advisory = context.discover_update_advisory
-    ? await update_advisory(recipe, executable_path, version, environment)
+    ? await update_advisory(recipe, executable_path, version, environment).catch((error) => {
+        // The card's time ended in this last read. The models it already has still count.
+        if (context.signal?.aborted) return null;
+        throw error;
+      })
     : null;
   const models = catalog.models.map((model) => {
     const resolved = model.resolved_model_id || model.model_id;

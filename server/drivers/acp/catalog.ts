@@ -12,7 +12,6 @@ import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { answer } from '../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../conversation/snapshot/identity.ts';
-import { MODEL_CATALOG_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import type { CatalogAnswer } from '../../conversation/snapshot/contracts.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
@@ -30,6 +29,7 @@ export interface AcpCatalog {
   environment(
     environment: Host['environment'],
     cwd: string,
+    signal?: AbortSignal,
   ): Promise<readonly (readonly [string, string])[]>;
   read_models(
     session: NewSessionResponse,
@@ -54,7 +54,7 @@ async function probe(
   let client: AcpClient | undefined;
   try {
     const environment = acp_child_environment(
-      await catalog.environment(host.environment, cwd),
+      await catalog.environment(host.environment, cwd, signal),
       { role_materials: null },
       host.environment,
     );
@@ -116,11 +116,7 @@ export function create_catalog(
   let stop: StopOptions | undefined;
   async function read(executable: string, signal?: AbortSignal): Promise<CatalogAnswer> {
     if (!host) return answer();
-    const signals = [
-      closing.signal,
-      AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
-    ];
-    if (signal) signals.push(signal);
+    const signals = signal ? [closing.signal, signal] : [closing.signal];
     const run = (cancel?: AbortSignal) =>
       probe(
         catalog,
@@ -152,7 +148,7 @@ export function create_catalog(
         {
           ...catalog.driver,
           read_identity: null,
-          read_catalog: ({ executable_path }) => read(executable_path, context.signal),
+          read_catalog: ({ executable_path, signal }) => read(executable_path, signal),
         },
         context,
       ),

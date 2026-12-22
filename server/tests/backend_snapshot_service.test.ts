@@ -1194,3 +1194,200 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     await app.close();
   }
 });
+
+/** Hand every time limit to the test, so a slow provider needs no real wait. */
+function held_time_limits() {
+  const limits: { readonly ms: number; end(): void }[] = [];
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController();
+    limits.push({
+      ms,
+      end: () => controller.abort(new DOMException('The time limit passed.', 'TimeoutError')),
+    });
+    return controller.signal;
+  });
+  return limits;
+}
+/** A provider that never answers, and stops only for its signal. */
+async function never(signal: AbortSignal | undefined): Promise<never> {
+  signal!.throwIfAborted();
+  return new Promise((_, reject) => {
+    signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+  });
+}
+
+// Risk: the apps stop their wait at 25 s. Without an earlier server answer, a slow provider gives
+// a dead wait and its work runs on. Other cases cover only a caller that cancels.
+test('a slow provider gets an answer within the server limit, and its work stops', async () => {
+  const limits = held_time_limits();
+  const database = fixture();
+  const kept = { ...card(), backend_key: parse_backend_instance_id('codex') };
+  const provider = new Deferred<AbortSignal>();
+  let entered = new Deferred<AbortSignal>();
+  let hang: 'card' | 'capabilities' = 'card';
+  let retained: typeof kept | null = kept;
+  const source = {
+    retained: () => retained,
+    snapshot: async (_key: unknown, options?: { signal?: AbortSignal }) => {
+      if (hang !== 'card') return kept;
+      entered.resolve(options!.signal!);
+      return never(options!.signal);
+    },
+    identity: null,
+    ready: true,
+    owns_conversation: () => false,
+  };
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(database),
+  });
+  config.voice_transcription_api_key = 'synthetic-key';
+  const writes = new ConversationHttpWriteScope();
+  const app = await createApp(config, {
+    database,
+    areas: [
+      {
+        prefix: '/api/conversation',
+        routes: createBackendRoutes(
+          {
+            settled: async () => {},
+            database,
+            backend_snapshots: new BackendSnapshotService({
+              environment: machine(),
+              sources: [],
+            }),
+            backend_usage: new BackendUsageService(new Map()),
+            backend_state: null,
+            backend_ids: [kept.backend_key],
+            sign_in: () => null,
+            machine_catalog: () => source,
+            machine_backends: () => ({
+              available: true,
+              request: async (_request, options) => {
+                entered.resolve(options!.signal!);
+                return never(options!.signal);
+              },
+            }),
+            drivers: [],
+            driver_of: () => null,
+            reports_allowance_usage: () => false,
+          },
+          { available: true, writes },
+        ),
+      },
+      {
+        prefix: '/api/conversation',
+        routes: createVoiceRoutes({
+          writes,
+          adapters: {
+            trim_surrounding_silence: async (audio) => [audio, false],
+            async http_post(request) {
+              provider.resolve(request.signal!);
+              return never(request.signal);
+            },
+          },
+        }),
+      },
+    ],
+  });
+  const read = async () => {
+    limits.length = 0;
+    entered = new Deferred();
+    const answer = app
+      .inject({ method: 'GET', url: '/api/conversation/backends?refresh=true' })
+      .then((value) => value);
+    const signal = await entered.promise;
+    expect(limits).toHaveLength(1);
+    expect(limits[0]!.ms).toBeGreaterThan(19_000);
+    expect(limits[0]!.ms).toBeLessThanOrEqual(20_000);
+    limits[0]!.end();
+    expect(signal.aborted).toBe(true);
+    return answer;
+  };
+  try {
+    // The machine never sends its card: the saved one answers.
+    expect((await read()).json().backends[0].available_models).toHaveLength(
+      kept.available_models.length,
+    );
+    // With no saved card, the answer says what happened.
+    retained = null;
+    const nothing = await read();
+    expect([nothing.statusCode, nothing.json().detail]).toEqual([
+      504,
+      'The machine did not answer in time.',
+    ]);
+    // The card came, and the second question did not: the models still answer.
+    hang = 'capabilities';
+    expect((await read()).json().backends[0].available_models).toHaveLength(
+      kept.available_models.length,
+    );
+
+    limits.length = 0;
+    const voice = app
+      .inject({
+        method: 'POST',
+        url: '/api/conversation/voice-transcriptions',
+        payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
+      })
+      .then((value) => value);
+    const signal = await provider.promise;
+    expect(limits[0]!.ms).toBeGreaterThan(19_000);
+    expect(limits[0]!.ms).toBeLessThanOrEqual(20_000);
+    limits[0]!.end();
+    expect(signal.aborted).toBe(true);
+    const answer = await voice;
+    expect([answer.statusCode, answer.json().detail]).toEqual([
+      504,
+      'The transcription took too long. Try again.',
+    ]);
+  } finally {
+    // A failed assertion must not leave a held request for the close to wait on.
+    for (const limit of limits) limit.end();
+    vi.restoreAllMocks();
+    await app.close();
+  }
+});
+
+// Risk: a card's steps each had their own limit, so a machine worked on after the home gave up.
+// The model list is the last step, and it must stop without losing the steps before it.
+test('one time limit covers every step of a card and stops the model list', async () => {
+  const limits = held_time_limits();
+  const codex = parse_backend_instance_id('codex');
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.executables.set('codex', '/synthetic/codex');
+  environment.outcomes.set(JSON.stringify(['/synthetic/codex', '--version']), {
+    exit_code: 0,
+    standard_output: 'codex-cli 9.9.9',
+    standard_error: '',
+  });
+  const asked = new Deferred<AbortSignal>();
+  const service = new BackendSnapshotService({
+    environment,
+    sources: [
+      {
+        instance_id: codex,
+        executable_name: 'codex',
+        status: create_codex_status({
+          read_login_standing: null,
+          catalog: async (_executable, signal) => {
+            asked.resolve(signal!);
+            return never(signal);
+          },
+        }),
+      },
+    ],
+  });
+  try {
+    const reading = service.snapshot(codex, { refresh: true });
+    const signal = await asked.promise;
+    expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
+    limits[0]!.end();
+    expect(signal.aborted).toBe(true);
+    const read = await reading;
+    expect(read.version).toBe('9.9.9');
+    expect(read.models_complete).toBe(false);
+    expect(read.diagnoses.join(' ')).toContain('Codex is installed but did not answer');
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

@@ -14,7 +14,6 @@ import type {
   SetSessionConfigOptionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
-import { MODEL_CATALOG_PROBE_TIMEOUT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import type {
   OwnedChildProcesses,
   OwnedOneShotChildren,
@@ -60,11 +59,7 @@ export class AntigravityModelCatalog {
     this.shutting_down.signal.throwIfAborted();
     const read = this.run(
       executable,
-      AbortSignal.any([
-        this.shutting_down.signal,
-        AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
-        ...(signal ? [signal] : []),
-      ]),
+      AbortSignal.any([this.shutting_down.signal, ...(signal ? [signal] : [])]),
     );
     this.reads.add(read);
     try {

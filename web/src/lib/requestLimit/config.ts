@@ -5,18 +5,18 @@ export const SEND_REQUEST_LIMIT_MS = 30_000;
 /** Give the socket this long to acknowledge an identified text send before HTTP takes over. */
 export const SEND_SOCKET_WAIT_MS = 750;
 /**
- * A read of the agent backends asks each CLI for its version, identity and models. The
- * server allows 20 s, 30 s and 30 s for those, and 35 s for the models of a remote machine.
+ * The wait for the model list. The same read brings each agent's version and identity.
+ * The server answers within 20 s.
  */
-export const BACKEND_READ_LIMIT_MS = 100_000;
+export const BACKEND_READ_LIMIT_MS = 25_000;
 /** The server runs the CLI update inside the request and allows it 600 s. */
 export const BACKEND_UPDATE_LIMIT_MS = 660_000;
 /** The server allows two 20 s probes and a 60 s exchange for a sign-in step. */
 export const BACKEND_SIGN_IN_LIMIT_MS = 120_000;
 /** A usage window scans the recorded transcripts, and the server sets no limit for it. */
 export const USAGE_SCAN_LIMIT_MS = 120_000;
-/** The server allows 60 s for a transcription after 30 s for the silence trim. */
-export const VOICE_TRANSCRIPTION_LIMIT_MS = 120_000;
+/** The wait for a voice note to become text, its upload included. The server answers within 20 s. */
+export const VOICE_TRANSCRIPTION_LIMIT_MS = 25_000;
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
 /**

@@ -26,6 +26,11 @@ re-runs `--version` before reusing a kept card. `probe.ts` holds the one card pr
 that each driver's `runtime/status.ts` calls with its manifest recipe, identity reader
 and catalog reader. A driver with a minimum protocol version can reuse the probe verdict.
 
+The apps wait 25 seconds for the model list, and each part below them ends earlier. One
+card's version, identity and models share 18 seconds on their machine. The home waits 19
+seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived:
+a backend that is not ready answers with its last saved card.
+
 Each HTTP operation supplies its cancellation signal to probes and update commands.
 `commands.ts` owns each detached command group. Abort, timeout, and shutdown kill
 that group and wait for its direct child's exit. Completion does not wait for a

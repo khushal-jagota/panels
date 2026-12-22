@@ -47,7 +47,7 @@ export function codex_catalog_reader(source: CodexModelCatalogSource | null): Ca
   return async (request) => {
     try {
       if (source === null) throw new CodexModelCatalogUnavailable();
-      const catalog = await source(request.executable_path);
+      const catalog = await source(request.executable_path, request.signal);
       return answer({
         complete: catalog.complete,
         models: catalog.models.map((value) =>
@@ -62,7 +62,8 @@ export function codex_catalog_reader(source: CodexModelCatalogSource | null): Ca
         default_reasoning_effort: catalog.default_reasoning_effort,
       });
     } catch (error) {
-      if (!(error instanceof CodexModelCatalogUnavailable)) throw error;
+      const time_ended = request.signal?.aborted && error === request.signal.reason;
+      if (!(error instanceof CodexModelCatalogUnavailable) && !time_ended) throw error;
       return answer({
         diagnoses: [
           'Codex is installed but did not answer when asked what it can run, so no models are listed. Check that `codex app-server` starts from a terminal.',

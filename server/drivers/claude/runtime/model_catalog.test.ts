@@ -120,7 +120,7 @@ it('reaps only the recorded child and bounds the SDK wait after the handshake ti
     primary: { message: 'claude did not finish its startup handshake in time' },
     cleanup_errors: [{ code: 'SDK_READ_TIMEOUT' }],
   });
-  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.advanceTimersByTimeAsync(18_000);
   expect(close).toHaveBeenCalled();
   expect(signal_group).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
   expect(settled).toBe(false);
