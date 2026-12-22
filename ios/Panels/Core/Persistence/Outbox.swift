@@ -299,7 +299,7 @@ import os
             case ("refused", _), ("discarded", .some):
                 let note = result?.outcome == "discarded" ? ConversationDelivery.suppressedNote(result?.reason)
                     : "Not delivered · " + (result?.reason ?? ConversationDelivery.refusalText(result?.refusalReason))
-                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note) }
+                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note, hasPush: result?.refusalHasPush == true) }
             case ("delivered", _), ("uncertain", _), ("discarded", nil):
                 try await store.writeOutgoing(server: server) {
                     try $0.finishReplyResult(server: server, id: row.id, uncertain: result?.outcome == "uncertain")
@@ -632,6 +632,7 @@ import os
                     ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
             }
             try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
+            message.notificationName = work.notificationName
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
             // their own start.
