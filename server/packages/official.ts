@@ -1,4 +1,7 @@
 /** The list service bundles this list too, so a change here needs a deploy there. */
+import { CODING_PACKAGE } from './coding/package.ts';
 import type { OfficialPackage } from './contracts.ts';
 
-export const OFFICIAL_PACKAGES: readonly OfficialPackage[] = [];
+export const OFFICIAL_PACKAGES: readonly OfficialPackage[] = [
+  { id: 'coding', package: CODING_PACKAGE },
+];

@@ -102,10 +102,14 @@ export function ticket_creation_options(
   const worker_type = body_opt_str(raw, 'worker_type'),
     known = configured_worker_type_registry().supported_worker_types();
   if (!(worker_type === null && 'workflow' in raw) && !known.includes(worker_type!))
-    throw new PlannerError('validation', 'ticket create requires a known worker type', {
-      worker_type,
-      worker_types: known,
-    });
+    throw new PlannerError(
+      'validation',
+      'ticket create requires a known worker type, or a workflow',
+      {
+        worker_type,
+        worker_types: known,
+      },
+    );
   const title = body_str(raw, 'title'),
     brief = body_str(raw, 'brief'),
     deadline = body_opt_str(raw, 'deadline'),
