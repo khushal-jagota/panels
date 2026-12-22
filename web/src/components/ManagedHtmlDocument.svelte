@@ -30,7 +30,7 @@
     {#key load}
       <iframe use:artifactFrame class="file-preview-document-frame"
         data-file-preview-html class:unavailable={page !== null && page.state !== "ready"} src={href} title={label}></iframe>
-      <FileWait name={label} {load} waiting={page === null} failed={page?.state === "failed"}
+      <FileWait name={label} {load} waiting={page === null} fades={false} failed={page?.state === "failed"}
         reason={page?.state === "failed" ? page.reason : undefined} onAgain={() => { attempt += 1; }} />
     {/key}
   {/if}
