@@ -73,7 +73,12 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
+import {
+  child_dangerous_mode,
+  write_replayed_prompt,
+  missing_saved_session_identifier,
+  LOST_BINDING_REFUSAL,
+} from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -940,6 +945,10 @@ export async function resume_undelivered_prompt(
           host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
             .requiresVerifiedResume;
         if (start_needed) {
+          // A machine restart would start a fresh session here. Recognize a prior binding first, so
+          // a lost identifier ends this turn through the failure branch instead of binding anew.
+          if (missing_saved_session_identifier(host.options.store, state.record))
+            throw new SessionContinuityFailed(LOST_BINDING_REFUSAL);
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
           const resolved = new ResolvedConversationStart({

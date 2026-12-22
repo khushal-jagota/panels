@@ -111,6 +111,28 @@ async function retire_recorded_source(
   if (await host.options.store.retire_idle_recorded_source(state.record.conversation_id))
     state.local_child_retirement_proven = true;
 }
+/**
+ * A refusal that keeps the history and holds queued messages when the saved session identifier is
+ * gone. SessionContinuityFailed is the one failure that holds the queue on every path and every
+ * driver, including an optional-resume driver whose plain load failure would settle the queue rows.
+ */
+export const LOST_BINDING_REFUSAL =
+  'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.';
+
+/**
+ * A conversation with a delivered-prompt record bound a session before. If its saved identifier is
+ * now missing, a start would create a new session and silently replace that binding. The signal is
+ * protective: a delivery record proves a prior binding, not that the agent executed the prompt. Its
+ * absence is not proof that no session ever bound.
+ */
+export function missing_saved_session_identifier(
+  store: { has_delivered_prompt(conversation_id: string): boolean },
+  record: { vendor_session_cursor: string | null; conversation_id: string },
+): boolean {
+  return (
+    record.vendor_session_cursor === null && store.has_delivered_prompt(record.conversation_id)
+  );
+}
 async function ensure_child(
   host: DeliveryServices,
   state: ConversationState,
@@ -137,6 +159,14 @@ async function ensure_child(
     );
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
+  // A start here would create a new session: the factory mints a fresh child and session identity
+  // (executor/home_runs.ts assign_child -> randomUUID), it does not reconnect. So recognize a prior
+  // binding first, before any child is built, probed, assigned or bound to a retained run, and no
+  // phantom child outlives the refusal. A genuinely recovered child is already in state.child and was
+  // returned above; a retained reference alone is not that child (restore_retained_run keeps the
+  // reference for an unadopted or quarantined run), so it must not exempt this start.
+  if (missing_saved_session_identifier(host.options.store, state.record))
+    throw new SessionContinuityFailed(LOST_BINDING_REFUSAL);
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,

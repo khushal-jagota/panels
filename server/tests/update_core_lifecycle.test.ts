@@ -164,7 +164,9 @@ async function owned_server(
   const published = release();
   const root = mkdtempSync(join(tmpdir(), 'panels-update-core-'));
   const path = join(root, 'data/planner.db');
-  const registry = new ScriptedBackendRegistry();
+  // A cursor-resuming driver reports a cursor on its first start, so a restart across an installer
+  // resumes that saved session rather than looking like a conversation that lost its binding.
+  const registry = new ScriptedBackendRegistry({ binds_session_cursor: true });
   let context!: TestCompositionContext;
   let environment!: ComposedEnvironmentRuntime;
   const mac_contexts: MachineUpdateCompositionContext[] = [];

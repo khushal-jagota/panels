@@ -167,7 +167,9 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
 
 // Inventory #18: kill discards its initial queue snapshot; a later admitted send is still owed a turn.
 test('a send during native kill cancellation runs after the kill', async () => {
-  const f = setup();
+  // A cursor-resuming driver bound a cursor on its first start, so the post-kill rebind resumes it
+  // rather than looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send();
   const child = await f.child;
