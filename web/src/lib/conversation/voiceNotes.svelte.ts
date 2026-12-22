@@ -16,6 +16,8 @@ import {
 
 /** A page can close its box before the next page opens one for the same draft. */
 export const VOICE_LEAVE_WAIT_MS = 2_000;
+/** The saved sound is read in milliseconds. Only in a duplicated tab does the read wait for longer. */
+const RECALL_WAIT_MS = 500;
 
 /** A box that shows a draft. One with its own rules for the text gives its own `text`. */
 type VoiceBox = { draft?: { text: string } };
@@ -31,6 +33,10 @@ class VoiceNote {
   /** This tab saved or found the sound, so this tab may remove it. */
   #owns = false;
   #storage: Promise<unknown> = Promise.resolve();
+  readonly #recalled: Promise<unknown>;
+  /** Not in the Mac app: there the window stays open, and nothing tells the person why. Each note
+   *  has its own, because the browser keeps one copy of a shared one. */
+  readonly #askBeforeUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
 
   constructor(key: string, overrides: Partial<VoiceCaptureDeps>) {
     this.#key = key;
@@ -43,11 +49,12 @@ class VoiceNote {
       },
       onTranscript: words => this.#land(words)
     }, overrides);
-    void recallVoiceRecording(key).then(recording => {
+    const recall = recallVoiceRecording(key).then(recording => {
       if (!recording || this.state.phase !== "idle") return;
       this.#owns = true;
       this.capture.restore(recording, "The page was reloaded before the words arrived.");
     });
+    this.#recalled = Promise.race([recall, new Promise(resolve => setTimeout(resolve, RECALL_WAIT_MS))]);
   }
 
   #store(act: () => Promise<unknown>): void {
@@ -62,9 +69,9 @@ class VoiceNote {
       let resolve!: (recording: VoiceRecording | null) => void;
       const promise = new Promise<VoiceRecording | null>(settle => { resolve = settle; });
       this.#unsaved = { promise, resolve };
-      if (!inDesktopApp()) window.addEventListener("beforeunload", askBeforeUnload);
+      if (!inDesktopApp()) window.addEventListener("beforeunload", this.#askBeforeUnload);
     }
-    if (before === "recording") window.removeEventListener("beforeunload", askBeforeUnload);
+    if (before === "recording") window.removeEventListener("beforeunload", this.#askBeforeUnload);
     if (state.phase === "idle") {
       this.#unsaved?.resolve(null);
       this.#unsaved = null;
@@ -88,17 +95,18 @@ class VoiceNote {
     };
   }
 
+  /** A new recording must not replace one that a reload left behind. */
+  async start(): Promise<void> {
+    await this.#recalled;
+    await this.capture.startRecording();
+  }
+
   async keepForReload(): Promise<void> {
-    this.capture.stopRecording();
+    this.capture.leave();
     const recording = await this.#unsaved?.promise;
     // The browser can close its store at any time, and the next use opens it again.
     if (recording && !await saveVoiceRecording(this.#key, recording)) throw new Error("The voice recording could not be saved.");
   }
-}
-
-/** Not in the Mac app: there the window stays open, and nothing tells the person why. */
-function askBeforeUnload(event: BeforeUnloadEvent): void {
-  event.preventDefault();
 }
 
 const notes = new Map<string, VoiceNote>();
@@ -125,7 +133,7 @@ export function voiceNoteInBox(key: () => string | null, draft?: { text: string 
   return {
     get state(): VoiceCaptureState { return note?.state ?? { phase: "idle" }; },
     available,
-    start: () => void note?.capture.startRecording(),
+    start: () => void note?.start(),
     cancel: () => note?.capture.cancel(),
     stop: () => note?.capture.stopRecording(),
     retry: () => note?.capture.retry()

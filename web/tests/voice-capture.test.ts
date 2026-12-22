@@ -96,17 +96,19 @@ describe("voice capture refusal and abandonment", () => {
 });
 
 describe("a recording that its message box does not end", () => {
-  it.each(["cancel", "leave"] as const)("%s before the permission arrives stops the microphone when it does", async (action) => {
-    const f = fixture();
-    const permission = deferred<Awaited<ReturnType<typeof f.getStream>>>();
-    f.getStream.mockReturnValueOnce(permission.promise);
-    const started = f.capture.startRecording();
-    f.capture[action]();
-    permission.resolve({ getTracks: () => [{ stop: f.stopTrack }] });
-    await started;
-    expect(f.stopTrack).toHaveBeenCalledTimes(1);
-    expect(f.recorders).toEqual([]);
-    expect(f.capture.state()).toEqual({ phase: "idle" });
+  it("cancel or leave before the permission arrives stops the microphone when it does", async () => {
+    for (const action of ["cancel", "leave"] as const) {
+      const f = fixture();
+      const permission = deferred<Awaited<ReturnType<typeof f.getStream>>>();
+      f.getStream.mockReturnValueOnce(permission.promise);
+      const started = f.capture.startRecording();
+      f.capture[action]();
+      permission.resolve({ getTracks: () => [{ stop: f.stopTrack }] });
+      await started;
+      expect(f.stopTrack, action).toHaveBeenCalledTimes(1);
+      expect(f.recorders).toEqual([]);
+      expect(f.capture.state()).toEqual({ phase: "idle" });
+    }
   });
 
   it("transcribes the words so far when the recorder ends by itself", async () => {
@@ -122,7 +124,7 @@ describe("a recording that its message box does not end", () => {
     expect(f.releaseWakeLock).toHaveBeenCalledTimes(1);
   });
 
-  it("ends the recording when the recorder gives an error and no stop", async () => {
+  it("ends the recording when the recorder gives an error or is asked to stop, and never says that it stopped", async () => {
     const f = fixture();
     await f.capture.startRecording();
     vi.useFakeTimers();
@@ -136,6 +138,19 @@ describe("a recording that its message box does not end", () => {
     }
     await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
     expect(atob(f.uploads[0].body.audio)).toBe("words before the error");
+
+    const silent = fixture();
+    await silent.capture.startRecording();
+    silent.recorders[0].stop = vi.fn();
+    vi.useFakeTimers();
+    try {
+      silent.capture.leave();
+      vi.runAllTimers();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(silent.stopTrack).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(silent.uploads).toHaveLength(1));
   });
 
   it("keeps the late end of a cancelled recording away from the next one", async () => {
@@ -197,12 +212,9 @@ describe("why a transcription failed", () => {
   });
 });
 
-it("joins spoken words to a draft with one space", () => {
+it("joins spoken words to a draft with one space, and keeps a closed code block closed", () => {
   expect(joinSpokenWords("Typed words. \n", "Spoken words.")).toBe("Typed words. Spoken words.");
   expect(joinSpokenWords("  ", "Spoken words.")).toBe("Spoken words.");
-});
-
-it("keeps a closed code block closed when spoken words follow it", () => {
   expect(joinSpokenWords("Look:\n```ts\nrun();\n```", "Then stop.")).toBe("Look:\n```ts\nrun();\n```\nThen stop.");
   expect(joinSpokenWords("```\nrun();", "stop();")).toBe("```\nrun(); stop();");
 });

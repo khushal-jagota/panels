@@ -24,6 +24,8 @@ export type VoiceTranscriptionResult = {
 const FINAL_REFUSAL_STATUSES = [413, 422, 501];
 /** After an error the recorder can still hand over its sound and stop. Wait this long for that. */
 const RECORDER_ERROR_WAIT_MS = 1_000;
+/** A recorder that is asked to stop hands over its sound first, and a long recording can need a moment. */
+const RECORDER_STOP_WAIT_MS = 5_000;
 
 export class VoiceTranscriptionError extends Error {
   readonly canRetry: boolean;
@@ -386,7 +388,10 @@ export function createVoiceCapture(
   function stopRecording(): void {
     if (state.phase !== "recording" || recorder === null) return;
     finishRecording();
-    recorder.stop();
+    const stopping = recorder;
+    stopping.stop();
+    // A recorder that never says that it stopped must not keep the microphone.
+    setTimeout(() => stopping.onstop?.(), RECORDER_STOP_WAIT_MS);
   }
 
   function onRecorderStopped(taken: Blob[]): void {

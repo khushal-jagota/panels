@@ -25,13 +25,15 @@ async function page() {
   };
   const notes = await import("../src/lib/conversation/voiceNotes.svelte");
   const { textDraft } = await import("../src/lib/conversation/composerDraft");
-  return { ...notes, note: notes.voiceNoteFor(KEY, deps), draft: textDraft(KEY) };
+  return { ...notes, deps, note: notes.voiceNoteFor(KEY, deps), draft: textDraft(KEY) };
 }
 const answered = () => vi.waitFor(() => expect(answers).toHaveLength(1));
 
 beforeEach(() => {
   tabStorage();
-  Object.assign(window, { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const events = new EventTarget();
+  Object.assign(window, { addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events) });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -64,7 +66,8 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   await before.keepVoiceNotesForReload();
 
   const after = await page();
-  await vi.waitFor(() => expect(after.note.state).toMatchObject({ phase: "failed", canRetry: true }));
+  await after.note.start();
+  expect(after.note.state, "a new recording does not replace it").toMatchObject({ phase: "failed", canRetry: true });
   after.note.capture.retry();
   await answered();
   answers[0].resolve("Spoken.");
@@ -76,9 +79,22 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
 
 it("ends a recording before Panels reloads the page, and stops the reload when its sound cannot be saved", async () => {
   const saved = await page();
+  const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const other = saved.voiceNoteFor("owner:manager:two", saved.deps);
+  await other.capture.startRecording();
   await saved.note.capture.startRecording();
+  other.capture.cancel();
+  expect(asks(), "another recording still runs").toBe(true);
+  let permit!: () => void;
+  const late = saved.voiceNoteFor("owner:manager:three", { ...saved.deps,
+    getStream: () => new Promise(resolve => { permit = () => resolve({ getTracks: () => [{ stop: () => {} }] }); }) });
+  const asked = late.capture.startRecording();
   await saved.keepVoiceNotesForReload();
   expect(microphoneOn).toBe(false);
+  expect(asks()).toBe(false);
+  permit();
+  await asked;
+  expect(late.state.phase, "a late permission").toBe("idle");
   const after = await page();
   await vi.waitFor(() => expect(after.note.state.phase).toBe("failed"));
   after.note.capture.cancel();
