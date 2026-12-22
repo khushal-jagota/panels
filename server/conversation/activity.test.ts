@@ -1,8 +1,3 @@
-/**
- * The one rule for "what is the agent doing". Before it, the server had 3 copies, the web 8 and
- * the iPhone 6, and a running turn with an open ask read as Working, Waiting and Needs you at
- * once. Each row is a case where the copies disagreed or a state they missed.
- */
 import { expect, test } from 'vitest';
 import { activity_holds_work, conversation_activity } from './activity.ts';
 

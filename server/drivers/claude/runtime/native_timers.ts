@@ -1,17 +1,11 @@
-/**
- * Claude's own timers: CronCreate jobs and ScheduleWakeup wakeups. They live in the CLI process
- * and fire there as commands that no host sent.
- */
 import type { HookCallbackMatcher, HookEvent } from '@anthropic-ai/claude-agent-sdk';
 import type { ClaudeSdkMessage } from './query_contracts.ts';
 
-/** The tools whose success arms a timer in this process. */
 const TIMER_SCHEDULING_TOOLS = ['CronCreate', 'ScheduleWakeup'];
 
 /**
- * A timer fire starts a command, and its `started` lifecycle frame names the scheduler in
- * `wakeup_source` (capability `lifecycle_wakeup_source_v1`). The frame comes before every other
- * frame of that command. Prompt text, tool names and timing are never the signal.
+ * A timer fire's started lifecycle frame names the scheduler in wakeup_source and precedes every
+ * other frame of that command.
  */
 export function timer_turn_reason(message: ClaudeSdkMessage): string | null {
   if (
@@ -27,9 +21,8 @@ export function timer_turn_reason(message: ClaudeSdkMessage): string | null {
 }
 
 /**
- * A successful scheduling call says that a timer can fire. Each turn's Stop hook lists the
- * session's timers that can still fire, so it confirms cancellation, expiry and a rearm. A Stop
- * input without that list says nothing, and the last report stands.
+ * Each turn's Stop hook lists the timers that can still fire; a Stop input without that list says
+ * nothing.
  */
 export function native_timer_hooks(
   report: (timers_can_fire: boolean) => void,

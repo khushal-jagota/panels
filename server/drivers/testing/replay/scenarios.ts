@@ -1,9 +1,3 @@
-/**
- * The shared scenario matrix. Each scenario proves something the others do not.
- *
- * Steps are shared by every driver. Prompt texts carry the scripted Claude CLI's `[CASE:…]`
- * tags, so the scripted peer that Claude transcripts were captured from takes the same steps.
- */
 import type { ChildDisposition, ToolKind } from '../../../conversation/backends/contracts.ts';
 import type { PromptDeliveryMode } from '../../../conversation/contracts.ts';
 import type { ConversationTurnEnding } from '../../../conversation/events.ts';
@@ -12,9 +6,7 @@ export type ReplayStep =
   | { readonly step: 'write_prompt'; readonly text: string; readonly mode?: PromptDeliveryMode }
   | { readonly step: 'steer'; readonly text: string }
   | { readonly step: 'cancel_running_turn' }
-  /** Answer the latest raised ask with its first option of this kind. */
   | { readonly step: 'answer_permission_ask'; readonly option_kind: string }
-  /** Wait for the next event of this class that no earlier step waited for. */
   | { readonly step: 'await_event'; readonly event_class: string }
   | { readonly step: 'stop' };
 
@@ -28,18 +20,12 @@ export const SCENARIO_NAMES = [
 ] as const;
 export type ScenarioName = (typeof SCENARIO_NAMES)[number];
 
-/** What one driver must report in one scenario. Rules 1 to 3 need no expectation. */
 export interface ScenarioExpectation {
-  /** One per accepted `write_prompt`, in order. */
   readonly turn_endings: readonly ConversationTurnEnding[];
-  /** Every event class the driver reports, by class name, in any order. */
   readonly event_classes: readonly string[];
-  /** Rule 4: one per accepted `write_prompt`, in order. */
   readonly child_dispositions?: readonly ChildDisposition[];
-  /** Rule 6: one per `ToolCallStarted`, in the order reported. */
   readonly tool_kinds?: readonly ToolKind[];
 }
-/** One driver's expectations, kept with its test. Any transcript of a scenario meets them. */
 export type DriverExpectations = Readonly<Record<ScenarioName, ScenarioExpectation>>;
 export interface ReplayScenario {
   readonly name: ScenarioName;

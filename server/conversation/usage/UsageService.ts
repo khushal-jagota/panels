@@ -1,4 +1,3 @@
-/** Request/lifecycle facade. The worker owns every transcript record and cache byte. */
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import { UsageReadError, UsageServiceStopped } from './contracts.ts';

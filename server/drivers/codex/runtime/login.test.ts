@@ -1,4 +1,4 @@
-/** Risks: false saved-login certainty and duplicate rotating credentials. No provider starts. */
+/** Risk: false saved-login certainty and duplicate rotating credentials. */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -62,7 +62,6 @@ interface ScannedDirectory {
   readonly volumeId: string;
   readonly files: readonly { path: string; records: readonly UsageRecord[] }[] | null;
 }
-/** Records carry the provider they were read for, whatever name the parser gave them. */
 function forProvider(
   records: readonly UsageRecord[],
   provider: UsageProviderKind,
@@ -77,12 +76,10 @@ function cachedRecords(cached: CachedFile): readonly UsageRecord[] {
     : [...cached.records, ...cached.tailRecords];
 }
 function decodeCacheDocument(raw: Uint8Array): unknown {
-  // Path.read_text rejects invalid UTF-8 and leaves a text BOM for json.loads to reject.
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
   return JSON.parse(text);
 }
 
-/** Worker-owned implementation. Its cache never crosses the worker boundary. */
 export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled'> {
   readonly stateDir: string;
   readonly transcriptDirs: TranscriptDirectories;
@@ -207,7 +204,6 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     try {
       await writeFile(this.ratesCachePath, JSON.stringify({ fetchedAtMs: now, document: fetched }));
     } catch (error) {
-      // An unwritable cache does not invalidate a successful observation.
       console.warn(`usage rates cache ${this.ratesCachePath} could not be written`, error);
     }
   }
@@ -246,21 +242,16 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     await this.cacheLock.run(async () => {
       if (!this.cacheDirty) return;
       try {
-        // The cache lock spans serialization and persistence. A concurrent mutation
-        // cannot lose its dirty marker while this asynchronous write completes.
+        // The cache lock spans serialization and persistence, so a concurrent mutation cannot
+        // lose its dirty marker.
         await writeFile(this.scanCachePath, JSON.stringify(encodeScanCache(this.fileCache)));
         this.cacheDirty = false;
       } catch (error) {
-        // Keep the dirty marker so the next scan retries this write.
         console.warn(`usage scan cache ${this.scanCachePath} could not be written`, error);
       }
     });
   }
 
-  /**
-   * Each parser module is imported once. A module that cannot load fails this scan and is
-   * not kept, so a later scan imports it again.
-   */
   private loadParser(directory: TranscriptDirectory): Promise<TranscriptParser> {
     let loaded = this.parsers.get(directory.parser_module);
     if (loaded === undefined) {
@@ -292,8 +283,6 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     parser: LineTranscriptParser<unknown>,
   ): Promise<readonly UsageRecord[]> {
     let cached = await this.cacheLock.run(() => this.fileCache.get(filePath));
-    // An entry another source kind wrote, or whose state this parser cannot
-    // revive, is no warm hit and no resume point: the file is read again.
     if (
       cached !== undefined &&
       (cached.provider !== provider ||
@@ -323,7 +312,6 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     return tailRecords.length === 0 ? records : [...records, ...tailRecords];
   }
 
-  /** A whole-file source is read again only when its fingerprint changes. */
   async readWholeFile(
     file: ListedTranscriptFile,
     provider: UsageProviderKind,
@@ -338,7 +326,6 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     try {
       read = await parser.read_file(file.path);
     } catch (error) {
-      // As with a line read, a failure is not memoised: the next scan tries again.
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         console.warn(`usage transcript ${file.path} could not be read`, error);
       return null;
@@ -346,7 +333,6 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     const records = dedupeWithinFile(forProvider(read.records, provider));
     await this.cacheLock.run(() => {
       this.fileCache.set(file.path, {
-        // A whole-file entry is matched by its fingerprint, not its size.
         size: 0,
         mtimeMs: file.mtimeMs,
         provider,
@@ -360,8 +346,10 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     return { records, state: read.state };
   }
 
-  /** The parser lists its files and finishes their records together, cached or not, because a
-   * file's final records may depend on the other files. */
+  /**
+   * The parser lists files and finishes their records together, cached or not, because a file's
+   * final records may depend on other files.
+   */
   async readWholeFiles(
     dir: string,
     windowStartMs: number,

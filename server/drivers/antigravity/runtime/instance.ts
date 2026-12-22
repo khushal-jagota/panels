@@ -1,4 +1,3 @@
-/** One Antigravity instance: its ACP child factory, card, allowance usage and transcripts. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { DriverCreateInput, DriverInstance } from '../../core/driver.ts';
@@ -59,7 +58,6 @@ export async function create_antigravity_instance(
       { child_processes: host.child_processes, worker_supervision: host.worker_supervision },
     ),
   };
-  // A test instance starts no catalog and reads no account. Its card says agy did not answer.
   if (host.test_mode || backend_io_is_test())
     return {
       ...base,

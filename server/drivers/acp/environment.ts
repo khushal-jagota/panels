@@ -1,4 +1,3 @@
-/** An ACP child inherits a short allowlist, then its agent's values, then conversation identity. */
 import {
   LAUNCH_TOKEN_ENVIRONMENT_NAME,
   UNIDENTIFIED_LAUNCH_TOKEN,
