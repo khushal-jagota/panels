@@ -157,6 +157,8 @@ struct ReviewQueue: Equatable, Sendable {
         seenRefusals.formUnion(refusals.map(\.refusalID))
         if summary { return }
         if let newRefusal {
+            // The refusal takes the place of the card left open, so a later read answers for neither.
+            away = nil
             notice = nil
             pinned = newRefusal.item
             return

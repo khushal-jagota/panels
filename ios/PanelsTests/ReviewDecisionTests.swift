@@ -218,6 +218,51 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try files(handedOff(2)), [])
     }
 
+    /// Risk: one dictation leaves its finished row beside the note for a day. Read as work that
+    /// holds the draft, it stops the note from following a reviewer change, and no later load
+    /// tries again. A recording that still waits must stop the note only until it finishes.
+    func testReviewerChangeCarriesADictatedNoteOnceItsRecordingIsFinished() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let proposal = try XCTUnwrap(decision.proposal)
+        // The shared store remembers each move for the whole run, so this note has its own Ticket.
+        let ticketID = "dictated-\(UUID().uuidString)"
+        let server = LocalStore.server(api.baseURL), outgoing = try LocalStore.shared.outgoing
+        func handedOff(_ steps: Int) -> TicketProposal {
+            TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
+                           createdAt: proposal.createdAt, proposalID: proposal.proposalID + steps)
+        }
+        func draftID(_ steps: Int) -> String { DecisionGuidance.draftIdentity(ticketID: ticketID, proposal: handedOff(steps)) + ":guidance" }
+        func load(_ steps: Int) -> String { DecisionGuidance.restoreNote(server: server, ticketID: ticketID, proposal: handedOff(steps)) }
+        func files(_ steps: Int) throws -> [String?] {
+            guard let saved = try LocalStore.shared.record(server: server, kind: "attachments", id: draftID(steps)) else { return [] }
+            return try JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload).map(\.fileName)
+        }
+        func record(_ id: String, _ steps: Int) throws {
+            try outgoing.enqueue(PendingWork(id: id, created: .now, kind: .voice, audioFile: id + ".m4a", draftID: draftID(steps)), server: server)
+        }
+        let map = ConversationSend.Piece(piece: "file", data: "TWFw", mediaType: "text/plain", fileName: "map.txt")
+        // The first load names this note as the one to follow.
+        XCTAssertEqual(load(0), "")
+        try LocalStore.shared.put(server: server, kind: "attachments", id: draftID(0), data: JSONEncoder().encode([map]))
+        try record("finished", 0)
+        try outgoing.finishVoice(server: server, id: "finished", transcript: "Dictated words")
+        XCTAssertEqual(load(1), "Dictated words", "A finished recording does not hold the note")
+        XCTAssertEqual(try files(1), ["map.txt"])
+
+        try record("waiting", 1)
+        XCTAssertEqual(load(2), "", "The note waits for its recording")
+        XCTAssertEqual(try files(2), [])
+        try outgoing.finishVoice(server: server, id: "waiting", transcript: "More words")
+        XCTAssertEqual(load(2), "Dictated words\n\nMore words", "A later load tries again")
+        XCTAssertEqual(try files(2), ["map.txt"])
+
+        // A note that was written while the earlier one waited is the newest, so it is the one that follows.
+        try record("held", 2)
+        XCTAssertEqual(load(3), "")
+        LocalStore.shared.saveDraft("Newer words", server: server, id: draftID(3))
+        XCTAssertEqual(load(4), "Newer words")
+    }
+
     func testApprovalSendsOnlyTheDisplayedGuidanceSnapshotAndPreservesNewerDraft() async throws {
         let (decision, api, _) = try await setupDecision()
         let note = "  Keep the full note.\n\nInclude Unicode 🪶.  \n"

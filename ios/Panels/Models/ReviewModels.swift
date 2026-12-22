@@ -400,7 +400,7 @@ struct ReviewResponse: Equatable, Sendable {
     var ticketsWithMessagesOrAsk: Set<String> = []
     /// The server installation the queue came from; offline skips are stored under it.
     var installationId: String? = nil
-    /// The queue came from the server in this app run, not from the copy saved on the phone.
+    /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
     var current = false
     /// Total server Review entries (`new_entries + skipped_entries`).
     var entryTotal = 0

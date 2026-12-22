@@ -173,6 +173,19 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(away.counts(away.cards([chiefMessage], refusals: [refusal])).newCount, 2)
     }
 
+    /// Risk: a refusal takes the screen on the return, and the queue read that lands later still
+    /// answers for the card left open. The summary then replaces the refusal for good.
+    func testRefusalOnTheReturnStaysWhenTheQueueIsReadAfterIt() {
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
+        queue.leaveApp(session: 1)
+        let refusal = ReviewRefusal(item: ask, note: "Not sent", refusalID: "op-1")
+        reconcile(&queue, [proposal, chiefMessage, ask], refusals: [refusal])
+        XCTAssertEqual(queue.shown?.id, ask.id)
+        reconcile(&queue, [chiefMessage, ask], refusals: [refusal], fresh: 2)
+        XCTAssertEqual(queue.shown?.id, ask.id, "The refusal stays, though the card left open is gone")
+    }
+
     /// Risk: a card handled here comes back before saved work or the window hides it: a
     /// refusal already seen forcing a handled card forward (review fault 1), or an answered
     /// ask flashing back when its answer settles before the window drops it (fault 6).

@@ -138,6 +138,8 @@ final class OutgoingStore {
         /// It gave up after a send began, so the server may already hold it. An upload runs
         /// before the send: when that fails for good, nothing reached the server.
         var mayHaveReachedServer: Bool { gaveUp && attempted }
+        /// Unfinished work still needs its draft. A finished row stays for a day and holds nothing.
+        var holdsDraft: Bool { state != PendingWork.State.sent.rawValue }
         /// One refusal of this item. Try Again can keep the item's identity, so a later
         /// refusal of the same item is told apart by when it failed.
         var refusalAttempt: String { "\(id)@\(completed?.timeIntervalSince1970 ?? 0)" }
