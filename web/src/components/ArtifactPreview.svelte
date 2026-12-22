@@ -63,8 +63,13 @@
   let containedHref = $state<string | null>(null);
   let frame = $state<HTMLIFrameElement | null>(null);
   let remote: ReturnType<typeof connectDesktopPreview> | null = null;
-  /** What the preview's own server says about the app in it, in the desktop app. */
-  let previewPage = $state.raw<FramePage | null>(null);
+  /** In the desktop app, the preview's own server says when the app in a frame is there. Each
+   *  frame hears its own, so the open one stays as it is while the next one loads. */
+  const previewReports = new WeakMap<HTMLIFrameElement, (page: FramePage) => void>();
+  function watchPreviewPage(element: HTMLIFrameElement, report: (page: FramePage) => void): () => void {
+    previewReports.set(element, report);
+    return () => { previewReports.delete(element); };
+  }
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
@@ -100,10 +105,9 @@
   function registerFrame(element: HTMLIFrameElement): () => void {
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
-    previewPage = null;
     function changed(state: FrameState) { if (frame === element) frameState = state; }
     const connection = target.kind === "app-preview" && location.protocol === "panels:"
-      ? connectDesktopPreview(element, target.href, { changed, page: (page) => { if (frame === element) previewPage = page; }, back, forward, close: onClose, sidebar: toggleStageSidebar })
+      ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back, forward, close: onClose, sidebar: toggleStageSidebar })
       : null;
     remote = connection;
     const stopWatching = connection?.destroy ?? watchArtifactFrame(element, {
@@ -264,7 +268,7 @@
             {#if body.target.kind === "app-preview"}
               {#key body.key}
                 <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
-                  label="App preview" reportedPage={location.protocol === "panels:" ? previewPage : undefined} registerArtifactFrame={registerFrame} />
+                  label="App preview" watchPage={location.protocol === "panels:" ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
               {/key}
             {:else if body.containedHref}
               <ManagedHtmlDocument href={body.containedHref} label="Linked page" registerArtifactFrame={registerFrame} />

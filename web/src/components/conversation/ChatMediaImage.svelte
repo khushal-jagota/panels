@@ -93,5 +93,5 @@
     {/if}
   {/key}
 {/if}
-<FileWait name={alt} waiting={!hasBackdrop && shownHref !== href && failedHref !== href} failed={failedHref === href}
+<FileWait name={alt} load={`${href}\n${attempt}`} waiting={!hasBackdrop && shownHref !== href && failedHref !== href} failed={failedHref === href}
   reason="It was moved or deleted, or the connection was lost." onAgain={again} cover={false} around={kind === "video"} inButton />

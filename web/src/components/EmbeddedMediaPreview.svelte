@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import FileWait from "./FileWait.svelte";
-  let { href, label, kind, onerror }: {
-    href: string; label: string; kind: "audio"; onerror?: () => void;
+  let { href, label, kind }: {
+    href: string; label: string; kind: "audio";
   } = $props();
   let activated = $state(false);
   let playing = $state(false);
@@ -11,7 +11,8 @@
   let elapsed = $state(0);
   let duration = $state(0);
   let player = $state<HTMLMediaElement>();
-  let failure = $state("");
+  let failure = $state(false);
+  let attempt = $state(0);
   let disposed = false;
   let generation = 0;
   onDestroy(() => { disposed = true; generation++; player?.pause(); });
@@ -19,33 +20,35 @@
   $effect(() => {
     href;
     generation++;
-    activated = false; playing = false; starting = false; elapsed = 0; duration = 0; failure = "";
+    activated = false; playing = false; starting = false; elapsed = 0; duration = 0; failure = false;
   });
   function clock(seconds: number) {
     if (!Number.isFinite(seconds) || seconds < 0) return "Unknown";
     return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   }
-  function failed() { if (disposed) return; playing = false; starting = false; failure = "This media cannot play in this browser."; onerror?.(); }
+  function failed() { if (disposed) return; playing = false; starting = false; failure = true; }
   async function toggle() {
-    const attempt = generation;
+    const started = generation;
     const firstPlay = !activated;
     if (firstPlay) { activated = true; await tick(); }
-    if (!player || disposed || attempt !== generation) return;
+    if (!player || disposed || started !== generation) return;
     try {
       if (firstPlay || player.paused) {
         starting = true;
         await player.play();
-        if (attempt === generation) starting = false;
+        if (started === generation) starting = false;
       } else player.pause();
     } catch (error) {
-      if (attempt === generation) starting = false;
-      if (!disposed && attempt === generation && !(error instanceof DOMException && error.name === "AbortError")) failed();
+      if (started === generation) starting = false;
+      if (!disposed && started === generation && !(error instanceof DOMException && error.name === "AbortError")) failed();
     }
   }
   function again() {
     if (!player) return;
     // The play that this one replaces ends now, and must not end the new wait.
     generation++;
+    attempt++;
+    failure = false;
     player.load();
     void toggle();
   }
@@ -85,7 +88,7 @@
 
 <div class={`embedded-media embedded-media--${kind}`} data-embedded-media={kind}>
     <div class="file-preview-transport">
-      <span class="play-place">{@render playButton()}<FileWait name={label} waiting={starting} onAgain={again} cover={false} around /></span>
+      {@render playButton()}
       <div class="file-preview-seek" data-audio-seek role="slider" tabindex="0"
         aria-label={`Seek ${label}`} aria-valuemin="0" aria-valuemax={seekable ? duration : 0}
         aria-valuenow={elapsed} aria-valuetext={`${clock(elapsed)} of ${seekable ? clock(duration) : "unknown duration"}`}
@@ -93,16 +96,15 @@
         <span class="file-preview-track"><span class="file-preview-progress" style:width={`${seekable ? elapsed / duration * 100 : 0}%`}></span></span>
       </div>
       <span class="file-preview-time">{clock(elapsed)} / {seekable ? clock(duration) : "Unknown"}</span>
+      <!-- It stays in the player's own line, so nothing around the player moves. -->
+      <FileWait name={label} load={`${href}\n${attempt}`} waiting={starting} failed={failure} onAgain={again} cover={false} row />
     </div>
     {#if activated}
       <audio bind:this={player} src={href} onerror={failed} onloadedmetadata={update}
         ontimeupdate={update} ondurationchange={update} onplay={update} onpause={update} onended={update}></audio>
     {/if}
-  {#if failure}<span class="quiet-line" role="status">{label} — {failure}</span>{/if}
 </div>
 
 <style>
-  .play-place { position:relative; flex:none; display:grid; --media-play-size:var(--space-7); }
-  /* The ring stands just outside the button. */
-  .play-place :global(.file-wait) { inset:calc(-1 * var(--space-2)); }
+  .file-preview-transport { position:relative; --media-play-size:var(--space-7); --file-wait-fill:var(--surface-recessed); }
 </style>

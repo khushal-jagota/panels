@@ -2,6 +2,7 @@
   import { csvParseRows } from "d3-dsv";
   import FileUnavailable from "./FileUnavailable.svelte";
   import { clientFetch } from "../lib/clientIdentity";
+  import { FILE_READ_LIMIT_MS } from "../lib/requestLimit/config";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileWait from "./FileWait.svelte";
@@ -61,7 +62,7 @@
     clientFetch(current.href, {
       signal: controller.signal,
       cache: currentReloadSignal > 0 ? "no-store" : "default"
-    })
+    }, FILE_READ_LIMIT_MS)
       .then((response) => {
         if (response.ok) return response.text();
         if (!controller.signal.aborted) error = response.status < 500 ? "missing" : "failed";
@@ -104,7 +105,7 @@
     </article>
   {/if}
   </div>
-  <FileWait name={resolved.label} waiting={!error && source === null} failed={error === "failed"} onAgain={() => { attempt += 1; }} />
+  <FileWait name={resolved.label} load={`${resolved.href}\n${reloadSignal}\n${attempt}`} waiting={!error && source === null} failed={error === "failed"} onAgain={() => { attempt += 1; }} />
 {:else}
   <FilePreview {target} mode="full" />
 {/if}

@@ -31,11 +31,21 @@ function waitsForStyles(frame: HTMLIFrameElement): boolean {
     .some((link) => !link.sheet && !link.disabled && (!link.media || frame.contentWindow!.matchMedia(link.media).matches));
 }
 
+/** Whether an address of this window's own server sends the reader to another site. */
+async function leadsOutside(address: string, signal: AbortSignal): Promise<boolean> {
+  const answer = await fetch(address, { method: "HEAD", redirect: "manual", signal });
+  return answer.type === "opaqueredirect";
+}
+
 /** Report the first page of a new frame once. Later pages in the same frame are the page's own
  *  moves. Returns the way to stop. */
 export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePage) => void): () => void {
   let next = 0;
+  /** A page of this window's own was in the frame. If it is closed later, it moved itself. */
+  let came = false;
+  const asking = new AbortController();
   function stop(): void {
+    asking.abort();
     cancelAnimationFrame(next);
     frame.removeEventListener("load", loaded);
   }
@@ -46,6 +56,7 @@ export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePag
   function look(): void {
     next = requestAnimationFrame(look);
     try {
+      came ||= Boolean(frame.contentDocument && frame.contentDocument.URL !== "about:blank");
       const page = arrivedPage(frame);
       if (page && (page.state !== "ready" || !waitsForStyles(frame))) settle(page);
     } catch { /* A page of another site. Its load says when it is there. */ }
@@ -59,9 +70,12 @@ export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePag
     } catch { /* closed to this window */ }
     // The blank page a frame starts with. The real one is still to come.
     if (readable) return;
-    // The browser's own error page is closed to this window, even for a Panels address.
-    const own = new URL(frame.src, window.location.href).origin === window.location.origin;
-    settle(own ? { state: "failed" } : { state: "ready" });
+    const address = new URL(frame.src, window.location.href);
+    if (came || address.origin !== window.location.origin) return settle({ state: "ready" });
+    // Closed to this window, so it is the browser's own error page, or a page of another site
+    // that the address led to. Only the server knows which.
+    const decide = (outside: boolean) => { if (!asking.signal.aborted) settle({ state: outside ? "ready" : "failed" }); };
+    void leadsOutside(address.href, asking.signal).then(decide, () => decide(false));
   }
   frame.addEventListener("load", loaded);
   look();

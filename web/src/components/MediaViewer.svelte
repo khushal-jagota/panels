@@ -58,7 +58,7 @@
           onloadedmetadata={shown} onsuspend={shown} onerror={failed}></video>
       {/if}
       {/key}
-      <FileWait name={item.label} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
+      <FileWait name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost." />
     </div>
   </div>

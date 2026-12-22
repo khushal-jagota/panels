@@ -90,7 +90,8 @@
       !error
   );
   let showsDocument = $derived((shouldFetchText || resolved.kind === "pdf") && !error);
-  /** A picture, video or sound that did not load. The box keeps its size and says so. */
+  /** A picture, video or sound that did not load. The box keeps its size and says so. The
+   *  small player of a sound in a text says it in its own line (EmbeddedMediaPreview). */
   let failedMedia = $derived(Boolean(error) && (resolved.kind === "image" || resolved.kind === "video" || resolved.kind === "audio"));
   let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
@@ -164,7 +165,7 @@
 
 <!-- It fills the viewer (FileDocument), because the file has no size yet. -->
 {#snippet fullWait()}
-  <FileWait name={resolved.label} waiting={waitsForPlayer} onAgain={again} />
+  <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
 {/snippet}
 
 <!-- Media retains its name above the transport. -->
@@ -215,7 +216,7 @@
   {:else if failedMedia}
     <div class:file-preview-media={mode === "embedded"} class="failed-media"
       data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
-      <FileWait name={resolved.label} waiting={false} failed cover={false} onAgain={again}
+      <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
         {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>
         {:else if linked}<a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
@@ -257,7 +258,7 @@
     />
     {/key}{@render fullWait()}
   {:else if showsMedia && resolved.kind === "audio" && mode === "embedded"}
-    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" onerror={onMediaError} />{/key}
+    {#key resolved.href}<EmbeddedMediaPreview href={resolved.href} label={resolved.label} kind="audio" />{/key}
   {:else if showsMedia && resolved.kind === "video"}
     {#key attempt}<!-- svelte-ignore a11y_media_has_caption -->
     <video
