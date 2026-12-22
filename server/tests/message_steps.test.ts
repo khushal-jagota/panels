@@ -461,6 +461,34 @@ test('a dead agent is stopped and replaced one time, and no message passes it', 
       await until(() => expect(b.home.chat().slice(-2)).toEqual(['turn completed', 'agent turn']));
       expect(await b.home.waiting()).toEqual(['six']);
     });
+  // Both came during the write to the new agent. The home must leave that agent alone, and the
+  // record of the kill gets its end.
+  for (const then of ['the home stops', 'a kill'] as const)
+    await bench(async (b) => {
+      await first_turn(b);
+      await b.home.send('two');
+      await b.home.answer(
+        await b.home.take('write_prompt'),
+        { error_type: 'NeedsRebind', error_message: 'The agent process ended' },
+        'refused',
+      );
+      await b.home.prove_stop(await b.home.take('stop'));
+      const prompt = await b.home.take('write_prompt');
+      if (then === 'a kill') {
+        const killed = b.home.core.kill('core');
+        await b.home.prove_stop(await b.home.take('stop'));
+        await killed;
+        await until(async () => expect(await b.home.cancellations(), then).toEqual(['succeeded']));
+        return;
+      }
+      // Another request of the machine keeps its door open while the home stops.
+      void b.home.hold_door(300);
+      await b.restart('stop');
+      expect(b.home.commands('stop'), then).toBe(1);
+      await b.home.answer(prompt, PROMPT_ACCEPTED);
+      await b.settle();
+      expect(b.home.status('two'), then).toBe('delivered');
+    });
 }, 60_000);
 
 /** The machine process ends while it holds a prompt that has no answer. */

@@ -335,6 +335,11 @@ export async function open_home(database: Database, machine: HandMachine, joined
         text: string;
       }[],
     joined: () => leased,
+    /** A request of the machine that the home must finish before it stops. */
+    hold_door: (milliseconds: number) =>
+      (endpoint as unknown as { owned_work(work: () => Promise<void>): Promise<void> }).owned_work(
+        () => quiet(milliseconds),
+      ),
     /** The agent ends the turn that it works on. */
     end: async () => {
       const prompt = machine.open_prompt;

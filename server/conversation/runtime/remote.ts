@@ -723,6 +723,13 @@ export function schedule_child_retirement(
   if (state.retirement_task !== null) {
     if (state.retiring_child !== child)
       throw new TypeError('Pending retirement belongs to another child');
+    // This stop began without the record of the request, so its result settles that record.
+    if (cancellation)
+      void state.retirement_task.then(
+        (stopped) =>
+          settle_cleanup_cancellation(host, cancellation, stopped ? 'succeeded' : 'uncertain'),
+        () => settle_cleanup_cancellation(host, cancellation, 'uncertain'),
+      );
     return state.retirement_task;
   }
   state.child_is_quarantined = true;

@@ -109,6 +109,10 @@ export function missing_saved_session_identifier(
     record.vendor_session_cursor === null && store.has_delivered_prompt(record.conversation_id)
   );
 }
+/** A home that shuts down leaves an agent that can have a prompt. Its next start finds it. */
+function drop_child(host: DeliveryServices, state: ConversationState, child: BackendChild): void {
+  if (!host.shutting_down) host.discard_child(state, child);
+}
 async function ensure_child(
   host: DeliveryServices,
   state: ConversationState,
@@ -192,7 +196,7 @@ async function ensure_child(
     if (state.preparing_child === child) state.preparing_child = null;
   }
   if (host.shutting_down || state.reserved_turn !== reservation) {
-    if (!host.shutting_down) host.discard_child(state, child);
+    drop_child(host, state, child);
     throw new DeliveryCancelled();
   }
   state.child = child;
@@ -609,7 +613,7 @@ export async function deliver_prompt(
       const session_missing = next instanceof SavedSessionMissing;
       if (session_missing) state.recovered_failed_child = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      if (!session_missing) host.discard_child(state, child);
+      if (!session_missing) drop_child(host, state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -625,7 +629,7 @@ export async function deliver_prompt(
     } finally {
       if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
         // The replacement belongs only to this exact admitted delivery.
-        host.discard_child(state, child);
+        drop_child(host, state, child);
       }
     }
   }
