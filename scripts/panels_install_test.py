@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -254,6 +256,22 @@ class PermanentReleaseSource(unittest.TestCase):
             panels_install.DownloadRedirect().redirect_request(
                 request, io.BytesIO(), 302, "Found", {}, "http://store.example/package.zip"
             )
+
+    def test_a_release_over_the_size_limits_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "larger than"):
+            panels_install._copy_limited(io.BytesIO(b"x" * 17), io.BytesIO(), 16)
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / "release.tar.gz"
+            with tarfile.open(archive, "w:gz") as packed:
+                member = tarfile.TarInfo("file")
+                member.size = 5000
+                packed.addfile(member, io.BytesIO(b"x" * 5000))
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            for limits, message in (((10, 9000), "archive is larger"), ((9000, 4999), "unpacked release is larger")):
+                with patch.dict(panels_install.ARCHIVE_LIMITS, {"home": limits}):
+                    with self.assertRaisesRegex(ValueError, message):
+                        panels_install.extract_bootstrap(archive, Path(temporary) / "out", digest, "home")
+            self.assertFalse((Path(temporary) / "out").exists())
 
     def test_newest_publication_can_be_on_a_later_page(self) -> None:
         older = copy.deepcopy(self.release)

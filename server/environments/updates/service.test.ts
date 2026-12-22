@@ -133,6 +133,17 @@ test('a newer offer retains machine failure and recomputes interruption at the p
         detail: 'The release failed its trust check. No update installs until this is corrected.',
       }),
     );
+    // An owner whose last update failed must also see why no newer release comes.
+    const read = vi.spyOn(attempts, 'read').mockReturnValue({
+      state: 'failed',
+      detail: 'The previous version is back.',
+    } as ReturnType<typeof attempts.read>);
+    expect(service.status()).toMatchObject({
+      state: 'failed',
+      detail:
+        'The previous version is back. The release failed its trust check. No update installs until this is corrected.',
+    });
+    read.mockRestore();
     await service.prefetch();
     expect(service.status().state).toBe('up_to_date');
     vi.spyOn(service, 'ready_release').mockReturnValue(release);

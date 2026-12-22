@@ -414,8 +414,9 @@ export class UpdateService {
         : this.interruption(available_machines);
     const [state, allowed_actions, resolved_detail, deadline_at] = resolve(attempt, available);
     let detail = resolved_detail;
-    if (state === 'up_to_date' && this.discovery === 'check_unavailable')
-      detail = this.refused_release;
+    const refused = this.discovery === 'check_unavailable' ? this.refused_release : null;
+    if (refused !== null && available === null && (state === 'up_to_date' || state === 'failed'))
+      detail = detail === null ? refused : `${detail} ${refused}`;
     const interrupted = state === 'available' ? interruption.agents : [];
     if (interrupted.length)
       detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
