@@ -3,7 +3,13 @@ import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
-import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
+import type {
+  HomeMoveQuestion,
+  WorkMoveSourceRequest,
+  WorkMoveSourceResult,
+} from '../../wire.generated.ts';
+import { supervisor_folder } from './localization.ts';
+import type { Supervisor } from './localization.ts';
 /** The local runner composes existing owners before any native admission can begin. */
 import type {
   BackendEventSink,
@@ -186,6 +192,7 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
+    if (request.home) return this.answer_home_question(request, request.home);
     const unsent =
       request.owner_kind === 'ticket'
         ? await this.options.ticket_files_unsent?.(request.owner_id)
@@ -253,6 +260,24 @@ export class MachineRunner implements MachineRunnerContract {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }
     });
+  }
+  /** The home stays as it is, so its agent can work during the first pass. */
+  private async answer_home_question(
+    { owner_kind, owner_id }: WorkMoveSourceRequest,
+    question: HomeMoveQuestion,
+  ): Promise<WorkMoveSourceResult> {
+    const { home_departures, native } = this.options;
+    if (!home_departures || owner_kind === 'ticket')
+      return { proof: null, error: 'This machine cannot move a home.' };
+    const owner: Supervisor =
+      owner_kind === 'chief' ? { kind: 'chief' } : { kind: 'manager', id: owner_id };
+    const folder = await this.workspace_lock.run(async () =>
+      supervisor_folder(native.paths, owner, {
+        previous_manager_id: question.previous_manager_id,
+        resuming: false,
+      }),
+    );
+    return home_departures.answer(owner_id, folder, question);
   }
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void> {
     return this.workspaces.cleanup(states, now);

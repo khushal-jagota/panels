@@ -10,6 +10,7 @@ import { server_state_manifest } from '../environments/server_state/inventory.ts
 import { now_ms } from '../executor/clock.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ServerMoveNotice } from '../executor/wire.generated.ts';
+import { homes_that_move } from '../work_moves/homes_data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_server_location, validate_server_address } from '../server_link/logic.ts';
 import type { ServerLocation } from '../server_link/contracts.ts';
@@ -37,7 +38,7 @@ import {
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
-import type { StateCopy } from './state_copy.ts';
+import type { StateCopy, StateCopyResult } from './state_copy.ts';
 import {
   MOVE_BLOCKS_UPDATE,
   PAUSE_TOO_LONG,
@@ -48,6 +49,7 @@ import {
   awake_ms,
   instruction_applies,
   instruction_of,
+  left_out_list,
   new_attempt,
   new_server_took_over,
   notice_applies,
@@ -119,6 +121,8 @@ export class ServerMoveCoordinator {
   private readonly options: ServerMoveCoordinatorOptions;
   private readonly store: ServerMoveAttemptStore;
   private readonly now: () => number;
+  /** The homes that go to this server now. None starts while a server move runs. */
+  homes_collected: () => readonly string[] = () => [];
   private current: ServerMoveAttempt | null;
   private listed: ChecksumManifest | null = null;
   private complete: ServerMoveFiles | null = null;
@@ -163,6 +167,9 @@ export class ServerMoveCoordinator {
   notice(machine_id: string): ServerMoveNotice | null {
     return notice_applies(this.current, machine_id) ? { move_id: this.current!.move_id } : null;
   }
+  is_running(): boolean {
+    return this.current !== null && SERVER_MOVE_ACTIVE_PHASES.has(this.current.phase);
+  }
   holds_work(): boolean {
     return (
       this.pausing !== null ||
@@ -199,14 +206,16 @@ export class ServerMoveCoordinator {
         location: read_server_location(sql),
         machine,
         platform: platform?.platform ?? null,
+        homes_that_move: homes_that_move(sql, this.homes_collected()),
         present: machine ? machine_is_present(sql, this.now(), target_machine_id) : false,
         target_revision: presence?.identity?.application_revision ?? null,
       };
     });
     const refusal = start_refusal({
       update_running: this.options.update_running(),
-      move_running: this.current !== null && SERVER_MOVE_ACTIVE_PHASES.has(this.current.phase),
+      move_running: this.is_running(),
       server_active: facts.location?.state === 'active',
+      homes_that_move: facts.homes_that_move,
       target_known: facts.machine !== undefined,
       target_runs_server: facts.machine?.is_home === 1,
       target_present: facts.present,
@@ -302,15 +311,19 @@ export class ServerMoveCoordinator {
     if (this.complete !== null) return this.complete;
     if (attempt.phase !== 'copying') throw conflict('The move is not copying yet.');
     let manifest: ChecksumManifest;
+    const left_out: string[] = [];
     try {
       // A secret that cannot be read must end the move before the pause.
       await this.options.secrets();
-      manifest = await server_state_manifest(this.options.state_paths(), { database_copy: null });
+      manifest = await server_state_manifest(this.options.state_paths(), {
+        database_copy: null,
+        leave_out: (path) => left_out.push(path),
+      });
     } catch (error) {
       throw conflict(`The state files could not be listed: ${message(error)}`);
     }
     if (this.is_phase(move_id, 'copying') && this.pausing === null) this.listed = manifest;
-    return { complete: false, manifest };
+    return { complete: false, manifest, ...left_out_list(left_out) };
   }
 
   /** Only listed paths are served. The database name gives the checked copy. */
@@ -348,7 +361,7 @@ export class ServerMoveCoordinator {
     const manifest = { ...complete.manifest };
     if (sha256 === null) delete manifest[path];
     else manifest[path] = sha256;
-    this.complete = { complete: true, manifest };
+    this.complete = { ...complete, manifest };
   }
 
   pause(machine_id: string, move_id: string): Promise<ServerMoveFiles> {
@@ -393,9 +406,9 @@ export class ServerMoveCoordinator {
         () => {},
         () => {},
       );
-      const manifest = await copied;
+      const state = await copied;
       if (!this.is_phase(move_id, 'copying')) throw new Error('the move ended during the pause');
-      const files: ServerMoveFiles = { complete: true, manifest };
+      const files: ServerMoveFiles = { complete: true, ...state };
       this.write(transition(this.current!, 'paused', this.now()));
       this.complete = files;
       return files;
@@ -407,10 +420,10 @@ export class ServerMoveCoordinator {
     }
   }
 
-  private async copy_state(move_id: string, signal: AbortSignal): Promise<ChecksumManifest> {
+  private async copy_state(move_id: string, signal: AbortSignal): Promise<StateCopyResult> {
     await rm(this.copy_directory(move_id), { recursive: true, force: true });
     await mkdir(this.copy_directory(move_id), { recursive: true, mode: 0o700 });
-    const manifest = await this.options.copy_state(
+    const copied = await this.options.copy_state(
       { paths: this.options.state_paths(), copy: this.copy_path(move_id) },
       signal,
     );
@@ -419,10 +432,10 @@ export class ServerMoveCoordinator {
       const copy = join(this.copy_directory(move_id), path);
       await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
       await writeFile(copy, content, { mode: 0o600 });
-      manifest[path] = createHash('sha256').update(content).digest('hex');
+      copied.manifest[path] = createHash('sha256').update(content).digest('hex');
     }
     this.copied = new Set([basename(this.options.database_path), ...Object.keys(secrets)]);
-    return manifest;
+    return copied;
   }
 
   async report(machine_id: string, move_id: string, body: unknown): Promise<ServerMoveReportReply> {

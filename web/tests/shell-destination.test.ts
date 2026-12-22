@@ -15,7 +15,10 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination(destination.hash)).toEqual(destination);
   });
 
-  it("changes Settings detail keys", () => {
+  // Risk: a new key draws the page again. A tab of Usage then forgets the period and the filter.
+  it("changes Settings detail keys, but keeps one key for the tabs of Usage", () => {
+    const usage = ["", "/tokens", "/cost", "/limits"].map(tab => parseShellDestination("#/settings/usage" + tab).key);
+    expect(new Set(usage).size).toBe(1);
     expect(parseShellDestination("#/settings/agents/chief-of-staff").key)
       .not.toBe(parseShellDestination("#/settings/workers/coding").key);
   });

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 
+import UsageRings from "../src/components/conversation/UsageRings.svelte";
+import UsageLedger from "../src/components/usage/UsageLedger.svelte";
 import UsageCardWithQueryClient from "./fixtures/UsageCardWithQueryClient.svelte";
 import type { UsageAccount, UsageAccounts, UsageAccountWindow } from "../src/lib/usage/usageAccounts";
 
@@ -42,7 +44,20 @@ describe("Usage card limit rows", () => {
     expect(body).not.toContain("% left</b>");
   });
 
-  it("shows a faint dash and speaks only the percent when the reading has no reset", () => {
+  // Risk: a limit past its reset time shows its old percent, in red, as if it were current.
+  it("shows no old figure after the reset time, and a faint dash when the reading has no reset", () => {
+    const past = { ...window("w", 4, "2026-12-11T12:00:00Z") };
+    const card = draw({ ...current, windows: [past] });
+    expect(card).toMatch(/data-usage-card-reset[^>]*>reset<\/b>/);
+    expect(card).toContain('aria-valuetext="This limit has reset. No new reading yet."');
+    expect(card).toContain("width: 0%");
+    const ledger = render(UsageLedger, { props: { drivers: undefined, now: NOW, accounts: [{ ...current, windows: [past] }] } }).body;
+    const ring = render(UsageRings, { props: { windows: [{ ...past, kind: "seven_day", resets_at: "2026-12-11T12:00:00Z", model_id: null, model_ids: [] }] } }).body;
+    expect(ledger.replace(/<[^>]*>/g, " ")).toMatch(/5 hours\s+—\s+reset\s/);
+    expect(ring).toContain("week: This limit has reset. No new reading yet.");
+    expect(ring).not.toContain("usage-ring-arc");
+    for (const drawn of [card, ledger, ring]) expect(drawn).not.toMatch(/is-spent|4%|class="[^"]*\bspent\b/);
+
     const body = draw(current);
     expect(body).toMatch(/<b[^>]*data-usage-card-reset[^>]*class="[^"]*is-none[^"]*">—<\/b>/);
     expect(body).toContain('aria-valuetext="100% left"');

@@ -68,6 +68,7 @@ function fixture(
     ended_at?: 'package' | 'pause';
     /** The first server of this machine works in this folder of the account. */
     own_server?: string;
+    left_out?: { count: number; names: string[] };
     /** A folder name that makes the account folder longer. */
     account?: string;
   } = {},
@@ -135,7 +136,7 @@ function fixture(
         'files/tickets/t1/artifacts/note.md': sha('listed before the edit'),
         'files/tickets/t1/artifacts/gone.md': sha('removed in the pause'),
       };
-      return { body: { complete: true, manifest } };
+      return { body: { complete: true, manifest, left_out: options.left_out } };
     },
     [`${OLD} POST /api/executor/server-move/${MOVE}/report`]: (body) => {
       if ((body as { state: string }).state === 'failed' && options.failure_report) {
@@ -363,7 +364,8 @@ test('a committed move carries exactly the complete list and switches with the o
 
   // The first server of this machine has its own folder and a command that a person wrote. The
   // command stays, and the person hears of it.
-  const own = fixture({ own_server: 'Deployments/current' });
+  const left_out = { count: 1, names: ['files/chief/AGENTS.md'] };
+  const own = fixture({ own_server: 'Deployments/current', left_out });
   old_server_database(join(own.home, 'Deployments/current/data'), left).close();
   const written = join(own.home, '.local/bin/panels');
   await mkdir(dirname(written), { recursive: true });
@@ -372,7 +374,7 @@ test('a committed move carries exactly the complete list and switches with the o
   await run_move(own);
   expect(own.installs).toMatchObject([{ root: own.install_root, service: 'com.panels.home' }]);
   expect(readFileSync(written, 'utf8')).toBe(script);
-  expect(own.commits).toEqual([{ move_id: MOVE, old_command: written }]);
+  expect(own.commits).toEqual([{ move_id: MOVE, old_command: written, left_out }]);
   expect(own.logs).toContainEqual(
     expect.stringContaining(`The command ${written} on this machine still opens the old server.`),
   );
