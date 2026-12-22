@@ -225,6 +225,8 @@ export class WorkerSupervisor {
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
       if (runtime.jobs) runtime.active_jobs.add(path);
+      // A retried start keeps its child ID. The kill of the last try says nothing about this one.
+      runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');
       return new WorkerSupervisor(environment, working_directory, root, path, runtime);
     });
   }
@@ -382,7 +384,7 @@ export class WorkerSupervisor {
     if (!scratch || basename(dirname(scratch)) !== SCRATCH_ROOT_NAME) return;
     await records.locked(
       this.path,
-      this.#runtime.clock() + INSPECTION_SECONDS,
+      this.#runtime.clock() + START_SECONDS,
       async () => records.write(this.path, { ...(await records.read(this.path)), scratch }),
       { clock: this.#runtime.clock },
     );

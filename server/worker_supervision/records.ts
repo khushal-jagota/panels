@@ -15,9 +15,9 @@ import { flock } from '../core/locks/flock.ts';
 import type { WorkerProcessRecord } from './contracts.ts';
 import { process_from_json } from './logic/ownership.ts';
 
+const RECORD_NAME = /^[0-9a-f]{32}\.json$/;
 export async function read(path: string): Promise<WorkerProcessRecord> {
-  if (!/^[0-9a-f]{32}\.json$/.test(basename(path)))
-    throw new Error('Invalid Worker process record name');
+  if (!RECORD_NAME.test(basename(path))) throw new Error('Invalid Worker process record name');
   for (const candidate of [dirname(path), path]) {
     const info = await lstat(candidate);
     if (info.uid !== process.getuid!() || (info.mode & 0o077) !== 0 || info.isSymbolicLink())
@@ -143,22 +143,35 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
 
 /** A scratch folder names the record of a killed process that can still hold its files. */
 const HOLDER = '.held-by-record';
-export async function hold_scratch(path: string, record: WorkerProcessRecord): Promise<void> {
-  if (!record.scratch) return;
-  await writeFile(join(record.scratch, HOLDER), path, { mode: 0o600 }).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    },
-  );
+/** Saves an accepted kill. A restart then knows it, and the scratch folder stays meanwhile. */
+export async function mark_killed(path: string, record: WorkerProcessRecord): Promise<void> {
+  if (record.scratch)
+    await writeFile(join(record.scratch, HOLDER), path, { mode: 0o600 }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      },
+    );
+  Object.assign(record, {
+    state: 'not_proven',
+    killed: true,
+    reason: 'The system accepted the kill',
+  });
+  await write(path, record);
 }
 export async function scratch_is_held(directory: string): Promise<boolean> {
-  try {
-    const record = await read(await readFile(join(directory, HOLDER), 'utf8'));
-    return record.state !== 'complete';
-  } catch (error) {
-    // No note, or a record that cleanup already removed.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
     throw error;
+  };
+  const path = await readFile(join(directory, HOLDER), 'utf8').catch(missing);
+  // A crash can leave an empty note. It names no process, so it holds nothing.
+  if (!path || !RECORD_NAME.test(basename(path))) return false;
+  try {
+    const record = await read(path).catch(missing);
+    return record !== null && record.state !== 'complete';
+  } catch (error) {
+    console.warn('The holder of a Worker scratch folder could not be read', directory, error);
+    return true;
   }
 }
 export async function write(path: string, record: WorkerProcessRecord): Promise<void> {

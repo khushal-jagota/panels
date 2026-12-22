@@ -267,6 +267,10 @@ test('bootstrap commits cgroup ownership before join and missing delegation allo
   expect((await stop_record(worker.path, { runtime: f.runtime })).complete).toBe(true);
   expect((await records.read(worker.path)).state).toBe('complete');
   expect(removal_failure).toHaveBeenCalledTimes(2);
+  // A launch that ended before its backend started needs no cgroup proof.
+  const unstarted = { ...f.record, launch_phase: 'registered' as const };
+  await records.write(worker.path, unstarted);
+  expect((await inspect_record(worker.path, { runtime: f.runtime })).complete).toBe(true);
   const other = await setup();
   other.native.requires_containment = true;
   const uncontained = await WorkerSupervisor.create(other.environment, other.root, other.worker);
@@ -411,7 +415,10 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   const old = await scratch();
   const worker = await WorkerSupervisor.create(f.environment, f.root, f.worker);
   const contained = { cgroup: cgroups.identity, cgroup_joined: true };
-  await records.write(worker.path, { ...f.record, ...contained, scratch: old.directory });
+  const child = { source_child_id: 'child', scratch: old.directory };
+  await records.write(worker.path, { ...f.record, ...contained, ...child });
+  // This process left the cgroup, so it needs its own signals.
+  f.native.table.set(20, process_record(20));
   // The process stays in the kernel after its kill, and no check gives an answer.
   const kill = vi.spyOn(cgroups, 'kill').mockResolvedValue();
   const snapshot = vi.spyOn(f.native, 'snapshot').mockImplementation(async () => {
@@ -424,8 +431,9 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   expect(native_stop).not.toHaveBeenCalled();
   expect(kill).toHaveBeenCalledOnce();
   expect(await records.read(worker.path)).toMatchObject({ state: 'not_proven', killed: true });
+  expect(new Set(f.native.signals.map(String))).toEqual(new Set(['20,15', '20,9']));
+  f.native.signals = [];
   snapshot.mockRestore();
-  f.native.table.set(20, process_record(20));
 
   // Neither the stopped driver nor the next start touches the folder of the hung process.
   await old.close();
@@ -438,8 +446,14 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   runtimes.push(restarted);
   expect((await reconcile(f.root, { runtime: restarted })).complete).toBe(true);
   expect(await cleanup_uncertainties(f.root, { runtime: restarted })).toEqual([]);
+  const again = await stop_record(worker.path, { runtime: restarted });
+  expect(again).toMatchObject({ complete: true, remains: true });
+  expect(restarted.killed_children.has('child')).toBe(true);
   const second = { ...f.worker, runtime: restarted };
-  await WorkerSupervisor.create(f.environment, f.root, second);
+  const environment = { ...f.environment, PLAN_EXECUTOR_CHILD_ID: 'child' };
+  await WorkerSupervisor.create(environment, f.root, second);
+  // The kill of the old process says nothing about a retried start of the same child.
+  expect(restarted.killed_children.has('child')).toBe(false);
   expect(f.native.signals).toEqual([]);
   expect(kill).toHaveBeenCalledOnce();
 
@@ -451,8 +465,10 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   offset += 61;
   await repeat_open_cleanups(restarted);
   expect((await records.read(worker.path)).state).toBe('complete');
+  // A crash can leave an empty note, which must not stop a start.
+  await writeFile(join(next.directory, '.held-by-record'), '');
   await scratch();
-  await expect(stat(old.directory)).rejects.toThrow('ENOENT');
+  for (const { directory } of [old, next]) await expect(stat(directory)).rejects.toThrow('ENOENT');
   processes.seal();
   await processes.settled();
 });

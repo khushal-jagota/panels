@@ -219,7 +219,9 @@ export async function inspect_unlocked(
       return cleanup_result(false, 'Recorded Worker processes remain');
   if (record.unattributed_session_members?.length)
     return cleanup_result(false, 'Unattributed isolated-session processes remain');
-  if (context.primitives.requires_containment) {
+  // A launch that ended before the backend started has no tools that a cgroup must account for.
+  const before_backend = record.launch_phase === 'pending' || record.launch_phase === 'registered';
+  if (context.primitives.requires_containment && !(before_backend && !record.cgroup_joined)) {
     if (!record.cgroup_joined)
       return cleanup_result(
         false,
@@ -276,25 +278,21 @@ async function stoppable_record(
   return identity_matches(record, options.identity) ? record : null;
 }
 /**
- * Asks the system to kill the whole cgroup, then each recorded process. Only the cgroup answer
- * counts as an accepted kill: a child that nobody recorded can survive the single signals.
+ * Asks the system to kill the whole cgroup, then each recorded process, because a tool can have
+ * left the cgroup. Only the cgroup answer counts as an accepted kill: a child that nobody recorded
+ * can survive the single signals. The kill has no deadline, so a slow machine still sends it.
  */
 async function send_kill(
   record: WorkerProcessRecord,
   runtime: WorkerSupervisionRuntime,
   context: InspectionContext,
-  deadline: number,
 ): Promise<boolean> {
-  let accepted = false;
   if (record.cgroup) {
     if (!runtime.cgroups) throw new Error('Worker cgroup custody inspector is unavailable');
     await runtime.cgroups.kill(record.cgroup);
-    accepted = record.cgroup_joined === true;
   }
-  await signal_recorded(record, 9, context, deadline).catch((error: unknown) => {
-    if (!accepted) throw error;
-  });
-  return accepted;
+  await signal_recorded(record, 9, context, Infinity);
+  return record.cgroup !== undefined && record.cgroup_joined === true;
 }
 async function signal_recorded(
   record: WorkerProcessRecord,
@@ -306,22 +304,14 @@ async function signal_recorded(
     if (!(await context.primitives.is_absent(process, deadline)))
       await context.primitives.signal(process, signum, deadline);
 }
-/** Saves the accepted kill before anyone acts on it, so a restart of this program knows it too. */
-async function record_kill(
+function note_kill(
   path: string,
   record: WorkerProcessRecord,
   runtime: WorkerSupervisionRuntime,
-): Promise<CleanupResult> {
-  await records.hold_scratch(path, record);
-  Object.assign(record, {
-    state: 'not_proven',
-    killed: true,
-    reason: 'The system accepted the kill',
-  });
-  await records.write(path, record);
+): CleanupResult {
   runtime.active_jobs.delete(path);
   if (record.source_child_id) runtime.killed_children.add(record.source_child_id);
-  runtime.clean_up_later(path, true);
+  if (!runtime.unfinished.has(path)) runtime.clean_up_later(path, true);
   return killed_result();
 }
 export function stop_record(path: string, options: InspectionOptions): Promise<CleanupResult> {
@@ -338,7 +328,7 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
           let record = await stoppable_record(path, options, context);
           if (record === null)
             return cleanup_result(false, 'Worker custody does not match its process record');
-          if (record.killed && record.state !== 'complete') return killed_result();
+          if (record.killed && record.state !== 'complete') return note_kill(path, record, runtime);
           // The end of a boot, an ended record and a launch before its process need no signal.
           if (context.host.boot !== record.boot || record.launchd || record.state === 'complete')
             record = await observe_unlocked(path, settings);
@@ -354,8 +344,10 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
             // appear after this stop's absence receipt.
             record.launch_revoked = true;
             await records.write(path, record);
-            if ((await runtime.jobs.stop(record.launchd, deadline)) === 'accepted')
-              return await record_kill(path, record, runtime);
+            if ((await runtime.jobs.stop(record.launchd, deadline)) === 'accepted') {
+              await records.mark_killed(path, record);
+              return note_kill(path, record, runtime);
+            }
             if (record.launchd_socket_directory)
               await cleanup_transport(record.launchd_socket_directory);
             record.state = 'complete';
@@ -395,12 +387,16 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
           });
           const quiet = await ended(Math.min(deadline, runtime.clock() + TERM_SECONDS));
           if (quiet) return quiet;
-          // The kill has no deadline: a slow machine must not leave the agent running.
-          if (await send_kill(await observed(), runtime, context, deadline)) {
+          if (await send_kill(await observed(), runtime, context)) {
             const until = runtime.clock() + KILL_PROOF_SECONDS;
             settings = { ...settings, deadline: until };
             const proof = await ended(until);
-            return proof ?? (await record_kill(path, await records.read(path), runtime));
+            if (proof) return proof;
+            // A tool outside the cgroup can have started another process since the first signal.
+            record = await records.read(path);
+            await signal_recorded(record, 9, context, Infinity);
+            await records.mark_killed(path, record);
+            return note_kill(path, record, runtime);
           }
           const late = await ended(deadline);
           if (late) return late;
