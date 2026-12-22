@@ -84,6 +84,17 @@ describe("the header", () => {
   });
 });
 
+it("draws a first message and its refusal before any conversation exists", () => {
+  const first = { ...held("first", "Start here"), fromServer: false, conversationId: null };
+  const draw = (fate: SentMessage["fate"]) => render(PaneWithQueryClient, { props: {
+    ...base, conversationId: "", conversationState: "opened", ownSenderLabel: "owner", outgoingMessages: [{ ...first, fate }], onSendHeldPromptAgain: async () => {}
+  } }).body;
+  expect(draw({ kind: "sending" })).toContain('data-conversation-outgoing="first"');
+  const refused = draw({ kind: "refused", reason: "Not delivered. The machine is away.", detail: "" });
+  expect(refused).toContain('data-undelivered="" data-conversation-outgoing="first"');
+  expect(refused).toContain('data-conversation-held-send-again="first"');
+});
+
 describe("queued messages in the pane", () => {
   it("wait in the tray on the composer's top edge, one line each, not in the thread", () => {
     const { body } = render(PaneWithQueryClient, {

@@ -50,7 +50,7 @@
     taskGone = false,
     taskDetails, nested = false
   }: {
-    projectedItems: readonly Extract<ThreadItem, { kind: "row" }>[];
+    projectedItems: readonly ThreadItem[];
     /** The slash command a command reply answers ("/status"), when the thread holds it. */
     commandName?: string | null;
     /** A background task with no ending that the conversation no longer runs. */

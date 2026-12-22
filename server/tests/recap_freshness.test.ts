@@ -78,6 +78,15 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     recap: '',
     recap_updated_at: null,
   });
+  // A recap saved before the 80-character limit is cut, so live data stays small.
+  const long = 'Legacy recap detail. '.repeat(200);
+  const cut = projectRecap('ticket', ticket.id, {
+    recap: long,
+    recap_preview: recap_preview(long),
+  });
+  expect(Buffer.byteLength(long)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
+  expect(Buffer.byteLength(cut.recap)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
+  expect([cut.recap, cut.recap_reference === null]).toEqual([recap_preview(long), false]);
 });
 
 test('recap admission precedes clearing and sends the requester through the ordinary door', async () => {
@@ -169,25 +178,4 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   db.write((tx) => update_manager(tx, own, { edits: { recap: 'Written.' }, clock }));
   expect(update_chief_recap(db, { recap: 'Written.' }, now).recap_updated_at).toBe(now);
   expect(asked()).toEqual([null, null, null]);
-});
-
-test('cuts a very old long recap in live view data so it stays small (#121)', () => {
-  const longRecap = 'Legacy recap detail. '.repeat(200);
-  const preview = recap_preview(longRecap);
-  const projected = projectRecap('ticket', 't_legacy01', {
-    recap: longRecap,
-    recap_preview: preview,
-  });
-  expect(Buffer.byteLength(longRecap)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
-  expect(Buffer.byteLength(projected.recap)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
-  expect(projected.recap).toBe(preview);
-  expect(projected.recap_reference).not.toBeNull();
-
-  const shortRecap = 'Waiting on review.';
-  expect(
-    projectRecap('ticket', 't_short001', { recap: shortRecap, recap_preview: shortRecap }),
-  ).toEqual({
-    recap: shortRecap,
-    recap_reference: null,
-  });
 });

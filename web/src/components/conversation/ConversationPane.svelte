@@ -8,7 +8,7 @@
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
-  import type {ConversationViewReader,ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
+  import {compareItems,type ConversationViewReader,type ViewReaderAnchor} from '../../lib/conversation/view/reader.svelte';
   import { tick, setContext, type Snippet } from "svelte";
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
@@ -285,7 +285,9 @@
   // The dock has an activity header. Full conversation has the turn head.
   let rowsForLens = $derived(visibleRows ?? rows);
 
-  let turnStartedAt = $derived(reader?.status ? reader.workStartedAt : null);
+  let turnStartedAt = $derived(reader?.status
+    ? reader.workStartedAt
+    : reader?.pages.flatMap(page => page.items).filter(item => item.kind === "turn").sort(compareItems).at(-1)?.started_at_unix_milliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.

@@ -7,7 +7,7 @@
   import { flushSync, onMount, tick, untrack, setContext, type Snippet } from "svelte";
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
-  import type {ConversationViewReader,ViewReaderAnchor} from '../../../lib/conversation/view/reader.svelte';
+  import {ConversationViewReader,type ViewReaderAnchor} from '../../../lib/conversation/view/reader.svelte';
   import { conversationMotion, CONVERSATION_MOVE_MS } from "../../../lib/conversation/surfaceMotion";
   import { DOCK_TRANSITION_END } from "../../../lib/conversation/layout/dock";
   import type { ConversationState } from "../../../lib/conversation/conversationState";
@@ -77,6 +77,8 @@
   let threadElement = $state<HTMLDivElement | null>(null);
   let contentElement = $state<HTMLDivElement | null>(null);
   let reservedSpaceElement = $state<HTMLDivElement | null>(null);
+  // A first message is drawn before its conversation exists. This reader never connects.
+  const unopenedReader = $derived(new ConversationViewReader(conversationId, lens, false));
   let reservedSpacePixels = $state(0);
   let retainedTopInset = $state<number | null>(null);
   let tailGap = $state(0);
@@ -1282,9 +1284,9 @@
     {#if emptyState && rows.length === 0 && outgoingMessages.length === 0}
       {@render emptyState()}
     {/if}
-    {#if reader!==null}
-      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
-    {/if}
+    {#key reader === null}
+      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} reader={reader ?? unopenedReader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
+    {/key}
     </div>
     {#if reservedSpacePixels > 0}
       <div

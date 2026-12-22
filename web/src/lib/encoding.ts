@@ -5,9 +5,8 @@ export function utf8ByteLength(text: string): number {
 }
 
 export function base64DecodedByteCount(data: string): number {
-  const clean = data.replace(/\s+/g, "");
-  const padding = clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0;
-  return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.floor(data.length / 4) * 3 - padding;
 }
 
 export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
