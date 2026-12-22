@@ -657,7 +657,15 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The model sheet reads the backend catalog and applies the selected model
+The composer and Worker setup use the machine's catalog. Both show only installed
+backends with access and enabled models. An active chat shows all eligible backends
+with the backend control disabled. The server supplies model names, including
+the resolved name when available. The app also looks up disabled rows for display.
+Without a label, it formats the model ID like the web. Requests keep the model ID.
+Screens share a catalog per machine, or per conversation owner if the machine is unknown.
+Each picker refreshes the catalog. A failed refresh keeps the last good result.
+A home change clears the catalogs.
+The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message
 that names a model until a new turn, so an unchanged pick would turn every steer

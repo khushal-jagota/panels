@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
@@ -96,12 +97,65 @@ struct TicketProposal: Codable, Sendable, Hashable {
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
+/// One cache per home. A failed refresh leaves the last successful result in place.
+@MainActor @Observable final class ModelCatalogs {
+    enum Key: Hashable {
+        case machine(String), owner(ConversationOwner)
+
+        init(_ owner: ConversationOwner, machineID: String?) {
+            self = machineID.map(Self.machine) ?? .owner(owner)
+        }
+    }
+
+    private var values: [Key: TicketBackendCatalog] = [:]
+    @ObservationIgnored private var reads: [Key: Task<TicketBackendCatalog, Error>] = [:]
+
+    subscript(key: Key) -> TicketBackendCatalog? { values[key] }
+
+    @discardableResult
+    func load(_ key: Key, refresh: Bool = false,
+              read: @escaping @MainActor () async throws -> TicketBackendCatalog) async throws -> TicketBackendCatalog {
+        if !refresh, let cached = values[key] { return cached }
+        if let pending = reads[key] { return try await pending.value }
+        let pending = Task { try await read() }
+        reads[key] = pending
+        defer { reads[key] = nil }
+        let catalog = try await pending.value
+        values[key] = catalog
+        return catalog
+    }
+}
+
+/// Match server/conversation/logic/model_name.ts even before the catalog arrives.
+enum ModelName {
+    static func display(_ id: String?, in backend: TicketBackend?) -> String? {
+        guard let id = id ?? backend?.defaultModelId else { return nil }
+        let row = backend?.availableModels.first { $0.id == id }
+            ?? backend?.availableModels.first { $0.resolvedModelId == id }
+        return row?.name ?? format(id)
+    }
+
+    static func format(_ id: String, label: String? = nil) -> String {
+        if let name = label?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name != id { return name }
+        if id.isEmpty { return "Tool default" }
+        var text = id
+        if let suffix = text.range(of: #"\[([^\]]+)\]$"#, options: .regularExpression) {
+            let size = text[suffix].dropFirst().dropLast().uppercased()
+            text.replaceSubrange(suffix, with: " (\(size))")
+        }
+        return text.replacingOccurrences(of: #"(\d)-(?=\d(?:\D|$))"#, with: "$1.", options: .regularExpression)
+            .split { $0.isWhitespace || "-_:/".contains($0) }
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+}
+
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
 
-    func pickerChoices(lockedTo key: String? = nil) -> [TicketBackend] {
+    func pickerChoices() -> [TicketBackend] {
         backends.filter { card in
-            (key == nil || card.id == key) && card.installed
+            card.installed
                 && card.identity?.status != "unauthenticated"
                 && card.availableModels.contains(where: \.enabled)
         }
@@ -112,12 +166,12 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         let modelId: String
         let displayName: String?
         var resolvedModelId: String? = nil
-        var selectedVariant: String? = nil
         let enabled: Bool
         let reasoningEffortOptions: [String]?
         /// The server's readable name for the model this one resolves to. Older servers omit it.
         var resolvedDisplayName: String? = nil
         var id: String { modelId }
+        var name: String { ModelName.format(id, label: resolvedDisplayName ?? displayName) }
     }
     let backendKey: String
     struct Identity: Decodable, Sendable { let status: String }
@@ -134,17 +188,16 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
-    /// What to call a chosen model: the server's name for what it resolves to, then the
-    /// concrete entry's own label, then the resolved id.
-    func modelName(_ modelID: String) -> String {
-        let selected = availableModels.first { $0.modelId == modelID }
-        guard let selected, let resolved = selected.resolvedModelId, resolved != selected.selectedVariant else {
-            return selected?.displayName ?? selected?.resolvedModelId ?? modelID
-        }
-        if let name = selected.resolvedDisplayName { return name }
-        let concrete = availableModels.first { $0.modelId == resolved }?.displayName
-        if let concrete, concrete != resolved, concrete.lowercased() != selected.selectedVariant?.lowercased() { return concrete }
-        return resolved
+    var choices: [Model] { availableModels.filter(\.enabled) }
+
+    func choice(_ value: String?) -> Model? {
+        guard let value else { return nil }
+        return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
+    }
+
+    func label(in drivers: DriverCatalog?) -> String {
+        if drivers?.driver(id)?.machineNamed == true, let name = choices.first?.name { return name }
+        return DriverCatalog.label(id, in: drivers)
     }
 }
 
@@ -173,6 +226,7 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
         /// A single-colour glyph the app may tint.
         let monochrome: Bool
     }
+    var machineNamed: Bool? = nil
     let driverKind: String
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.

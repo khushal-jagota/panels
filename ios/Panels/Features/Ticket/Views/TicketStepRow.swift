@@ -109,6 +109,9 @@ struct StageKeyStyle: ButtonStyle {
 }
 
 struct WorkerSetupLine: View {
+    @Environment(AppStore.self) private var store
+    private var key: ModelCatalogs.Key { .init(.ticket(ticket.id), machineID: ticket.machineId) }
+    private var backend: TicketBackend? { store.modelCatalogs[key]?.backends.first { $0.id == ticket.employeeBackend } }
     let ticket: TicketDetail
     let refresh: () async -> Void
     @State private var open = false
@@ -117,10 +120,13 @@ struct WorkerSetupLine: View {
             VStack(alignment: .leading, spacing: 4) {
                 TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
                 Button { open = true } label: {
-                    Text([ticket.employeeBackend, ticket.employeeLaunchModel, ticket.employeeLaunchReasoningEffort?.capitalized]
+                    Text([backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
+                          ModelName.display(ticket.employeeLaunchModel, in: backend),
+                          ticket.employeeLaunchReasoningEffort?.capitalized]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
                 }.sheet(isPresented: $open) { TicketWorkerSetup(ticket: ticket, refresh: refresh) }
+                .task(id: key) { try? await store.loadCatalog(key, owner: .ticket(ticket.id)) }
             }
         }
     }
