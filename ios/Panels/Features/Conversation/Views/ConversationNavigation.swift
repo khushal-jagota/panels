@@ -446,16 +446,7 @@ private struct ConversationSurface: View {
 
     private func readConfiguration() async {
         let api = store.client
-        let id = model.conversationID, generation = model.readerGeneration
-        do {
-            let configuration = try await api.conversationConfiguration(owner, id: id)
-            guard !Task.isCancelled, api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID else { return }
-            model.applyConfiguration(configuration)
-        } catch {
-            // A configuration this build cannot read says so, as any other failed read does.
-            guard !Task.isCancelled, generation == model.readerGeneration, id == model.conversationID else { return }
-            model.reportReadFailure(error, transcript: false)
-        }
+        await model.readConfiguration(owner, using: api) { api.baseURL == store.baseURL }
     }
 
     private func conversation(height: CGFloat) -> some View {
@@ -706,24 +697,11 @@ private struct ConversationControls: View {
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
-        guard let id = model.conversationID, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
+        guard model.conversationID != nil, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
         changingQueue = held.heldPromptId
-        model.composerError = nil
-        let generation = model.readerGeneration
         Task {
             defer { changingQueue = nil }
-            do {
-                let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
-                guard generation == model.readerGeneration, id == model.conversationID else { return }
-                model.applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
-                if result.succeeded { Haptics.play(.success) }
-                await model.refresh(using: store.client, transcript: true)
-                let configuration = try await store.client.conversationConfiguration(owner, id: id)
-                guard generation == model.readerGeneration, id == model.conversationID else { return }
-                model.applyConfiguration(configuration)
-            } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.composerError = error.localizedDescription }
-            }
+            await model.changeQueue(held, discard: discard, owner: owner, using: store.client) { Haptics.play(.success) }
         }
     }
 }

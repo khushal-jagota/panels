@@ -1161,6 +1161,39 @@ import UniformTypeIdentifiers
             }
         }
     }
+    /// Reads the queue, the read point and what the conversation runs on. `isCurrent` is false
+    /// when the page left the server that this read asked.
+    func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: () -> Bool = { true }) async {
+        let id = conversationID, generation = readerGeneration
+        do {
+            let configuration = try await api.conversationConfiguration(owner, id: id)
+            guard !Task.isCancelled, isCurrent(), generation == readerGeneration, id == conversationID else { return }
+            applyConfiguration(configuration)
+        } catch {
+            // A configuration this build cannot read says so, as any other failed read does.
+            guard !Task.isCancelled, generation == readerGeneration, id == conversationID else { return }
+            reportReadFailure(error, transcript: false)
+        }
+    }
+    /// Sends a queued message now, or discards it. `succeeded` runs before the reads that follow.
+    func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool, owner: ConversationOwner,
+                     using api: APIClient, succeeded: () -> Void = {}) async {
+        guard let id = conversationID else { return }
+        composerError = nil
+        let generation = readerGeneration
+        do {
+            let result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
+            guard generation == readerGeneration, id == conversationID else { return }
+            applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
+            if result.succeeded { succeeded() }
+            await refresh(using: api, transcript: true)
+            let configuration = try await api.conversationConfiguration(owner, id: id)
+            guard generation == readerGeneration, id == conversationID else { return }
+            applyConfiguration(configuration)
+        } catch {
+            if generation == readerGeneration, id == conversationID { composerError = error.localizedDescription }
+        }
+    }
     /// As on the desktop, a chat open in front is read through its newest row. Only rows
     /// this reader took from the server count: the saved copy shown while it connects,
     /// the dock and the phone's own outgoing rows earn nothing.
