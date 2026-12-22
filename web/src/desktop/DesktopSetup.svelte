@@ -216,6 +216,7 @@
   .lead b { font-weight: var(--weight-small); color: var(--tone-primary); overflow-wrap: anywhere; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-6); }
   .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-5); min-height: var(--setup-tile-height); border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--tone-primary); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
+  .tile:not([aria-checked="true"], :hover, :active, [data-key]) { box-shadow: var(--page-card-lift); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .tile:hover { background: var(--surface-hover); } }
   .tile[aria-checked="true"] { background: var(--surface-selected); }
   .glyph { width: var(--setup-glyph-size); height: var(--setup-glyph-size); color: var(--tone-secondary); margin-bottom: var(--space-5); }
@@ -228,7 +229,7 @@
   form { margin-top: var(--space-6); }
   label { display: block; color: var(--tone-tertiary); font-size: var(--type-small); font-weight: var(--weight-small); margin-bottom: var(--space-2); }
   input { box-sizing: border-box; width: 100%; height: var(--button-main-height); padding: 0 var(--space-3); background: var(--surface-input); color: var(--tone-strong); border: 0; border-radius: var(--radius-md); font: inherit; font-size: var(--type-input); }
-  input::placeholder { color: var(--tone-faint); font-style: italic; }
+  input::placeholder { color: var(--tone-faint-words); font-style: italic; }
   input:focus { outline: var(--setup-field-focus-width) solid var(--focus-ring); outline-offset: 0; }
   input[aria-invalid="true"] { outline: var(--border-hairline) solid var(--accent-error); }
   .problem { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--accent-error); font-size: var(--type-small); font-weight: var(--weight-small); margin: var(--space-2) 0 0; min-height: var(--setup-problem-height); overflow-wrap: anywhere; }
