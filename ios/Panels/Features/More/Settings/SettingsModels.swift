@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 struct SettingsWorkers: Decodable, Sendable {
     let workers: [SettingsWorker]
@@ -138,8 +139,8 @@ enum SettingsServerAddress {
     private static let key = "panels.baseURL"
 
     /// A home keeps its first storage address. Its current network address can change.
-    private struct Book: Codable {
-        struct Binding: Codable {
+    private struct Book: Codable, Sendable {
+        struct Binding: Codable, Sendable {
             let storage: URL
             let proof: HomeLocation
         }
@@ -148,9 +149,18 @@ enum SettingsServerAddress {
         var origins: [String: String] = [:]
     }
 
+    // Draft edits and view updates ask for a storage key. Read the selection each time,
+    // but decode it only when the saved bytes change, including after a background reply.
+    private static let decoded = OSAllocatedUnfairLock(initialState: Optional<(Data, Book)>.none)
+
     private static func book(in defaults: UserDefaults) -> Book? {
         guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(Book.self, from: data)
+        return decoded.withLock { cached in
+            if let cached, cached.0 == data { return cached.1 }
+            guard let book = try? JSONDecoder().decode(Book.self, from: data) else { return nil }
+            cached = (data, book)
+            return book
+        }
     }
 
     /// A copied push registration belongs to the home at its latest verified address.
