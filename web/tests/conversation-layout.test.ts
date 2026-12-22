@@ -23,8 +23,8 @@ describe('conversation host geometry', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('places the visual viewport in element coordinates when iPhone Safari scrolls a field into view', () => {
-    // Recorded in iOS 27 Simulator Safari with the keyboard up: Safari scrolled the page
-    // 330 px, offsetTop reads 330, and element rectangles start at the visible top.
+    // With the keyboard up, iPhone Safari scrolls the page, and offsetTop reads that scroll while
+    // element rectangles start at the visible top.
     vi.stubGlobal('window', {visualViewport: {offsetTop: 330, offsetLeft: 0, pageTop: 330, pageLeft: 0, width: 402, height: 384}});
     vi.stubGlobal('document', {documentElement: {getBoundingClientRect: () => ({top: -330, left: 0})}});
     expect(visualViewportClientRect()).toEqual({top: 0, left: 0, width: 402, height: 384});

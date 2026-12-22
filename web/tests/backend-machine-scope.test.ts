@@ -1,5 +1,4 @@
-/** Distinct risk: a machine choice must reach every provider operation. Existing sign-in
- * tests exercise ordering for one backend only. No browser or provider is needed. */
+/** A machine choice must reach every provider operation. */
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/svelte-query";
 import { queries } from "../src/lib/queryCatalogue";
@@ -26,8 +25,7 @@ it("routes cards, updates and the whole sign-in to the chosen machine", async ()
   expect(paths[5].pathname).toBe("/api/conversation/backends/codex/update");
 });
 
-// Distinct risk: discovery writes used to refetch their own mounted picker. Existing
-// coordinator tests do not cover the asynchronous backend route or one-shot discovery.
+// Risk: discovery writes refetch their own mounted picker.
 it("keeps picker versions with their body and consumes explicit discovery once", async () => {
   const { QueryObserver } = await import("@tanstack/svelte-query");
   const { createResourceCoordinator } = await import("../src/lib/resourceVersions/coordinator");
@@ -67,7 +65,6 @@ it("keeps picker versions with their body and consumes explicit discovery once",
   try {
     await home.refetch();
     const refreshed = coordinator.refresh();
-    // Let the version probe finish while the model response is still pending.
     await new Promise(resolve => setTimeout(resolve, 0));
     releaseModels();
     await refreshed;

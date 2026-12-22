@@ -5,9 +5,8 @@ import { registerShortcut, shortcutAction } from "../src/lib/keyboard/layer.svel
 const press = (key: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...extra });
 
-// Distinct risk: one table serves a Mac and Windows or Linux. A wrong modifier there gives
-// Windows the Mac's keys (or none), and a plain key that matches a chord fires while typing.
-// It replaces the separate Shift+F and ⌃⌘S matchers' tests.
+// Risk: A wrong modifier gives Windows the Mac's keys or none, and a plain key matching a chord
+// fires while typing.
 describe("the shortcut table", () => {
   it("reads ⌘ on a Mac and Ctrl elsewhere, and nothing with the other one", () => {
     expect(shortcutFor(press("k", { metaKey: true }), true)).toBe("commands");
@@ -58,9 +57,8 @@ describe("the shortcut table", () => {
   });
 });
 
-// Distinct risk: a page's keys must leave with the page. A registration that outlives it keeps
-// firing elsewhere (Review's S skipping a card from a Ticket page), and the review of this
-// change found exactly that when the list held proxies of the owners' objects.
+// A key registration that outlives its page keeps firing elsewhere; this happened when the list
+// held proxies of the owners' objects.
 describe("the keys a page registers", () => {
   it("answer only while registered and available, the newest first", () => {
     const older = { id: "skip" as const, run: () => undefined };

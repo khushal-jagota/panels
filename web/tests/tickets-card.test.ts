@@ -1,4 +1,3 @@
-// Page group defaults are independent of sidebar Focus.
 import { expect, it } from "vitest";
 import { ticketsCardGroupOpen, ticketsCardGroups } from "../src/lib/ticketsCard";
 import type { WorkItemTicketFacts } from "../src/lib/workItemPresentation";
