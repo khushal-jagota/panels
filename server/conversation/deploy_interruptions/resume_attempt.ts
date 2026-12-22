@@ -1,6 +1,5 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 
-/** Link the exact saved interruption when the Ticket core opens its resume attempt. */
 export function record_resume_attempt(
   tx: TransactionSql,
   conversation_id: string,
@@ -27,7 +26,6 @@ export function resume_delivery_pending(sql: ReadSql, attempt_id: number): boole
   );
 }
 
-/** Only the Ticket core calls this, when it replaces an opener that did not reach the Worker. */
 export function replace_resume_attempt(tx: TransactionSql, before: number, after: number): void {
   if (resume_delivery_pending(tx, before)) return;
   tx.run(

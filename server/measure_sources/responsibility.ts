@@ -1,5 +1,4 @@
 import { supervisor } from '../core/authority/service.ts';
-/** Canonical responsibility transfer; source execution stays separate. */
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -74,7 +73,6 @@ export function notify_episode(
     target = { kind: 'manager', id: String(source.responsible_manager_id) };
   if (source.responsible_kind === 'ticket') {
     const manager = supervisor(sql, String(source.responsible_ticket_id));
-    // A done Ticket can stay with an archived Manager, which hears nothing.
     if (manager && !is_archived_manager(sql, manager)) target = { kind: 'manager', id: manager };
   }
   write_source_failure_notice(sql, {
@@ -109,7 +107,6 @@ export function responsibility(sql: TransactionSql, p: Principal): void {
   if (p.kind === 'ticket' && !sql.get('SELECT 1 FROM tickets WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'responsible Ticket does not exist');
 }
-/** Another holder answers for every source of a Manager or Ticket that goes. */
 export function hand_over_sources(
   tx: TransactionSql,
   from: { kind: 'manager' | 'ticket'; id: string },

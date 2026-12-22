@@ -18,12 +18,10 @@ export interface MachinesResponse { machines: Machine[] }
 /* Moving the server to another machine. These mirror `server/server_move/contracts.ts`. */
 export type ServerMovePhase = "preparing" | "copying" | "paused" | "committing" | "moved" | "failed";
 export const SERVER_MOVE_ACTIVE_PHASES: ReadonlySet<ServerMovePhase> = new Set(["preparing", "copying", "paused", "committing"]);
-/** The owner's request: `POST /api/machines/:machine_id/move`. */
 export interface ServerMoveRequest {
   readonly server_url: string;
   readonly port: number;
 }
-/** One run as the owner sees it. `failure` is a plain sentence when phase is failed, otherwise null. */
 export interface ServerMoveView {
   readonly move_id: string;
   readonly target_machine_id: string;
@@ -36,5 +34,4 @@ export interface ServerMoveView {
   readonly started_at_ms: number;
   readonly updated_at_ms: number;
 }
-/** `GET /api/server-move`: the latest run. */
 export interface ServerMoveResponse { move: ServerMoveView | null }

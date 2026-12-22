@@ -1,4 +1,3 @@
-/** Config already covers boolean spellings. This proves that our I/O doors use its result. */
 import { expect, test, vi } from 'vitest';
 
 const recording = vi.hoisted(() => ({
@@ -32,7 +31,7 @@ import { post_voice_http } from '../conversation/voice_transcription/http.ts';
 import { fetchRates } from '../conversation/usage/http.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 
-// Gap: ordinary Vitest/Pytest markers previously hid the PLAN_TEST_MODE=true guard mismatch.
+// Ordinary Vitest/Pytest markers previously hid the PLAN_TEST_MODE=true guard mismatch.
 test('a filtered probe can start only outside test mode, which also blocks HTTP', async () => {
   vi.stubEnv('VITEST', undefined);
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
@@ -100,7 +99,7 @@ test('a filtered probe can start only outside test mode, which also blocks HTTP'
   }
 });
 
-// Gap: the request signal alone cannot cancel a proxy socket during a pending CONNECT.
+// A request signal alone cannot cancel a proxy socket during a pending CONNECT.
 test('the proxy CONNECT agent receives the same abort signal as the rates request', async () => {
   vi.stubEnv('VITEST', undefined);
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);

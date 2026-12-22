@@ -38,7 +38,6 @@ interface OpenAttempt {
   readonly opener_message_id: string | null;
 }
 
-/** Only a Worker can follow the turn. Match the sender index, then require actual delivery. */
 function opener_reached(
   tx: TransactionSql,
   conversation_id: string,
@@ -54,7 +53,6 @@ function opener_reached(
   );
 }
 
-/** Someone asked the turn to stop: a cancel of that turn is on record. */
 function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number: number): boolean {
   return (
     tx.get(
@@ -64,7 +62,6 @@ function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number
   );
 }
 
-/** The working-turn compaction that this write recorded, if it recorded one. */
 function compacted_in(tx: TransactionSql, transition: LifecycleTransition): number | null {
   const sequence = tx.get<{ sequence: number }>(
     'SELECT working_turn_compacted_through_sequence AS sequence FROM conversations WHERE conversation_id=?',
@@ -82,7 +79,6 @@ function continues_on_newer_model(tx: TransactionSql, conversation_id: string): 
   );
 }
 
-/** The reason a failed turn gives: the error summary of its ending. */
 function failure_reason(tx: TransactionSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
     "SELECT json_extract(payload,'$.error_summary') AS summary FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",

@@ -1,11 +1,8 @@
-/** Decode JSON byte encodings without discarding numeric tokens. */
 function utf8(body: Uint8Array): string {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   try {
     return decoder.decode(body);
   } catch {
-    // Preserve surrogate triples; reject other malformed UTF-8 sequences
-    // through the strict decoder.
     const pieces: string[] = [];
     let start = 0;
     for (let offset = 0; offset + 2 < body.length; offset++) {

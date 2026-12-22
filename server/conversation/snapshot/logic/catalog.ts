@@ -1,7 +1,5 @@
 import type { BackendSnapshot } from '../contracts.ts';
 
-/** Preserve the last list only for an inconclusive read of the same installed tool.
- * An ACP authentication refusal or a new list supersedes it immediately. */
 export function with_previous_catalog(
   snapshot: BackendSnapshot,
   previous?: BackendSnapshot | null,

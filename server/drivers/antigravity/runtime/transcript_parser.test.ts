@@ -35,7 +35,6 @@ const usage = (request_id: string, model_id: number): number[] => [
   ...num(10, 15),
   ...text(11, request_id),
 ];
-// A step: usage at 9, model at 24 (id 1, name at 12), timestamp at 8. No name: only the id.
 const step = (
   request_id: string,
   model_id = 1402,
@@ -66,8 +65,6 @@ describe('antigravity transcript parser', () => {
     db.close();
     return path;
   }
-  /** A conversation agy is still writing: its rows sit in the write-ahead log, beside `-wal` and
-   * `-shm`, and the database file itself was last written three days ago. */
   function open_writing_database(name: string) {
     const path = join(dir, name);
     const writer = new BetterSqlite3(path);
@@ -121,8 +118,8 @@ describe('antigravity transcript parser', () => {
     });
   });
 
-  // Risk: a model id only another conversation names stays unnamed and unpriced, including when
-  // this conversation's read comes back from the scan cache.
+  // Risk: a model id only another conversation names stays unnamed and unpriced, even when read
+  // from the scan cache.
   it('names a model id from another database', async () => {
     const unnamed = await parser.read_file(make_database('unnamed.db', [step('req-1', 1999, '')]));
     const named = await parser.read_file(
@@ -140,7 +137,6 @@ describe('antigravity transcript parser', () => {
     ).toEqual([['gemini-9-pro', 'gemini/gemini-9-pro']]);
   });
 
-  // Protect provider pricing when a reseller publishes a competing rate.
   it('uses the provider rate and leaves unreported prices unknown', () => {
     const rate = (input_cost_per_token: number) => ({
       input_cost_per_token,
@@ -165,8 +161,8 @@ describe('antigravity transcript parser', () => {
       expect((await parser.read_file(path)).records).toEqual([]);
   });
 
-  // Risk: rows that sit only in the write-ahead log of a database file older than the window
-  // are dropped, or are not read again when the log grows.
+  // Risk: rows that sit only in the write-ahead log of an older database file are dropped, or not
+  // reread as the log grows.
   it('reads a conversation whose only change since the window start is in its log', async () => {
     const { path, writer, insert } = open_writing_database('writing.db');
     try {

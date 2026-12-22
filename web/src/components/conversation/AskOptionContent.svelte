@@ -1,7 +1,5 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  /** The numbered key and words shared by permission and question answers.
-   * The parent keeps its button, answer state, and keyboard behavior. */
   let { label, description = null, digit = null, selected = false, keyTag = "span" }: {
     label: string;
     description?: string | null;

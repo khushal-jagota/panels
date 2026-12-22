@@ -1,4 +1,3 @@
-// The update manifest must describe the exact ZIP that passed the signature checks.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';

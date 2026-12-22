@@ -1,5 +1,4 @@
 import { OWNER } from '../core/contracts.ts';
-/** A timed-out lifecycle observer must not release the actual resource join. */
 import { mkdirSync } from 'node:fs';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import { setImmediate } from 'node:timers/promises';
@@ -17,10 +16,6 @@ import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recor
 import { loadConfig } from '../core/config.ts';
 import { setup } from './conversation_core_fixture.ts';
 
-// Gap: individual shutdown tests do not establish one deadline contract or prove
-// that every service retains its raw completion after the observer rejects.
-// Reuse one database, the existing deferred/core fixture, and one usage worker.
-// No listener, browser, provider process, or transcript scan participates.
 test('four service deadlines reject without completing their actual settlement', async () => {
   const f = setup();
   const release = new Deferred<void>();

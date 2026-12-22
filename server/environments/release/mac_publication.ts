@@ -1,4 +1,3 @@
-/** Bind the native Node proof to the source, workflow attempt, and exact archive bytes. */
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';

@@ -2,7 +2,7 @@ import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER } from "../../../server/ticket
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
 /** What a Ticket row draws in its mark column. */
-export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "setting_up" | "agent_review";
+export type RailMarkKind = "review" | "message" | "answer" | "paired" | "errored" | "working" | "running_command" | "setting_up" | "agent_review";
 
 /** A row's mark, the name its hover tag and its label read, and its place in the card. */
 export type RailMark = { kind: RailMarkKind; name: string; place: RailMarkPlace };
@@ -30,6 +30,7 @@ export function railMark(ticket: WorkItemTicketFacts): RailMark | null {
   if (ticket.group === "errored") return { kind: "errored", name: "Errored", place: "errored" };
   if (ticket.awaiting_agent_approval && !(live && signal?.working)) return { kind: "agent_review", name: MANAGER_REVIEW, place: "agent_review" };
   if (live && signal?.working) return { kind: "working", name: "Working", place: "working" };
+  if (live && signal?.running_command) return { kind: "running_command", name: "Running command", place: "working" };
   if (live && signal?.setting_up) return { kind: "setting_up", name: "Setting up", place: "working" };
   return null;
 }

@@ -6,7 +6,6 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { FilesService } from '../files.ts';
 export interface OutboxCleanup {
   stop(options: StopOptions): Promise<void>;
-  /** Actual closure of every owned resource, then any retained fatal/cleanup failure. */
   settled(): Promise<void>;
 }
 export interface OutboxSidecar extends OutboxCleanup {
@@ -69,7 +68,6 @@ export class OutboxResources implements OutboxCleanup {
         }
         this.database = undefined;
         this.file_phase = true;
-        // A bounded stop can fail separately from a clean actual worker exit.
         const files = await Promise.allSettled([
           this.observe_stop(() => this.files.stop(options)),
           this.files.settled(),

@@ -1,18 +1,7 @@
 <script lang="ts">
-  /** One tool call, as one conversation item: what was done, to what, and how it ended.
-   *
-   * Closed, it is one sentence ("Ran npm run check · Failed"). Its output is behind it,
-   * because a thread that pastes a whole directory listing into the conversation is a file
-   * the owner has to scroll past to find the reply. Opened, the output is capped and
-   * scrolls in place, so no single row can push the rest of the conversation off the
-   * screen. While the call runs, the ring stands in its icon's place.
-   *
-   * A call that runs a subagent is not a step: it is "Subagent" and the task, and it opens
-   * onto the subagent's report. It is still while it runs with nothing to show.
-   *
-   * Whether this row is open is not this row's to keep. A turn that ends puts its work
-   * behind a fold, which destroys these rows, so the answer belongs to the thread and is
-   * handed back when the row is drawn again.
+  /**
+   * The thread keeps this row's open state because a finished turn folds its work away, which
+   * destroys these rows.
    */
   import { presentToolCall } from "../../lib/conversation/toolCallPresentation";
   import type { ToolCallRow } from "../../lib/conversation/transcript";
@@ -22,9 +11,7 @@
   import ConversationItem from "./items/ConversationItem.svelte";
   import { toolIcon } from "./items/toolIcon";
 
-  /** Outputs longer than this are drawn as one text run, not line by line. */
   const MARKED_LINES_MAXIMUM = 2_000;
-  /** A line that says something broke leads with that word in the failure ink. */
   const PROBLEM_WORD = /\b(?:error|Error|ERROR|FAIL|FAILED|Failed|panic|fatal)\b/;
 
   let {
@@ -38,18 +25,13 @@
     row: ToolCallRow;
     conversationId: string;
     activityUncertain?: boolean;
-    /** Which rows the reader has opened, by tool call id. Owned by the thread. */
     openRows: SvelteSet<string>;
-    /** The whole output of every row the reader opened, so a row that is drawn again
-     *  does not ask the server for text it already has. */
     wholeDetails: SvelteMap<string, string>;
-    /** A step inside "Several steps", drawn in that row's card. */
     nested?: boolean;
   } = $props();
 
   let detailFailed = $state(false);
   let detailExpired = $state(false);
-  /** One request at a time, however often the effect below is woken. */
   let selectedDetail = $state<string | null>(null);
 
   let open = $derived(openRows.has(row.toolCallId));
@@ -77,9 +59,6 @@
     openRows.add(row.toolCallId);
   }
 
-  // An open carries only the start of a long output. The rest is asked for when the row
-  // is open and the thread does not hold it yet, which covers both the reader opening
-  // this row and a row drawn again already open.
   $effect(() => {
     const at = row.cappedDetailSequence;
     const id = row.toolCallId;

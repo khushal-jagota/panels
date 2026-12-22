@@ -1,9 +1,6 @@
 /** Adapted from T3 Code 2d4ac16 (apps/server/src/provider/Drivers/antigravityUsageReader.ts).
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/** Token usage from Antigravity's conversation databases. Each conversation is one SQLite file
- * whose rows hold raw protobuf. Databases are opened read-only; a file that cannot be read yields
- * no records. */
 import { statSync, type Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -44,7 +41,6 @@ function protobuf_fields(bytes: Uint8Array): Fields {
         throw new Error('bad length');
       value = bytes.subarray(offset, offset + length);
       offset += length;
-      // Fixed-width fields carry no usage; only length-delimited ones are kept.
       if (wire !== 2) continue;
     } else {
       throw new Error('unsupported wire type');
@@ -86,15 +82,14 @@ function base_model(model: string): string {
   return base;
 }
 /**
- * The rate-table name. A Gemini model is priced as Google's own `gemini/` entry: resellers list
- * some at other prices, which leaves the bare name unpriced.
+ * A Gemini model is priced as Google's own `gemini/` entry: resellers list some at other prices,
+ * which leaves the bare name without a price.
  */
 export function antigravity_rate_model(model: string): string {
   const base = base_model(model);
   return /^gemini-\d/.test(base) ? `gemini/${base}` : base;
 }
 
-/** Normalize provider and version order for the price feed. */
 function model_name(name: string): string {
   if (name === '') return '';
   const normalized = name
@@ -111,8 +106,6 @@ function is_concrete_model(model: string): boolean {
   return Boolean(model) && !/^model[_-]/.test(model);
 }
 
-/** A model id seen with one concrete name is that name for every row of it. Names that price
- * differently disagree, and the id is then unnamed. */
 function remember_model(models: Map<number, string | null>, id: number, model: string | null) {
   const previous = models.get(id);
   if (previous === undefined) models.set(id, model);
@@ -132,7 +125,6 @@ interface Metadata {
   usages: Fields[];
 }
 
-/** A generation row (`gen_metadata`) or a step row (`steps`); they lay the same facts out differently. */
 function read_metadata(bytes: Uint8Array, step: boolean): Metadata {
   const root = protobuf_fields(bytes);
   if (!step && bytes_at(root, 1) === undefined) throw new Error('no generation metadata');
@@ -253,9 +245,10 @@ function candidates_of(
   return result;
 }
 
-/** The same request is recorded in a step and in its generation, and a retry repeats ids. Records
- * sharing any id are one request: keep the largest of each count, the best model and the earliest
- * well-sourced time. */
+/**
+ * A request is recorded in both a step and its generation and a retry repeats ids, so records
+ * sharing any id are merged.
+ */
 function merge_duplicates(candidates: readonly Candidate[]): Candidate[] {
   const groups: Array<Candidate | null> = [];
   const owner_of_key = new Map<string, number>();
@@ -316,8 +309,6 @@ function merge_duplicates(candidates: readonly Candidate[]): Candidate[] {
   return groups.filter((group): group is Candidate => group !== null);
 }
 
-/** Records keep the name their own database gives them. One without a concrete name takes the name
- * its model id has across every scanned database. */
 function final_model(
   record: UsageRecord,
   model_id: number,
@@ -337,8 +328,6 @@ function with_pricing_model(record: UsageRecord): UsageRecord {
   return pricing_model === record.model ? record : { ...record, pricing_model };
 }
 
-/** What one database tells the others: the names it gives model ids, and the model id of each
- * record it could not name itself, by dedupe key. */
 interface DatabaseState {
   readonly models: readonly (readonly [number, string | null])[];
   readonly model_ids: readonly (readonly [string, number])[];
@@ -360,7 +349,6 @@ function read_database(path: string): FileTranscriptRead<DatabaseState> {
         }[]
       ).map((row) => row.name),
     );
-    // Not a conversation store, e.g. agy's conversation_summaries.db index.
     if (!tables.has('gen_metadata') && !tables.has('steps'))
       return { records: [], state: NO_STATE };
     const generations = tables.has('gen_metadata')
@@ -406,9 +394,10 @@ const is_pair = (value: unknown, first: string, second: (item: unknown) => boole
 
 const antigravity_transcript_parser: FileTranscriptParser<DatabaseState> = {
   kind: 'files',
-  /** Only `.db` files are conversations. Its write-ahead log holds new rows before the database
-   * file changes, so a database is listed and fingerprinted with its log. Ctime catches a
-   * restored mtime. */
+  /**
+   * New rows sit in the SQLite -wal file before the database file changes, so the log is
+   * fingerprinted too.
+   */
   async list_files(root, since_ms) {
     const listed = [];
     for (const { path } of await listTranscriptFiles(root, -Infinity, { extension: '.db' })) {
@@ -443,7 +432,6 @@ const antigravity_transcript_parser: FileTranscriptParser<DatabaseState> = {
       ? (raw as unknown as DatabaseState)
       : undefined;
   },
-  /** A model id is learned across every listed database, not only the one that names it. */
   finish(files) {
     const learned = new Map<number, string | null>();
     for (const { state } of files)

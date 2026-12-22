@@ -12,7 +12,6 @@ import {
 import { TEST_SCHEMA_STEPS, probe_step } from '../schema_steps/testing/steps.ts';
 
 it('--check detects seed edits and a misanchored chain', async () => {
-  // Drift between the baseline, the steps and the live files must not go unnoticed.
   const repository = resolve(import.meta.dirname, '../../../..');
   const root = mkdtempSync(join(tmpdir(), 'panels-generate-seed-'));
   try {

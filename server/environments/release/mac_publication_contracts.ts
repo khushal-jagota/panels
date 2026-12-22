@@ -1,4 +1,3 @@
-/** Evidence from execution of the sealed TypeScript Mac runtime on Darwin. */
 export interface MacRuntimePublication {
   readonly schema_version: 1;
   readonly application_revision: string;

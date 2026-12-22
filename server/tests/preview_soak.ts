@@ -400,7 +400,6 @@ class Companion {
             macRoot +
             ' && PREVIEW_SOAK_CONTROL=' +
             (process.env.PREVIEW_SOAK_CONTROL === 'disarm' ? 'disarm' : 'none') +
-            // The heavy slot shares Mac 1 fairly. caffeinate keeps it awake and ends with node.
             ' exec "$HOME/.local/bin/with-heavy-slot" caffeinate -i -s /opt/homebrew/bin/node ' +
             script +
             ' ' +
@@ -577,7 +576,7 @@ const escrowedWs = new Set<WebSocket>();
 async function sample(preview: Preview) {
   const machine = registry.get(preview.peer.machine.id)?.presence;
   let body = '';
-  // Through the private TLS front door, as a browser reaches it. fetch() drops a custom Host.
+  // fetch() drops a custom Host header.
   const raw = await new Promise<{ status: number }>((resolveReply, rejectReply) => {
     const outgoing = httpsRequest(
       origin + preview.base_path + '?client=soak',
@@ -844,7 +843,6 @@ try {
             reason: ended.state.ended_reason,
             machinePresent,
           });
-          // A dropped relay blames the machine only when the machine is really gone.
           assert.ok(ended.state.ended_reason);
           if (machinePresent)
             assert.notEqual(ended.state.ended_reason, 'The preview machine disconnected.');

@@ -1,4 +1,3 @@
-/** FastAPI-compatible validation for the conversation route bodies. */
 import { is_record as object } from '../../core/records.ts';
 import { HttpError } from '../../core/http/errors.ts';
 export interface Issue {
@@ -123,7 +122,6 @@ export class Fields {
 }
 export function body_fields(value: unknown): Fields {
   const fields = new Fields(value);
-  // A failed top-level body does not also report every missing member.
   fields.finish();
   return fields;
 }

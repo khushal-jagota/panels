@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/** A local protocol peer. It never executes tools or contacts a provider. */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -157,7 +156,6 @@ function status() {
   });
 }
 function rateLimit() {
-  // Only the outer object shape was recorded in the real turn. This is synthetic.
   emit({
     type: 'rate_limit_event',
     rate_limit_info: { status: 'allowed' },
@@ -185,8 +183,6 @@ function streamedAnswer(value: string, pieces: string[]) {
         : {}),
     });
   };
-  // Inner stream discriminators were not retained in the real evidence. These
-  // representative SDK frames prove the observed outer order and text delivery.
   status();
   if (observedPattern === 'plain') rateLimit();
   stream({
@@ -289,7 +285,6 @@ input.on('line', (line) => {
       });
       if (initDelayed) log({ kind: 'system-init-withheld' });
     } else if (message.request.subtype === 'interrupt') {
-      // The SDK drops malformed members, so a malformed receipt omits `cancelled`.
       const cancelled = malformedCancel ? [] : message.request.cancel_queued ? [...queued] : [];
       const still_queued = message.request.cancel_queued ? [] : [...queued];
       log({

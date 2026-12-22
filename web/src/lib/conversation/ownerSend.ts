@@ -11,8 +11,6 @@ export function ownerSendPath(owner: SendOwner): string {
   return `/api/${category}/${encodeURIComponent(owner.id)}/conversation/send`;
 }
 
-/** The response ends the send. The conversation tail and application change stream
- * reconcile reads independently. Attachment uploads retain their longer deadline. */
 export function postOwnerSend(path: string, body: OwnerSendBody): Promise<DeliveredMessage> {
   return mutateJson<DeliveredMessage>(path, {
     method: "POST",
@@ -23,7 +21,6 @@ export function postOwnerSend(path: string, body: OwnerSendBody): Promise<Delive
   });
 }
 
-/** What home knows about one owner message, or null when it does not know the ID. */
 export async function readOwnerSend(
   owner: SendOwner,
   messageId: string,

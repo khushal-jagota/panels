@@ -1,6 +1,5 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 
-/** A trial keeps copied Tickets visible without scheduling work for them. */
 export function automatic_ticket_admitted(
   sql: ReadSql,
   ticket_id: string,

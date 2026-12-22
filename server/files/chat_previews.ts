@@ -38,7 +38,7 @@ export async function preview_missing(reply: FastifyReply): Promise<void> {
     .send();
 }
 
-/** One bounded cache per server. The caller must resolve and authorize the original on every read. */
+/** The cache is shared, so the caller must authorize the original on every read. */
 export class ChatPreviews {
   private readonly cache = new Map<string, Entry>();
   private readonly waiting: (() => void)[] = [];
@@ -145,7 +145,7 @@ export class ChatPreviews {
   }
 
   private async render(input: FileHandle, mime: string, format: string): Promise<Preview | null> {
-    // Inherit only the authorized file descriptor. The demuxer can only read that local file.
+    // Inherit only the authorized file descriptor, so the demuxer can only read that local file.
     const inputPath = process.platform === 'linux' ? '/proc/self/fd/3' : '/dev/fd/3';
     const png = mime === 'image/png';
     const child = this.children.spawn(

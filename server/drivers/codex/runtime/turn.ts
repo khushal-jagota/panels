@@ -1,4 +1,3 @@
-/** Native turn identities and provisional activity before correlated admission. */
 import type { TurnToken } from '../../../conversation/backends/contracts.ts';
 import type { CodexLoginGeneration } from './contracts.ts';
 import type * as P from './protocol.ts';

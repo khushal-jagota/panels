@@ -52,13 +52,8 @@ export function dropUploads(uploads: readonly PendingAttachment[], adapter: Atta
   for (const upload of uploads) if (upload.uploadId) void adapter.cancel(upload.uploadId).catch(() => undefined);
 }
 
-/** Given by the live conversation to the messages in it. `available` says whether this
- *  pane can send at all (a past conversation is read only); `resend` sends a recorded
- *  message's content again, as a new message, and resolves true once it got away. */
 export type ResendRecordedMessage = {
   available(): boolean;
-  /** ``refusedSequence`` is the refused row's sequence: the new prompt names it, and the
-   *  refused bubble folds away once that prompt is recorded. */
   edit?(conversationId: string, content: readonly MessagePiece[]): Promise<boolean>;
   editLocal?(id: string): Promise<boolean>;
   resend(conversationId: string, content: readonly MessagePiece[], mode: PromptDeliveryMode, refusedSequence?: number): Promise<boolean>;

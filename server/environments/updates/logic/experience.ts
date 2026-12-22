@@ -1,4 +1,3 @@
-/** Update state follows the persisted attempt, offered release, and one instant. */
 import { parseIsoDatetime } from '../../../core/clock.ts';
 import type { ParsedIsoDatetime } from '../../../core/clock.ts';
 import type { PublishedUpdate, UpdateAttempt, UpdateExperience } from '../contracts.ts';

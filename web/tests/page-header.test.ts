@@ -12,7 +12,6 @@ describe("the recap under a page title", () => {
     const awaited = body("", now);
     expect(awaited).toContain("Writing a new recap");
     expect(awaited).not.toContain("Ask for a recap");
-    // Nobody asked, or the ask is older than the wait: the ask is offered.
     for (const unasked of [body("", null), body("", now - RECAP_AWAIT_LIMIT_MS / 1000 - 1)]) {
       expect(unasked).not.toContain("Writing a new recap");
       expect(unasked).toContain("No recap yet");

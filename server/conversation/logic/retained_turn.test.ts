@@ -1,7 +1,4 @@
-/** Port of test_retained_turn_logic.py: seven functions, eight collected cases.
- * Risk: restart/adoption disagree about asks, unresolved attempts, or the retained turn.
- * SQL comparison cannot prove adopted in-memory callback and provider-ID state.
- */
+/** Risk: restart and adoption disagree about asks, unresolved attempts, or the retained turn. */
 import { expect, it } from 'vitest';
 import { UserInputQuestion } from '../events.ts';
 import { adopted_running_turn, facts_after_restart, kept_turn_number } from './retained_turn.ts';

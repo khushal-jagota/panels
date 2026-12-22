@@ -70,9 +70,6 @@ export async function workspace_ticket_owners(
   }
   return [...owners].sort();
 }
-/** `discard` is for a deleted Ticket: its own work goes without proof that origin holds it.
- * Only the checks that protect other Tickets' work remain: mixed ownership, a live Ticket's
- * checkout, and a worktree outside the folder. */
 export type OwnWork = 'protect' | 'discard' | 'cache';
 export async function reason_to_keep(
   root: string,
@@ -85,7 +82,6 @@ export async function reason_to_keep(
     .reason;
 }
 
-/** Keep the remote evidence from the same safety check for a move's branch proof. */
 export async function inspect_workspace_safety(
   root: string,
   states?: ReadonlyMap<string, WorkspaceState>,
@@ -219,7 +215,6 @@ async function workspace_safety_problem(
   return null;
 }
 
-/** Fetch advertised revisions and return those that are commits, or the reason the proof failed. */
 async function remote_commits(
   checkout: string,
   revisions: readonly string[],
@@ -227,16 +222,14 @@ async function remote_commits(
 ): Promise<Set<string> | string> {
   const hashes = new Set<string>();
   if (!revisions.length) return hashes;
-  // Single-branch partial clones lack unrelated advertised commits. Fetch them together
-  // before object inspection, so cat-file does not lazily fetch each missing ref.
-  // This proof uses the current advertisement, never stale remote-tracking refs.
+  // In a single-branch partial clone, fetch the advertised commits together before object
+  // inspection, so cat-file does not lazily fetch each missing ref.
   const fetched = await git(
     checkout,
     ['fetch', '--filter=blob:none', '--no-tags', 'origin', ...revisions],
     options,
   );
   if (fetched.returncode) return `remote object verification failed for ${checkout}`;
-  // Peeling tags and excluding unavailable objects retains the same ancestry proof.
   const checked = await git(
     checkout,
     ['cat-file', '--batch-check=%(objectname) %(objecttype)'],
@@ -272,12 +265,7 @@ export async function checkout_heads(
   return { branch: ref.slice('refs/heads/'.length), revision, tips };
 }
 
-/**
- * Return the exact branch and commit that passed the publication check, or a reason to keep
- * the checkout. A commit counts as on origin when an origin branch or tag holds it, or a pull
- * request: GitHub keeps `refs/pull/<n>/head` after it deletes a merged branch. Any doubt is a
- * reason too. The caller keeps only the code and its history, and only until day seven.
- */
+/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
 export async function published_checkout(
   root: string,
   options: WorkspaceOptions = {},
@@ -329,7 +317,6 @@ export async function published_checkout(
   }
 }
 
-/** Delete every untracked and ignored file: build output, dependencies, caches and scratch. */
 export async function remove_throwaway_files(
   checkout: string,
   options: WorkspaceOptions = {},
@@ -337,10 +324,6 @@ export async function remove_throwaway_files(
   await git(admit(checkout, options), ['clean', '-ffdxq'], options);
 }
 
-/**
- * A folder without a workspace marker holds only files that this machine serves, such as the
- * home's copy of another machine's Ticket artifacts. Remove everything in it except `logs/`.
- */
 export async function clear_served_files(
   root: string,
   options: WorkspaceOptions = {},
@@ -359,16 +342,12 @@ export async function clear_served_files(
     const path = join(root, name);
     await remove_anchored(path, options.signal, await lstat(path), root_identity);
   }
-  // A folder with no logs goes too, so it is not reported again on every pass.
   if (!names.includes(LOGS_DIRECTORY))
     await remove_anchored(root, options.signal, root_identity, await lstat(dirname(root)));
   return null;
 }
 
-/** Linux procfs supplies fd-relative names without another native binding.
- * Every directory is opened without following its final component. Descendant
- * names resolve through that held descriptor even if an ancestor is replaced.
- */
+/** Linux procfs supplies fd-relative names without another native binding. */
 export async function remove_anchored(
   root: string,
   signal?: AbortSignal,
@@ -501,8 +480,7 @@ export async function cleanup_ticket_folder(
       if (!admin_identity.isDirectory() || resolve(backlink.trim()) !== resolve(checkout, '.git'))
         return `Git cannot verify worktree metadata for ${checkout}`;
       const checkout_identity = await lstat(checkout);
-      // Git's own worktree remove recursively deletes by pathname. Delete the
-      // checkout and its exact validated registration through held descriptors.
+      // Git's own worktree remove recursively deletes by pathname.
       await remove_anchored(checkout, options.signal, checkout_identity, undefined, custody);
       await remove_anchored(admin, options.signal, admin_identity);
     }

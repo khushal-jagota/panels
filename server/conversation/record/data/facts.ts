@@ -15,9 +15,8 @@ export function fact_progress(sql: ReadSql, id: string) {
   );
 }
 
-// Tool identities can be reused. A result belongs to the nearest earlier start,
-// even across a turn boundary. Keep the final result in the original turn or
-// the first late result, just as a reader of the event record does.
+// Tool identities can be reused; a result belongs to the nearest earlier start, even across a
+// turn boundary.
 function record_result(
   tx: TransactionSql,
   id: string,
@@ -41,8 +40,6 @@ function record_result(
   return true;
 }
 
-// The ordinal counts items, not events. A linked result updates the item in place.
-// No choice about how a tool or message appears enters this transaction.
 export function append_facts(
   tx: TransactionSql,
   id: string,
@@ -74,9 +71,7 @@ export function append_facts(
             typeof input.command === 'string'
           )
             command = input.command;
-        } catch {
-          /* Tool detail can be plain text. */
-        }
+        } catch {}
       }
       tx.run(
         `INSERT INTO conversation_fact_items

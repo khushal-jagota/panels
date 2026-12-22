@@ -16,7 +16,6 @@ interface GaugeVisualProps {
   children: ReactNode;
 }
 
-/** Drawing and positioning only. The adapter owns motion, semantics, and actions. */
 export function GaugeVisual({ className, trackClassName, fillClassName, readoutClassName, svgProps, readoutProps, fillProps, coordinatePrecision, decorations, children }: GaugeVisualProps) {
   const track = gaugeArc(1, coordinatePrecision);
   return <div className={`${styles.visual} ${className}`}>

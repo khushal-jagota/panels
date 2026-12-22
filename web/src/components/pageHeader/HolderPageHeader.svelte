@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** The header of a Manager's page and of the Chief's page. */
   import type { Snippet } from "svelte";
   import type { WorkMoveOwner } from "../../../../server/work_moves/contracts";
   import ErrorLine from "../ErrorLine.svelte";
@@ -12,18 +11,13 @@
 
   let { owner, name, machineId, place, stateFact = null, settled = false, archived = false, recap, recapArrives = false, title }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
-    /** The owner's name, for its avatar's editor. */
     name: string;
     machineId?: string;
-    /** Managers show their project. Chief shows its own name and avatar. */
     place?: string;
     stateFact?: string | null;
-    /** Whether the Manager is settled; see HolderActions. */
     settled?: boolean;
     archived?: boolean;
-    /** Absent until the recap has been read. */
     recap?: { text: string } & RecapTimes;
-    /** The recap comes after the page drew, with the page's body, so it fades in with it. */
     recapArrives?: boolean;
     title: Snippet;
   } = $props();

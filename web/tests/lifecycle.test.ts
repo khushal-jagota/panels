@@ -27,7 +27,6 @@ describe("preferredScopeCeilingFor", () => {
 describe("manifest terminal stages", () => {
   it("preserves terminal metadata for the actual advance target with an unfamiliar name", () => {
     const definition = manifest(["needs_answer", "archived", "needs_other"], { needs_answer: "archived" });
-    // Position and the presence of an advance edge do not define terminal stages.
     definition.stages[1]!.is_terminal = true;
     definition.stages[2]!.is_terminal = false;
     const lifecycle = buildLifecycle(definition);

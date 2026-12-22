@@ -1,4 +1,3 @@
-/** Plain operator functions. Unit 20 owns argv parsing and process IO. */
 import type { Config } from '../core/config.ts';
 import type { EnvironmentRequest } from './registry/contracts.ts';
 import type { StatusOptions } from './vps_status/contracts.ts';
@@ -65,7 +64,6 @@ export interface HostEnvironmentCommandDependencies extends OperatorPathInputs {
   with_resources<T>(action: (resources: HostEnvironmentResources) => Promise<T>): Promise<T>;
   now_unix(): number;
 }
-/** Part 4's validator reports only these source-equivalent operational failures. */
 export class AppManifestValidationFailure extends Error {
   readonly category: 'os' | 'value' | 'runtime';
   constructor(category: 'os' | 'value' | 'runtime', message: string, options?: ErrorOptions) {
@@ -75,9 +73,8 @@ export class AppManifestValidationFailure extends Error {
   }
 }
 export interface CurrentAppCommandDependencies extends OperatorPathInputs {
-  /** No default. Unexpected rejections propagate instead of becoming warnings. */
   validate_app_manifest(manifest_path: string): Promise<void>;
-  /** Await before backup work. Without a sink, warnings stay in the returned transcript. */
+  /** Await this before backup work. */
   write_warning?: (text: string) => Promise<void>;
 }
 export type EnvironmentCommandName = keyof EnvironmentCommandArguments;
@@ -140,7 +137,6 @@ export type OperatorTable = {
     readonly handler: OperatorHandler<Name>;
   };
 };
-/** Produced only after the owned operation joins its actual cleanup. */
 export class OperatorInterrupted extends Error {
   readonly signal: 'SIGINT' | 'SIGTERM';
   readonly stderr_prefix: string;

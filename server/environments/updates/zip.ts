@@ -1,4 +1,3 @@
-/** File-backed ZIP reads keep an application artifact out of memory. */
 import yauzl from 'yauzl';
 import type { Entry, ZipFile } from 'yauzl';
 import { Readable } from 'node:stream';

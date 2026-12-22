@@ -1,4 +1,3 @@
-/** Indexed facts about diagnostic source sequences omitted by maintenance. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 
 export function diagnostics_expired(sql: ReadSql, conversation_id: string): boolean {
