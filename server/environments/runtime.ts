@@ -75,8 +75,7 @@ export async function createEnvironmentRuntime(
   });
   const attempts = new FileUpdateAttemptStore(attempt_path(data_directory), () => changes.emit());
   if (installed && operations.service_unit && operations.ensure_home_machine) {
-    const attempt =
-      attempts.read() ?? attempts.import_legacy_request(data_directory, config.app_sha);
+    const attempt = attempts.read();
     if (
       attempt?.to_sha === config.app_sha &&
       (attempt.state === 'installing' || attempt.state === 'done')
@@ -210,8 +209,6 @@ export async function createEnvironmentRuntime(
       if (starting) return starting;
       if (closing) return Promise.reject(new Error('Environment runtime is shut down'));
       starting = Promise.resolve().then(async () => {
-        if (closing) return;
-        attempts.import_legacy_request(data_directory, config.app_sha);
         if (closing) return;
         await metrics.start();
         if (!closing) updates.start();

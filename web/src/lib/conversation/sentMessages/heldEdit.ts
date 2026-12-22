@@ -1,8 +1,9 @@
-import { clientFetch, randomClientId } from "../../clientIdentity";
-import { ATTACHMENT_READ_LIMIT_MS } from "../../requestLimit/config";
-import { conversationFileHref, messageContentText } from "../wire";
-import type { PendingAttachment, UploadDestination } from "../videoUploads/contracts";
-import type { AttachmentTransfers } from "../videoUploads/uploads";
+import { randomClientId } from "../../clientIdentity";
+import { messageContentText } from "../wire";
+import type { PendingAttachment, UploadDestination } from "../attachmentUploads/contracts";
+import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
+import { copyStoredFile } from "../attachmentUploads/copies";
+import type { AttachmentTransfers } from "../attachmentUploads/uploads";
 import type { SentMessage } from "./fate";
 import { recordedContent } from "./parts";
 
@@ -27,7 +28,7 @@ export function pendingEdit(key: string): HeldEdit | null {
 }
 
 /** A linked upload belongs to the original message. Obtain fresh, ready uploads before
- *  withdrawal, through the same file access and upload checks as an ordinary attachment. */
+ *  withdrawal. The server copies each file it keeps. */
 export async function secureEdit(key: string, message: SentMessage, destination: UploadDestination,
   transfers: AttachmentTransfers, nextId: () => number): Promise<HeldEdit> {
   const content = recordedContent(message);
@@ -42,18 +43,7 @@ export async function secureEdit(key: string, message: SentMessage, destination:
   try {
     for (const piece of content) {
       if (piece.piece === "text") continue;
-      const name = piece.file_name ?? "image";
-      const response = await clientFetch(conversationFileHref(edit.conversationId, piece.stored_file_id),
-        { credentials: "same-origin" }, ATTACHMENT_READ_LIMIT_MS);
-      if (!response.ok) throw new Error("Could not read " + name + ".");
-      const blob = await response.blob();
-      if (piece.piece === "file" && blob.size !== piece.byte_count) throw new Error("Incomplete file: " + name);
-      const file = transfers.create(new File([blob], name, {type: piece.media_type}), nextId(), destination);
-      edit.files.push(file);
-      file.width = piece.width;
-      file.height = piece.height;
-      await transfers.start(file);
-      if (file.phase !== "ready") throw new Error(file.error ?? "Could not copy " + name + ".");
+      edit.files.push(await copyStoredFile(edit.conversationId, piece, destination, nextId(), attachmentUploadAdapter));
     }
     sessionStorage.setItem(key, JSON.stringify(edit, (name, value) =>
       name === "previewUrl" || name === "localVideoUrl" ? undefined : value));

@@ -1,4 +1,4 @@
-import type { PendingVideo } from "../../../lib/conversation/videoUploads/contracts";
+import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
 import type { RunSelection } from "../../../lib/conversation/composer";
 import type { ComposerRunSelection } from "../../../lib/conversation/runControls/contracts";
 import {
@@ -12,7 +12,7 @@ import {
   type PendingConversationFile
 } from "../../../lib/conversation/pendingFiles";
 import type { SentMessagePiece } from "../../../lib/conversation/wire";
-import { uploadPiece } from "../../../lib/conversation/videoUploads/pieces";
+import { uploadPiece } from "../../../lib/conversation/attachmentUploads/pieces";
 import type { ComposerAttachmentReference } from "./attachments";
 
 export type ComposerDraft = Readonly<{
@@ -20,7 +20,7 @@ export type ComposerDraft = Readonly<{
   attachmentOrder?: readonly ComposerAttachmentReference[];
   pendingImages: readonly PendingConversationImage[];
   pendingFiles: readonly PendingConversationFile[];
-  pendingVideos?: readonly PendingVideo[];
+  pendingUploads?: readonly PendingAttachment[];
   runSelection: ComposerRunSelection;
   compositionRevision: number;
 }>;
@@ -45,7 +45,7 @@ function snapshotDraft(draft: ComposerDraft): ComposerDraft {
     ...(draft.attachmentOrder === undefined ? {} : { attachmentOrder: [...draft.attachmentOrder] }),
     pendingImages: [...draft.pendingImages],
     pendingFiles: [...draft.pendingFiles],
-    pendingVideos: [...(draft.pendingVideos ?? [])],
+    pendingUploads: [...(draft.pendingUploads ?? [])],
     runSelection: draft.runSelection,
     compositionRevision: draft.compositionRevision
   };
@@ -85,8 +85,8 @@ function draftEquals(one: ComposerDraft, other: ComposerDraft): boolean {
     && one.text === other.text
     && samePendingImages(one.pendingImages, other.pendingImages)
     && samePendingFiles(one.pendingFiles, other.pendingFiles)
-    && (one.pendingVideos ?? []).length === (other.pendingVideos ?? []).length
-    && (one.pendingVideos ?? []).every((video, index) => video === other.pendingVideos?.[index])
+    && (one.pendingUploads ?? []).length === (other.pendingUploads ?? []).length
+    && (one.pendingUploads ?? []).every((upload, index) => upload === other.pendingUploads?.[index])
     && one.runSelection === other.runSelection
   );
 }
@@ -110,15 +110,15 @@ export function beginComposerSend(
     ...(trimmedText === "" ? [] : [{ piece: "text" as const, text: trimmedText }]),
     ...pendingImagesAsPieces(draftBeforeSend.pendingImages),
     ...pendingFilesAsPieces(draftBeforeSend.pendingFiles),
-    ...(draftBeforeSend.pendingVideos ?? []).flatMap(video => video.phase === "ready" && video.uploadId
-      ? [uploadPiece(video)] : [])
+    ...(draftBeforeSend.pendingUploads ?? []).flatMap(upload => upload.phase === "ready" && upload.uploadId
+      ? [uploadPiece(upload)] : [])
   ];
   const draftAfterSend: ComposerDraft = {
     text: "",
     ...(draftBeforeSend.attachmentOrder === undefined ? {} : { attachmentOrder: [] }),
     pendingImages: [],
     pendingFiles: [],
-    pendingVideos: [],
+    pendingUploads: [],
     runSelection: null,
     compositionRevision: draftBeforeSend.compositionRevision
   };
@@ -151,7 +151,8 @@ export function restoreRefusedComposerSend(
       text: sentText(attempt.content),
       ...(attempt.draftBeforeSend.attachmentOrder === undefined ? {} : {
         attachmentOrder: attempt.draftBeforeSend.attachmentOrder.map((reference) => {
-          if (reference.kind === "video") return reference;
+          // The saved order calls an upload a "video".
+          if (reference.kind !== "image" && reference.kind !== "file") return { kind: "upload", id: reference.id };
           const before = reference.kind === "image"
             ? attempt.draftBeforeSend.pendingImages : attempt.draftBeforeSend.pendingFiles;
           const restored = reference.kind === "image" ? restoredImages.images : restoredFiles.files;
@@ -161,7 +162,7 @@ export function restoreRefusedComposerSend(
       }),
       pendingImages: restoredImages.images,
       pendingFiles: restoredFiles.files,
-      pendingVideos: attempt.draftBeforeSend.pendingVideos ?? [],
+      pendingUploads: attempt.draftBeforeSend.pendingUploads ?? [],
       runSelection: attempt.draftBeforeSend.runSelection,
       compositionRevision: attempt.draftAfterSend.compositionRevision
     },
