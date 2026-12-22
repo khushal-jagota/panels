@@ -241,7 +241,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       }
     }
   }
+  const exiting = vi.fn();
   const bindings: MachineHostBindings = {
+    exiting,
     client: (url, executor, who, options) =>
       new ScriptedClient(url, executor, parse_identity(who), options),
     adapters(owners) {
@@ -370,6 +372,9 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     );
     const stop = service.stop({ deadline: performance.now() / 1000 });
     expect(service.one_shot_children.signal.aborted).toBe(true);
+    // The program learns of its end at once. It must not depend on a cleanup that hangs.
+    service.request_exit(4);
+    expect(exiting).toHaveBeenCalledExactlyOnceWith(4);
     await Promise.all([
       expect(stop).rejects.toBeInstanceOf(ShutdownDeadlineExceeded),
       expect(cleanup).resolves.toMatchObject({ exit_code: 0 }),

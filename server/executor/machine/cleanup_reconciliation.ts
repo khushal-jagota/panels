@@ -189,13 +189,13 @@ export function snapshot_cleanup(
       const entry = await record_source(path);
       if (entry) observed_records.push(entry.source);
     }
-    const live = (source: Pick<ChildReference, 'executor_incarnation' | 'child_id'>): boolean =>
+    const live = (source: { executor_incarnation: string | null; child_id: string }): boolean =>
       options
         .live_sources?.()
         .some(
           (current) =>
-            current.executor_incarnation === source.executor_incarnation &&
-            current.child_id === source.child_id,
+            (source.executor_incarnation ?? current.executor_incarnation) ===
+              current.executor_incarnation && current.child_id === source.child_id,
         ) ?? false;
     const found = new Map<string, WorkerCleanupUncertainty>();
     function add(ticket_id: string, conversation_id: string, reason: string): void {

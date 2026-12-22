@@ -148,7 +148,9 @@ export async function mark_killed(path: string, record: WorkerProcessRecord): Pr
   if (record.scratch)
     await writeFile(join(record.scratch, HOLDER), path, { mode: 0o600 }).catch(
       (error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
+        // The kill is sent. A note that cannot be written changes nothing about it.
+        if (error.code !== 'ENOENT')
+          console.warn('A Worker scratch folder could not be held', record.scratch, error);
       },
     );
   Object.assign(record, {

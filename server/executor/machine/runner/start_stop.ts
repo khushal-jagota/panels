@@ -10,10 +10,11 @@ import { dirname } from 'node:path';
 import {
   BackendSpawnFailed,
   BackendInitializationTimeout,
+  SessionLoadFailed,
 } from '../../../conversation/backends/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { BACKEND_START_RETRY_DELAY_SECONDS } from './configuration.ts';
-import { UNSENT_KILL_REPEAT_SECONDS } from '../../../worker_supervision/config.ts';
+import { repeat_until_killed } from '../../../worker_supervision/repeat_stop.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
@@ -399,9 +400,14 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         entry.retiring = true;
         entry.preparation?.abort();
         try {
-          await this.stop_until_killed(() => this.stop_locked(entry));
+          await this.stop_locked(entry);
         } catch (cleanup) {
-          throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
+          this.stop_failed_start(entry);
+          // No agent started, so the answer says that. It also frees the start place at the home.
+          if (error instanceof SessionLoadFailed) throw error;
+          throw new BackendSpawnFailed(error instanceof Error ? error.message : String(error), {
+            cause: new AggregateError([error, cleanup], 'Native start and cleanup failed.'),
+          });
         }
       }
       if (this.entries.get(entry.reference.child_id) === entry)
@@ -410,6 +416,17 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     } finally {
       release_launch?.();
     }
+  }
+  /** The start has its answer. Its process still holds this owner until the kill is sent. */
+  private stop_failed_start(entry: Entry): void {
+    const task = this.stop_until_killed(() => this.stop_locked(entry)).then(() => {
+      if (this.entries.get(entry.reference.child_id) === entry)
+        this.entries.delete(entry.reference.child_id);
+    });
+    entry.stop = task;
+    void task.catch(() => {
+      if (entry.stop === task) entry.stop = undefined;
+    });
   }
   private async finish_checkout(
     entry: Entry,
@@ -460,20 +477,13 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     });
     return entry.stop;
   }
-  /**
-   * The caller gets its answer when the system accepted the kill. Until then only this owner
-   * waits, and the stop repeats. The end of this machine code ends the wait.
-   */
-  private async stop_until_killed(stop: () => Promise<void>): Promise<void> {
-    for (let delay = UNSENT_KILL_REPEAT_SECONDS; ; delay = Math.min(delay * 2, 60)) {
-      try {
-        return await stop();
-      } catch (error) {
-        if (this.closed || error instanceof MachineChildAdmissionRefused) throw error;
-        await pause(delay * 1000, undefined, { signal: this.closing.signal }).catch(() => {});
-        if (this.closed) throw error;
-      }
-    }
+  /** Only this owner waits for the kill. The end of this machine code ends the wait. */
+  private stop_until_killed(stop: () => Promise<void>): Promise<void> {
+    return repeat_until_killed(
+      stop,
+      this.closing.signal,
+      (error) => error instanceof MachineChildAdmissionRefused,
+    );
   }
   private async stop_locked(entry: Entry, invoking?: () => void): Promise<void> {
     if (entry.stopped) {

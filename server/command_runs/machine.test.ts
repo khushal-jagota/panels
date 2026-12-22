@@ -38,6 +38,11 @@ let root: string;
 let processes: ChildProcesses;
 let children: OneShotChildren;
 let runtime: WorkerSupervisionRuntime;
+vi.mock('../worker_supervision/config.ts', async (original) => ({
+  ...(await original<typeof import('../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.05,
+}));
+
 /** Real processes, git and supervision are slower on a shared CI runner. */
 const TIMEOUT_MS = 60_000;
 let published: { entry: MachineOutputEntry; owner: unknown }[];
@@ -284,14 +289,25 @@ test(
       'output.md',
     );
     while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
+    // The first kill cannot be sent. The run repeats it, and its record belongs to it meanwhile.
+    const stop = vi
+      .spyOn(WorkerSupervisor.prototype, 'stop')
+      .mockResolvedValueOnce({ complete: false, reason: 'cgroup refused the kill', scope: '' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
+    await vi.waitFor(() => expect(stop).toHaveBeenCalled());
+    expect(runs.record_ids()).toContain(stopped.run_id);
     expect(await ended('a_slow')).toMatchObject({
       ending: 'timed_out',
       exit_status: null,
       detail: 'The command ran past its time limit of 1 seconds.',
     });
-    expect(await ended('a_stop')).toMatchObject({ ending: 'stopped', exit_status: null });
+    expect(await ended('a_stop')).toMatchObject({
+      ending: 'stopped',
+      exit_status: null,
+      detail: null,
+    });
+    expect(stop).toHaveBeenCalledTimes(3);
     // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
     const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
     const broken = request('a_broken', 'true', { workspace_repository: missing });

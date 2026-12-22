@@ -543,6 +543,7 @@ export class MachineHostService {
   }
   request_exit(code: number): void {
     if (code !== 0 && this.exit_code === 0) this.exit_code = code;
+    this.bindings.exiting?.(this.exit_code);
     void this.stop(
       this.options ?? { deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS },
     ).catch((error: unknown) => console.error('Mac host stop failed:', failure_detail(error)));

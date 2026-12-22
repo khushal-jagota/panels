@@ -34,6 +34,7 @@ import { git } from '../ticket_workspaces/filesystem/shared.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
 import type { WorkerSupervisionRuntime } from '../worker_supervision/index.ts';
 import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
+import { repeat_until_killed } from '../worker_supervision/repeat_stop.ts';
 import {
   COMMAND_CONTEXT_ENVIRONMENT,
   COMMAND_LOG_TAIL_BYTES,
@@ -251,6 +252,7 @@ export class MachineCommandRuns {
   private readonly live = new Map<string, LiveRun>();
   private readonly tasks = new Set<Promise<void>>();
   private sealed = false;
+  private readonly closing = new AbortController();
   constructor(options: MachineCommandRunsOptions) {
     this.options = options;
   }
@@ -369,6 +371,10 @@ export class MachineCommandRuns {
   remember(attempt_id: string, name: string, value: string): void {
     this.live.get(attempt_id)?.secrets.add(name, value);
   }
+  /** The process records that belong to the runs of this process. */
+  record_ids(): readonly string[] {
+    return [...this.live.values()].map((run) => run.run_id);
+  }
   /** Runs that this process holds. */
   running(): number {
     return this.live.size;
@@ -376,6 +382,7 @@ export class MachineCommandRuns {
   /** Stops every command. Their results stay owed, so the next start reports them. */
   seal(): void {
     this.sealed = true;
+    this.closing.abort();
     for (const run of this.live.values()) {
       run.halted ??= 'sealed';
       run.halt.resolve();
@@ -580,11 +587,19 @@ export class MachineCommandRuns {
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
     const stop = async (): Promise<string | null> => {
-      const result = await supervisor.stop(async () => {
-        await owned?.stop();
+      let unproven: string | null = null;
+      // The Ticket goes on when the system accepted the kill, as after a stop of an agent.
+      await repeat_until_killed(async () => {
+        const result = await supervisor.stop(async () => {
+          await owned?.stop();
+        });
+        unproven = result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
+        if (unproven !== null) throw new Error(unproven);
+      }, this.closing.signal).catch((error: unknown) => {
+        if (unproven === null) throw error;
       });
       await scratch?.close();
-      return result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
+      return unproven;
     };
     try {
       // The Worker's kind of temporary folder and npm wrapper, under the runs' own name.

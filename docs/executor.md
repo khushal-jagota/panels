@@ -85,7 +85,7 @@ Commands wait in the home's durable mailbox until their destination fetches them
 
 The machine compacts each command after the home acknowledges its result and required outputs are published. It retains start and stop records for cleanup. At upgrade, the journal compacts older eligible records in small batches and saves its progress across restarts.
 
-When a backend's initialization times out on a machine, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first proves the failed child has stopped. If startup still fails, or cleanup is uncertain, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
+When a backend's initialization times out on a machine, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first stops the failed child. If startup still fails, or the kill cannot be sent, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
 
 The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. It lets other work run between the items of one batch. When the server stops, it starts no further item, returns the receipts of the saved ones, and the machine sends the rest again. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
 
@@ -151,9 +151,9 @@ Each executor uses the shared Worker supervisor. It records exact process owners
 
 A stop ends with a kill of everything that the agent started: the cgroup on Linux, the launchd job on Mac. The kill goes out even when a check of the processes fails. Once the system accepts it, the stop is done and the owner can start a new agent. A killed process runs no more code of its own, but it can hang in the kernel. Machine code saves the accepted kill and looks once a minute until the process is gone, also after a restart. Until then the old scratch folder stays. A Git lock file that the old agent left also stays. The new agent sees Git's own message about it.
 
-If the kill cannot be sent, only the owner waits: one Ticket, The Boss, one Manager or one other conversation. Machine code tries again after 5 seconds, then less often, up to once a minute. Settings → Machines shows that owner and the reason. Every other agent continues. A process number alone never gives the right to stop anything. The record names the machine, its start, and the exact birth time of the process, its cgroup or its launchd job.
+If the kill cannot be sent, only the owner waits: one Ticket, The Boss, one Manager, one other conversation or one command run. Machine code tries again after 5 seconds, then less often, up to once a minute. A start that failed reports its failure at once, so it does not hold a start place, and machine code continues the stop. Settings → Machines shows that owner and the reason. Every other agent continues. A process number alone never gives the right to stop anything. The record names the machine, its start, and the exact birth time of the process, its cgroup or its launchd job.
 
-Machine code still ends all its work when something that all agents share fails: its saved queue, file worker, skill publisher, model list store, or one of its connection loops.
+Machine code still ends all its work when something that all agents share fails: its saved queue, file worker, skill publisher, model list store, or one of its connection loops. If it cannot finish in 45 seconds, for example because a killed process hangs, it exits anyway and the next machine code continues the cleanup.
 
 ## Moving the server
 

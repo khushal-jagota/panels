@@ -48,8 +48,8 @@ export interface InspectionOptions {
 }
 /**
  * The processes that a session without its leader can still claim. The cgroup names them exactly.
- * Without one, only a stop by the launcher itself trusts the session. It watched the session until
- * now. At any later time, Linux can have used the session number again.
+ * Without one, only the first stop by the launcher itself trusts the session. It watched the session
+ * until now. At any later time, Linux can have used the session number again.
  */
 async function claimable_orphans(
   record: WorkerProcessRecord,
@@ -63,7 +63,8 @@ async function claimable_orphans(
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return new Set();
     }
-  return record.owner != null && alive(record.owner, observation.stable) ? null : new Set();
+  const watched = record.owner != null && alive(record.owner, observation.stable);
+  return watched && record.state !== 'not_proven' ? null : new Set();
 }
 export async function observe_unlocked(
   path: string,
@@ -281,19 +282,29 @@ async function stoppable_record(
  * Asks the system to kill the whole cgroup, then each recorded process, because a tool can have
  * left the cgroup. Only the cgroup answer counts as an accepted kill: a child that nobody recorded
  * can survive the single signals. The kill has no deadline, so a slow machine still sends it.
+ * Returns why the kill does not count, or null.
  */
 async function send_kill(
   record: WorkerProcessRecord,
   runtime: WorkerSupervisionRuntime,
   context: InspectionContext,
-): Promise<boolean> {
-  if (record.cgroup) {
-    if (!runtime.cgroups) throw new Error('Worker cgroup custody inspector is unavailable');
-    await runtime.cgroups.kill(record.cgroup);
-  }
+): Promise<Error | null> {
+  let refused: Error | null = null;
+  if (!record.cgroup || !record.cgroup_joined)
+    refused = new Error(
+      record.cgroup_error ?? 'Legacy Worker record lacks complete cgroup custody',
+    );
+  if (record.cgroup)
+    try {
+      if (!runtime.cgroups) throw new Error('Worker cgroup custody inspector is unavailable');
+      await runtime.cgroups.kill(record.cgroup);
+    } catch (error) {
+      refused = error instanceof Error ? error : new Error(String(error));
+    }
   await signal_recorded(record, 9, context, Infinity);
-  return record.cgroup !== undefined && record.cgroup_joined === true;
+  return refused;
 }
+/** One process can refuse its signal, for example a tool of root. The others still get theirs. */
 async function signal_recorded(
   record: WorkerProcessRecord,
   signum: number,
@@ -301,8 +312,12 @@ async function signal_recorded(
   deadline: number,
 ): Promise<void> {
   for (const process of record.processes)
-    if (!(await context.primitives.is_absent(process, deadline)))
-      await context.primitives.signal(process, signum, deadline);
+    try {
+      if (!(await context.primitives.is_absent(process, deadline)))
+        await context.primitives.signal(process, signum, deadline);
+    } catch (error) {
+      console.warn(`Agent process ${process.pid} did not take signal ${signum}:`, error);
+    }
 }
 function note_kill(
   path: string,
@@ -310,6 +325,7 @@ function note_kill(
   runtime: WorkerSupervisionRuntime,
 ): CleanupResult {
   runtime.active_jobs.delete(path);
+  runtime.stop_requests.delete(path);
   if (record.source_child_id) runtime.killed_children.add(record.source_child_id);
   if (!runtime.unfinished.has(path)) runtime.clean_up_later(path, true);
   return killed_result();
@@ -318,6 +334,15 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
   return options.runtime.operation(async () => {
     const { runtime } = options;
     const deadline = options.deadline ?? runtime.clock() + STOP_SECONDS;
+    let exact_record = false;
+    /** The cleanup loop repeats this stop, whoever asked for it. */
+    const not_stopped = (reason: string): CleanupResult => {
+      if (exact_record) {
+        runtime.stop_requests.add(path);
+        runtime.clean_up_later(path, false);
+      }
+      return cleanup_result(false, reason);
+    };
     try {
       return await records.locked(
         path,
@@ -328,6 +353,7 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
           let record = await stoppable_record(path, options, context);
           if (record === null)
             return cleanup_result(false, 'Worker custody does not match its process record');
+          exact_record = true;
           if (record.killed && record.state !== 'complete') return note_kill(path, record, runtime);
           // The end of a boot, an ended record and a launch before its process need no signal.
           if (context.host.boot !== record.boot || record.launchd || record.state === 'complete')
@@ -382,12 +408,11 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
             }
             return null;
           };
-          await signal_recorded(await observed(), 15, context, deadline).catch((error: unknown) => {
-            last_evidence_error = error;
-          });
+          await signal_recorded(await observed(), 15, context, deadline);
           const quiet = await ended(Math.min(deadline, runtime.clock() + TERM_SECONDS));
           if (quiet) return quiet;
-          if (await send_kill(await observed(), runtime, context)) {
+          const refused = await send_kill(await observed(), runtime, context);
+          if (refused === null) {
             const until = runtime.clock() + KILL_PROOF_SECONDS;
             settings = { ...settings, deadline: until };
             const proof = await ended(until);
@@ -402,21 +427,19 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
           if (late) return late;
           record = await records.read(path);
           let reason = 'Worker stop deadline expired';
-          if (context.primitives.requires_containment && !record.cgroup_joined)
-            reason +=
-              '; ' + (record.cgroup_error ?? 'Legacy Worker record lacks complete cgroup custody');
+          if (context.primitives.requires_containment) reason += '; ' + refused.message;
           if (record.unattributed_session_members?.length)
             reason += '; unattributed isolated-session processes remain';
           if (last_evidence_error !== null)
             reason += `; last evidence failure: ${failure_message(last_evidence_error)}`;
           Object.assign(record, { state: 'not_proven', reason });
           await records.write(path, record);
-          return cleanup_result(false, reason);
+          return not_stopped(reason);
         },
         { clock: runtime.clock },
       );
     } catch (error) {
-      return cleanup_result(false, `Worker cleanup not proven: ${failure_message(error)}`);
+      return not_stopped(`Worker cleanup not proven: ${failure_message(error)}`);
     }
   });
 }
@@ -437,7 +460,8 @@ export function cleanup_uncertainties(
     runtime: WorkerSupervisionRuntime;
     revoke_pending?: boolean;
     ticket_id?: string;
-    live?: (source: { executor_incarnation: string; child_id: string }) => boolean;
+    /** A command run has no source incarnation. */
+    live?: (source: { executor_incarnation: string | null; child_id: string }) => boolean;
   },
 ): Promise<readonly CleanupUncertainty[]> {
   return options.runtime.operation(async () => {
@@ -458,10 +482,9 @@ export function cleanup_uncertainties(
       }
       if (options.ticket_id !== undefined && record.ticket_id !== options.ticket_id) continue;
       if (
-        record.source_incarnation &&
         record.source_child_id &&
         options.live?.({
-          executor_incarnation: record.source_incarnation,
+          executor_incarnation: record.source_incarnation ?? null,
           child_id: record.source_child_id,
         })
       )
@@ -513,11 +536,12 @@ async function reconcile_record(
       return cleanup_result(false, 'Prior Worker custody belongs to another machine');
     const only_look =
       record.killed ||
-      (record.launchd
-        ? runtime.active_jobs.has(path)
-        : context.host.boot === record.boot &&
-          record.owner != null &&
-          !(await context.primitives.is_absent(record.owner, deadline)));
+      (!runtime.stop_requests.has(path) &&
+        (record.launchd
+          ? runtime.active_jobs.has(path)
+          : context.host.boot === record.boot &&
+            record.owner != null &&
+            !(await context.primitives.is_absent(record.owner, deadline))));
     result = await (only_look ? inspect_record : stop_record)(path, settings);
   } catch (error) {
     result = cleanup_result(
@@ -525,6 +549,7 @@ async function reconcile_record(
       `Worker cleanup evidence unavailable: ${failure_message(error)}`,
     );
   }
+  if (result.complete) runtime.stop_requests.delete(path);
   if (result.complete && !result.remains) runtime.unfinished.delete(path);
   else runtime.clean_up_later(path, record.killed === true || result.remains === true);
   return record.killed && !result.complete ? killed_result() : result;

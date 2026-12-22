@@ -208,6 +208,19 @@ test('another conversation is keyed by itself, never stops a Worker, and keeps i
   const untouched = await records.read(worker.path);
   expect(untouched).toMatchObject({ ticket_id: 'ticket', state: 'pending', worker_priority: true });
   expect(untouched.launch_revoked).toBeUndefined();
+  // The record of a command run names no source incarnation. It is no leftover while the run lives.
+  const run = { ticket_id: '', conversation_id: 'run', source_child_id: 'run' };
+  await records.write(manager.path, { ...f.record, ...run });
+  f.native.table.set(20, process_record(20));
+  const listed = async (live: string) =>
+    (
+      await cleanup_uncertainties(f.root, {
+        runtime: f.runtime,
+        live: ({ child_id }) => child_id === live,
+      })
+    ).map((row) => row.conversation_id);
+  expect(await listed('run')).not.toContain('run');
+  expect(await listed('another')).toContain('run');
 });
 
 test('a launch prunes finished records no custody row names and keeps every other record', async () => {
@@ -298,14 +311,16 @@ test('reused PIDs do not authorize signals and copied journals cannot certify cl
   expect(f.native.table.has(30)).toBe(true);
   // Linux used the number of the ended session again, and the new leader left a helper behind.
   // A repeated stop must not take that helper for an orphan of the agent. The cgroup names a real
-  // orphan. Without a cgroup, only a stop by the launcher itself trusts the session.
+  // orphan. Without a cgroup, only the first stop by the launcher itself trusts the session.
   const cgroups = new Cgroups();
   const linux = await setup({ cgroups });
   linux.native.owns_isolated_session_members = true;
   linux.native.on_signal = (pid) => linux.native.table.delete(pid);
   linux.native.table.set(31, { ...process_record(31, 'helper'), session: 20 });
   const contained = { cgroup: cgroups.identity, cgroup_joined: true };
-  for (const evidence of [contained, { owner: process_record(10) }]) {
+  const launcher = process_record(process.pid, 'owner');
+  const stopped_before = { owner: launcher, state: 'not_proven' as const };
+  for (const evidence of [contained, { owner: process_record(10) }, stopped_before]) {
     await records.write(linux.path, { ...linux.record, ...evidence });
     const deadline = linux.runtime.clock() + 0.2;
     await stop_record(linux.path, { runtime: linux.runtime, deadline });
@@ -396,10 +411,26 @@ test('Linux cleanup escalates after transient TERM evidence failure and leaves s
     complete: false,
     reason: expect.stringContaining('cgroup refused the kill'),
   });
-  expect(await stop_record(f.path, { runtime: f.runtime })).toMatchObject({
-    complete: true,
-    remains: true,
+  // The cleanup loop repeats a stop that could not kill, also while the launcher lives. A tool of
+  // root outside the cgroup refuses its signal. The tool after it still gets one, and the kill
+  // counts. Nobody can write the note in the scratch folder, which changes nothing about the kill.
+  const refuses = f.native.signal.bind(f.native);
+  vi.spyOn(f.native, 'signal').mockImplementation(async (recorded, signum) => {
+    if (recorded.pid === 25) throw new Error('Signal Worker process handle failed (errno 1)');
+    return refuses(recorded, signum);
   });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const tools = [process_record(25), process_record(26)];
+  for (const tool of tools) f.native.table.set(tool.pid, tool);
+  const scratch = join(f.root, 'scratch');
+  await mkdir(join(scratch, '.held-by-record'), { recursive: true });
+  const owner = process_record(process.pid, 'owner');
+  const waiting = { state: 'not_proven' as const, owner, processes: tools, scratch };
+  await records.write(f.path, { ...contained, ...waiting });
+  offset += 6;
+  expect(await repeat_open_cleanups(f.runtime)).toBe(true);
+  expect(await records.read(f.path)).toMatchObject({ killed: true });
+  expect(f.native.signals).toContainEqual([26, 9]);
   expect(kill).toHaveBeenCalledTimes(3);
 });
 

@@ -18,6 +18,8 @@ export class WorkerSupervisionRuntime {
   readonly active_jobs = new Set<string>();
   /** Records whose cleanup is still open, with the time of the next try. */
   readonly unfinished = new Map<string, { readonly delay: number; readonly due: number }>();
+  /** Records that a stop asked to end and could not. Their launcher lives, and they still end. */
+  readonly stop_requests = new Set<string>();
   /** Source children whose kill the system accepted, also when their driver still waits. */
   readonly killed_children = new Set<string>();
   readonly clock: () => number;

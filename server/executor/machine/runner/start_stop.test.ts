@@ -267,7 +267,9 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
           cancel_running_turn: unexpected,
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
-          async start() {},
+          async start() {
+            if (resolved.conversation_id === 'no-start') throw new Error('No session');
+          },
           async stop() {
             tries++;
             if (ignoring.has(resolved.conversation_id)) throw new Error('EPERM');
@@ -350,6 +352,17 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     for (const id of ['child', 'manager']) owner.retire(child(id));
     await start('child-2');
     await start('manager-2', manager);
+
+    // A failed start answers at once, so the home frees its start place. Its owner still waits.
+    ignoring.add('no-start');
+    const third: [string, string][] = [['PLAN_TICKET_ID', 't_third']];
+    const failed = await start('no-start', third).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(BackendSpawnFailed);
+    expect(failed).toHaveProperty('message', 'No session');
+    await expect(start('third', third)).rejects.toThrow('already has a retained source child');
+    ignoring.clear();
+    await vi.waitFor(() => expect(owner.get('no-start')).toBeNull());
+    await start('third', third);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
     expect(failures).toEqual([]);

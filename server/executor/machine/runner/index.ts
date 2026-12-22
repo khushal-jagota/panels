@@ -270,6 +270,11 @@ export class MachineRunner implements MachineRunnerContract {
         live_sources: () => [
           // This machine code knows the state of its own children, also while it stops one.
           ...this.native_children.retained_children().map((child) => child.reference),
+          ...this.command_runs.record_ids().map((id) => ({
+            executor_incarnation: this.options.incarnation,
+            child_id: id,
+            conversation_id: id,
+          })),
           ...this.commands
             .records()
             .filter(
