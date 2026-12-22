@@ -5,7 +5,7 @@
   import { driverFor } from "../../lib/drivers/presentation";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
-  import { failureNote, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, RESET_LIMIT, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
   let { accounts, drivers, now }: {
     accounts: readonly UsageAccount[]; drivers: readonly DriverPresentation[] | undefined; now: number;
   } = $props();
@@ -63,15 +63,16 @@
         <p class="none">No figures for this account yet.</p>
       {:else}
         {#each account.windows as window (window.id)}
-          {@const left = window.remaining_percent}
+          {@const hasReset = limitHasReset(window.resets_at, now)}
+          {@const left = hasReset ? 0 : window.remaining_percent}
           {@const reset = resetsIn(window.resets_at, now)}
-          <div class="window" class:is-spent={!account.checking && usageIsNearlySpent(window.used_percent)} data-allowance-window={window.id}>
+          <div class="window" class:is-spent={!account.checking && !hasReset && usageIsNearlySpent(window.used_percent)} data-allowance-window={window.id}>
             <span class="window-label">{window.label}</span>
-            <span class="meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left}>
+            <span class="meter" role="meter" aria-label={`${window.label} remaining`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={left} aria-valuetext={hasReset ? RESET_LIMIT.spoken : undefined}>
               {#if !account.checking}<span class="fill" class:is-new={fresh} style:width={`${left}%`}></span>{/if}
             </span>
-            <span class="left"><span class:is-new={fresh}>{left}% left</span></span>
-            <span class="reset">{reset ? `resets ${reset}` : ""}</span>
+            <span class="left"><span class:is-new={fresh}>{hasReset ? RESET_LIMIT.percent : `${left}% left`}</span></span>
+            <span class="reset">{hasReset ? RESET_LIMIT.time : reset ? `resets ${reset}` : ""}</span>
           </div>
         {/each}
       {/if}

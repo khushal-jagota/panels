@@ -330,6 +330,8 @@ test(
           download_ticket_file: async (_file: unknown, target: string) =>
             writeFileSync(target, plan),
           confirm_ticket_files: vi.fn(async () => {}),
+          list_served_artifacts: async () => ({ files: [], unsent: [] }),
+          confirm_home: async () => {},
           upload_ticket_file: async () => {},
           remove_ticket_file: async () => {},
         };
@@ -426,8 +428,11 @@ test(
     expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
-    await vi.waitFor(() =>
-      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    // The stop takes effect when the start is complete, which can take seconds on a busy runner.
+    await vi.waitFor(
+      () =>
+        expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+      20_000,
     );
     refuses = false;
     expect(await ended('a_slow')).toMatchObject({

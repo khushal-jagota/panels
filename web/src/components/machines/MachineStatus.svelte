@@ -15,7 +15,7 @@
   const ticketLabel = $derived(ticket ? machineTicketActivityLabel(health, ticket, name) : null);
   const update = $derived(health?.update);
   const records = $derived(health?.cleanup_uncertainties ?? []);
-  const recordTickets = createQueries(() => ({ queries: records.map(item => ({...queries.ticket(item.ticket_id), enabled: Boolean(item.ticket_id)})) }), () => queryClient);
+  const recordTickets = createQueries(() => ({ queries: records.map(item => ({...queries.workspaceTicket(item.ticket_id), enabled: Boolean(item.ticket_id)})) }), () => queryClient);
   const recordManagers = createQueries(() => ({ queries: records.map(item => ({...queries.managerTitle(item.agent?.id ?? ""), enabled: item.agent?.kind === "manager"})) }), () => queryClient);
   // A record can outlive the Ticket's time on this machine. Settings shows it. Another Ticket's page does not.
   const cleanup = $derived(records.map((item, index) => {

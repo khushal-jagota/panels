@@ -185,6 +185,10 @@ export async function createEnvironmentRuntime(
     waiting_screens_root: () => updates.ready_screens_root(),
     executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
+    exclude_home_moves: (homes_collected) => {
+      move.coordinator.homes_collected = homes_collected;
+      return move.coordinator;
+    },
     areas: [
       { prefix: '/api', routes: create_update_routes(updates) },
       { prefix: '/api', routes: move.owner_routes },

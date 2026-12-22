@@ -17,7 +17,7 @@ try {
   if (status === 0) {
     const tests = spawnSync(process.execPath, [
       '--unhandled-rejections=strict', '--test',
-      ...(process.argv[2] ? [process.argv[2]] : ['updates/updates.test.cjs', 'failures/failures.test.cjs'])
+      ...(process.argv.length > 2 ? process.argv.slice(2) : ['updates/updates.test.cjs', 'failures/failures.test.cjs'])
         .map(file => join(desktop, 'src', file)),
     ], { stdio: 'inherit', env: {
       ...process.env, PANELS_DESKTOP_TEST_BUILD: compiled,
