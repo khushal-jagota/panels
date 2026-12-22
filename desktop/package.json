@@ -19,7 +19,8 @@
     "test:server-setup": "node scripts/test_updates.mjs server_setup.test.cjs",
     "test:removal": "node scripts/test_updates.mjs removal_check.test.cjs",
     "test:last-session": "node scripts/test_updates.mjs last_session.test.cjs",
-    "test:home-sharing": "node scripts/test_updates.mjs home_sharing.test.cjs"
+    "test:home-sharing": "node scripts/test_updates.mjs home_sharing.test.cjs",
+    "test:held-picture": "node scripts/test_updates.mjs held_picture.test.cjs"
   },
   "devDependencies": {
     "@types/node": "22.19.3",
