@@ -87,6 +87,29 @@ Check the local health endpoint and a known record. A new snapshot leaves the li
 `files/` tree untouched. A legacy snapshot that captured it restores that content.
 If verification fails, keep live stopped and select another snapshot.
 
+### A machine that the home refuses after a restore
+
+An old snapshot can hold no credential for a machine, or an old one. A snapshot from before
+15 November 2026 holds none for Mac 1. The home then refuses the machine until it has a new
+credential. The machine keeps its ID, its Tickets and its folders. Do not join it again.
+
+1. On the home, make a new credential. This command prints it once:
+
+   ```sh
+   panels machine replace-credential MACHINE_ID
+   ```
+
+2. Transfer it privately to the machine as a JSON file with a `credential` field and mode `0600`.
+3. Save it on the machine and start the machine code again. On a Mac:
+
+   ```sh
+   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file FILE
+   launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
+   ```
+
+   On Linux, follow [credential replacement](../linux-executor/installation.md).
+4. Delete the file. Check in Settings → Machines that the machine is connected.
+
 ## Daily local maintenance
 
 `panels-maintenance.service` and `.timer` run

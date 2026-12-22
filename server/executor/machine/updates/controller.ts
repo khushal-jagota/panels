@@ -2,13 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { platform } from 'node:os';
 import { LINUX_EXECUTOR } from '../../../environments/release/contracts.ts';
-import { setTimeout as sleep } from 'node:timers/promises';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { encode_bounded } from '../../protocol.ts';
-import { EXECUTOR_HANDOVER_CLOSE_PATH } from '../../configuration.ts';
 import type {
   MacRuntimeSelection,
   MacUpdateCheck,
@@ -24,7 +22,7 @@ import type { MachineMaintenanceContract } from '../runner/maintenance_contracts
 import { atomic_record, read_record } from '../runtime/records.ts';
 import { handoff_record } from '../runtime/handoff.ts';
 import { HttpSessions, read_bounded } from '../transport/sessions.ts';
-import { CONNECTORS, executor_request_failure } from '../transport/http.ts';
+import { CONNECTORS } from '../transport/http.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from '../transport/errors.ts';
 import type { MachineHttpOptions } from '../transport/contracts.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -86,7 +84,6 @@ export class MachineUpdateController {
   private readonly sessions = new Set<HttpSessions>();
   private sequence = Promise.resolve();
   private loop: Promise<void> | undefined;
-  private handover: Promise<void> | undefined;
   private finish!: () => void;
   private reject!: (error: unknown) => void;
   private readonly actual = new Promise<void>((resolve, reject) => {
@@ -119,7 +116,6 @@ export class MachineUpdateController {
     this.on_selected = on_selected;
     this.loop = this.run();
     void this.loop.catch((error) => this.fault(error));
-    void this.close_handover_once_kept();
   }
   offer(check: MacUpdateCheck): void {
     if (this.signal.aborted) return;
@@ -578,68 +574,6 @@ export class MachineUpdateController {
     }
     return this.supervisor_kept;
   }
-  close_handover_once_kept(): Promise<void> {
-    this.signal.throwIfAborted();
-    if (this.handover === undefined) {
-      this.handover = this.close_handover();
-      void this.handover.catch((error: unknown) => {
-        if (!this.signal.aborted) this.fault(error);
-      });
-    }
-    return this.handover;
-  }
-  private async close_handover(): Promise<void> {
-    let delay = settings.MACHINE_UPDATE_POLL_SECONDS;
-    while (!this.signal.aborted) {
-      try {
-        // Close the handover only after the supervisor keeps the trial; closing at the trial's
-        // report once left a restored runtime that the home refuses.
-        if (this.options.presence.leased() && (await this.kept_by_supervisor())) {
-          await this.with_session((session) =>
-            session.request(
-              {
-                loop: 'lease',
-                method: 'POST',
-                path: EXECUTOR_HANDOVER_CLOSE_PATH,
-                read_timeout: settings.REQUEST_TIMEOUT_SECONDS,
-                signal: this.signal,
-              },
-              this.options.authentication_headers(),
-              async (response) => {
-                const bytes = await read_bounded(
-                  response,
-                  settings.MAX_MACHINE_UPDATE_RESPONSE_BYTES,
-                );
-                if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
-                return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-              },
-            ),
-          );
-          return;
-        }
-        delay = settings.MACHINE_UPDATE_POLL_SECONDS;
-      } catch (error) {
-        if (this.signal.aborted) return;
-        if (
-          !executor_request_failure(error) &&
-          !(error instanceof SyntaxError) &&
-          !(
-            error instanceof TypeError &&
-            'code' in error &&
-            error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA'
-          )
-        )
-          throw error;
-        delay = Math.min(delay * 2, settings.MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS);
-      }
-      try {
-        await sleep(delay * 1000, undefined, { signal: this.signal });
-      } catch (error) {
-        if (!this.signal.aborted) throw error;
-        return;
-      }
-    }
-  }
   async release_handoff_custody(): Promise<void> {
     this.signal.throwIfAborted();
     if (this.options.outbox.pending_count() === 0) await this.release_custody();
@@ -700,12 +634,7 @@ export class MachineUpdateController {
       this.cancellation.abort(new DOMException('Mac updates stopped', 'AbortError'));
       const closing = [...this.sessions].map((session) => session.close());
       const cleanup = async () => {
-        const results = await Promise.allSettled([
-          this.sequence,
-          this.loop,
-          this.handover,
-          ...closing,
-        ]);
+        const results = await Promise.allSettled([this.sequence, this.loop, ...closing]);
         for (const result of results)
           if (result.status === 'rejected') this.failures.add(result.reason);
         await this.prefetch?.task;

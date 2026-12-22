@@ -28,6 +28,7 @@ import { create, fixture, fixture_path, manager, now } from './ticket_fixture.ts
 
 import { read_operations } from '../work_moves/operations.ts';
 import type { WorkMoveOperation, WorkMoveOwner } from '../work_moves/contracts.ts';
+import { replace_credential } from '../machines/executor_credentials.ts';
 
 // Risk: new move phases depend on authenticated executor reports, including supervisors.
 // Reuse this connected executor fixture instead of a second host.
@@ -146,9 +147,9 @@ test('Another machine declares its setup while its start is open, and a withdraw
       db_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
-      original_enabled: true,
     },
   );
+  database.write((tx) => replace_credential(tx, ORIGINAL_MAC_MACHINE_ID));
   database.read((sql) => registry.load(sql));
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   const identity = {

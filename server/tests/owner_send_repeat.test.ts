@@ -70,7 +70,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
     PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_EXECUTOR_ID: '',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))

@@ -203,8 +203,9 @@ function device_warnings(facts: UpdateCardFacts): string[] {
           client.protocol_version > limits.machine.maximum_protocol_version)) ||
         (client.outbox_format !== undefined && client.outbox_format !== limits.outbox_format))
     ) {
-      const name = facts.machines.find((row) => row.machine_id === client.device_id)?.name;
-      warnings.add(`${name ?? 'A machine'} needs an update to continue.`);
+      // The record of a name that a machine no longer uses stays, and no update can change it.
+      const machine = facts.machines.find((row) => row.machine_id === client.device_id);
+      if (machine) warnings.add(`${machine.name} needs an update to continue.`);
     }
   }
   return [...warnings];

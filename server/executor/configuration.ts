@@ -17,7 +17,6 @@ export const LIVE_READ_SERVER_LIMIT_SECONDS = 20;
 export const LIVE_EVENT_SERVER_LIMIT_SECONDS = 5;
 export const MAX_LIVE_EVENTS_PER_BATCH = 64;
 export const MAX_MACHINE_UPDATE_RESPONSE_BYTES = 64 * 1024;
-export const EXECUTOR_HANDOVER_CLOSE_PATH = '/api/executor/credential/handover/close';
 export const FILE_TRANSFER_STALL_SECONDS = 60;
 /** A list of a Ticket's files says that it is alive while the home hashes a large file. The machine
  * ends a silent list after `FILE_TRANSFER_STALL_SECONDS`. */

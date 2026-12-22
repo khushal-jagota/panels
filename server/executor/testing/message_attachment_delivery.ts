@@ -259,7 +259,7 @@ export async function prove_message_attachment_delivery(
     expect(response.receipts[0]?.result).toMatchObject({ applied: true });
   }
   try {
-    await sender.ensure_credential(credential_file);
+    await sender.use_saved_credential(credential_file);
     expect('error' in (await sender.lease({ ...lease, identity: sender_identity }))).toBe(false);
     const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
     target = { kind: 'ticket', id: ticket.id };
@@ -536,7 +536,7 @@ export async function prove_message_attachment_delivery(
         outcomes: [{ command_id: command.command_id, child_outcome, model_list: null }],
       });
     try {
-      await peer.ensure_credential(linux_credential);
+      await peer.use_saved_credential(linux_credential);
       expect(
         'error' in
           (await peer.lease({ ...lease, identity: linux_identity, prepare_steer_files: true })),

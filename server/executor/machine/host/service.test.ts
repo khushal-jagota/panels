@@ -28,7 +28,6 @@ import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { read_canonical_body } from '../mailbox/poll.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { credential_path } from '../../credential_file.ts';
-import type { MachineUpdateController } from '../updates/controller.ts';
 import { ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 
 async function check_probe_isolation(service: MachineHostService, root: string) {
@@ -195,7 +194,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
   let invocation!: MachineInvocation, context!: MachineHostContext;
   class ScriptedClient extends MachineHttpClient {
     private polled = false;
-    override async ensure_credential(path: string) {
+    override async use_saved_credential(path: string) {
       expect(path).toBe(credential_path(configuration.paths.root));
       credential_entered.resolve();
       await credential_release.promise;
@@ -309,9 +308,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     },
     updates(value) {
       context = value;
-      const updates = production.updates(value);
-      vi.spyOn(updates as MachineUpdateController, 'close_handover_once_kept').mockResolvedValue();
-      return updates;
+      return production.updates(value);
     },
   };
   const runtime = vi.spyOn(supervision, 'create_worker_supervision_runtime');

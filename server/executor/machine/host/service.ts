@@ -500,7 +500,7 @@ export class MachineHostService {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
       void this.reports.start();
-      await this.client.ensure_credential(credential_path(this.configuration.paths.root));
+      await this.client.use_saved_credential(credential_path(this.configuration.paths.root));
       this.controller.signal.throwIfAborted();
       try {
         await migrate_once(

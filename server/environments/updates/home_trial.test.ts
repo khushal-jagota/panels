@@ -92,14 +92,14 @@ it.each([
     expect((await health()).statusCode).toBe(503);
     const otherSecret = join(root, 'extra-credential');
     await write_credential(otherSecret, otherGrant.credential);
-    await otherClient.ensure_credential(otherSecret);
+    await otherClient.use_saved_credential(otherSecret);
     for (let i = 0; i < 2; i++) {
       expect(await otherClient.lease(lease)).toMatchObject({ error: { code: 'retry_later' } });
     }
     expect((await health()).statusCode).toBe(503);
     const secret = join(root, 'machine-credential');
     await write_credential(secret, grant.credential);
-    await client.ensure_credential(secret);
+    await client.use_saved_credential(secret);
     expect(await client.lease(lease)).toMatchObject({ error: { code: 'retry_later' } });
     expect((await health()).statusCode).toBe(503);
     expect(await client.lease(lease)).toMatchObject({ error: { code: 'retry_later' } });

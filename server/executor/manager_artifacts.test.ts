@@ -210,7 +210,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       client = new MachineHttpClient(origin, grant.machine_id, identity, { tls: { ca: tls.cert } });
       const credential = join(root, 'joined-credential');
       await write_credential(credential, grant.credential);
-      await client.ensure_credential(credential);
+      await client.use_saved_credential(credential);
       const lease = await client.lease({
         identity,
         process_id: process.pid,

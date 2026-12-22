@@ -1,4 +1,3 @@
-import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import { list_machines } from '../../../machines/data.ts';
 import { read_presence } from '../../../executor/home_presence_store.ts';
@@ -6,11 +5,7 @@ import { judge_presence } from '../../../executor/logic/presence.ts';
 import type { FailureSource } from '../../../failure_records/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 
-export function failure_sources(
-  sql: ReadSql,
-  now: number,
-  original: string | null,
-): FailureSource[] {
+export function failure_sources(sql: ReadSql, now: number): FailureSource[] {
   const clients = sql
     .all<{ identity_json: string; last_seen_at: number }>(
       "SELECT identity_json,last_seen_at FROM client_versions WHERE kind IN ('desktop','machine') AND removed_at IS NULL ORDER BY first_seen_at,device_id",
@@ -22,10 +17,7 @@ export function failure_sources(
   const sources: FailureSource[] = list_machines(sql).map(({ machine_id, name }) => {
     const presence = read_presence(sql, machine_id);
     const client = clients.find(
-      (c) =>
-        c.identity.kind === 'machine' &&
-        (c.identity.device_id === original ? ORIGINAL_MAC_MACHINE_ID : c.identity.device_id) ===
-          machine_id,
+      (c) => c.identity.kind === 'machine' && c.identity.device_id === machine_id,
     );
     return {
       client_kind: 'machine',

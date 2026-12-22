@@ -76,7 +76,6 @@ export async function start_production_server(
         changes: context.changes,
         media_signal: context.media_signal,
         application_revision: context.config.app_sha ?? 'unknown',
-        original_enabled: context.config.executor_id !== null,
       });
     },
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),

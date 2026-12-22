@@ -44,6 +44,7 @@ import { text_message_content } from '../conversation/message_content.ts';
 import { decode_value } from '../executor/protocol.ts';
 import { accept_lease_in_transaction } from '../executor/home_presence_store.ts';
 import { createReadAccess } from '../core/database/index.ts';
+import { replace_credential } from '../machines/executor_credentials.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 
 const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -55,6 +56,7 @@ function retained_fixture() {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
     tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
+    replace_credential(tx, ORIGINAL_MAC_MACHINE_ID);
     accept_lease_in_transaction(
       tx,
       machine_lease_request(),
@@ -112,7 +114,6 @@ function retained_fixture() {
     PLAN_DB_PATH: path,
     PLAN_PORT: '0',
     PLAN_TEST_MODE: '1',
-    PLAN_EXECUTOR_ID: 'synthetic-executor',
     PLAN_DISPATCH_ENABLED: 'false',
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -150,7 +151,6 @@ test('configured restart adopts before reconciliation and Mac locality never sel
           db_path: path,
           changes: current.changes,
           media_signal: current.media_signal,
-          original_enabled: true,
         });
         return registry;
       },
@@ -245,7 +245,7 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       }),
     ).toBeInstanceOf(MachineRemoteChild);
     const unconfigured = compose_production_backends(
-      { ...context, config: { ...context.config, executor_id: null }, executor: null },
+      { ...context, executor: null },
       {
         registry: registry_of_factories(for_every_built_in_backend(() => local)),
       },
