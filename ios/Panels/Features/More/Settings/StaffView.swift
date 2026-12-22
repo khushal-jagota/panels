@@ -74,6 +74,8 @@ struct StaffView: View {
 struct StaffMemberView: View {
     let member: StaffMember
     @Environment(AppStore.self) private var store
+    @State private var edit: SkillEdit?
+    @State private var choosingModel = false
     private var workersResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillsResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var managerResource: ResourceHandle<EmployeeConfiguration> { store.resources.handle(SettingsResources.managerDefaults) }
@@ -107,38 +109,105 @@ struct StaffMemberView: View {
     var body: some View {
         List {
             if let configuration {
-                let words = store.modelWords(configuration, in: catalog.value)
-                Section {
-                    SettingsRow("Model", detail: member == .manager ? "Applies to new Managers." : nil) {
-                        SettingsModelValue(words: words, backend: configuration.employeeBackend)
-                    }.systemCopyText("Model\n" + words.text)
-                }.listRowBackground(PanelsTheme.raised)
+                Section { model(configuration) }.listRowBackground(PanelsTheme.raised)
             }
             if let skill {
                 Section {
                     MoreSelectableValue("Name", value: skill.name)
-                    VStack(alignment: .leading, spacing: 2) {
-                        MoreSelectableText("Description")
-                        InlineProse(skill.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
-                    }.padding(.vertical, PanelsTheme.Space.xs)
+                    description(skill)
                 } header: { SettingsHeading("Skill") }.listRowBackground(PanelsTheme.raised)
                 Section {
-                    PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
-                        .padding(.vertical, PanelsTheme.Space.sm)
-                } header: { SettingsHeading("Instructions") } footer: {
-                    MoreSelectableText("Manage configuration on the web.", style: .footnote, color: PanelsTheme.faint)
+                    if let instructions {
+                        FormattedTextEditor(source: Bindable(instructions).text, label: "Instructions")
+                            .listRowInsets(EdgeInsets()).accessibilityIdentifier("staff.instructions")
+                    } else {
+                        PanelsMarkdown(source: skill.markdownBody, baseURL: store.baseURL, textSize: .reading, lazy: true)
+                            .padding(.vertical, PanelsTheme.Space.sm)
+                    }
+                } header: {
+                    HStack {
+                        SettingsHeading("Instructions")
+                        Spacer()
+                        if edit == nil {
+                            Button("Edit") { edit = SkillEdit(skill, .instructions) }.font(.subheadline)
+                                .accessibilityLabel("Edit instructions").accessibilityIdentifier("staff.edit-instructions")
+                        }
+                    }.textCase(nil)
                 }.listRowBackground(PanelsTheme.recessed)
             } else {
                 ReadPlaceholder(label: "Reading the skill…", error: skillError) { await load() }
             }
         }
         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let error = instructions?.error {
+                MoreSelectableText(error, style: .footnote, color: PanelsTheme.error)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg).background(PanelsTheme.surface)
+            }
+        }
+        .navigationBarBackButtonHidden(instructions != nil)
+        .toolbar {
+            if let instructions {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { edit = nil }.disabled(instructions.isSaving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(instructions.isSaving ? "Saving…" : "Save") { Task { await save(instructions) } }
+                        .disabled(!instructions.changed || instructions.isSaving).accessibilityIdentifier("staff.save-instructions")
+                }
+            }
+        }
+        // The open text belongs to the home that it came from.
+        .onChange(of: store.baseURL) { _, _ in edit = nil }
         .panelsNavigationTitle(title).panelsScreen()
         .resourceDemand(workersResource, active: member == .boss)
         .resourceDemand(skillsResource, active: member != .boss)
         .resourceDemand(managerResource, active: member == .manager)
         .resourceDemand(catalog, active: member != .workerSkill)
         .panelsRefreshable { await load() }
+    }
+
+    private var instructions: SkillEdit? { edit?.field == .instructions ? edit : nil }
+
+    private func model(_ configuration: EmployeeConfiguration) -> some View {
+        let words = store.modelWords(configuration, in: catalog.value)
+        let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
+        let detail = member == .manager ? "Applies to new Managers." : nil
+        // The mark shows the backend. VoiceOver and Copy say its name.
+        let said = ["Model", backend, words.text == backend ? nil : words.text, detail].compactMap { $0 }
+        return Button { choosingModel = true } label: {
+            SettingsRow("Model", detail: detail) {
+                HStack(spacing: PanelsTheme.Space.sm) { SettingsModelValue(words: words, backend: configuration.employeeBackend); SettingsChevron() }
+            }
+        }
+        .foregroundStyle(.primary).accessibilityLabel(said.joined(separator: ", ")).accessibilityIdentifier("staff.model")
+        .systemCopyText(said.joined(separator: "\n"))
+        .sheet(isPresented: $choosingModel) { LaunchModelSheet(member == .boss ? .boss : .manager, saved: configuration) }
+    }
+
+    private func description(_ skill: ManagedSkill) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                MoreSelectableText("Description")
+                Spacer()
+                if edit == nil {
+                    Button("Edit") { edit = SkillEdit(skill, .description) }.buttonStyle(.borderless)
+                        .accessibilityLabel("Edit description").accessibilityIdentifier("staff.edit-description")
+                }
+            }
+            if let edit, edit.field == .description {
+                SkillDescriptionFields(edit: edit) { Task { await save(edit) } } cancel: { self.edit = nil }
+            } else {
+                InlineProse(skill.description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
+            }
+        }.padding(.vertical, PanelsTheme.Space.xs)
+    }
+
+    @MainActor private func save(_ edit: SkillEdit) async {
+        let saved = await edit.save(using: store.client)
+        Haptics.play(saved ? .success : .error)
+        guard saved else { return }
+        await load()
+        // The keyboard stays open during the save, so there can be newer words.
+        if !edit.changed { self.edit = nil }
     }
 
     @MainActor private func load() async {
@@ -150,6 +219,30 @@ struct StaffMemberView: View {
             _ = await (skills, defaults)
         case .workerSkill: await skillsResource.refreshNow()
         }
+    }
+}
+
+private struct SkillDescriptionFields: View {
+    @Bindable var edit: SkillEdit
+    let save: () -> Void
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            TextField("Description", text: $edit.text, axis: .vertical).lineLimit(3...).focused($focused)
+                .padding(PanelsTheme.Space.sm)
+                .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("staff.description")
+            if let error = edit.error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+            HStack(spacing: PanelsTheme.Space.md) {
+                Button(edit.isSaving ? "Saving…" : "Save", action: save).buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
+                    .foregroundStyle(PanelsTheme.surface).disabled(!edit.changed).accessibilityIdentifier("staff.save")
+                Button("Cancel", action: cancel).foregroundStyle(PanelsTheme.muted)
+            }
+        }
+        .buttonStyle(.borderless).disabled(edit.isSaving)
+        .onAppear { focused = true }
     }
 }
 

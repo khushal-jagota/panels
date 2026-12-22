@@ -527,6 +527,8 @@ signal comes. A new machine joins from the web or the Mac app.
 Backends shows the versions and the updates of the machine chosen at its top, and the logins
 on every machine. The machine owns the queue of updates, so the page only reads it.
 `BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+Where a machine has no such agent, it installs the agent first. The machine owns the install,
+so it goes on when the sheet closes, and the phone only asks again with the same number.
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
@@ -544,7 +546,9 @@ Try again beside it, so the row keeps its height. Staff shows The Boss, the Mana
 Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
 Worker types shows each type with its number of stages and its model, and a search. A model
 or a reasoning level that is not set has no word. The page of a Worker type changes its
-model. The models of Staff and all skills are read-only here.
+model. The pages of Staff change the model of The Boss and of new Managers, and the
+description and the instructions of a skill. `SkillEdit` sends the text that the edit
+started from. After a refusal it keeps the typed text and that start.
 Notification switches change the same server preferences as the web. Every age in these pages
 comes from `AgeText.ago`, the web's rule: "just now", "12 min ago", "3 h ago", "1 d ago",
 rounded down.

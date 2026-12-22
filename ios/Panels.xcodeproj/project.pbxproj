@@ -253,6 +253,7 @@
 		C70641BA2E56C486055B705F /* SelectableText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47860B25D6A52E2E1DAC2AC /* SelectableText.swift */; };
 		C75DBA6930E0508326F22698 /* NotificationReplies.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B6D7D0D23B638EE5974C3B /* NotificationReplies.swift */; };
 		C85D4776D564D0E885CDB614 /* ReviewChiefMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797F6ED31B68860565B1FEA8 /* ReviewChiefMessage.swift */; };
+		C8DB7FCC7843EE56155D1BA9 /* SkillEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF913D55AEFF8434C84F74FB /* SkillEdit.swift */; };
 		C8EA66D2AF87F97F335A7C3D /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55C677C16F1A9471AA729A94 /* ShareModel.swift */; };
 		C9E3756E0C8DDF77C58A5E75 /* NavigationViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9B358E3DE851766D7E556EF /* NavigationViewTests.swift */; };
 		CA16954FDDD5579AA304D8C3 /* StaffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C76B902EAEE464C54ECE5D20 /* StaffView.swift */; };
@@ -683,6 +684,7 @@
 		FBF07CF96FB2EEFAE0BFEDFF /* ConversationMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationMediaView.swift; sourceTree = "<group>"; };
 		FC45D216552CEA9F1BAD9B64 /* NavigationViewContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationViewContracts.swift; sourceTree = "<group>"; };
 		FE13519E521C9A6D6DD3A99A /* ChiefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChiefView.swift; sourceTree = "<group>"; };
+		FF913D55AEFF8434C84F74FB /* SkillEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillEdit.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -894,6 +896,7 @@
 				40E65F80512869115D52E477 /* SettingsModels.swift */,
 				5740A2E36BF409027FCEBA7C /* SettingsRows.swift */,
 				6D79CCF7EB676CEF0E8B6306 /* SettingsView.swift */,
+				FF913D55AEFF8434C84F74FB /* SkillEdit.swift */,
 				C76B902EAEE464C54ECE5D20 /* StaffView.swift */,
 				D569EAEBED34441BFA20E4D1 /* WorkerTypesView.swift */,
 			);
@@ -2035,6 +2038,7 @@
 				2C174445A9A5D498960D2A9F /* SidebarOverlay.swift in Sources */,
 				31E7023392DD374D5B692864 /* SidebarScene.swift in Sources */,
 				0D94A9C7E4EA6ABCCA1CF80D /* SidebarView.swift in Sources */,
+				C8DB7FCC7843EE56155D1BA9 /* SkillEdit.swift in Sources */,
 				CA16954FDDD5579AA304D8C3 /* StaffView.swift in Sources */,
 				318F787BFEC0569557F842E8 /* StartingBranchSheet.swift in Sources */,
 				4421B3D01E0666FF976EEABD /* Theme.swift in Sources */,

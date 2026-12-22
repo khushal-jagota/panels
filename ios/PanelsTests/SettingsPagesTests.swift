@@ -104,6 +104,46 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ben@work.example.", ServerActionFailure.notConfirmed])
     }
 
+    // Risk: a lost answer starts a second install, or a sign-in starts on a machine that still has no agent.
+    @MainActor func testAMissingAgentIsInstalledOnceBeforeItsSignIn() async throws {
+        let machine = Installs(), home = SignInHome()
+        let missing = BackendCard(backendKey: "codex", installed: false, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [], canSignIn: true, canInstall: true)
+        let machines = ["new", "refuses"].map { BackendMachine(machineID: $0, name: $0, available: true, card: missing) }
+        XCTAssertEqual(BackendRowActions(machines, signsOut: true, chosen: "new").needSignIn, ["new"])
+        var requests = home.requests
+        requests.install = { try await machine.install($0, $1) }
+        let run = BackendSignInRun(backend: "codex", action: .signIn, machines: machines, requests: requests) { _ in }
+        await run.run()
+        let numbers = await machine.numbers
+        XCTAssertEqual(numbers.count, 3)
+        XCTAssertEqual(Set(numbers).count, 1)
+        XCTAssertEqual(home.log, ["start new"])
+        XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ana@work.example.", "Not installed. The machine is away."])
+        XCTAssertEqual(run.steps.map(\.installFailed), [false, true])
+    }
+
+    // Risk: after a refusal the edit takes the newer text as its start, so the next save replaces that text with no warning.
+    @MainActor func testARefusedSkillEditKeepsTheTypedTextAndItsStart() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SkillStub.self]
+        let client = APIClient(baseURL: URL(string: "https://skill.invalid")!, session: URLSession(configuration: config))
+        let opened = "---\nname: garden\n---\nWater daily."
+        SkillStub.stored = "Changed on the web."
+        let edit = SkillEdit(ManagedSkill(name: "garden", description: "", markdownBody: opened), .instructions)
+        edit.text = "Water weekly."
+        for _ in 0..<2 {
+            let saved = await edit.save(using: client)
+            XCTAssertFalse(saved)
+            XCTAssertEqual(edit.error, "This skill changed since you opened it.")
+        }
+        XCTAssertEqual(SkillStub.stored, "Changed on the web.")
+        XCTAssertEqual(edit.text, "Water weekly.")
+        SkillStub.stored = opened
+        let saved = await edit.save(using: client)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(SkillStub.stored, "Water weekly.")
+    }
+
     // Risk: the app loses the answer of an update that the machine put in its queue. Then Update shows again.
     @MainActor func testAnUpdateThatLostItsAnswerFollowsTheQueueOfTheNewCard() async throws {
         let queued = BackendUpdate(outcome: "queued", updateId: "u1", workers: 2, detail: "Waits for 2 Workers")
@@ -169,9 +209,9 @@ final class SettingsPagesTests: XCTestCase {
     private func signIn(_ machine: String, _ state: String) -> BackendSignIn {
         .init(sessionId: "s-" + machine, state: state, verificationUrl: nil, userCode: "ABCD", detail: nil, accountLabel: "ana@work.example")
     }
-    func run(_ action: BackendSignInAction, on ids: [String]) -> BackendSignInRun {
-        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
-        let requests = BackendSignInRequests(
+    var requests: BackendSignInRequests {
+        BackendSignInRequests(
+            install: { _, _ in .init(outcome: "succeeded", detail: "Installed.") },
             start: { id in await MainActor.run { self.log.append("start " + id); self.running.insert(id); self.onStart(); return self.signIn(id, "pending") } },
             read: { id in await MainActor.run { self.running.contains(id) ? self.signIn(id, self.confirms ? "confirmed" : "pending") : nil } },
             cancel: { id, session in await MainActor.run { self.log.append("cancel \(id) \(session)"); return nil } },
@@ -179,14 +219,52 @@ final class SettingsPagesTests: XCTestCase {
             signOut: { id in try await MainActor.run { self.log.append("out " + id); if self.refusesSignOut.contains(id) { throw APIError(status: 409, message: "Busy.") } } },
             login: { _ in nil },
             pause: { _ in await Task.yield() })
+    }
+    func run(_ action: BackendSignInAction, on ids: [String]) -> BackendSignInRun {
+        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
         return BackendSignInRun(backend: "codex", action: action, machines: ids.map { .init(machineID: $0, name: $0, available: true, card: card) },
                                 requests: requests) { self.log.append("reload " + $0) }
+    }
+}
+
+private actor Installs {
+    private(set) var numbers: [String] = []
+    func install(_ machine: String, _ number: String) throws -> BackendUpdate {
+        if machine == "refuses" { throw APIError(status: 503, message: "The machine is away.") }
+        numbers.append(number)
+        if numbers.count == 1 { throw URLError(.networkConnectionLost) }
+        return numbers.count == 2 ? .init(outcome: "queued", detail: "Installing") : .init(outcome: "succeeded", detail: "Installed.")
     }
 }
 
 private actor SentUpdate {
     private(set) var done = false
     func send() { done = true }
+}
+
+/// Refuses an edit of another text than the stored one, as the home does.
+private final class SkillStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var stored = ""
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "skill.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            while case let count = stream.read(&bytes, maxLength: bytes.count), count > 0 { data.append(contentsOf: bytes.prefix(count)) }
+        }
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let from = (body?["edited_from"] as? [String: String])?["markdown_body"]
+        var status = 409, answer = #"{"error":{"code":"revision_conflict","message":"This skill changed since you opened it.","detail":{}}}"#
+        if request.httpMethod == "PATCH", request.url?.path == "/api/skills/garden", from == Self.stored, let text = body?["markdown_body"] as? String {
+            Self.stored = text; status = 200; answer = "{}"
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(answer.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
 
 private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
