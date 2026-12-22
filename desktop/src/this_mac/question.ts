@@ -38,10 +38,13 @@ class Refused extends Error {}
 export class ThisMacQuestion {
   constructor(private readonly host: ThisMacQuestionHost) {}
 
-  /** The open question about the home at this address. It outlives the window and the app. */
+  /**
+   * The open question about the home at this address. It outlives the window and the app. It stays
+   * open while a join runs, which soon makes the folders that `canJoin` looks for.
+   */
   open(address: string | null): OpenQuestion | null {
     const { open } = this.host.read();
-    return open && open.address === address && this.host.canJoin() ? open : null;
+    return open?.address === address ? open : null;
   }
 
   /** Whether to ask. Not after an answer, and not on a Mac that already has Regular Staff. */

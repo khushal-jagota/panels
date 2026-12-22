@@ -517,7 +517,10 @@ async function openingPage(screen: () => string): Promise<string> {
     return ADDRESS_PAGE_URL;
   }
   // The question about this Mac waits for an answer, also after the app was closed.
-  if (question.open(stored)) return ADDRESS_PAGE_URL;
+  if (question.open(stored)) {
+    if (thisMacRun || canJoinHome()) return ADDRESS_PAGE_URL;
+    question.close(); // Something else put Regular Staff on this Mac.
+  }
   return screen();
 }
 

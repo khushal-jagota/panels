@@ -254,8 +254,9 @@ test('a Yes joins this Mac to the home with its own version, and a No or a finis
   assert.equal((await mac.setup.join(question.homeToJoin(open))).phase, 'done');
   assert.equal(machines.length, 1);
 
+  // A join makes its folders early, and a page that opens again must still find the question.
   canJoin = false;
-  assert.equal(question.open(home), null);
+  assert.deepEqual(question.open(home), open);
   assert.equal(await question.ask(home, true), false);
   canJoin = true;
   question.no(open);
