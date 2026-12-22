@@ -615,9 +615,9 @@
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--cv-send-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); } }
   :global(:is(.c2-composer, .chat-box) .cv-btn--ghost) { background: transparent; color: var(--cv-t2); }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--ghost:hover) { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global(:is(.c2-composer, .chat-box) .cv-btn--ghost:hover) { background: var(--cv-control); color: var(--cv-t1); } }
   :global(:is(.c2-composer, .chat-box) .cv-btn svg) { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
   :global(:is(.c2-composer, .chat-box) .cv-btn:focus-visible),
   :global(:is(.c2-composer, .chat-box) .chat-att-x:focus-visible) {
