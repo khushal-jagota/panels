@@ -282,8 +282,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         process.platform === 'linux';
       const prepared = await this.options.workspace_lock.run(async () => {
         this.assert_start(entry);
-        if (ticket_id !== null && this.options.worker_cleanup.uncertain(ticket_id))
-          throw new BackendSpawnFailed('Previous Worker cleanup is not proven for this Ticket');
+        const uncertainty =
+          ticket_id === null ? undefined : this.options.worker_cleanup.uncertainty(ticket_id);
+        if (uncertainty !== undefined)
+          throw new BackendSpawnFailed(
+            `Previous Worker cleanup is not proven for this Ticket. ${uncertainty}`,
+          );
         const localized_start = await localize_start(
           input,
           entry.reference,

@@ -1,4 +1,5 @@
 /** The live-updates WebSocket: admission, one session for each socket, and its close record. */
+import { named_work } from '../core/slow_tasks.ts';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
@@ -143,6 +144,9 @@ class LiveSession {
   }
 
   #send(sub: string | null, kind: string, data?: string): void {
+    named_work('live socket', () => this.#send_text(sub, kind, data));
+  }
+  #send_text(sub: string | null, kind: string, data?: string): void {
     if (this.#socket.readyState !== this.#socket.OPEN) return;
     if (this.#socket.bufferedAmount > LIVE_MAX_BUFFERED_BYTES) {
       this.#close(LIVE_BACKPRESSURE_CLOSE_CODE, 'client too slow');
@@ -174,7 +178,9 @@ class LiveSession {
       (this.#client.kind === 'browser' || this.#client.kind === 'desktop')
     ) {
       void this.#requests(this.#client, frame)
-        .then((result) => this.#send(null, 'response', JSON.stringify(result)))
+        .then((result) =>
+          named_work('live socket', () => this.#send(null, 'response', JSON.stringify(result))),
+        )
         .catch(() => this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'request failed'));
       return;
     }

@@ -25,6 +25,7 @@ import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
 import { gzip_response } from './gzip.ts';
+import { named_work, request_work_name } from '../slow_tasks.ts';
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
   /^\/api\/conversation\/conversations\/[^/]+\/user-input-answers$/,
@@ -386,6 +387,9 @@ export function installMiddleware(
     if (String(reply.getHeader('content-type') ?? '').startsWith('application/json'))
       reply.header('content-type', 'application/json');
     if (reply.statusCode === 307 || reply.statusCode === 304) reply.removeHeader('content-type');
-    return gzip_response(request, reply, payload, lifetime);
+    return named_work(
+      () => request_work_name(request),
+      () => gzip_response(request, reply, payload, lifetime),
+    );
   });
 }

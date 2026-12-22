@@ -55,6 +55,7 @@ export interface CleanupCandidate {
   expires_at: string | null;
 }
 export interface CleanupInventory {
+  snapshots: readonly import('../backup/evidence.ts').CheckedSnapshot[];
   candidates: readonly CleanupCandidate[];
   policy: VpsStatusPolicy;
   dependencies: VpsStatusDependencies;

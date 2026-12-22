@@ -273,7 +273,7 @@ test('four active senders rotate after one batch before a busy conversation gets
 
 // A home that is closed for an update still accepts leases, so contact alone does not show that an
 // item had its chance.
-test('a home that is closed for writes and an hour away use no item time, and everything arrives in order', async () => {
+test('a home that is closed for writes and an hour away use no item time, and only a relayed command is too old', async () => {
   fake_time();
   let away = false,
     closed = false,
@@ -298,15 +298,24 @@ test('a home that is closed for writes and an hour away use no item time, and ev
   f.events.emit('pending');
   await pass(f, 600, true);
   expect(f.pending()).toHaveLength(3);
+  // Risk: a relayed command, such as a Worker restart, runs hours late and stops new work. A
+  // message is still useful then.
+  const command = row('command', 4),
+    message = row('late message', 5);
+  for (const item of [command, message]) item.kind = 'cli_write';
+  command.payload_json = Buffer.from(
+    JSON.stringify({ ...JSON.parse(command.payload_json.toString()), relayed_at_ms: Date.now() }),
+  );
+  f.rows.push(command, message);
   closed = false;
   // The absence comes last: a try at a closed home would drop a wrongly counted hour.
   away = true;
   await pass(f, 3600, false);
-  expect(f.pending()).toHaveLength(3);
+  expect(f.pending()).toHaveLength(5);
   away = false;
   await pass(f, 121, true);
-  expect(delivered).toEqual(['message', 'answer', 'turn_end']);
-  expect(f.receipts.map((receipt) => receipt.result)).toEqual([{}, {}, {}]);
+  expect(delivered).toEqual(['message', 'answer', 'turn_end', 'set aside', 'late message']);
+  expect(f.receipts.map((receipt) => receipt.result)).toEqual([{}, {}, {}, {}, {}]);
   await f.stop();
 });
 

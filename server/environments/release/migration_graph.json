@@ -327,6 +327,9 @@
     "ts_20270202_homes_await_machine": [
       "ts_20270201_ticket_own_project"
     ],
+    "ts_20270203_ticket_known_stages": [
+      "ts_20270202_homes_await_machine"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -977,7 +977,9 @@ test('recovery releases its deferred reservation when execution becomes unavaila
             "UPDATE tickets SET conversation_id='core',locale='external',machine_id=? WHERE id=?",
             [ORIGINAL_MAC_MACHINE_ID, ticket.id],
           );
-          tx.run("INSERT INTO ticket_conversations VALUES ('core',?)", [ticket.id]);
+          tx.run("INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES ('core',?)", [
+            ticket.id,
+          ]);
         });
         return false;
       });

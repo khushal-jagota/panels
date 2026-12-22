@@ -489,7 +489,6 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
               prepare: async () => unavailable(),
             },
           }),
-          collect_status: async () => unavailable(),
         };
       },
     },
