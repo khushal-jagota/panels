@@ -1218,7 +1218,6 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     runs.revoked_agent_gone = gone;
     await delete_ticket(
       { database: f.database, conversations: f.core, principal: OWNER, id: ticket.id },
-      true,
       null,
       () => 102,
     );
@@ -1384,7 +1383,7 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
       // The deadline of a cleanup check on the Mac is 30 seconds. No delete waits for one.
       limits.wait = 0.2;
       const began = performance.now();
-      for (const id of alone) await delete_ticket({ ...target, id }, true, null, () => 102);
+      for (const id of alone) await delete_ticket({ ...target, id }, null, () => 102);
       const deleted = await delete_manager(f.core, f.database, manager_id, f.database_path, {
         principal: OWNER,
         now: () => 102,

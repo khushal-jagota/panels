@@ -7,6 +7,7 @@ import { digest_app_artifact, validate_app_manifest } from './identity.ts';
 import { create_app_archive } from './archive.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
 import { gunzipSync } from 'node:zlib';
+import { Header } from 'tar';
 
 async function release_fixture(root: string) {
   const file = async (name: string, text: string, mode = 0o644) => {
@@ -94,6 +95,17 @@ test('app archives write both shared-inode paths as regular files with complete 
       bytes,
       bytes,
     ]);
+    // A refused machine package names its own system.
+    for (const [platform, system] of [
+      ['darwin', 'Mac'],
+      ['linux', 'Linux'],
+    ] as const) {
+      const unsafe = Buffer.alloc(1536);
+      new Header({ path: '../outside', mode: 0o644, size: 0, type: 'File' }).encode(unsafe);
+      expect(() => new ArchiveMembers('mac-inspection', undefined, platform).feed(unsafe)).toThrow(
+        `The ${system} runtime contains an invalid path.`,
+      );
+    }
   } finally {
     await rm(parent, { recursive: true, force: true });
   }

@@ -12,7 +12,12 @@ import { createGunzip } from 'node:zlib';
 import { Unpack } from 'tar';
 import type { ReadEntry } from 'tar';
 import { is_record } from '../../core/records.ts';
-import { AppValidationError, MacArchiveInspectionError, MacArchiveJsonError } from './contracts.ts';
+import {
+  AppValidationError,
+  MacArchiveInspectionError,
+  MacArchiveJsonError,
+  package_system,
+} from './contracts.ts';
 import type {
   ArchiveUnpackRequest,
   ArchiveUnpackResult,
@@ -281,14 +286,14 @@ export async function unpack_archive_child(
       if (request.purpose === 'mac-inspection' && bytes !== request.archive_size)
         throw new MacArchiveInspectionError(
           'refusal',
-          'The Mac runtime archive size differs from its publication.',
+          `The ${package_system(request.platform)} runtime archive size differs from its publication.`,
         );
       checked_sha256 = receipt.digest('hex');
       if (checked_sha256 !== request.archive_sha256) {
         if (request.purpose === 'mac-inspection')
           throw new MacArchiveInspectionError(
             'refusal',
-            'The Mac runtime archive differs from its publication.',
+            `The ${package_system(request.platform)} runtime archive differs from its publication.`,
           );
         throw new AppValidationError('app archive hash differs from publication receipt');
       }
@@ -394,10 +399,10 @@ export async function unpack_archive_child(
     }
     const parsed_sha256 = second_digest.digest('hex');
     if (checked_sha256 !== undefined && parsed_sha256 !== checked_sha256) {
-      if (inspection)
+      if (request.purpose === 'mac-inspection')
         throw new MacArchiveInspectionError(
           'refusal',
-          'The Mac runtime archive changed during inspection.',
+          `The ${package_system(request.platform)} runtime archive changed during inspection.`,
         );
       throw new AppValidationError('app archive changed during extraction');
     }

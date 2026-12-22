@@ -91,7 +91,9 @@
     const message = saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
-    const pieces = await decisionAttachments(saved);
+    let pieces;
+    // Files that could not be read stay saved. The card says so.
+    try { pieces = await decisionAttachments(saved); } catch (problem) { error = problem; return; }
     if (!mounted || !pieces.length || hasAttachments) return;
     const restoredImages = restoredPendingImages(pieces, 0);
     revisionImages = restoredImages.images;
@@ -232,6 +234,14 @@
     <MarkdownBlock text={proposal.body} />
   </div>
   {/if}
+  {#if !composerOnly && proposal.command_run}
+    <p class="command-run" data-command-run>
+      <span data-proposed-by>Proposed by the command</span>
+      <span aria-hidden="true">·</span>
+      <a href={`/files/tickets/${encodeURIComponent(ticketId)}/artifacts/${proposal.command_run.run_record}/run.json`} target="_blank" rel="noopener">Run record</a>
+      {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
+    </p>
+  {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
@@ -328,6 +338,11 @@
   .decision-kept { max-height:192px; margin:var(--space-4) 0 0; padding-left:var(--space-3); overflow:auto; border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); white-space:pre-wrap; overflow-wrap:anywhere; }
   .step-content > .decision-kept { margin-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .context { margin-top:var(--space-4); }
+  .command-run { display:flex; gap:var(--space-2); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
+  /* In a step, the line stands under the proposal's text. */
+  .step-content .command-run { padding-left:calc(var(--list-inset) - var(--control-pad)); }
+  .command-run a { color:var(--link-ink); }
+  .checkout-changed { color:var(--text-strong); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
   .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash calc(var(--pulse-in) + var(--pulse-hold) + var(--pulse-out)) ease-in-out; outline-offset:2px; }

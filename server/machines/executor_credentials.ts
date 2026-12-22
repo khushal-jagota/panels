@@ -2,7 +2,8 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { ReadSql, TransactionSql, WriteDoor } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, valid_uuid } from '../execution_identity.ts';
+import { home_machine_id } from './home.ts';
+import { ORIGINAL_MAC_MACHINE_ID, valid_uuid } from '../execution_identity.ts';
 import type { MachineCredentialGrant } from './contracts.ts';
 import { validated_machine_name } from './data.ts';
 
@@ -202,18 +203,19 @@ export function issue_home_machine_credential(
   credential?: string,
 ): MachineCredentialGrant {
   require_platform(platform);
+  const home = home_machine_id(tx);
   tx.run(
     'INSERT INTO machine_executor_credentials(machine_id,platform) VALUES(?,?) ON CONFLICT(machine_id) DO NOTHING',
-    [HOME_MACHINE_ID, platform],
+    [home, platform],
   );
-  return issue(tx, HOME_MACHINE_ID, null, credential);
+  return issue(tx, home, null, credential);
 }
 
 export function has_home_credential(sql: ReadSql): boolean {
   return Boolean(
     sql.get<{ credential_sha256: string | null }>(
       'SELECT credential_sha256 FROM machine_executor_credentials WHERE machine_id=?',
-      [HOME_MACHINE_ID],
+      [home_machine_id(sql)],
     )?.credential_sha256,
   );
 }
@@ -227,14 +229,15 @@ export function enroll_missing_home_machine(
   require_platform(platform);
   if (!/^[A-Za-z0-9_-]{43}$/.test(credential)) throw new Error('Invalid home machine credential');
   if (has_home_credential(tx)) {
-    verify_enrolled_executor(tx, HOME_MACHINE_ID, credential);
+    verify_enrolled_executor(tx, home_machine_id(tx), credential);
     return;
   }
   issue_home_machine_credential(tx, platform, credential);
 }
 
 export function replace_credential(tx: TransactionSql, machine_id: string): MachineCredentialGrant {
-  if (machine_id === HOME_MACHINE_ID) return issue_home_machine_credential(tx, process.platform);
+  if (machine_id === home_machine_id(tx))
+    return issue_home_machine_credential(tx, process.platform);
   if (!tx.get('SELECT 1 FROM machine_executor_credentials WHERE machine_id=?', [machine_id]))
     throw new PlannerError('validation', 'Machine has no executor credential');
   return issue(tx, machine_id, null);

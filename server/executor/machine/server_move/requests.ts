@@ -122,9 +122,10 @@ export class ServerMoveRequests {
     if ((value as { answered?: unknown } | null)?.answered !== true)
       throw new ServerMoveFailure('The new server did not accept the test job answer.');
   }
-  async commit(move_id: string): Promise<ServerMoveCommitReply> {
+  /** `old_command`: a `panels` command here that goes on to open the old server, or null. */
+  async commit(move_id: string, old_command: string | null): Promise<ServerMoveCommitReply> {
     return parse_commit_reply(
-      await this.json('POST', `${ROUTE}/held/commit`, { body: { move_id } }),
+      await this.json('POST', `${ROUTE}/held/commit`, { body: { move_id, old_command } }),
     );
   }
   /** The server identity that this session's address answers. */
