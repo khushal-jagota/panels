@@ -417,6 +417,21 @@ export function sync_file_descriptor(descriptor: number): void {
     checked('fcntl(F_FULLFSYNC)', () => fcntl(descriptor, 51, 'int', 0));
   }
 }
+/**
+ * Force all that was written to the volume of this descriptor to the disk itself, and wait for
+ * it. One call covers a whole copied release, which a flush for each file cannot do in good time.
+ */
+export function sync_volume(descriptor: number): void {
+  if (native_platform() === 'linux') {
+    checked('syncfs', () => native('int syncfs(int fd)')(descriptor));
+    return;
+  }
+  // SYNC_VOLUME_FULLSYNC and SYNC_VOLUME_WAIT of <unistd.h>.
+  const error = checked('fsync_volume_np', () =>
+    native('int fsync_volume_np(int fd, int flags)')(descriptor, 0x01 | 0x02),
+  );
+  if (error !== 0) throw native_error('fsync_volume_np', error);
+}
 export function flock_descriptor(
   descriptor: number,
   operation: 'try-exclusive' | 'unlock',

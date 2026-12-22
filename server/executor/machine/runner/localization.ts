@@ -32,6 +32,7 @@ import {
   EXECUTOR_CAPABILITY_ENV,
   NATIVE_SKILLS_DIR_ENV,
 } from '../configuration.ts';
+import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineNativeChildrenOptions } from './contracts.ts';
 import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
@@ -191,25 +192,37 @@ async function localize_ticket_folder(
     managed_ticket_folder: managed ? folder : null,
   };
 }
+export type Supervisor = Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>;
+/** Called under the workspace lock, because a Manager's older folder can get its new owner here. */
+export function supervisor_folder(
+  paths: ExecutorPaths,
+  owner: Supervisor,
+  { previous_manager_id, resuming }: { previous_manager_id?: string; resuming: boolean },
+): string {
+  if (owner.kind === 'chief') return paths.chief_home;
+  if (previous_manager_id !== undefined)
+    paths.manager_workspaces.handoff(
+      paths.managers,
+      owner.id,
+      previous_manager_id,
+      resuming,
+      paths.former_manager_root,
+    );
+  return paths.manager_home(owner.id);
+}
 /**
  * Machine code prepares the Chief's or a Manager's own home, including on the local link.
  */
 async function supervisor_home(
   input: StartRun,
-  owner: Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>,
+  owner: Supervisor,
   options: MachineNativeChildrenOptions,
 ): Promise<string> {
   try {
-    if (owner.kind === 'manager' && input.previous_manager_id !== undefined)
-      options.paths.manager_workspaces.handoff(
-        options.paths.managers,
-        owner.id,
-        input.previous_manager_id,
-        input.vendor_session_cursor != null,
-        options.paths.former_manager_root,
-      );
-    const home =
-      owner.kind === 'chief' ? options.paths.chief_home : options.paths.manager_home(owner.id);
+    const home = supervisor_folder(options.paths, owner, {
+      previous_manager_id: input.previous_manager_id,
+      resuming: input.vendor_session_cursor != null,
+    });
     const new_home =
       owner.kind === 'chief' ||
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;

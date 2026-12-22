@@ -74,6 +74,13 @@ const fadeFast = { duration: duration.instant, ease: [...ease.standard] } as con
 
 const TOP = 12, GAP = 14;
 const PALETTE = ["var(--accent)", "color-mix(in oklab, var(--foreground) 46%, var(--surface))", "color-mix(in oklab, var(--foreground) 26%, var(--surface))"];
+/** Whether a reading meets its target, or null for a date without a reading or a target. */
+const reached = (line: LineChartSeries, item: LineChartDatum): boolean | null => {
+  if (line.datedComparisons) return item.comparisons?.[line.key] ?? null;
+  const value = item.values[line.key], target = item.values[line.compareTo!];
+  if (value === undefined || target === undefined) return null;
+  return line.higherIsBetter === false ? value <= target : value >= target;
+};
 const grouped = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -81,7 +88,7 @@ const colorOf = (series: LineChartSeries, index: number) => series.color ?? PALE
 const clean = (value: number) => Number(value.toPrecision(12));
 
 function niceScale(low: number, high: number) {
-  const lo = Math.min(0, low), hi = Math.max(high, lo + 1);
+  const lo = Math.min(0, low), hi = high > lo ? high : lo + 1;
   const span = hi - lo, magnitude = 10 ** Math.floor(Math.log10(span / 4));
   for (const factor of [1, 2, 2.5, 5, 10]) {
     const step = factor * magnitude, bottom = Math.floor(lo / step) * step, top = Math.ceil(hi / step) * step;
@@ -165,7 +172,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const targets = useMemo(() => new Map(series.map(line => [line.key, segmentedCurve(data.map(item => item.values[line.key] ?? NaN), positions, data.map(item => !!item.breakBefore?.[line.key]), (line.curve ?? curve) === "smooth")])), [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   let low = Infinity, high = -Infinity;
   for (const line of visible) for (const item of data) { const value = item.values[line.key] ?? NaN; if (!Number.isFinite(value)) continue; low = Math.min(low, value); high = Math.max(high, value); }
-  const range = domain ? {min:domain[0],max:domain[1],ticks:Array.from({length:5},(_,i)=>clean(domain[0]+(domain[1]-domain[0])*i/4))} : Number.isFinite(low) ? niceScale(low, high) : null;
+  const range = domain ? {min:domain[0],max:domain[1],ticks:Array.from({length:5},(_,i)=>clean(domain[0]+(domain[1]-domain[0])*i/4))} : Number.isFinite(low) ? niceScale(low, integerTicks ? Math.max(high, Math.min(0, low) + 1) : high) : null;
   const [steady, setSteady] = useState(() => range ?? niceScale(0, 100));
   if (range && (range.min !== steady.min || range.max !== steady.max)) setSteady(range);
   const scale = { min: useMotionValue(steady.min), max: useMotionValue(steady.max) };
@@ -213,24 +220,17 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
       const element = lines.current.get(line.key);
       element?.setAttribute("d",live.current.single&&!line.dashed?"":path);
       areas.current.get(line.key)?.setAttribute("d", live.current.single?"":runs.map(points=>`${runPath(points)}L${points.at(-1)![0]*w},${height}L${points[0]![0]*w},${height}Z`).join(''));
-      const comparisonSamples: Array<[number, boolean | null]> = line.datedComparisons ? live.current.data.map((item, index) => [live.current.positions[index], item.comparisons?.[line.key] ?? null]) : [];
-      const datedColor = (x: number) => {
+      const compared = !!(line.datedComparisons || line.compareTo);
+      const comparisonSamples: Array<[number, boolean | null]> = compared ? live.current.data.map((item, index) => [live.current.positions[index], reached(line, item)]) : [];
+      const toneAt = (x: number) => {
         const comparison = comparisonAt(comparisonSamples, x);
         return comparison === null ? line.neutralColor ?? line.color ?? PALETTE[0] : comparison ? line.goodColor ?? '#7fa564' : line.badColor ?? '#d85d5d';
       };
-      if (line.datedComparisons) {
+      if (compared) {
         const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
         if (gradient) {
-          tone(gradient, live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${datedColor(live.current.positions[index])}"/>`).join(''));
+          tone(gradient, live.current.data.map((_, index) => `<stop offset="${live.current.positions[index] * 100}%" stop-color="${toneAt(live.current.positions[index])}"/>`).join(''));
           if (element) element.style.stroke = `url(#${uid}-${line.key}-tone)`;
-        }
-      } else if (line.compareTo) {
-        const comparison = tracks.current.get(line.compareTo);
-        const gradient = figure.current?.querySelector(`[id="${uid}-${line.key}-tone"]`);
-        if (comparison && gradient) {
-          const stops = track.shape.filter(([,v])=>Number.isFinite(v)).map(([x,v])=>{const ref=valueAt(comparison.shape,x);const good=line.higherIsBetter===false?v<=ref:v>=ref;return `<stop offset="${x*100}%" stop-color="${good?line.goodColor??'#7fa564':line.badColor??'#d85d5d'}"/>`}).join('');
-          tone(gradient, stops);
-          if(element)element.style.stroke=`url(#${uid}-${line.key}-tone)`;
         }
       }
       const group = groups.current.get(line.key);
@@ -242,21 +242,14 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
         (mark as SVGCircleElement).style.display = Number.isFinite(cy) ? "" : "none";
         if (!Number.isFinite(cy)) return;
         mark.setAttribute("cx", (x! * w).toFixed(1)); mark.setAttribute("cy", cy.toFixed(1));
-        const other = line.compareTo ? tracks.current.get(line.compareTo) : undefined;
-        if (line.datedComparisons) (mark as SVGCircleElement).style.fill = datedColor(x!);
-        else if (other) { const reached = line.higherIsBetter === false ? value! <= valueAt(other.shape, x!) : value! >= valueAt(other.shape, x!); (mark as SVGCircleElement).style.fill = reached ? line.goodColor ?? '#7fa564' : line.badColor ?? '#d85d5d'; }
+        if (compared) (mark as SVGCircleElement).style.fill = toneAt(x!);
       });
       const dot = dots.current.get(line.key);
       if (dot && track.shape.length) {
         const cy = y(valueAt(track.shape, at));
         dot.style.display = Number.isFinite(cy) ? '' : 'none';
         if (!Number.isFinite(cy)) continue;
-        if (line.datedComparisons) dot.style.fill = datedColor(at);
-        else if (line.compareTo) {
-          const other=tracks.current.get(line.compareTo);const value=valueAt(track.shape,at),target=other?valueAt(other.shape,at):NaN;
-          const good=line.higherIsBetter===false?value<=target:value>=target;
-          dot.style.fill=good?line.goodColor??'#7fa564':line.badColor??'#d85d5d';
-        }
+        if (compared) dot.style.fill = toneAt(at);
         dot.style.opacity=live.current.single&&!line.dashed?"1":"";
         dot.setAttribute("cx", ((live.current.single?.5:at) * w).toFixed(1));
         dot.setAttribute("cy", cy.toFixed(1));

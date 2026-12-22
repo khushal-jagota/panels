@@ -852,6 +852,7 @@ export function reject_proposal(
   const d = decisions.decide_reject(t, {
     principal: o.principal,
     worker_type_definition: t.workflow,
+    has_attachments: o.has_attachments,
   });
   const note = decision_messages.note_text(tx, t, {
     action: 'sent back',
