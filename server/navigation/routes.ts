@@ -1,7 +1,5 @@
 import type { LiveSink } from '../live_updates/contracts.ts';
 import { named_work } from '../core/slow_tasks.ts';
-import { Readable } from 'node:stream';
-import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import type { AreaServices, PreparedAreaRoutes } from '../core/authority/register.ts';
 import type {
@@ -205,47 +203,6 @@ export function createRoutes(): PreparedAreaRoutes {
           );
         },
       };
-    });
-    app.get('/content', async (request, reply) => {
-      const value = query(
-        scalarQueries(request.query as Record<string, unknown>) as Record<string, string>,
-        ['kind', 'identity', 'version'],
-      );
-      if (
-        !['ticket', 'manager'].includes(value.kind) ||
-        [...value.identity].length > 256 ||
-        value.version.length !== 64
-      )
-        return reply.code(400).send({ detail: 'invalid recap reference' });
-      const row = services.database.read((sql) =>
-        sql.get<{ value: string }>('SELECT value FROM navigation_records WHERE kind=? AND id=?', [
-          value.kind,
-          value.identity,
-        ]),
-      );
-      if (!row) return reply.code(409).send({ detail: 'recap owner is absent' });
-      const body = String((JSON.parse(row.value) as { recap: string }).recap);
-      if (createHash('sha256').update(body).digest('hex') !== value.version)
-        return reply.code(409).send({ detail: 'recap source changed' });
-      function* chunks(): Generator<string> {
-        let chunk = '',
-          count = 0;
-        for (const scalar of body) {
-          chunk += scalar;
-          count += 1;
-          if (count === DELIVERY.contentChunkBytes / 4) {
-            yield chunk;
-            chunk = '';
-            count = 0;
-          }
-        }
-        if (chunk) yield chunk;
-      }
-      return reply
-        .header('cache-control', 'no-store')
-        .header('etag', value.version)
-        .type('text/plain; charset=utf-8')
-        .send(Readable.from(chunks()));
     });
   };
   return {

@@ -8,6 +8,7 @@ import type { EmployeeLaunchConfiguration } from './contracts.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { field_revision, workspace_field, workspace_ticket } from './workspace/views.ts';
+import { worker_facts } from './workspace/state.ts';
 import * as step_attempts from './data/step_attempts.ts';
 import { list_ticket_summaries_by_flags } from './views.ts';
 import { apply_work_attention } from '../work_attention.ts';
@@ -53,10 +54,11 @@ export class TicketWorkspaceResources implements ResourceProvider {
         read: () => workspace_field(sql, ticket_id, field, requestContext(request, sql).principal),
       };
     }
-    const row = sql.get<{ manager_id: string | null; project_id: string | null }>(
-      'SELECT manager_id, project_id FROM tickets WHERE id=?',
-      [ticket_id],
-    );
+    const row = sql.get<{
+      manager_id: string | null;
+      project_id: string | null;
+      conversation_id: string | null;
+    }>('SELECT manager_id, project_id, conversation_id FROM tickets WHERE id=?', [ticket_id]);
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
     const dependencies: [string, string][] = [['ticket', ticket_id]];
     if (row.manager_id !== null) dependencies.push(['manager', row.manager_id]);
@@ -81,10 +83,12 @@ export class TicketWorkspaceResources implements ResourceProvider {
         ),
       ]),
       step_attempts.unresolved_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
+      worker_facts(sql, ticket_id, row.conversation_id),
     ]);
     return {
       revision,
-      read: () => workspace_ticket(sql, ticket_id, requestContext(request, sql).principal),
+      read: (held) =>
+        workspace_ticket(sql, ticket_id, requestContext(request, sql).principal, held),
     };
   }
 }

@@ -1,6 +1,8 @@
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
 
 export const HOME_HEALTH_TIMEOUT_SECONDS = 60;
+/** A moved home opens a full database. The pause limit of the move can end the wait earlier. */
+export const MOVED_HOME_HEALTH_TIMEOUT_SECONDS = 300;
 export const HOME_SERVICE_COMMAND_TIMEOUT_SECONDS = 30;
 export const HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS = 10;
 /** A stop command waits for the whole stop limit of the service, and then for its end. */

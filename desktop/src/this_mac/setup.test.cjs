@@ -73,12 +73,14 @@ function fixture(t) {
     },
   };
   let requests = 0;
+  let answer = null;
   let store = 'https://store.example/mac-home.zip';
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
     answers: async () => false,
     fetch: async (url) => {
       requests++;
+      if (answer) return answer;
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42')) return new Response(null, { status: 302, headers: { location: store } });
@@ -90,6 +92,7 @@ function fixture(t) {
   return {
     root, setup, sha,
     requests: () => requests,
+    githubAnswers: (response) => { answer = response; },
     storeAt: (address) => { store = address; },
     refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
     installed: () => existsSync(join(folder, 'request.json')) ? JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')) : null,
@@ -110,6 +113,10 @@ test('setup hands the checked release to its installer, and shows what the insta
   const refused = await mac.setup.start();
   assert.equal(refused.phase, 'failed');
   assert.equal(refused.problem, 'Port 45678 is busy or unavailable.');
+  mac.githubAnswers(new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }));
+  assert.match((await mac.setup.start()).problem, /Try again in an hour/);
+  mac.githubAnswers(new Response('', { status: 403 }));
+  assert.match((await mac.setup.start()).problem, /\(403\)/);
 });
 
 test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
@@ -156,4 +163,24 @@ test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
   mac.storeAt('http://store.example/mac-home.zip');
   assert.equal((await mac.setup.start()).problem, 'The release download redirect must use HTTPS.');
   assert.equal(mac.installed(), null);
+});
+
+test('a panels command that is already there stays, and setup says so', async (t) => {
+  const mac = fixture(t);
+  const home = process.env.HOME;
+  process.env.HOME = join(mac.root, '..', 'account');
+  t.after(() => { process.env.HOME = home; });
+  assert.equal((await mac.setup.start()).kept_command_note, null);
+  const command = join(process.env.HOME, '.local/bin/panels');
+  mkdirSync(join(command, '..'), { recursive: true });
+  writeFileSync(command, "the person's own command");
+  for (const refusal of ['', 'Port 45678 is busy or unavailable.']) {
+    mac.refuse(refusal);
+    const view = await mac.setup.start();
+    assert.equal(view.phase, refusal ? 'failed' : 'done');
+    assert.equal(view.kept_command_note,
+      `This Mac already has a panels command, and it stays. This home's own command is ${join(mac.root, 'app/bin/panels')}.`);
+    assert.equal(mac.installed().skip_command_link, true);
+    assert.equal(readFileSync(command, 'utf8'), "the person's own command");
+  }
 });

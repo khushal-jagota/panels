@@ -87,6 +87,7 @@ test('inline managed files retain byte validators and their owner boundary', asy
       const fresh = await ask(headers);
       expect(fresh.statusCode).toBe(200);
       expect(fresh.rawPayload.equals(page('b'))).toBe(true);
+      expect(fresh.headers['x-panels-file-bytes']).toBe(String(page('b').length));
     }
     unlinkSync(large);
     expect((await ask(kept)).statusCode).toBe(404);

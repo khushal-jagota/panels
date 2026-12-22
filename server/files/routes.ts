@@ -66,7 +66,10 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     let modified: string;
     const handle = await open(file, 'r');
     try {
-      modified = (await handle.stat()).mtime.toUTCString();
+      const info = await handle.stat();
+      modified = info.mtime.toUTCString();
+      // A compressed answer has no length, and the Mac app reads this before it loads a page early.
+      reply.header('x-panels-file-bytes', info.size);
       // Read through EOF or one byte over the bound, even if the file grows.
       while (length < bytes.length) {
         const read = await handle.read(bytes, length, bytes.length - length, null);

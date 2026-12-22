@@ -1,14 +1,17 @@
 """Installer interruption must wait until the sealed installer completes rollback."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import io
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 import zipfile
+from email.message import Message
 from pathlib import Path
 import signal
 import subprocess
@@ -79,7 +82,10 @@ class ServerWithoutHostNode(unittest.TestCase):
         import argparse
         with tempfile.TemporaryDirectory(prefix="panels-no-host-node-") as temporary:
             home = Path(temporary)
-            args = argparse.Namespace(command="home", root=home / "new", service="proof", port=18767)
+            args = argparse.Namespace(
+                command="home", root=home / "new", service="proof", port=18767,
+                isolated_providers=False,
+            )
             def run(*arguments, **kwargs):
                 self.assertNotIn("node", " ".join(arguments))
                 output = "yes" if arguments[0] == "loginctl" else "not-found"
@@ -100,16 +106,14 @@ class ServerWithoutHostNode(unittest.TestCase):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
-                # The home opt-out must pass this outer preflight too. The sealed
-                # installer test covers its writes and rollback.
-                command = home / ".local/bin/panels"
-                command.parent.mkdir(parents=True)
-                command.write_text("existing live command")
-                with self.assertRaisesRegex(ValueError, "panels command already exists"):
-                    panels_install.preflight(args, "linux")
-                args.skip_command_link = True
+                # A Mac that works for another home refuses. Only a test home may pass.
+                joined = home / "Library/Application Support/Panels/executor-typescript"
+                joined.mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "already does work for another"):
+                    panels_install.preflight(args, "darwin")
                 panels_install.preflight(args, "linux")
-                self.assertEqual(command.read_text(), "existing live command")
+                args.isolated_providers = True
+                panels_install.preflight(args, "darwin")
                 for target, leftover in (
                     ("linux", home / ".config/systemd/user/proof.machine.service"),
                     ("darwin", home / "Library/LaunchAgents/proof.machine.plist"),
@@ -156,6 +160,55 @@ class BootstrapEntryPath(unittest.TestCase):
                     self.assertTrue(node.is_relative_to(actual))
                     self.assertTrue(entry.is_relative_to(actual))
                     self.assertEqual(entry.name, "home_main.ts")
+
+
+class HomeInstallRequest(unittest.TestCase):
+    # The sealed installer's own test covers its writes and its rollback. This one covers what the
+    # script asks of it.
+    def test_an_existing_command_stays_and_outside_settings_do_not_reach_the_installer(self) -> None:
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
+            node = payload / "node/bin/node"
+            node.parent.mkdir(parents=True)
+            node.touch(mode=0o755)
+
+        refusal = subprocess.CalledProcessError(1, ["node"])
+        outside = {
+            "NODE_OPTIONS": "--inspect", "NODE_PATH": "/x", "LD_PRELOAD": "/x", "LD_LIBRARY_PATH": "/x",
+            "DYLD_INSERT_LIBRARIES": "/x", "PLAN_DB_PATH": "/x",
+        }
+        for existing, failure in ((True, None), (True, refusal), (False, None)):
+            with (
+                self.subTest(existing=existing, failure=failure),
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(Path, "home", return_value=Path(temporary)),
+                patch.dict(os.environ, {**outside, "KEPT": "yes"}),
+                patch.object(sys, "argv", ["panels-install", "home"]),
+                patch.object(panels_install, "host_target", return_value="darwin"),
+                patch.object(panels_install, "preflight"),
+                patch.object(panels_install, "select_publication", return_value=(
+                    Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
+                )),
+                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(panels_install, "run_installer", side_effect=failure) as launch,
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                command = Path(temporary) / ".local/bin/panels"
+                if existing:
+                    command.parent.mkdir(parents=True)
+                    command.write_text("the person's own command")
+                if failure:
+                    with self.assertRaises(SystemExit):
+                        panels_install.main()
+                else:
+                    panels_install.main()
+                _, request, environment = launch.call_args.args
+                self.assertIs(json.loads(request)["skip_command_link"], existing)
+                self.assertEqual("it stays" in output.getvalue(), existing)
+                if existing:
+                    self.assertEqual(command.read_text(), "the person's own command")
+                    self.assertIn("PanelsHome/app/bin/panels", output.getvalue())
+                self.assertEqual(environment["KEPT"], "yes")
+                self.assertFalse(outside.keys() & environment.keys())
 
 
 class PermanentReleaseSource(unittest.TestCase):
@@ -349,6 +402,35 @@ class SharedReleaseCases(unittest.TestCase):
                     except ValueError as error:
                         answer = "refused" if "failed its trust check" in str(error) else "none"
                     self.assertEqual(answer, expected)
+
+
+class GitHubHourlyLimit(unittest.TestCase):
+    def test_only_the_limit_has_its_own_sentence_and_exit_status(self) -> None:
+        def ends(code: int, remaining: str) -> tuple[object, str]:
+            headers = Message()
+            headers["x-ratelimit-remaining"] = remaining
+            refused = urllib.error.HTTPError("https://api.github.com", code, "", headers, None)
+            errors = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["panels_install.py", "home"]),
+                patch.object(panels_install, "host_target", return_value="linux"),
+                patch.object(panels_install, "preflight"),
+                patch("urllib.request.OpenerDirector.open", side_effect=refused),
+                contextlib.redirect_stderr(errors),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as end,
+            ):
+                panels_install.main()
+            return end.exception.code, errors.getvalue()
+
+        for code in (403, 429):
+            status, said = ends(code, "0")
+            self.assertEqual(status, panels_install.DOWNLOAD_LIMIT_STATUS)
+            self.assertIn("Try again in an hour.", said)
+        self.assertIn("(403)", str(ends(403, "41")[0]))
+        # The setup script on a server knows the limit only by this number.
+        script = Path(__file__).with_name("panels_server_setup.sh").read_text()
+        self.assertIn(f'[ "$status" != {panels_install.DOWNLOAD_LIMIT_STATUS} ]', script)
 
 
 if __name__ == "__main__":

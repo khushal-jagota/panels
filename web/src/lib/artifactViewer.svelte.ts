@@ -20,6 +20,7 @@ import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { appPageHash, panelsOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
+import { watchPagesAhead } from "./pagesAhead";
 
 /* --- The fade ---------------------------------------------------------------------------
  * The file comes and goes as a layer over the document, and it fades. Nothing under it
@@ -399,6 +400,7 @@ export function watchArtifactFrame(
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
     }) : null;
+    const stopPagesAhead = watchPagesAhead(inside);
     const page = inside;
     detach = () => {
       leaveLink();
@@ -410,6 +412,7 @@ export function watchArtifactFrame(
         page.removeEventListener("wheel", pageSwipeWheel);
         navigation?.removeEventListener("currententrychange", report);
         stopHover?.();
+        stopPagesAhead();
       } catch { /* nothing left to remove */ }
     };
   }
