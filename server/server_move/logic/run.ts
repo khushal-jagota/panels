@@ -65,14 +65,19 @@ export interface ServerMoveStartFacts {
   readonly target_platform: string | null;
   readonly server_revision: string | null;
   readonly server_active: boolean;
+  readonly home_on_its_way: boolean;
   readonly requested_url: string;
   readonly own_addresses: readonly (string | null)[];
 }
 
+/** The files of that home are only at this server until its new machine has them. */
+export const HOME_ON_ITS_WAY =
+  'The home of a moved agent has not arrived on its new machine. Start that agent there, then move the server.';
 export function start_refusal(facts: ServerMoveStartFacts): string | null {
   if (facts.update_running) return 'An update is running. Move the server after it ends.';
   if (facts.move_running) return 'Another server move is running.';
   if (!facts.server_active) return 'This server has already moved.';
+  if (facts.home_on_its_way) return HOME_ON_ITS_WAY;
   if (!facts.target_known) return 'This machine is unknown.';
   if (facts.own_addresses.includes(facts.requested_url))
     return 'This address is the address of this server. Give the address of the new server.';

@@ -325,6 +325,8 @@ test(
           download_ticket_file: async (_file: unknown, target: string) =>
             writeFileSync(target, plan),
           confirm_ticket_files: vi.fn(async () => {}),
+          list_served_artifacts: async () => ({ files: [], unsent: [] }),
+          confirm_home: async () => {},
           upload_ticket_file: async () => {},
           remove_ticket_file: async () => {},
         };

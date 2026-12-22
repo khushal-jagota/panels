@@ -50,6 +50,7 @@ import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
 import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
@@ -106,6 +107,7 @@ export class MachineHostService {
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
+  readonly home_departures: HomeDepartures;
   readonly updates: MachineHostUpdates;
   readonly server_move: MachineServerMove;
   private readonly controller = new AbortController();
@@ -169,6 +171,12 @@ export class MachineHostService {
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
+    this.home_departures = new HomeDepartures({
+      files: this.files,
+      transfer: this.transfer,
+      list_folder: configuration.paths.run,
+      warn: console.warn,
+    });
     const adapters = bindings.adapters(this);
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
@@ -213,6 +221,7 @@ export class MachineHostService {
         this.work_folders_are_served()
           ? { problem: null }
           : this.ticket_file_sync.send_before_move(ticket_id),
+      home_departures: this.home_departures,
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -243,6 +252,10 @@ export class MachineHostService {
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
+        bring_home: (owner_id, folder, list, move, signal) =>
+          this.manager_file_sync.bring_home_before_start(owner_id, folder, list, move, signal, {
             served: this.work_folders_are_served(),
           }),
         files: this.files,
@@ -603,6 +616,7 @@ export class MachineHostService {
         this.sender,
         this.ticket_file_sync,
         this.manager_file_sync,
+        this.home_departures,
         this.live,
         this.catalog,
         this.runner,

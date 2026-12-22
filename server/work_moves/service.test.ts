@@ -21,6 +21,7 @@ import {
   configure_conversation_start,
   worker_resolve,
   start_ticket_conversation,
+  start_agent_conversation,
   read_agent_conversation,
   reset_agent_conversation,
   agent_resolve,
@@ -40,6 +41,7 @@ import {
 import { move_work, move_everything } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { work_move_status, unfinished_work } from './data.ts';
+import { awaited_home_request, write_awaited_home, type AwaitedHome } from './homes_data.ts';
 import {
   recipient_lifecycle,
   require_recipient_available,
@@ -63,14 +65,20 @@ function setup() {
   });
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
   const system = new InMemoryConversationSystem();
+  const home_move = {
+    prepare: vi.fn(async () => {}),
+    finish: vi.fn(async (): Promise<AwaitedHome | null> => null),
+    end: vi.fn(async () => {}),
+  };
   const registry = {
     work_move_files_sent: vi.fn(async () => {}),
     work_move_source: vi.fn(async (): Promise<WorkMoveSource> => ({
       published_branch: 'ticket/published-work',
       published_revision: 'a'.repeat(40),
     })),
+    begin_home_move: vi.fn(() => home_move),
   };
-  return { database, system, registry, now: () => now, principal: OWNER };
+  return { home_move, database, system, registry, now: () => now, principal: OWNER };
 }
 
 test('Ticket move preserves its parked proposal and pause, revokes old authority, and sends the record to a fresh destination conversation', async () => {
@@ -380,8 +388,13 @@ test('a move during a command run stops the run before the proof, and no run sta
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
   const services = setup();
-  const { database, system, registry } = services;
+  const { database, system, registry, home_move } = services;
   registry.work_move_source.mockResolvedValue({ published_branch: null, published_revision: null });
+  const home: AwaitedHome = {
+    move_id: 'move-1',
+    list: { sha256: 'a'.repeat(64), byte_count: 2 },
+    note: 'Your home folder came from the old machine.',
+  };
   const id = manager(database, 'Move this Manager');
   database.write((tx) => {
     tx.run('INSERT OR IGNORE INTO agents(agent_key,conversation_id) VALUES (?,NULL)', [
@@ -390,9 +403,58 @@ test('Chief and Manager moves retain their own destination after reset and recei
     tx.run("UPDATE managers SET goal='Keep this goal' WHERE id=?", [id]);
   });
   for (const owner of [{ kind: 'manager' as const, id }, { kind: 'chief' as const }]) {
-    const result = await move_work(services, { owner, machine_id: ORIGINAL_MAC_MACHINE_ID });
-    expect(result).toMatchObject({ moved: true, error: null });
     const key = owner.kind === 'chief' ? 'chief_of_staff' : `manager_${id}`;
+    const home_id = owner.kind === 'chief' ? 'chief' : id;
+    const move = () => move_work(services, { owner, machine_id: ORIGINAL_MAC_MACHINE_ID });
+    const waits = () => database.read((sql) => awaited_home_request(sql, home_id));
+    const kill = vi.spyOn(system, 'kill').mockClear();
+    // A home that cannot go refuses the move before the stop. So does older code on either side.
+    database.write((tx) => tx.run('INSERT OR IGNORE INTO agents(agent_key) VALUES(?)', [key]));
+    const running = `running-${home_id}`;
+    const values =
+      owner.kind === 'chief'
+        ? agent_resolve(database)
+        : manager_resolve(
+            database,
+            database.read((sql) => read_manager(sql, id).item),
+          );
+    await start_agent_conversation(system, database, key, values, { conversation_id: running });
+    for (const machine_id of [HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID]) {
+      const brings = (value: boolean) =>
+        database.write((tx) =>
+          tx.run(
+            "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.brings_homes',json(?)) WHERE machine_id=?",
+            [String(value), machine_id],
+          ),
+        );
+      brings(false);
+      expect(await move()).toMatchObject({
+        moved: false,
+        error: expect.stringMatching(/^Update the machine code on .* cannot move the home/),
+      });
+      brings(true);
+    }
+    expect(home_move.prepare).not.toHaveBeenCalled();
+    home_move.prepare.mockRejectedValueOnce(new Error('"a.txt" cannot go'));
+    expect(await move()).toMatchObject({ moved: false, error: '"a.txt" cannot go' });
+    expect(kill).not.toHaveBeenCalled();
+    expect(read_agent_conversation(database, key)).toBe(running);
+    expect(waits()).toEqual({});
+    home_move.finish.mockImplementationOnce(async () => {
+      expect(kill).toHaveBeenCalledOnce();
+      return home;
+    });
+    const result = await move();
+    expect(result).toMatchObject({ moved: true, error: null, note: home.note });
+    expect(home_move.end).toHaveBeenCalledTimes(2);
+    expect(waits()).toEqual({ home_list: home.list, move_id: 'move-1', move_note: home.note });
+    // Until the home arrives, the same move starts the agent again and asks for no other home.
+    home_move.prepare.mockClear();
+    expect(await move()).toMatchObject({ moved: true, error: null });
+    expect(home_move.prepare).not.toHaveBeenCalled();
+    database.write((tx) => write_awaited_home(tx, home_id, null));
+    expect(await move()).toMatchObject({ moved: false, error: null });
+    home_move.end.mockClear();
     const conversation = read_agent_conversation(database, key)!;
     const prompt = system
       .observations(conversation)

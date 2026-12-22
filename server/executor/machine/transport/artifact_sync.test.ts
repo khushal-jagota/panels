@@ -98,6 +98,10 @@ async function fixture(
     },
     async download_ticket_file() {},
     async confirm_ticket_files() {},
+    async list_served_artifacts() {
+      return { files: [], unsent: [] };
+    },
+    async confirm_home() {},
     ...transfer,
   };
   const sync = new MachineArtifactSync({

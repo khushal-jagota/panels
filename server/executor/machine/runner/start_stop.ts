@@ -18,14 +18,14 @@ import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { ChildReference, StartRun } from '../../wire.generated.ts';
+import type { ChildReference, HomeList, StartRun } from '../../wire.generated.ts';
 import type { TicketMove } from '../transport/ticket_file_arrival.ts';
 import {
   add_arrival_notice,
   read_arrival_notice,
   requested_move,
 } from '../transport/ticket_file_arrival.ts';
-import { localize_start } from './localization.ts';
+import { localize_start, supervisor_folder } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
   MachineNativeChildrenOptions,
@@ -264,6 +264,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       const move = requested_move(input);
       if (ticket_id !== null && move !== null)
         await this.bring_ticket_files(entry, ticket_id, move);
+      if (input.home_list !== undefined) await this.bring_home(entry, input, input.home_list);
       let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
@@ -330,10 +331,13 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         report_setup('starting_worker');
       };
       if (!pending.clone) await register();
-      const arrival =
-        ticket_id === null
-          ? null
-          : await read_arrival_notice(ticket_folder(this.options.paths.ticket_folders, ticket_id));
+      const arrival_folder =
+        ticket_id !== null
+          ? ticket_folder(this.options.paths.ticket_folders, ticket_id)
+          : entry.owner.kind === 'conversation'
+            ? null
+            : prepared.localized_start.workspace_folder;
+      const arrival = arrival_folder === null ? null : await read_arrival_notice(arrival_folder);
       const child = await this.options.workspace_lock.run(() => {
         this.assert_start(entry);
         if (
@@ -456,16 +460,51 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     ticket_id: string,
     move: TicketMove,
   ): Promise<void> {
-    this.assert_start(entry);
     if (!this.options.bring_ticket_files)
       throw new BackendSpawnFailed("This machine cannot bring the moved Ticket's files");
+    const bring = this.options.bring_ticket_files;
+    await this.bring(
+      entry,
+      (signal) => bring(ticket_id, move, signal),
+      'The Ticket moved, but its files did not arrive on this machine. Restart the Ticket to try again.',
+    );
+  }
+  /** An agent never starts in an empty or half home. */
+  private async bring_home(entry: Entry, input: StartRun, list: HomeList): Promise<void> {
+    const { owner } = entry;
+    const { bring_home, paths, workspace_lock } = this.options;
+    if (!bring_home || (owner.kind !== 'chief' && owner.kind !== 'manager'))
+      throw new BackendSpawnFailed('This machine cannot bring the moved home');
+    if (input.move_id === undefined)
+      throw new Error('The home did not name the move of this agent');
+    const move = { move_id: input.move_id, move_note: input.move_note ?? null };
+    await this.bring(
+      entry,
+      async (signal) => {
+        const folder = await workspace_lock.run(async () =>
+          supervisor_folder(paths, owner, {
+            previous_manager_id: input.previous_manager_id,
+            resuming: false,
+          }),
+        );
+        await bring_home(owner.kind === 'chief' ? 'chief' : owner.id, folder, list, move, signal);
+      },
+      'The agent moved, but its home did not arrive on this machine. Send a message, or move it to this machine again, to try again.',
+    );
+  }
+  private async bring(
+    entry: Entry,
+    work: (signal: AbortSignal) => Promise<void>,
+    failure: string,
+  ): Promise<void> {
+    this.assert_start(entry);
     entry.preparation = new AbortController();
     try {
-      await this.options.bring_ticket_files(ticket_id, move, entry.preparation.signal);
+      await work(entry.preparation.signal);
     } catch (error) {
       this.assert_start(entry);
       throw new BackendSpawnFailed(
-        `The Ticket moved, but its files did not arrive on this machine. Restart the Ticket to try again. ${error instanceof Error ? error.message : String(error)}`,
+        `${failure} ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     delete entry.preparation;

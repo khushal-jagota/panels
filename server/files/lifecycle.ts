@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { deleted_managers_without_process } from '../executor/data/agent_revocation.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
+import { moving_homes_folder } from '../executor/moving_homes.ts';
 import { filesRoot, symlink } from './logic/paths.ts';
 export interface QuarantinedFiles {
   original: string;
@@ -75,6 +76,7 @@ export function remove_folders_of_deleted_managers(sql: ReadSql, db: string): vo
   for (const id of deleted_managers_without_process(sql))
     try {
       purge_quarantined_files(quarantine_manager_files(db, id));
+      rmSync(join(moving_homes_folder(dirname(db)), id), { recursive: true, force: true });
     } catch (error) {
       console.error('Could not remove the folder of a deleted Manager', id, error);
     }

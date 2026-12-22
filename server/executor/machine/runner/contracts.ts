@@ -1,5 +1,5 @@
 /** Retained native custody. Command outcomes and event retirement stay with the runner. */
-import type { WorkerSetupReport } from '../../wire.generated.ts';
+import type { HomeList, WorkerSetupReport } from '../../wire.generated.ts';
 import type { AccountSkillHome } from '../skills/legacy_server_links.ts';
 import type {
   BackendChild,
@@ -71,6 +71,14 @@ export interface MachineNativeChildrenOptions {
    * the move waits there for the first Worker that starts. */
   readonly bring_ticket_files?: (
     ticket_id: string,
+    move: TicketMove,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  /** Ends when the moved home of a Manager or of The Boss is in `folder`. */
+  readonly bring_home?: (
+    owner_id: string,
+    folder: string,
+    list: HomeList,
     move: TicketMove,
     signal: AbortSignal,
   ) => Promise<void>;

@@ -31,6 +31,7 @@ const ready = {
   target_platform: 'darwin',
   server_revision: revision,
   server_active: true,
+  home_on_its_way: false,
   requested_url: 'https://new.example',
   own_addresses: ['https://old.example', null],
 };
@@ -40,6 +41,7 @@ test('a move starts only for a present, current, non-server machine while nothin
   for (const [change, refusal] of [
     [{ update_running: true }, /update is running/],
     [{ move_running: true }, /Another server move/],
+    [{ home_on_its_way: true }, /home of a moved agent has not arrived/],
     [{ target_runs_server: true }, /already runs on this machine/],
     [{ target_present: false }, /away/],
     [{ target_revision: 'b'.repeat(40) }, /out of date/],

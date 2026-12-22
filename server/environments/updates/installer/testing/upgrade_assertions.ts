@@ -558,6 +558,17 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270202_homes_await_machine(tx) {
+    // An agent from before the update has its home on its machine already.
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_m_fern','fern-chat')");
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT conversation_id,awaited_home_json FROM agents WHERE agent_key='manager_m_fern'",
+        ),
+      expected: { conversation_id: 'fern-chat', awaited_home_json: null },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

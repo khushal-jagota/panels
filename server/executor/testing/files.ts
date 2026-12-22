@@ -1,3 +1,4 @@
+import { MovingHomes } from '../moving_homes.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, readdirSync, readlinkSync } from 'node:fs';
 import {
@@ -63,6 +64,7 @@ export function file_fixture(database: Database, path: string) {
   };
   const service = new HomeFiles(path, inbox, mailbox, new ConversationMessageFiles(path), {
     signal: media.signal,
+    moving_homes: new MovingHomes(path),
   });
   return { service, staging, inbox, mailbox, media };
 }
@@ -343,7 +345,7 @@ async function main(raw: Spec): Promise<void> {
       inbox,
       mailbox,
       new ConversationMessageFiles(filename_alias),
-      { signal: media.signal },
+      { signal: media.signal, moving_homes: new MovingHomes(filename_alias) },
     );
     try {
       const alternate_input = await alternate.input_file(spec.identity, 'prompt', spec.ids[0]!);

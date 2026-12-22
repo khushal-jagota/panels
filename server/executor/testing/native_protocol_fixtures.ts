@@ -196,6 +196,7 @@ export function native_wire_fixtures(): WireTypes {
   return {
     AgentTurnStarted: { reason: 'Background task finished' },
     WorkMoveSourceRequest: { owner_kind: 'ticket', owner_id: 't_01234567' },
+    HomeEntry: { relative_path: 'rules/git.md', kind: 'file', mode: 0o644, modified_us: 1 },
     TicketFileListLine: { unsent: { relative_path: 'artifacts/a.txt', reason: 'unreadable' } },
     WorkMoveProof: { published_branch: 'ticket/work', published_revision: 'a'.repeat(40) },
     WorkMoveSourceResult: { proof: null, error: 'Unpushed work' },

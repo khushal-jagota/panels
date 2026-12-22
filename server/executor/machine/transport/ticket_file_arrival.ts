@@ -31,14 +31,22 @@ import type { FilesService } from '../files.ts';
 import type { MachineFileTransport } from './files.ts';
 
 const FOLDERS = [ARTIFACTS_DIRECTORY, LOGS_DIRECTORY];
-const ARRIVING = '.arriving-files';
+export const ARRIVING = '.arriving-files';
 export const EARLIER_FILES = 'earlier-files';
 /** The words for the new Worker and the person, until a Worker has them. */
 const NOTICE = '.arrival-notice';
 const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
 /** The move whose files are here. A Worker start and a command run of one move both ask for them. */
 const ARRIVED_MOVE = '.arrived-move';
-/** What a machine must know about the move of a Ticket. */
+/** What an arrival keeps in the folder for itself. It never goes to another machine. */
+export const ARRIVAL_NAMES: readonly string[] = [
+  ARRIVING,
+  EARLIER_FILES,
+  NOTICE,
+  ARRIVED_MOVE,
+  ARRIVED_MOVE + '-next',
+];
+/** What a machine must know about the move of a Ticket or of a home. */
 export interface TicketMove {
   readonly move_id: string;
   /** What the home knows about the move, for the new Worker. */
@@ -75,14 +83,32 @@ export async function prepare_arrival(
   return () => rename(prepared, join(folder, ARRIVED_MOVE));
 }
 
-export interface TicketFileArrival {
-  readonly ticket_id: string;
+export interface FileArrival {
   readonly folder: string;
+  /** Where the files are built. It takes the place of the same names in `folder`. */
+  readonly arriving: string;
   readonly files: Pick<FilesService, 'file_digest'>;
+  readonly transfer: Pick<MachineFileTransport, 'download_ticket_file'>;
+  readonly signal: AbortSignal;
+}
+export interface TicketFileArrival extends Omit<FileArrival, 'arriving'> {
+  readonly ticket_id: string;
   readonly transfer: Pick<MachineFileTransport, 'list_ticket_files' | 'download_ticket_file'>;
   /** What the home knows about the move, for the new Worker. */
   readonly move_note: string | null;
-  readonly signal: AbortSignal;
+}
+/** The rights and the date that a file of a home keeps. */
+export interface FileMetadata {
+  readonly mode: number;
+  readonly modified_us: number;
+}
+/** Node sets a date through a floating number of seconds, so the last digits differ. */
+export async function has_metadata(path: string, wanted: FileMetadata): Promise<boolean> {
+  const info = await lstat(path, { bigint: true });
+  return (
+    (Number(info.mode) & 0o777) === wanted.mode &&
+    Math.abs(Number(info.mtimeNs / 1000n) - wanted.modified_us) <= 1000
+  );
 }
 interface MissingFile {
   readonly relative_path: string;
@@ -110,7 +136,7 @@ const name_refused = (error: unknown) =>
   ['ENAMETOOLONG', 'EILSEQ', 'EINVAL', 'ENOTDIR', 'EISDIR', 'EEXIST'].includes(
     error_code(error) ?? '',
   );
-async function entry(path: string) {
+export async function entry(path: string) {
   try {
     return await lstat(path, { bigint: true });
   } catch (error) {
@@ -118,12 +144,13 @@ async function entry(path: string) {
     throw error;
   }
 }
-/** Each regular file below `folder`, as a path relative to `root`. A folder that this machine
- * cannot read fails, or is left alone with `skip_unreadable`. */
-async function regular_files(
+/** Each regular file below `folder`, or each link, as a path relative to `root`. A folder that this
+ * machine cannot read fails, or is left alone with `skip_unreadable`. */
+export async function regular_files(
   root: string,
   folder: string,
   skip_unreadable = false,
+  links = false,
 ): Promise<string[]> {
   const found: string[] = [];
   const folders = [folder];
@@ -137,16 +164,16 @@ async function regular_files(
       throw error;
     }
     for (const item of items) {
-      const relative_path = `${current}/${item.name}`;
+      const relative_path = current ? `${current}/${item.name}` : item.name;
       if (item.isDirectory()) folders.push(relative_path);
-      else if (item.isFile()) found.push(relative_path);
+      else if (links ? item.isSymbolicLink() : item.isFile()) found.push(relative_path);
     }
   }
   return found;
 }
 /** Removes the folders that hold nothing, and keeps each one that this machine cannot remove.
  * True when `path` itself went. */
-async function remove_empty_folders(path: string): Promise<boolean> {
+export async function remove_empty_folders(path: string): Promise<boolean> {
   try {
     let empty = true;
     for (const item of await readdir(path, { withFileTypes: true }))
@@ -158,13 +185,13 @@ async function remove_empty_folders(path: string): Promise<boolean> {
     return false;
   }
 }
-async function free_bytes(folder: string): Promise<number> {
+export async function free_bytes(folder: string): Promise<number> {
   const disk = await statfs(folder);
   return disk.bavail * disk.bsize - TICKET_FILES_FREE_BYTES;
 }
 
 async function holds(
-  { files }: TicketFileArrival,
+  { files }: Pick<FileArrival, 'files'>,
   path: string,
   manifest: FileManifest,
 ): Promise<boolean> {
@@ -177,9 +204,10 @@ async function holds(
  * first name goes after the swap, so a later write by the Worker changes one file.
  */
 async function take_local(
-  arrival: TicketFileArrival,
+  arrival: FileArrival,
   manifest: FileManifest,
   target: string,
+  metadata?: FileMetadata,
 ): Promise<'taken' | 'no space' | 'absent'> {
   const { folder } = arrival;
   try {
@@ -187,6 +215,8 @@ async function take_local(
     const info = await entry(local);
     if (!info?.isFile() || Number(info.size) !== manifest.byte_count) return 'absent';
     try {
+      // Two names have one date, so the earlier file must keep its own.
+      if (metadata && !(await has_metadata(local, metadata))) throw new Error('it differs');
       await link(local, target);
     } catch {
       // Linux gives no second name to a file of another user. A copy needs its own space.
@@ -205,17 +235,18 @@ async function take_local(
  * Puts one checked file into the arriving folder. A string says why it can never be there.
  * `names` holds the exact names that are there now.
  */
-async function place(
-  arrival: TicketFileArrival,
+export async function place(
+  arrival: FileArrival,
   manifest: FileManifest,
   names: Set<string>,
+  metadata?: FileMetadata,
 ): Promise<string | null> {
-  const { folder, transfer, signal } = arrival;
+  const { folder, arriving, transfer, signal } = arrival;
   const refused = 'this machine does not accept its name';
   let target: string;
   let current: Awaited<ReturnType<typeof entry>>;
   try {
-    target = contained_path(join(folder, ARRIVING), manifest.relative_path);
+    target = contained_path(arriving, manifest.relative_path);
     await mkdir(dirname(target), { recursive: true });
     current = await entry(target);
   } catch (error) {
@@ -227,7 +258,7 @@ async function place(
   if (current && (await holds(arrival, target, manifest))) return null;
   await rm(target, { force: true });
   const too_large = 'the free disk space of this machine is too small for it';
-  const local = await take_local(arrival, manifest, target);
+  const local = await take_local(arrival, manifest, target, metadata);
   // The file itself stays on this machine, in the earlier files.
   if (local === 'no space') return too_large;
   if (local === 'absent') {
@@ -243,17 +274,18 @@ async function place(
   return null;
 }
 
-/** Puts the complete folders in place. What was there before goes to a dated folder. */
-async function swap_folders(folder: string): Promise<void> {
+/** Puts the complete files in place. What was there before goes to a dated folder. */
+export async function swap_names(
+  { folder, arriving }: Pick<FileArrival, 'folder' | 'arriving'>,
+  names: readonly string[],
+): Promise<void> {
   const root = join(folder, EARLIER_FILES, new Date().toISOString().replace(/[:.]/g, '-'));
   await mkdir(root, { recursive: true });
   try {
-    for (const name of FOLDERS) {
+    for (const name of names) {
       const own = join(folder, name);
-      const arriving = join(folder, ARRIVING, name);
-      await mkdir(arriving, { recursive: true });
       if (await entry(own)) await rename(own, join(root, name));
-      await rename(arriving, own);
+      if (await entry(join(arriving, name))) await rename(join(arriving, name), own);
     }
   } catch (error) {
     await remove_empty_folders(root);
@@ -262,12 +294,14 @@ async function swap_folders(folder: string): Promise<void> {
 }
 /**
  * Removes the earlier files that came back from the home, in every dated folder. A file that this
- * machine cannot check or remove stays. The Ticket's folders are complete here, so nothing in
- * this step can stop the Worker.
+ * machine cannot check or remove stays. The new files are complete here, so nothing in this step
+ * can stop the start.
  */
-async function remove_earlier_duplicates(
-  arrival: TicketFileArrival,
+export async function remove_earlier_duplicates(
+  arrival: Pick<FileArrival, 'folder' | 'files'>,
   held: ReadonlyMap<string, FileManifest>,
+  /** This machine's own files. The one in place is the one that counts. */
+  own: readonly string[] = [],
 ): Promise<void> {
   const { folder } = arrival;
   for (const path of await regular_files(folder, EARLIER_FILES, true)) {
@@ -277,7 +311,7 @@ async function remove_earlier_duplicates(
       const one = await lstat(join(folder, path), { bigint: true });
       const other = await entry(join(folder, relative_path));
       if (
-        (relative_path === CHECKOUT_RECORD && other !== null) ||
+        (own.includes(relative_path) && other !== null) ||
         (one.ino === other?.ino && one.dev === other.dev) ||
         (manifest !== undefined && (await holds(arrival, join(folder, path), manifest)))
       )
@@ -322,9 +356,10 @@ function notice(
  * Returns the files that this machine now holds, by the names that it gives them. A failure
  * leaves the Ticket's folders as they were, and the next try keeps each file that arrived.
  */
-export async function bring_ticket_files(arrival: TicketFileArrival): Promise<FileManifest[]> {
-  const { ticket_id, folder, transfer, signal } = arrival;
+export async function bring_ticket_files(ticket: TicketFileArrival): Promise<FileManifest[]> {
+  const { ticket_id, folder, transfer, signal } = ticket;
   const arriving = join(folder, ARRIVING);
+  const arrival = { ...ticket, arriving };
   await mkdir(arriving, { recursive: true });
   const { files, unsent } = await transfer.list_ticket_files(ticket_id, signal);
   const manifests = new Map(files.map((file) => [file.relative_path, file]));
@@ -373,14 +408,15 @@ export async function bring_ticket_files(arrival: TicketFileArrival): Promise<Fi
     );
   }
   signal.throwIfAborted();
-  await swap_folders(folder);
+  for (const name of FOLDERS) await mkdir(join(arriving, name), { recursive: true });
+  await swap_names(arrival, FOLDERS);
   const held = new Map<string, FileManifest>();
   for (const name of FOLDERS)
     for (const relative_path of await regular_files(folder, name)) {
       const manifest = manifests.get(relative_path);
       if (manifest) held.set(relative_path, manifest);
     }
-  await remove_earlier_duplicates(arrival, held);
+  await remove_earlier_duplicates(arrival, held, [CHECKOUT_RECORD]);
   const text = notice(arrival, (await entry(join(folder, EARLIER_FILES))) !== null, missing);
   await save_arrival_notice(folder, text || null);
   return [...held.values()];

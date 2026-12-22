@@ -10,6 +10,7 @@ import { server_state_manifest } from '../environments/server_state/inventory.ts
 import { now_ms } from '../executor/clock.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ServerMoveNotice } from '../executor/wire.generated.ts';
+import { owners_with_awaited_home } from '../work_moves/homes_data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_server_location, validate_server_address } from '../server_link/logic.ts';
 import type { ServerLocation } from '../server_link/contracts.ts';
@@ -62,6 +63,7 @@ import {
   target_silent,
   transition,
   view_of,
+  HOME_ON_ITS_WAY,
 } from './logic/run.ts';
 
 export interface ServerMoveCoordinatorOptions {
@@ -195,6 +197,7 @@ export class ServerMoveCoordinator {
         location: read_server_location(sql),
         machine,
         platform: platform?.platform ?? null,
+        home_on_its_way: owners_with_awaited_home(sql).length > 0,
         present: machine ? machine_is_present(sql, this.now(), target_machine_id) : false,
         target_revision: presence?.identity?.application_revision ?? null,
       };
@@ -203,6 +206,7 @@ export class ServerMoveCoordinator {
       update_running: this.options.update_running(),
       move_running: this.current !== null && SERVER_MOVE_ACTIVE_PHASES.has(this.current.phase),
       server_active: facts.location?.state === 'active',
+      home_on_its_way: facts.home_on_its_way,
       target_known: facts.machine !== undefined,
       target_runs_server: facts.machine?.is_home === 1,
       target_present: facts.present,
@@ -385,6 +389,8 @@ export class ServerMoveCoordinator {
         throw new Error(
           `running operations did not finish within ${SERVER_MOVE_DRAIN_SECONDS} seconds`,
         );
+      if (this.options.database.read(owners_with_awaited_home).length)
+        throw new Error(HOME_ON_ITS_WAY);
       const copied = this.copy_state(move_id, signal);
       this.copying = copied.then(
         () => {},

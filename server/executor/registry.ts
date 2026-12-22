@@ -1,5 +1,9 @@
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
+import { begin_home_move } from '../work_moves/home_moves.ts';
+import type { HomeMove } from '../work_moves/home_moves.ts';
+import { owners_with_awaited_home } from '../work_moves/homes_data.ts';
+import { MovingHomes } from './moving_homes.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
 import type { FastifyInstance } from 'fastify';
@@ -64,6 +68,7 @@ export class HomeExecutorRegistry {
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
   readonly command_runs = new CommandRunReceiverSlot();
+  private readonly moving_homes: MovingHomes;
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
     | {
@@ -89,6 +94,7 @@ export class HomeExecutorRegistry {
     this.clock = clock;
     this.options = options;
     this.db_path = options.db_path;
+    this.moving_homes = new MovingHomes(options.db_path);
     this.original_enabled = options.original_enabled ?? false;
     void this.completion.promise.catch(() => {});
   }
@@ -98,7 +104,11 @@ export class HomeExecutorRegistry {
   }
 
   private new_owner(machine_id: string): HomeExecutor {
-    const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
+    const owner = new HomeExecutor(this.database, this.clock, {
+      ...this.options,
+      machine_id,
+      moving_homes: this.moving_homes,
+    });
     owner.inbox.command_runs = this.command_runs;
     owner.mailbox.command_runs = this.command_runs;
     this.owned.add(owner);
@@ -197,10 +207,31 @@ export class HomeExecutorRegistry {
         : {}),
     };
   }
+  /** The caller must end the move, also after a failure. */
+  begin_home_move(owner: Exclude<WorkMoveOwner, { kind: 'ticket' }>): HomeMove {
+    this.admit();
+    return begin_home_move(
+      {
+        database: this.database,
+        homes: this.moving_homes,
+        ask: async (machine_id, request) =>
+          (await this.ask_until_answered(machine_id, request)).home ?? {},
+      },
+      owner,
+    );
+  }
   private async ask_work_move_source(
     machine_id: string,
     request: WorkMoveSourceRequest,
   ): Promise<WorkMoveSource> {
+    const answer = await this.ask_until_answered(machine_id, request);
+    const { files_refused, files_refused_count, checkout_note } = answer;
+    return { ...answer.proof!, files_refused, files_refused_count, checkout_note };
+  }
+  private async ask_until_answered(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveSourceResult> {
     const deadline = performance.now() + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
     for (;;) {
       const answer = await this.ask_work_move_source_once(machine_id, request);
@@ -208,8 +239,7 @@ export class HomeExecutorRegistry {
       if (answer.files_sending === true && performance.now() < deadline) continue;
       if (answer.error || !answer.proof)
         throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
-      const { files_refused, files_refused_count, checkout_note } = answer;
-      return { ...answer.proof, files_refused, files_refused_count, checkout_note };
+      return answer;
     }
   }
   private async ask_work_move_source_once(
@@ -355,9 +385,10 @@ export class HomeExecutorRegistry {
     if (!this.starting) {
       // Later ensures start their endpoint before they publish it in the registry.
       this.started = true;
-      this.starting = Promise.all([...this.owners.values()].map((owner) => owner.start())).then(
-        () => {},
-      );
+      this.starting = Promise.all([
+        ...[...this.owners.values()].map((owner) => owner.start()),
+        this.moving_homes.remove_all_except(this.database.read(owners_with_awaited_home)),
+      ]).then(() => {});
     }
     return this.starting;
   }
@@ -372,6 +403,7 @@ export class HomeExecutorRegistry {
       const pending = [...this.pending.values(), ...(this.starting ? [this.starting] : [])];
       const drain = Promise.allSettled(pending).then(async () => {
         const results = await Promise.allSettled(owners.map((owner) => owner.settled()));
+        await this.moving_homes.stop();
         const failures = results.flatMap((result) =>
           result.status === 'rejected' ? [result.reason] : [],
         );
