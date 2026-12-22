@@ -17,6 +17,7 @@ import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { DEFAULT_LAUNCH } from '../drivers/built_in.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { create_manager } from '../managers/data.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
 import { createNavigationRegistry } from '../navigation/data/registry.ts';
@@ -34,6 +35,7 @@ export function seedDemo(databasePath: string): void {
   ) as ApplicationSchemaSeed;
   const database = createDatabaseFromSeed(databasePath, schema, (tx) => {
     bootstrap_application(tx, now);
+    seed_shipped_worker_types(tx);
     seed_machine_lease(tx, HOME_MACHINE_ID, 0);
   });
   try {

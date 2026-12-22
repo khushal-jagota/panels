@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
+import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { Deferred } from '../core/deferred.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { create_manager, read_launch_defaults } from '../managers/data.ts';
@@ -96,6 +97,27 @@ test('a start that failed goes again once', async () => {
     ['first_task', 'refused'],
     ['first_task', 'delivered'],
   ]);
+});
+
+test('the third failed start is the last, and its message stays', async () => {
+  const h = home();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(ScriptedChild.prototype, 'start').mockRejectedValue(new Error('the agent broke'));
+  h.card('codex', true);
+  finish_home_setup(h.db_path, 'the task');
+  const sender = new FirstTaskSender(h.services);
+  await vi.waitFor(() => {
+    sender.begin();
+    expect(read_note(h.db_path)).toBeNull();
+  });
+  sender.begin();
+  expect(h.sent()).toEqual(Array(3).fill(['first_task', 'refused']));
+  const shown = h.database.read((sql) =>
+    sql.all(
+      "SELECT m.message_id FROM agents a JOIN messages m USING(conversation_id) WHERE a.agent_key='chief_of_staff'",
+    ),
+  );
+  expect(shown).toHaveLength(1);
 });
 
 test('a Stop ends the task', async () => {

@@ -1,9 +1,14 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { HOME_SETUP_STEPS, type HomeSetupStep } from './contracts.ts';
-import { finish_home_setup, read_home_setup, save_setup_step } from './data.ts';
+import {
+  finish_home_setup,
+  forget_failed_starts,
+  read_home_setup,
+  save_setup_step,
+} from './data.ts';
 import { FirstTaskSender } from './first_task.ts';
-import { choose_agent } from './service.ts';
+import { add_packages, choose_agent } from './service.ts';
 
 const body = (properties: Record<string, object>) => ({
   type: 'object',
@@ -44,9 +49,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const { backend_key, model, after_setup } = request.body;
       // A setup page that stayed open on another device must not undo a later choice. The page of
       // The Boss changes the agent on purpose, until his first conversation.
-      if (after_setup ? first_task.read() : read_home_setup(db_path).unfinished_step)
+      if (after_setup ? first_task.read() : read_home_setup(db_path).unfinished_step) {
         choose_agent(services, backend_key, model);
+        forget_failed_starts(db_path);
+      }
       first_task.begin();
+      return read_home_setup(db_path);
+    },
+  );
+  app.post<{ Body: { package_ids: string[] } }>(
+    '/home-setup/packages',
+    { schema: { body: body({ package_ids: { type: 'array', items: { type: 'string' } } }) } },
+    async (request) => {
+      if (read_home_setup(db_path).unfinished_step !== null)
+        await add_packages(services, request.body.package_ids);
       return read_home_setup(db_path);
     },
   );

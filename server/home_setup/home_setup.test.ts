@@ -7,11 +7,14 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { createDatabase } from '../core/database/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { read_launch_defaults } from '../managers/data.ts';
+import type { Config } from '../core/config.ts';
+import { initialize_worker_settings } from '../worker_settings/startup.ts';
 import { read_chief_settings } from '../worker_settings/service.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { read_definitions } from '../worker_types/store.ts';
 import { finish_home_setup, read_home_setup, read_note } from './data.ts';
 import { FirstTaskSender } from './first_task.ts';
-import { choose_agent } from './service.ts';
+import { add_packages, choose_agent } from './service.ts';
 
 // Risk: a home in use opens in the setup after an update, or a person who signs in to one agent
 // gets staff that run on another.
@@ -30,18 +33,26 @@ function new_home(): string {
   return path;
 }
 
-test('only a new home has a setup, until it is finished', () => {
+test('only a new home has a setup, and no Worker types come back at a start', () => {
   const path = new_home();
+  const database = createDatabase(path);
+  try {
+    initialize_worker_settings(database, { db_path: path } as Config);
+    expect(database.read(read_definitions)).toEqual([]);
+  } finally {
+    database.close();
+  }
   expect(read_home_setup(path)).toEqual({ unfinished_step: 'agents' });
   finish_home_setup(path, null);
   finish_home_setup(path, 'too late');
   expect(read_home_setup(path)).toEqual({ unfinished_step: null });
 });
 
-test('the chosen agent runs The Boss, new Managers and each Worker type whose agent is not ready', () => {
+test('the chosen agent runs The Boss, new Managers and each Worker type whose agent is not ready', async () => {
   const path = new_home();
   const database = createDatabase(path);
   try {
+    database.write(seed_shipped_worker_types);
     const services = {
       database,
       clock: { nowUnix: () => 1 },
@@ -94,6 +105,13 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     choose_agent(services, 'opencode', 'other-model');
     expect(agents().get('coding')).toEqual(['opencode', 'other-model']);
     expect(agents().get('research')).toEqual(['claude', '']);
+
+    // The types of a package follow the same rule, also after a third choice.
+    await add_packages(services, ['coding']);
+    expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
+    choose_agent(services, 'opencode', 'free-model');
+    expect(agents().get('coder')).toEqual(['opencode', 'free-model']);
+    expect(agents().get('designer')).toEqual(['claude', '']);
   } finally {
     database.close();
   }
