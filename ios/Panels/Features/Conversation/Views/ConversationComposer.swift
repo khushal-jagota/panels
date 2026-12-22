@@ -387,6 +387,7 @@ struct ConversationAttachmentTray: View {
                 }
             }.padding(.vertical, 2)
         }
+        .modifier(ReviewStrip())
         .scrollClipDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-attachments")

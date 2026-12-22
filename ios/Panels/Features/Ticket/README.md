@@ -26,7 +26,8 @@ Approval closes the old stage and opens the new one. Done leaves all results ava
 
 The status mark stays on the left. A completed row shows its approval label when open.
 Each row opens its Markdown on demand. Edit on a completed result submits the new text and the exact old text.
-A conflict keeps the draft. A successful change clears the old approval.
+A conflict keeps the draft. If the draft differs from the original, a swipe cannot close the sheet.
+Cancel asks before it discards the edit. A successful change clears the old approval.
 Each unfinished row shows its Reviewer on the right, even when closed.
 A choice changes only that stage. A pending proposal requires a Reviewer.
 None leaves Paired work and requests for User permission unchanged.
