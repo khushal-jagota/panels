@@ -228,7 +228,7 @@
             <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
             <div class="machine-actions machine-actions--end">
               <Button variant="ghost" onclick={finishAdding}>Cancel</Button>
-              <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Set up Tailscale</Button>
+              <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Continue</Button>
             </div>
           </div>
         {:else}

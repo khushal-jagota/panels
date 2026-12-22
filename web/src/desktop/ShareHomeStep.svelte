@@ -42,7 +42,7 @@
   <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="6.5" r="2.6" /><circle cx="6.5" cy="20" r="2.6" /><circle cx="21.5" cy="20" r="2.6" /><path d="M12.7 8.8L7.8 17.7M15.3 8.8l4.9 8.9M9.1 20h9.8" /></svg>
 </div>
 <h1 id="setup-title">Share Regular Staff with {devices}</h1>
-<p class="lead">Regular Staff turns on Tailscale Serve for this Mac, so that {devices} can reach it. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.</p>
+<p class="lead">{purpose === "iphone" ? "Your iPhone reaches" : "Your other computers reach"} this Mac through Tailscale. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.</p>
 {#if result?.kind === "https-off"}
   <p class="problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
 {:else if result?.kind === "problem"}
