@@ -64,6 +64,7 @@ struct TicketStepRow: View {
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
+                            .id(TicketNoteInSight.target)
                     } else if current {
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                     } else {

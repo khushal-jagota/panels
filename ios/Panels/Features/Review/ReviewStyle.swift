@@ -170,6 +170,7 @@ struct DecisionNoteActions: View {
     var attachments: ConversationModel? = nil
     var focusRequest = 0
     var blurRequest = 0
+    var onFocus: (Bool) -> Void = { _ in }
     let onApprove: () -> Void
     let onSendBack: () -> Void
     @Environment(\.screenTextEntry) private var textEntry
@@ -239,6 +240,7 @@ struct DecisionNoteActions: View {
         .modifier(AttachmentPickers(picking: $picking))
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
+        .onChange(of: focused) { _, focused in onFocus(focused) }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }

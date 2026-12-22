@@ -10,6 +10,8 @@ import Observation
         }
     }
     var sheet: DecisionSheet?
+    /// The note holds the keyboard.
+    var noteFocused = false
     var busyAction: String?
     var error: String?
     var savedDecision: OutgoingStore.Summary?
@@ -219,6 +221,31 @@ struct TicketDecisionHost: ViewModifier {
     }
 }
 
+/// The docked message box rides on the keyboard. The system scrolls a focused field clear of the
+/// keyboard only, so the page scrolls the note and its buttons clear of the message box too.
+struct TicketNoteInSight: ViewModifier {
+    static let target = "ticket-decision"
+    let decision: TicketDecisionState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Room: Equatable { var covered: CGFloat; var content: CGFloat }
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onScrollGeometryChange(for: Room.self) { Room(covered: $0.contentInsets.bottom, content: $0.contentSize.height) } action: { old, new in
+                    if new.covered > old.covered || new.content > old.content { show(proxy) }
+                }
+                .onChange(of: decision.noteFocused) { _, _ in if ConversationKeyboard.shared.up { show(proxy) } }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard decision.noteFocused else { return }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
+    }
+}
+
 struct TicketDecisionDock: View {
     let presentation: TicketPresentation
     let proposal: TicketProposal
@@ -243,6 +270,7 @@ struct TicketDecisionDock: View {
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 attachments: decision.noteAttachments,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
+                onFocus: { decision.noteFocused = $0 },
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     if presentation.finalApproval {
