@@ -44,7 +44,9 @@ Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, .
 const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
 // The waits of a real run take minutes. Here each one ends at once.
 const timers = require('node:timers/promises');
-timers.setTimeout = async () => {};
+let clock = 0;
+timers.setTimeout = async (ms) => { clock += ms; };
+performance.now = () => clock;
 
 // The stand-in Tailscale tool answers from a file, and writes down each command.
 const toolState = join(folder, 'tailscale-state.json');
@@ -223,16 +225,29 @@ test('a change of server waits while sharing runs', async () => {
 
 test('a home on this Mac that trusts only Tailscale is used at the address it gives', async () => {
   const mac = await home({ id: 'home', trusts: { login: LOGIN, origin: SHARED } });
-  const problem = 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.';
+  const offer = { ok: false, canContinueSharing: true, problem: 'This Regular Staff works only through Tailscale, but it does not answer there. Continue sharing to use it.' };
   const before = serverAddress();
-  assert.deepEqual(await switchServer(mac.address, host), { ok: false, problem }, 'its address does not answer');
+  assert.deepEqual(await switchServer(mac.address, host), offer, 'its address does not answer');
   const stranger = await home({ id: 'another home' });
   tailnet.set(SHARED, stranger.address);
-  assert.deepEqual(await switchServer(mac.address, host), { ok: false, problem }, 'another home answers there');
+  assert.deepEqual(await switchServer(mac.address, host), offer, 'another home answers there');
+  assert.equal(stored('home_sharing.json'), null, 'the person has not agreed yet');
   assert.equal(serverAddress(), before);
+  tailscale({ status: { ...status, BackendState: 'Stopped' } });
+  assert.deepEqual(await switchServer(mac.address, host, true), { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' });
   tailnet.set(SHARED, mac.address);
   assert.deepEqual(await switchServer(mac.address, host), { ok: true, address: SHARED });
   assert.equal(serverAddress(), SHARED);
+
+  // The person removed this Mac, or changed the server, before sharing finished. No plan is left.
+  // This home also has the name that Tailscale writes as 127.0.0.1.
+  tailscale({ serve: JSON.stringify(entry(mac.address)) });
+  tailnet.clear();
+  const named = mac.address.replace('127.0.0.1', 'localhost');
+  assert.deepEqual(await switchServer(named, host, true), { ok: true, address: named });
+  assert.deepEqual(stored('home_sharing.json'), { login: LOGIN, origin: SHARED, home: named, purpose: 'computer' });
+  assert.deepEqual(await share(named, false), { kind: 'shared', address: SHARED });
+  assert.equal(served(), 1);
 });
 
 test('drafts follow the server, not its address', async () => {
@@ -355,4 +370,33 @@ test('a change to a server that does not say who it is keeps the session', async
     assert.equal(cleared.length, 0);
     assert.equal(serverAddress(), mac.address);
   }
+});
+
+test('trying again keeps the way back into a home that restarts late', async () => {
+  let taken = null;
+  const mac = await home({ id: 'home', onSettings: ({ wanted, response }) => { taken = wanted; response.writeHead(200, { 'content-type': 'application/json' }).end('{}'); } });
+  assert.equal((await share(mac.address)).problem, 'Regular Staff did not confirm the change. Try again.');
+  tailscale({ status: { ...status, BackendState: 'Stopped' } });
+  assert.equal((await share(mac.address)).problem, 'Tailscale is not on. Open Tailscale, sign in, and try again.');
+  // Without the plan, the app opens the screens at an address where nothing can be saved.
+  assert.deepEqual(stored('home_sharing.json'), { login: LOGIN, origin: SHARED, home: mac.address, purpose: 'iphone' });
+  mac.state.trusts = taken;
+  tailscale({});
+  assert.deepEqual(await share(mac.address, false), { kind: 'shared', address: SHARED });
+});
+
+test('sharing does not continue under another account or Mac name, and says which one must come back', async () => {
+  const mac = await home({ id: 'home', trusts: { login: LOGIN, origin: SHARED } });
+  writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: mac.address, purpose: 'iphone' }));
+  const renamed = 'mira-air-2.tail3f9c2.ts.net';
+  for (const [changed, problem] of [
+    [{ User: { 7: { LoginName: 'work@example.com' } } }, `Sharing started with the Tailscale account ${LOGIN}. Sign in to Tailscale with that account, then try again.`],
+    [{ Self: { DNSName: `${renamed}.`, UserID: 7 }, CertDomains: [renamed] }, 'Sharing started when this Mac was mira-air.tail3f9c2.ts.net in Tailscale. Give this Mac that name again, then try again.'],
+  ]) {
+    tailscale({ status: { ...status, ...changed } });
+    assert.deepEqual(await share(mac.address, false), { kind: 'problem', changed: true, problem });
+    assert.equal(served(), 0);
+  }
+  tailscale({});
+  assert.deepEqual(await share(mac.address, false), { kind: 'shared', address: SHARED });
 });

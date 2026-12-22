@@ -2,7 +2,8 @@
 // shared home's new address, and another server that took over the address the app holds. The
 // main process supplies the window and its other parts.
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
-import { forgetHomeSharing } from './home_sharing_mac';
+import type { SharingPlan } from './home_sharing';
+import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
 import { lastSessionHasIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession } from './last_session';
 import { checkServerAddress, isLoopbackAddress, serverAddress, storeServerAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
@@ -37,38 +38,52 @@ async function changeSession(address: string, id: string | null, host: ServerCha
   }
 }
 
+/** `plan`: what the home needs to answer again, when the app on this Mac can finish its sharing. */
+type AddressThatSaves = { ok: true; address: string } | { ok: false; problem: string; plan?: SharingPlan };
+
 /**
  * The address where this Mac can save. A home that trusts only Tailscale knows no owner on this
  * Mac's own address, so use the Tailscale address that it gives, if this same home answers there.
+ * When it does not answer and the address is this Mac's own, sharing did not finish or stopped.
  */
-async function addressThatSaves(address: string): Promise<ServerAddressResult> {
+async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   if (!isLoopbackAddress(address) || await ownerAnswer(address) !== 'refused') return { ok: true, address };
   const shared = await sharedAddress(address).catch(() => null);
   if (shared && await ownerAnswer(shared) === 'owner' && await sameServerAt(address, shared)) return { ok: true, address: shared };
+  const plan = shared ? await sharingFromThisMac() : null;
+  if (plan?.origin === shared)
+    return { ok: false, plan, problem: 'This Regular Staff works only through Tailscale, but it does not answer there. Continue sharing to use it.' };
   return { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
 }
 
-/** Use a typed address. A different server's session is deleted before the address is stored. */
-export async function switchServer(typed: string, host: ServerChangeHost): Promise<ServerAddressResult> {
+/**
+ * Use a typed address. A different server's session is deleted before the address is stored. With
+ * `continueSharing`, take a home whose sharing did not finish, and keep a plan to finish it.
+ */
+export async function switchServer(typed: string, host: ServerChangeHost, continueSharing = false): Promise<ServerAddressResult> {
   if (host.sharing())
     return { ok: false, problem: 'Sharing is still running. Wait for it to finish, then change the server.' };
   changing = true;
   try {
     const answered = await checkServerAddress(typed);
     if (!answered.ok) return answered;
-    const result = await addressThatSaves(answered.address);
-    if (!result.ok) return result;
-    const identity = await serverIdentity(result.address);
+    const found = await addressThatSaves(answered.address);
+    const plan = found.ok ? undefined : found.plan;
+    if (!found.ok && !(plan && continueSharing))
+      return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }) };
+    const address = found.ok ? found.address : answered.address;
+    const identity = await serverIdentity(address);
     // It answered a moment ago. Nothing says yet whether the kept session is its own.
     if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
     if (identity.kind === 'unknown') return { ok: false, problem: identity.problem };
-    if (!await changeSession(result.address, identity.kind === 'known' ? identity.id : null, host))
+    if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
-    forgetHomeSharing();
-    storeServerAddress(result.address);
-    compared = result.address;
+    if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
+    else forgetHomeSharing();
+    storeServerAddress(address);
+    compared = address;
     host.changed();
-    return result;
+    return { ok: true, address };
   } finally { changing = false; }
 }
 

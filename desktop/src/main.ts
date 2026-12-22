@@ -671,11 +671,11 @@ function answerBridgeCalls(): void {
     if (!fromAppOrAddressPage(event)) return false;
     return eraseIfRemoved();
   });
-  ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
+  ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown, continueSharing: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
     if (typeof typed !== 'string') throw new Error('The address must be text.');
-    const result = await switchServer(typed, serverChangeHost);
+    const result = await switchServer(typed, serverChangeHost, continueSharing === true);
     if (result.ok) await openScreensWindow(lastScreenUrl, true);
     return result;
   });

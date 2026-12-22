@@ -13,9 +13,10 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * `panels://recovery` alone.
  */
 
+/** `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish. */
 export type ServerAddressResult =
   | { ok: true; address: string }
-  | { ok: false; problem: string };
+  | { ok: false; problem: string; canContinueSharing?: true };
 
 /** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
 export interface TailscaleHome {
@@ -141,8 +142,11 @@ export interface PanelsBridge {
    * erases the app and returns to setup. Answers whether it erased.
    */
   checkDeviceRemoved(): Promise<boolean>;
-  /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
-  useServerAddress(address: string): Promise<ServerAddressResult>;
+  /**
+   * Check that a Panels server answers at the address, store it, and open the screens. Address page
+   * only. With `continueSharing`, a home whose sharing did not finish opens the sharing steps.
+   */
+  useServerAddress(address: string, continueSharing?: boolean): Promise<ServerAddressResult>;
   /**
    * Open the Mac share menu (AirDrop, Messages) with this home's iPhone connect link, after a
    * click. The app builds the link itself. Shells before this call lack it, so the page checks for it.

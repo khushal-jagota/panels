@@ -3,7 +3,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import type { HomeSharingPurpose } from './bridge';
 import { homeRequest, ownerAnswer, sameServerAt, sharedAddress } from './home_api';
-import type { SharingPlan, SharingSteps } from './home_sharing';
+import { serveTarget, thisMacInTailscale, type SharingPlan, type SharingSteps } from './home_sharing';
 import { serverAddress } from './server_address';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { readTailscaleStatus, runTailscale } from './tailscale';
@@ -21,6 +21,17 @@ export interface PendingHomeSharing extends SharingPlan {
 
 export function pendingHomeSharing(): PendingHomeSharing | null {
   return readJson<PendingHomeSharing>(PENDING_FILE);
+}
+
+/** Keep the plan of a sharing that did not finish, so that setup continues it. */
+export function rememberHomeSharing(pending: PendingHomeSharing): void {
+  writeJson(PENDING_FILE, pending);
+}
+
+/** This Mac's Tailscale account and address now, or null while Tailscale is off or tagged. */
+export async function sharingFromThisMac(): Promise<SharingPlan | null> {
+  const mac = thisMacInTailscale(await readTailscaleStatus());
+  return 'kind' in mac ? null : mac;
 }
 
 /** Drop the plan: the app leaves this home, so a later home must not be shared by it. */
@@ -49,8 +60,8 @@ export function macSharingSteps(
       return pending?.home === home ? { login: pending.login, origin: pending.origin } : null;
     },
     remember(plan) {
-      if (plan) writeJson(PENDING_FILE, { ...plan, home, purpose } satisfies PendingHomeSharing);
-      else removeJson(PENDING_FILE);
+      if (plan) rememberHomeSharing({ ...plan, home, purpose });
+      else forgetHomeSharing();
     },
     async setHome(plan) {
       try {
@@ -66,11 +77,12 @@ export function macSharingSteps(
     },
     loopbackOwner: () => ownerAnswer(home),
     async serve() {
-      const result = await runTailscale(['serve', '--bg', '--https=443', home], SERVE_TIMEOUT_MS);
+      const result = await runTailscale(['serve', '--bg', '--https=443', serveTarget(home)], SERVE_TIMEOUT_MS);
       return result.ok ? null : result.reason;
     },
     ownerAnswersAt: async (origin) => await ownerAnswer(origin) === 'owner' && await sameServerAt(home, origin),
     switchTo,
     wait: (ms) => pause(ms),
+    now: () => performance.now(),
   };
 }

@@ -117,6 +117,7 @@ function fakeSteps(overrides = {}) {
   const calls = [];
   let pending = null;
   let restarted = false;
+  let clock = 0;
   const steps = {
     home,
     status: async () => running,
@@ -129,7 +130,8 @@ function fakeSteps(overrides = {}) {
     serve: async () => { calls.push('serve'); return null; },
     ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
     switchTo: async (origin) => { calls.push(`switch ${origin}`); },
-    wait: async () => {},
+    wait: async (ms) => { clock += ms; },
+    now: () => clock,
     ...overrides,
   };
   return { steps, calls, pendingNow: () => pending, setPending: (value) => { pending = value; } };
@@ -147,6 +149,12 @@ test('Serve starts only after loopback stops being the owner, and the app moves 
   assert.equal(result.changed, true);
   assert.ok(!stuck.calls.includes('serve'));
   assert.deepEqual(stuck.pendingNow(), plan);
+
+  // A home that takes ten seconds for each answer does not make the wait ten times as long.
+  let [clock, asked] = [0, 0];
+  const slow = fakeSteps({ now: () => clock, loopbackOwner: async () => { clock += 10_000; asked += 1; return null; } });
+  await shareHome(slow.steps);
+  assert.ok(asked <= 10, `asked ${asked} times`);
 });
 
 test('a home that refuses keeps nothing, and a stopped run continues without asking the home again', async () => {
@@ -164,5 +172,5 @@ test('a home that refuses keeps nothing, and a stopped run continues without ask
   const reinstalled = fakeSteps();
   reinstalled.setPending(plan);
   assert.equal((await shareHome(reinstalled.steps)).kind, 'shared');
-  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'forget', 'remember', 'setHome']);
+  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'remember', 'setHome', 'owner?']);
 });
