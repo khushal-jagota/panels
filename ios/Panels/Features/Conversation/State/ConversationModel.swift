@@ -963,6 +963,8 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
 
     var rows: [ConversationRow] { refreshProjection(); return projectedRows }
+    /// The replies measured for the bubbles of Focus. They stay when the chat closes.
+    var focusReplies = FocusReplyLayouts()
     /// Where each row stands in the thread, built with the rows, not on every redraw.
     var threadLayout: ConversationThreadLayout { refreshProjection(); return projectedLayout }
 
