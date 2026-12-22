@@ -31,7 +31,6 @@
     selectedValue,
     disabled = false,
     selectionDisabled = disabled,
-    keepOpenWhenDisabled = false,
     label,
     listLabel = label,
     kind = "compact",
@@ -61,7 +60,6 @@
     selectedValue: string | null;
     disabled?: boolean;
     selectionDisabled?: boolean;
-    keepOpenWhenDisabled?: boolean;
     label: string;
     listLabel?: string;
     kind?: "rail" | "compact";
@@ -169,7 +167,7 @@
 
   // Hold focus on the picker until its disabled trigger can receive it again.
   $effect.pre(() => {
-    if (disabled && open && !keepOpenWhenDisabled) {
+    if (disabled && open) {
       open = false;
       returnFocusWhenEnabled = true;
       root?.focus();
