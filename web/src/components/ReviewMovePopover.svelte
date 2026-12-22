@@ -211,8 +211,9 @@
   .foot :global(.button) { position:relative; height:36px; padding-inline:18px; border-radius:var(--radius-lg); background:var(--popover-button-fill); }
   .foot :global(.button:hover) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .foot :global(.button[aria-disabled="true"]) { cursor:default; }
-  .save.saving { color:transparent; }
-  .save.saving::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid var(--tone-primary); border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  /* The spinner keeps the button's ink, also on hover. */
+  .save.saving { -webkit-text-fill-color:transparent; }
+  .save.saving::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
   .problem :global(.error-line) { padding:0; background:none; color:var(--accent-error); font-size:var(--type-small); line-height:18px; }
   .problem :global(.error-message) { color:inherit; }
   .problem :global(.error-line::before) { display:none; }
