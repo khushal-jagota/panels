@@ -561,16 +561,18 @@ export function createBackendRoutes(
         const enabled = boolean(fields.body.enabled, ['body', 'enabled']);
         if (!model_id || model_id !== model_id.trim())
           throw new HttpError(422, 'model_id must be trimmed text');
+        const machine_id = selected_machine(runtime, request.query);
         const source =
           runtime.machine_backends === undefined
             ? runtime.backend_snapshots
-            : runtime.machine_catalog(selected_machine(runtime, request.query));
+            : runtime.machine_catalog(machine_id);
         if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
         const snapshot = await source.snapshot(key, { signal: signal_of(request) });
-        const model = snapshot.available_models.find((entry) => entry.model_id === model_id);
-        if (!model) throw new HttpError(404, 'model is not in the backend catalogue');
         if (runtime.backend_state === null)
           throw new HttpError(503, 'backend state is unavailable');
+        const model = runtime.backend_state
+          .models_of_account(snapshot, machine_id)
+          .find((entry) => entry.model_id === model_id) ?? { model_id, resolved_model_id: null };
         runtime.backend_state.write_model_enablement(key, model, enabled);
         return { backend_key: key, model_id, enabled };
       },
