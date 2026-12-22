@@ -52,7 +52,7 @@
 
 <svelte:window onkeydown={enter} />
 
-<section class="step" class:wide bind:this={section} aria-labelledby={heading} data-step={name} in:slide|global={{ leaves: false }} out:slide|global={{ leaves: true }}>
+<section class="step" class:wide bind:this={section} aria-labelledby={heading} data-step={name} in:slide|global={{ leaves: false }} out:slide|global={{ leaves: true }} onoutrostart={() => section.setAttribute("aria-hidden", "true")}>
   <h1 id={heading} tabindex="-1" bind:this={h1}>{title}</h1>
   {#if lead}<p class="lead">{#if typeof lead === "string"}{lead}{:else}{@render lead()}{/if}</p>{/if}
   {#if children}<div class="content" use:fadesWhileMore>{@render children()}</div>{/if}
