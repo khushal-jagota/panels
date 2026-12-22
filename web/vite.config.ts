@@ -21,7 +21,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: backend,
-        changeOrigin: true,
+        // The server compares the page's address with the Host, so the proxy must keep it.
+        changeOrigin: false,
         ws: true
       },
       "/assets": {
@@ -41,7 +42,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: backend,
-        changeOrigin: true,
+        // The server compares the page's address with the Host, so the proxy must keep it.
+        changeOrigin: false,
         ws: true
       },
       "/assets": {

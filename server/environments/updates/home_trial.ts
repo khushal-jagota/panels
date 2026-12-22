@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { WriteAdmission } from '../write_admission.ts';
-import { attempt_path, missing } from './attempts.ts';
+import { next_recovery_action } from './logic/recovery.ts';
+import { read_update_files } from './recovery.ts';
 
 /** A trial only observes fresh leases on the enrolled machine's local socket.
  * The first reply tells the machine to retry, without admitting any ordinary work.
@@ -43,20 +43,13 @@ export function read_home_trial(
   revision: string | null,
 ): HomeUpdateTrial | null {
   if (!admission?.writes_closed || !revision || admission.path === null) return null;
-  try {
-    const attempt = JSON.parse(readFileSync(attempt_path(dirname(admission.path)), 'utf8'));
-    const owner = readFileSync(admission.path, 'utf8').trim();
-    if (
-      attempt.state === 'installing' &&
-      (attempt.to_sha === revision ||
-        (attempt.from_sha === revision && attempt.steps?.rollback_app_restored !== undefined)) &&
-      owner &&
-      attempt.attempt_id === owner
-    )
-      return new HomeUpdateTrial(owner, admission);
-    return null;
-  } catch (error) {
-    if (missing(error)) return null;
-    throw error;
-  }
+  const next = next_recovery_action({
+    ...read_update_files(dirname(admission.path)),
+    selected_sha: revision,
+  });
+  // The new app is on trial until its installer records a result, and so is a returned one.
+  return next.action === 'restore_previous' ||
+    (next.action === 'check_previous' && next.return_recorded)
+    ? new HomeUpdateTrial(next.attempt_id, admission)
+    : null;
 }
