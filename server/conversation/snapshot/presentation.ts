@@ -64,7 +64,7 @@ export function snapshot_json(
   snapshot: BackendSnapshot,
   backend_state: Pick<
     BackendStateStore,
-    'read_account_usage' | 'read_disabled_models' | 'read_card'
+    'read_account_usage' | 'read_disabled_models' | 'read_card' | 'models_of_account'
   > | null,
   facts: CardFacts,
   machine_id?: string,
@@ -76,7 +76,9 @@ export function snapshot_json(
   const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
   const enabled = (entry: BackendModel) => !model_ids(entry).some((id) => disabled.has(id));
-  const initial = snapshot.available_models.find(
+  const models =
+    backend_state?.models_of_account(snapshot, machine_id) ?? snapshot.available_models;
+  const initial = models.find(
     (m) => snapshot.default_model_id && model_ids(m).includes(snapshot.default_model_id),
   );
   const default_model_id = initial
@@ -105,7 +107,7 @@ export function snapshot_json(
             detail: identity.detail,
             login_command: identity.login_command,
           },
-    available_models: snapshot.available_models.map((model) => ({
+    available_models: models.map((model) => ({
       model_id: model.model_id,
       display_name: model_name(model.model_id, model.display_name),
       selected_variant: model.selected_variant,
@@ -152,7 +154,7 @@ export function snapshot_json(
         ? null
         : {
             observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
-            windows: card_usage_windows(account.windows, snapshot.available_models),
+            windows: card_usage_windows(account.windows, models),
             /** A refresh is asking for this account now. */
             checking: account.checking,
             failure: account.failure === null ? null : usage_failure_json(account.failure),
