@@ -34,7 +34,7 @@
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
-  import { reviewAskHref } from "../lib/review/asks";
+  import { reviewAskHref, shownAsk } from "../lib/review/asks";
   import {
     answerPermissionAsk,
     answerUserInput,
@@ -98,8 +98,9 @@
   const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
 
-  let permission = $derived(view?.pending_permission_ask ?? null);
-  let userInput = $derived(view?.pending_user_input ?? null);
+  let shown = $derived(shownAsk(item, view));
+  let permission = $derived(shown.permission);
+  let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { shownAsk } from "../src/lib/review/asks";
 import { chooseShown, reconcileShown, type ReviewShown } from "../src/lib/review/shown";
 
 type Card = { id: string };
@@ -47,4 +48,17 @@ it("never chooses the card just finished again while it walks to a later window"
   // The next window holds Z.
   shown = reconcileShown(shown, queue(["Z"], true), holds(["Z"]));
   expect(shown).toEqual({ kind: "card", key: "Z" });
+});
+
+// Distinct risk: a conversation can wait on a permission and a question at once. The card drew the
+// permission although the queue, its count and its skip named the newer question.
+it("draws the ask that the queue names, and the other one when that ask is gone", () => {
+  const permission = { ask_id: "p", title: "Run?", detail: null, options: [] };
+  const question = { request_id: "q", questions: [] };
+  const both = { pending_permission_ask: permission, pending_user_input: question };
+  const named = (pending_ask: Parameters<typeof shownAsk>[0]["pending_ask"]) => ({ pending_ask });
+  const newerQuestion = named({ kind: "user_input", ...question });
+  expect(shownAsk(newerQuestion, both)).toEqual({ permission: null, userInput: question });
+  expect(shownAsk(named({ kind: "permission", ...permission }), both)).toEqual({ permission, userInput: null });
+  expect(shownAsk(newerQuestion, { ...both, pending_user_input: null })).toEqual({ permission, userInput: null });
 });

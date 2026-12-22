@@ -1,4 +1,7 @@
-/** Reserve one live ask before native I/O, then save its exact application fate. */
+/**
+ * Reserve one live ask before native I/O, then save its exact application fate. A reserved ask
+ * takes no second answer, and it stays open for every screen and alert until its answer is accepted.
+ */
 import { randomUUID } from 'node:crypto';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
@@ -11,6 +14,7 @@ import {
   UserInputAnsweredEventPayload,
 } from '../events.ts';
 import type { UserInputAnswer } from '../events.ts';
+import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
 import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
 import type { RunningTurn } from '../record/contracts.ts';
@@ -105,6 +109,11 @@ export function answer_receipt(
   const saved = host.options.store.answer_operation_outcome(conversation_id, operation_id);
   return saved ? (saved.payload as AnswerRow).fate : null;
 }
+/** Mark whether an answer to this request is on its way. */
+function answer_on_its_way(running: RunningTurn, request_id: string, on: boolean): RuntimeMutation {
+  const rest = without(running.answering_request_ids, request_id);
+  return field_mutation(running, 'answering_request_ids', on ? rest.add(request_id) : rest);
+}
 async function answer_request(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -130,7 +139,7 @@ async function answer_request(
       pending.answer_operation,
       pending.provider_id,
       [request_fact],
-      [pending.take],
+      [pending.take, answer_on_its_way(running, pending.request_id, true)],
     );
     return { pending, attempt, request_fact, token: running.token };
   });
@@ -147,7 +156,12 @@ async function answer_request(
   }
   return state.lock.run(async () => {
     const running = state.running_turn;
-    if (!running || !same_turn(running.token, token)) {
+    // The turn ended, or the question failed, while its answer was on the way.
+    if (
+      !running ||
+      !same_turn(running.token, token) ||
+      !running.answering_request_ids.has(pending.request_id)
+    ) {
       if (fate === AnswerFate.refused) {
         await host.persist(state, () =>
           host.options.store.transition_lifecycle(state.record.conversation_id, [
@@ -156,8 +170,8 @@ async function answer_request(
         );
         return fate;
       }
-      // The backend took the answer before its turn ended, so the answer keeps its row and receipt.
-      // Ending the turn already settled the request, so only the attempt is recorded here.
+      // The backend took the answer first, so the answer keeps its row and receipt.
+      // That already settled the request, so only the attempt is recorded here.
       host.note_written(
         state,
         await host.persist(state, () =>
@@ -178,23 +192,26 @@ async function answer_request(
             { ...attempt, status: S.refused },
             { ...request_fact, status: S.pending },
           ]),
-        [pending.restore(running)],
+        [pending.restore(running), answer_on_its_way(running, pending.request_id, false)],
       );
       return fate;
     }
     host.note_written(
       state,
-      await host.persist(state, () =>
-        host.options.store.append_events(
-          state.record.conversation_id,
-          [pending.row(fate, fate === AnswerFate.saved ? attempt.identity : null)],
-          {
-            lifecycle: [
-              { ...attempt, status: S.accepted },
-              { ...request_fact, status: fate === AnswerFate.saved ? S.answering : S.answered },
-            ],
-          },
-        ),
+      await host.persist(
+        state,
+        () =>
+          host.options.store.append_events(
+            state.record.conversation_id,
+            [pending.row(fate, fate === AnswerFate.saved ? attempt.identity : null)],
+            {
+              lifecycle: [
+                { ...attempt, status: S.accepted },
+                { ...request_fact, status: fate === AnswerFate.saved ? S.answering : S.answered },
+              ],
+            },
+          ),
+        [answer_on_its_way(running, pending.request_id, false)],
       ),
     );
     return fate;

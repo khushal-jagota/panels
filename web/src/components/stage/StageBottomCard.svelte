@@ -3,7 +3,8 @@
    *  card is the link to Review and reads as the Review page's own sentence: how many wait, "to
    *  review", and its icon, or "All clear". Settled, Usage and Settings are icons in the card
    *  beside it. Each opens upward in one card above both, to the height of its own content, with
-   *  one motion; one is open at a time, and the same icon closes it. The Settings section links
+   *  one motion. When the sidebar has less room than that, the card takes the room and its content
+   *  scrolls. One is open at a time, and the same icon closes it. The Settings section links
    *  open their pages. From a Settings page, closing the list returns to the previous page. */
   import type { Snippet } from "svelte";
   import DestinationIcon from "../DestinationIcon.svelte";
@@ -127,7 +128,7 @@
       {:else if shown === "usage"}
         <UsageCard onOpenFull={fullUsagePressed} />
       {:else if shown === "settings"}
-        <SettingsSectionList section={settingsSection} />
+        <div class="stage-drawer-scroll"><SettingsSectionList section={settingsSection} /></div>
       {/if}
     </div></div>
   </div>
@@ -160,19 +161,29 @@
   /* The bar: two cards side by side, each a bubble like a Manager's, the gap from the column's
      sides and foot and from each other. An open drawer is one card above both. With the sidebar
      hidden (BoardRoute) the cards stay as they are, and the page slides over them. */
-  .stage-bottom-card { position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap); }
+  .stage-bottom-card { --stage-row-height:44px; position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap);
+    /* What the sidebar (BoardRoute, a size container) leaves an open drawer: its height, less this
+       row and the gaps at each end, and less the update card. In a short window the drawer keeps
+       240px of that and covers the update card's foot, so its content stays readable. */
+    --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 2 * var(--stage-gap));
+    --stage-drawer-room:max(min(240px, var(--stage-drawer-most)), var(--stage-drawer-most) - var(--rail-status-height, 0px)); }
   .stage-card { position:relative; isolation:isolate; border-radius:var(--stage-radius); }
   .stage-card::before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; background-color:var(--surface-rail); pointer-events:none;
     transition:background-color var(--motion-fast) var(--motion-ease); }
   .stage-card > * { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   /* The drawer opens upward from the row: its box takes its card's height and the gap under it,
-     and the row stays where it is. */
-  .stage-drawer { height:0; overflow:hidden; transition:height var(--timing-move-duration) var(--timing-ease); }
-  .stage-drawer-content { padding-bottom:var(--stage-gap); }
-  .stage-drawer-card { padding:6px 6px var(--space-1); }
-  .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
+     and the row stays where it is. Both stop at the room the sidebar has, so the row never leaves
+     the window. The box stops there too, because its own height eases after a window that shrinks. */
+  .stage-drawer { height:0; max-height:var(--stage-drawer-room); overflow:hidden; transition:height var(--timing-move-duration) var(--timing-ease); }
+  .stage-drawer-content { display:flex; flex-direction:column; box-sizing:border-box; max-height:var(--stage-drawer-room); padding-bottom:var(--stage-gap); }
+  .stage-drawer-card { display:flex; flex-direction:column; min-height:0; padding:6px 6px var(--space-1); }
+  /* The part of a card that scrolls, under its head. Its ends fade as the list's do (BoardRoute).
+     It reaches 4px past its rows at each side, so it does not cut their focus rings. */
+  .stage-drawer :global(.stage-drawer-scroll) { min-height:0; margin-inline:calc(-1 * var(--space-1)); padding-inline:var(--space-1); overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
+  .stage-drawer :global(.stage-drawer-scroll::-webkit-scrollbar) { display:none; }
+  .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; flex:none; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
   .stage-drawer :global(.stage-drawer-head small) { font-size:inherit; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
-  .stage-bottom-row { display:flex; gap:var(--stage-gap); height:44px; }
+  .stage-bottom-row { display:flex; gap:var(--stage-gap); height:var(--stage-row-height); }
   /* Review: the whole card is the link. It reads "128 to review" with its icon at the right
      edge. When the words no longer fit they go, and the count and the icon come together in the
      middle of the card. Three spacers carry the move: lead, mid and tail. Their grow moves

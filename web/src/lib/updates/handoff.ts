@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { clientIdentityHeaders, randomClientId } from '../clientIdentity';
+import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
@@ -99,7 +99,10 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (recovering) return recovering;
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
-    const pending = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
+    const own = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
+    // Screens from before this rule could keep one. It goes, and is never sent.
+    for (const entry of own) if (isSignInWrite(entry.method, entry.input)) await settleRefusedWrite(entry.id);
+    const pending = own.filter(entry => !isSignInWrite(entry.method, entry.input));
     const { restoreAttachmentUpdateHandoff, UPLOAD_ROOTS } = await import('../conversation/attachmentUploads/updateHandoff');
     const uploads = pending.filter(entry => UPLOAD_ROOTS.some(root => entry.input.startsWith(root)));
     // The upload owner needs response IDs and the original File. It owns continuation.
@@ -175,7 +178,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], [data-backend-sign-in-return], .private-input')) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
