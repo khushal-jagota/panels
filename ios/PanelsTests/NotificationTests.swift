@@ -257,8 +257,12 @@ final class NotificationTests: XCTestCase {
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://studio-new.invalid")!, session: session))
         try await waitFor { home.withLock { $0.stops == 1 && $0.holdsToken } }
         XCTAssertNil(controller.leftHomeStillNotifies)
-        try await waitFor { controller.registrationMessage == "This device is registered for notifications." }
-        await controller.refresh(using: APIClient(baseURL: URL(string: "https://studio-new.invalid")!, session: session))
+        // The third registration is the one after the stop. Its answer ends this part, so no late
+        // request of this part gets an answer of the next one.
+        try await waitFor {
+            HomesStub.requests.count { $0.httpMethod == "PUT" && $0.url?.path == "/api/notifications/apns/devices" } == 3
+                && controller.registrationMessage == "This device is registered for notifications."
+        }
 
         // The person goes to another home, and comes back at the first address while the stop of
         // the second one is still on its way. The home takes the registration before that stop.
