@@ -574,8 +574,8 @@ const assertions: Record<string, UpgradeAssertion> = {
       ]);
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('pond','Pond',2,2)");
     for (const [id, manager_id, project_id] of [
-      ['hedge', manager.id, null],
-      ['lily', null, 'pond'],
+      ['own_garden', manager.id, null],
+      ['own_pond', null, 'pond'],
     ])
       tx.run(
         `INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,manager_id,manager_kind,project_id)
@@ -595,7 +595,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         schedules: sql.all('SELECT name,next_at FROM manager_schedules'),
         packages: sql.all('SELECT added_package_id FROM manager_packages'),
         tickets: sql.all(
-          "SELECT id,project_id,updated_at FROM tickets WHERE id IN ('hedge','lily') ORDER BY id",
+          "SELECT id,project_id,updated_at FROM tickets WHERE id IN ('own_garden','own_pond') ORDER BY id",
         ),
       }),
       expected: {
@@ -605,8 +605,8 @@ const assertions: Record<string, UpgradeAssertion> = {
         schedules: has('manager_schedules') ? [{ name: 'Water', next_at: 90 }] : [],
         packages: has('manager_packages') ? [{ added_package_id: 'seeds' }] : [],
         tickets: [
-          { id: 'hedge', project_id: 'p', updated_at: 30 },
-          { id: 'lily', project_id: 'pond', updated_at: 30 },
+          { id: 'own_garden', project_id: 'p', updated_at: 30 },
+          { id: 'own_pond', project_id: 'pond', updated_at: 30 },
         ],
       },
     };
