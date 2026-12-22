@@ -1,5 +1,8 @@
 /** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
-import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
+import {
+  with_previous_catalog,
+  with_previous_update,
+} from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
@@ -284,7 +287,9 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
     this.admit();
-    snapshot = with_previous_catalog(snapshot, this.retained(backend_key));
+    // A machine that restarted has no earlier card of its own. The home's saved card has the update.
+    const previous = this.retained(backend_key);
+    snapshot = with_previous_update(with_previous_catalog(snapshot, previous), previous);
     this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
     return snapshot;
   }

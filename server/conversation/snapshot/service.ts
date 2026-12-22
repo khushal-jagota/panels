@@ -14,7 +14,7 @@ import type {
   SnapshotOptions,
 } from './contracts.ts';
 import { cancellable_environment } from './cancellation.ts';
-import { with_previous_catalog } from './logic/catalog.ts';
+import { with_previous_catalog, with_previous_update } from './logic/catalog.ts';
 import { parse_version } from './logic/versions.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
@@ -161,15 +161,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         const advisory = previous.update_advisory;
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
-      if (
-        time_ended?.aborted &&
-        previous?.update_advisory &&
-        previous.version === probed.version &&
-        previous.executable_path === probed.executable_path &&
-        !probed.update_advisory?.latest_version
-      )
-        // The time ended before the lookup of the newest version. The saved answer stands.
-        probed = { ...probed, update_advisory: previous.update_advisory };
+      if (time_ended?.aborted) probed = with_previous_update(probed, previous);
       if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
       this.kept.set(backend_key, probed);
       this.options.observed?.(source, probed);
