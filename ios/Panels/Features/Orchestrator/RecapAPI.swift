@@ -1,19 +1,12 @@
 import Foundation
 
-struct RecapDelivery: Decodable, Sendable {
-    let fate: String
-    let refusalReason: String?
-    var accepted: Bool { ["started", "queued", "injected"].contains(fate) }
-    var note: String? {
-        switch fate {
-        case "refused": "Not delivered · \(refusalReason?.replacingOccurrences(of: "_", with: " ") ?? "request refused")"
-        default: nil
-        }
-    }
+extension ConversationDelivery {
+    /// What a refused recap request says. Any other fate reached the server and says nothing.
+    var recapNote: String? { fate == "refused" ? "Not delivered · " + Self.refusalText(refusalReason) : nil }
 }
 
 extension APIClient {
-    func requestRecap(target: Principal) async throws -> RecapDelivery {
+    func requestRecap(target: Principal) async throws -> ConversationDelivery {
         struct Body: Encodable { let target: Principal }
         var request = try self.request(try url("/api/recap-requests"))
         request.httpMethod = "POST"
@@ -22,7 +15,7 @@ extension APIClient {
         request.timeoutInterval = 25
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(RecapDelivery.self, from: data)
+        return try Self.decoder().decode(ConversationDelivery.self, from: data)
     }
 }
 

@@ -25,13 +25,6 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
-    func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
-        struct Body: Encodable { let target: Principal }
-        let data = try await ticketWrite("/api/recap-requests", method: "POST",
-                                         body: Body(target: Principal(kind: "ticket", id: id)))
-        return try Self.decoder().decode(TicketRecapDelivery.self, from: data)
-    }
-
     func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?) async throws {
         // Explicit null resets a previous override to the backend default.
         var body: [String: String?] = ["employee_backend": backend]

@@ -86,11 +86,7 @@ struct RecapMenu: ViewModifier {
         requesting = true
         defer { requesting = false }
         do {
-            if target.kind == "ticket" {
-                failure = try await store.client.requestTicketRecap(target.id).note
-            } else {
-                failure = try await store.client.requestRecap(target: target).note
-            }
+            failure = try await store.client.requestRecap(target: target).recapNote
             await refresh?()
             await store.refresh()
         } catch {

@@ -150,13 +150,13 @@ final class WorkerScreenTests: XCTestCase {
         let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
         let accepted = try await api.requestRecap(target: Principal(kind: "chief", id: "chief"))
         XCTAssertTrue(accepted.accepted)
-        XCTAssertNil(accepted.note)
+        XCTAssertNil(accepted.recapNote)
         let refused = try await api.requestRecap(target: Principal(kind: "manager", id: "refused"))
         XCTAssertFalse(refused.accepted)
-        XCTAssertEqual(refused.note, "Not delivered · backend did not start")
+        XCTAssertEqual(refused.recapNote, "Not delivered · the backend did not start")
         let uncertain = try await api.requestRecap(target: Principal(kind: "manager", id: "uncertain"))
         XCTAssertFalse(uncertain.accepted)
-        XCTAssertNil(uncertain.note, "An uncertain delivery shows no connection note")
+        XCTAssertNil(uncertain.recapNote, "An uncertain delivery shows no connection note")
     }
 
     func testApprovedPageActionsUseExistingWriteContracts() async throws {

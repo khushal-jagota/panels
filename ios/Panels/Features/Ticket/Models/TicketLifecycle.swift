@@ -25,11 +25,6 @@ struct TicketWorkerType: Codable, Sendable {
     var advance: [String: String]? = nil
 }
 
-struct TicketRecapDelivery: Codable, Sendable {
-    let fate: String
-    let refusalReason: String?
-}
-
 struct TicketDeletionPreview: Decodable, Sendable {
     struct Block: Decodable, Sendable { let title: String }
     let title: String

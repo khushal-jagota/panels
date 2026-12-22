@@ -49,30 +49,6 @@ extension TicketDetail {
     }
 }
 
-extension TicketRecapDelivery {
-    var note: String? {
-        switch fate {
-        case "refused":
-            let reasons = [
-                "no_such_conversation": "there is no such conversation to send to",
-                "model_resolution_failed": "the selected model could not be resolved",
-                "backend_did_not_start": "the backend would not start",
-                "session_did_not_load": "the backend's session would not load",
-                "write_to_backend_failed": "the write to the backend did not succeed",
-                "no_running_turn_to_steer_into": "there was no running turn to steer into",
-                "backend_cannot_steer": "this backend cannot take text into a running turn",
-                "running_turn_changed_before_steer": "the running turn changed before delivery",
-                "running_turn_cannot_accept_steer": "the running turn cannot accept steering",
-                "message_cannot_be_steered": "this message content cannot be steered",
-                "backend_rejected_steer": "the backend rejected steering for this turn",
-                "command_cannot_join_running_turn": "a command cannot join a turn that is already running"
-            ]
-            return "Not delivered · \(reasons[refusalReason ?? ""] ?? "the delivery was impossible")"
-        default: return nil  // The recap request reached the server. Nothing more is worth saying.
-        }
-    }
-}
-
 /// The port of `commandErrorWords` in web/src/lib/workerError.ts.
 struct CommandErrorPresentation {
     struct File: Equatable { let label: String; let href: String }
