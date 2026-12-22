@@ -3875,8 +3875,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   max-width: 100%;
 }
 /* Every gap is a margin on an item, set by what the item is and what came before it.
- * The projected transcript names each item's place with data-rhythm; the plain transcript is
- * read by its elements. Both render through a display: contents wrapper
+ * The projected transcript names each item's place with data-rhythm. A line without one is
+ * read by its element. The transcript is a display: contents wrapper
  * ([data-conversation-transcript]), so the thread's items are its children, not the content
  * box's, and every rule names that level. */
 :where(.chat-thread-content, .chat-thread-content > [data-conversation-transcript]) > :where(:not([data-conversation-transcript], [data-conversation-history-edge])) + :where(:not([data-conversation-history-edge])) { margin-block-start: var(--cv-gap-block); }

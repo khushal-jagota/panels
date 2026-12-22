@@ -148,6 +148,10 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
       backend_path: '/usr/bin:/bin',
     });
     expect(account.launch_agent).toContain('Owner &amp; Test');
+    expect(account.launch_agent).toContain(
+      '<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>10</integer>',
+    );
+    expect(account.launch_agent).toContain('<key>ExitTimeOut</key><integer>90</integer>');
     expect(mac_launcher_bundle().launcher_source).not.toContain('/Users/');
     expect(mac_launcher_bundle().launcher_source).toContain('--panels-worker-spawn-v2');
     const changed_launcher = Buffer.from(native);

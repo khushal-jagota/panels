@@ -8,19 +8,6 @@ export type ReviewSummaryState =
   | { kind: 'pending' }
   | { kind: 'unavailable' };
 
-export function remainingReviewSummary(
-  summary: ReviewSummary | null,
-  answeredNew: number,
-  answeredSkipped: number,
-): ReviewSummary | null {
-  return summary
-    ? {
-        new: Math.max(0, summary.new - answeredNew),
-        skipped: Math.max(0, summary.skipped - answeredSkipped),
-      }
-    : null;
-}
-
 export function reviewFinalStatus(summary: ReviewSummary | null): readonly [string, string] {
   if (!summary) return ['Unavailable.', 'Review can’t load right now.'];
   if (summary.new && summary.skipped)

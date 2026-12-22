@@ -29,6 +29,7 @@ import {
   PromptDeliveryUncertain,
   require_conversation_backend_key,
 } from './contracts.ts';
+import type { ProposalStage } from '../proposal_editor/contracts.ts';
 import type { NamedChoice } from './logic/run_choice.ts';
 export type SentPiece =
   | {
@@ -82,6 +83,8 @@ export interface OwnerSendBody {
   sender_message_id: string | null;
   sent_at_unix_milliseconds: number | null;
   reconciles_sequence: number | null;
+  /** The stage whose proposal the User was editing, for a message from the proposal editor. */
+  proposal_stage?: ProposalStage;
   provided_fields: Set<string>;
 }
 export function named_choice(body: OwnerSendBody): NamedChoice {
@@ -301,6 +304,11 @@ export function parse_owner_send_body(
   const sender_message_id = text(raw, 'sender_message_id', [], true);
   const sent_at_unix_milliseconds = integer('sent_at_unix_milliseconds');
   const reconciles_sequence = integer('reconciles_sequence', 0);
+  const place = raw.proposal_stage;
+  const proposal_stage = object(place) && {
+    worker_type: text(place, 'worker_type', ['proposal_stage'], false, true)!,
+    stage: text(place, 'stage', ['proposal_stage'], false, true)!,
+  };
   if (errors.length) {
     reply.code(422).send({ detail: errors });
     return null;
@@ -317,6 +325,7 @@ export function parse_owner_send_body(
     sender_message_id,
     sent_at_unix_milliseconds,
     reconciles_sequence,
+    ...(proposal_stage && { proposal_stage }),
     provided_fields: new Set(Object.keys(raw)),
   };
 }

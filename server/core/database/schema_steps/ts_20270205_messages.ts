@@ -45,7 +45,7 @@ function agent_digest(record: string): string {
 
 /** One row for each message. Four tables held its words, its place, its state and its receipt. */
 export const messages_step: SchemaStepBody = {
-  revision: 'ts_20270204_messages',
+  revision: 'ts_20270205_messages',
   apply(tx, data) {
     // Home refuses this old format, and nothing reads its rows. A drop loses them.
     if (data!.all('SELECT 1 FROM agent_message_files LIMIT 1').length)
