@@ -7,7 +7,7 @@ import {
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import type { CatalogAnswer } from '../../conversation/snapshot/contracts.ts';
 import type { AcpCatalog } from '../acp/catalog.ts';
-import { configuration, sign_in_error } from './configuration.ts';
+import { configuration, OpencodeIsolationRefused, sign_in_error } from './configuration.ts';
 import { opencode_driver } from './driver.ts';
 
 export const catalog: AcpCatalog = {
@@ -18,6 +18,13 @@ export const catalog: AcpCatalog = {
   // Keep the probe out of the user's session list. OpenCode 1.19.6 lacks session/delete.
   async environment(env) {
     return [...configuration(env), ['OPENCODE_DB', ':memory:'] as const];
+  },
+  // A refused isolation setup is recognized by type, before any process starts. The card shows
+  // fixed guidance, never the error text, a path, a launch command or sign-in advice.
+  environment_error(error) {
+    return error instanceof OpencodeIsolationRefused
+      ? 'OpenCode isolation is misconfigured. Check the private provider directory on this machine.'
+      : null;
   },
 };
 function select(options: readonly SessionConfigOption[], category: string) {
@@ -43,7 +50,9 @@ async function read_models(
     });
   const entries = [];
   const efforts = new Set<string>();
-  const diagnoses: string[] = [];
+  // A model whose options the agent refused is left out. The rejected id and the error text are
+  // untrusted, so they never reach the card: one fixed diagnosis reports the incomplete list.
+  let incomplete = false;
   for (const { value, name } of models.values) {
     let options = initial;
     if (value !== models.current) {
@@ -51,7 +60,7 @@ async function read_models(
         options = (await choose(models.id, value)).configOptions;
       } catch (error) {
         if (!(error instanceof RequestError) || sign_in_error(error)) throw error;
-        diagnoses.push(`OpenCode refused ${value}: ${error.message}`);
+        incomplete = true;
         continue;
       }
     }
@@ -71,7 +80,9 @@ async function read_models(
     default_model_id: models.current,
     default_reasoning_effort: select(initial, 'thought_level')?.current ?? null,
     reasoning_effort_options: [...efforts],
-    complete: !diagnoses.length,
-    diagnoses,
+    complete: !incomplete,
+    diagnoses: incomplete
+      ? ['OpenCode could not read every model. Check your provider setup with `opencode models`.']
+      : [],
   });
 }

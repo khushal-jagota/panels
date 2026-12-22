@@ -5,6 +5,7 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   {
     path: 'server/drivers/oh_my_pi/runtime.ts',
     driver_kind: 'pi_coding_agent',
+    name: 'PI_CODING_AGENT_DIR',
     reason:
       'Oh My Pi also reads PI_CODING_AGENT_DIR. Its child receives its own home in that variable.',
     until: 'Permanent',
