@@ -20,6 +20,8 @@ export interface OwnerSendOutcome {
    * message. Null while home can still remove it.
    */
   readonly conversation_removed: boolean | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  readonly saved_session_missing?: true;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

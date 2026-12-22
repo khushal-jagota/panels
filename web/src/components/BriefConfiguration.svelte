@@ -1,5 +1,6 @@
 <script lang="ts">
   import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson } from "../lib/mutate";
   import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
@@ -19,9 +20,21 @@
     employee_launch_reasoning_effort: detail.employee_launch_reasoning_effort
   }), (next) => mutateJson<TicketDetail>(`/api/tickets/${detail.id}/employee-configuration`, {
     method: "PUT", body: next
-  }), (refresh) => ({...queries.ticketBackends(detail.id,
-    detail.machine_id, detail.locale, workspace.data, refresh),
-    enabled: workspace.data?.workspace_folder !== undefined}));
+  }), (refresh = false) => {
+    const { id, machine_id, locale } = detail;
+    const following = queries.ticketBackends(id, machine_id, locale, workspace.data, refresh);
+    // A new attempt clears isError, so the count keeps the failure on screen until the workspace is here.
+    if (workspace.data !== undefined || workspace.errorUpdateCount === 0)
+      return {...following, enabled: workspace.data?.workspace_folder !== undefined};
+    // The models need the workspace first, so Retry reads both in that order.
+    return {...following, queryKey: [...following.queryKey, "without-workspace"] as unknown as typeof following.queryKey, meta: {}, enabled: true,
+      queryFn: async () => {
+        const read = refresh ? await queryClient.fetchQuery({...queries.ticketConversationStartValues(id), staleTime: 0, retry: false})
+          .catch(() => undefined) : undefined;
+        if (read === undefined) throw new Error("Could not read the model.");
+        return queryClient.fetchQuery(queries.ticketBackends(id, machine_id, locale, read.body));
+      }};
+  });
 </script>
 
 <div

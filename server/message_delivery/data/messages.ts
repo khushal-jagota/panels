@@ -651,6 +651,8 @@ export function settle_message(
     outcome.reason = payload.refusal_detail;
   if (payload.kind === 'prompt_delivery_refused' && payload.refusal_code !== undefined)
     outcome.refusal_code = payload.refusal_code;
+  if (payload.kind === 'prompt_delivery_refused' && payload.saved_session_missing)
+    outcome.saved_session_missing = true;
   // The agent took it and possibly dropped it unread. The needs already heard the delivery.
   const doubted = state === 'uncertain' && before?.state === 'delivered';
   if (before !== undefined) write_outcome(tx, before.message_order, state, outcome, doubted);

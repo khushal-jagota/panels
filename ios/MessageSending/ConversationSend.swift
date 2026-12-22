@@ -90,6 +90,7 @@ struct ConversationDelivery: Decodable, Sendable {
         case "model_resolution_failed": "model is unavailable"
         case "session_did_not_load": "conversation could not load"
         case "write_to_backend_failed": "backend could not receive the message"
+        case "attachment_not_supported": "this agent cannot read file attachments. Remove the file, then send it again"
         case "no_such_conversation": "conversation is unavailable"
         case "no_running_turn_to_steer_into": "no turn is running"
         case "backend_cannot_steer", "running_turn_cannot_accept_steer", "message_cannot_be_steered": "try Queue instead"

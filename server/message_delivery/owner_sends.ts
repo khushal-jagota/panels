@@ -82,6 +82,9 @@ export function owner_send_outcome(
         : first_message_is_open(conversation_id)
           ? null
           : database.read((sql) => conversation_was_removed(sql, conversation_id)),
+    ...(state === 'refused' && answer.saved_session_missing === true
+      ? { saved_session_missing: true as const }
+      : {}),
   };
 }
 

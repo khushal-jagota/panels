@@ -332,9 +332,22 @@ it('gives whole-number axes to whole readings, fits small ones, and says what a 
  expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2',day:'R2'},'2026-12-11')).toBeUndefined();
  const markup=renderToStaticMarkup(createElement(ChartView,{block:{...chart,target:undefined,format:undefined},values:[value('2026-12-10',2),value('2026-12-11',0)],narrow:false,preferenceKey:'today',today:'2026-12-11'}));
  expect(markup).toMatch(/class="comparison"[^>]*><span>Today so far<\/span>/);
- const top=(readings:number[],extra:Partial<ChartBlock>={})=>{
+ const rates=(readings:number[],extra:Partial<ChartBlock>={})=>{
   const block:ChartBlock={type:'chart',id:'rates',kind:'line',placement:'primary',series:[{name:'Rate',points:readings.map((reading,at)=>({label:`R${at}`,value:reading}))}],...extra};
-  const markup=renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:'rates'}));
+  return renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:'rates'}));
+ };
+ for(const [format,first,last] of [[undefined,'0.2','0.4'],[{decimals:2},'0.20','0.40'],[{decimals:0},'0','0']] as const){
+  const html=rates([.2,.4],{format});
+  expect(html.match(/data-current="0.4"><span[^>]*><span[^>]*>([^<]+)/)?.[1]).toBe(last);
+  expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([first,last]);
+ }
+ const reference=[{date:'2026-12-01',value:40},{date:'2026-12-04',value:45}];
+ for(const [reading,expected] of [[41,'42'],[41.2,'41.7']] as const){
+  const html=renderToStaticMarkup(createElement(ChartView,{block:{...chart,format:undefined,reference},values:[value('2026-12-02',reading)],narrow:false,preferenceKey:'reference'}));
+  expect([...html.matchAll(/<td>(.*?)<\/td>/g)].map(cell=>cell[1])).toEqual([String(reading),expected]);
+ }
+ const top=(readings:number[],extra:Partial<ChartBlock>={})=>{
+  const markup=rates(readings,extra);
   return [...markup.matchAll(/<b>(.*?)<\/b>/g)].at(-1)?.[1];
  };
  expect(top([.02,.04])).toBe('0.04');

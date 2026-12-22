@@ -12,6 +12,7 @@ import type { ExecutorCatalogCustody } from '../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import type { ClaudeAgentSdkChildLaunch } from '../../drivers/claude/runtime/adapter.ts';
 import type { AntigravityLaunchOptions } from '../../drivers/antigravity/runtime/flavor.ts';
+import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catalog.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
@@ -251,17 +252,10 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     expect(card.available_models).toEqual([]);
     read.mockResolvedValue({
       signed_in: true,
-      initial: [
-        {
-          id: 'choice',
-          name: 'Model',
-          category: 'model',
-          type: 'select',
-          currentValue: 'next',
-          options: [{ value: 'next', name: 'New choice' }],
-        },
-      ],
-      after_selecting: new Map(),
+      models: answer({
+        models: [model({ model_id: 'next', display_name: 'New choice' })],
+        complete: true,
+      }),
     });
     executable = '/synthetic/new/agy';
     host.factory(start);
@@ -272,8 +266,10 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     expect(ready.available_models).toMatchObject([
       { model_id: 'next', display_name: 'New choice' },
     ]);
-    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
-    expect(read).toHaveBeenLastCalledWith(executable, signal);
+    expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', undefined, undefined);
+    expect(read).toHaveBeenLastCalledWith(executable, undefined, undefined);
+    // The reader gets the custody that cancels it.
+    expect(read.mock.contexts[0]).toMatchObject({ custody });
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);

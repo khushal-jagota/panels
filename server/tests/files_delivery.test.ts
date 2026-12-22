@@ -215,6 +215,25 @@ test('a chat preview stops its job when nobody waits for it', async () => {
     /** Undefined when nobody waits for the preview. */
     const readers = (name: string) => previews['cache'].get(`chief/${name}.png`)?.readers;
     const until = (fact: () => void) => vi.waitFor(fact, { timeout: 5000 });
+    const closed = Promise.withResolvers<void>();
+    app.server.once('request', (_, response) => response.once('close', closed.resolve));
+    const source = previews['source'].bind(previews);
+    const looking = Promise.withResolvers<void>();
+    previews['source'] = async (path) => {
+      looking.resolve();
+      await closed.promise;
+      return source(path);
+    };
+    const send = vi.spyOn(previews, 'send');
+    const early = ask('a');
+    await looking.promise;
+    early.leave();
+    await early.gone;
+    await send.mock.results[0]!.value;
+    expect(started).toHaveLength(0);
+    previews['source'] = source;
+    send.mockRestore();
+
     const first = ask('a');
     await until(() => expect(started).toHaveLength(1));
     const second = ask('b');

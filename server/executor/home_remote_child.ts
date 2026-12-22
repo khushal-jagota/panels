@@ -5,6 +5,7 @@ import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
+import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { wire_selection_fields } from '../conversation/logic/run_choice.ts';
 import type {
   BackendChild,
@@ -62,8 +63,13 @@ export interface RemoteChildCommands {
   retire_child(child: ChildReference): void;
 }
 function raise_for(outcome: WireTypes['CommandOutcome']): void {
-  if (outcome.disposition === 'uncertain')
-    throw new backend.RemoteCommandUncertain(outcome.command_id);
+  if (outcome.disposition === 'uncertain') {
+    const safe = read_safe_backend_failure(outcome.result.error_message);
+    throw backend.RemoteCommandUncertain.with_safe_reason(
+      outcome.command_id,
+      safe?.sentence ?? null,
+    );
+  }
   if (outcome.disposition !== 'refused') return;
   const result = outcome.result;
   if (result.reason === CommandSettlementReason.executor_process_replaced)
@@ -83,6 +89,14 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     throw new backend.NeedsRebind(String(result.error_message ?? 'remote operation refused'), {
       failed_child_recovery: result.failed_child_recovery === true,
     });
+  // The attachment refusal rides the PromptWriteRefused tag with this narrow discriminator, so an
+  // older home still refuses to write plainly. A home that reads it maps it to the attachment reason.
+  if (error_name === 'PromptWriteRefused' && result.refusal_subtype === 'attachment_not_supported')
+    throw new backend.PromptAttachmentUnsupported(
+      String(
+        Object.hasOwn(result, 'error_message') ? result.error_message : 'remote operation refused',
+      ),
+    );
   const errors: Record<string, new (message: string) => backend.BackendAdapterError> = {
     BackendSpawnFailed: backend.BackendSpawnFailed,
     SessionContinuityFailed: backend.SessionContinuityFailed,
@@ -467,6 +481,9 @@ export class MachineRemoteChild implements BackendChild {
             kind: 'answer_user_input',
             request_id: answer.ask.ask_id,
             answers: answer.user_input_answers || [],
+            ...(answer.user_input_action === 'decline'
+              ? { user_input_action: answer.user_input_action }
+              : {}),
             answer,
           };
     const command: WireTypes['ChildCommand'] = {
@@ -522,6 +539,30 @@ export class MachineRemoteChild implements BackendChild {
           ? { attachments: answer.attachments.map((piece) => ({ ...piece })) }
           : {}),
       })),
+    });
+  }
+  /**
+   * A decline rides the same answer command, tagged `decline` and carrying no selections. The
+   * current executor must advertise that it can decline. The mailbox checks that in the transaction
+   * that inserts the command, and refuses otherwise, which leaves the question answerable.
+   */
+  async decline_user_input(
+    request_id: string,
+    options: { answer_id?: string | null; turn_token?: TurnToken | null } = {},
+  ): Promise<AnswerFate> {
+    if (options.answer_id == null || options.turn_token == null) return AnswerFate.refused;
+    return this.save_answer({
+      answer_id: options.answer_id,
+      ask: {
+        child: this.reference,
+        turn: options.turn_token,
+        ask_id: request_id,
+        kind: 'user_input',
+      },
+      option_id: null,
+      accepted_at_vps_ms: now_ms(),
+      user_input_action: 'decline',
+      user_input_answers: [],
     });
   }
   settled(): Promise<void> {

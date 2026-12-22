@@ -31,7 +31,7 @@ export type SentMessageFate =
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
    *  says it, and home did not yet say whether the row's conversation stays. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; code?: RefusalCode; rowOnly?: true }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; code?: RefusalCode; rowOnly?: true }
   | { kind: "uncertain" };
 
 export type SentMessage = {
@@ -143,6 +143,17 @@ const STEP: Record<SentMessageFate["kind"], number> = {
 };
 function settled(fate: SentMessageFate): boolean { return STEP[fate.kind] === 4; }
 
+/** Refused by the server, not by this browser. */
+export function refusedByHome(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && !message.fate.local;
+}
+
+/** Refused because the conversation lost its saved session, or because the agent cannot read an
+ *  attachment. Neither offers Try again. */
+export function cannotGoAgain(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
+}
+
 /** What one answer from the server says, as a fate. Null: the message left on purpose. */
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
   switch (answer.fate) {
@@ -155,7 +166,8 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}),
+      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}) };
   }
 }
 
@@ -166,9 +178,10 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
     case "delivered": return { kind: "delivered" };
     case "uncertain": return { kind: "uncertain" };
     case "discarded": return null;
-    case "refused": return { kind: "refused",
-      reason: fateSentence({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason }) ?? NOT_DELIVERED,
-      ...(outcome.refusal_code ? { code: outcome.refusal_code } : {}) };
+    case "refused": {
+      const fate = fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason, saved_session_missing: outcome.saved_session_missing });
+      return fate?.kind === "refused" && outcome.refusal_code ? { ...fate, code: outcome.refusal_code } : fate;
+    }
   }
 }
 
@@ -228,8 +241,11 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   const moveTo = (message: SentMessage, fate: SentMessageFate | null, conversationId?: string | null): SentMessage | null => {
     if (fate === null) return null;
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
-    // An answer never moves a message back a step, and a settled message stays settled.
-    const holds = settled(message.fate) ? fate.kind !== message.fate.kind : STEP[fate.kind] < STEP[message.fate.kind];
+    // An answer never moves a message back a step, and a settled message stays settled. A refusal
+    // that rules out Try again keeps its cause: a later refusal can only say less.
+    const holds = settled(message.fate)
+      ? fate.kind !== message.fate.kind || cannotGoAgain(message)
+      : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
     if (fate.kind === "held" && message.fate.kind === "held" && fate.heldPromptId === null) {
       fate = { ...message.fate, position: fate.position || message.fate.position };
@@ -283,8 +299,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         // Home can still remove the conversation, so it is asked again.
         if (input.outcome.conversation_removed === null && fate?.kind === "refused")
           return isKnownFromItsRowOnly(message) ? message : moveTo(message, { ...fate, rowOnly: true }, input.outcome.conversation_id);
-        // The first answer can say more, such as that the machine is offline.
-        if (message.fate.kind === "refused" && !message.fate.rowOnly && fate?.kind === "refused") return message;
+        // The first answer can say more, such as that the machine is offline. Only a cause that rules
+        // out Try again replaces it.
+        if (message.fate.kind === "refused" && !message.fate.rowOnly && fate?.kind === "refused" && !cannotGoAgain({ ...message, fate })) return message;
         if (!isKnownFromItsRowOnly(message)) return moveTo(message, fate, input.outcome.conversation_id);
         // The conversation stays, so its row answers for the message once it is drawn.
         return state.settledIds.includes(message.messageId) ? null : fate && { ...message, fate };
@@ -295,6 +312,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const index = next.messages.findIndex(message => message.messageId === receipt.sender_message_id);
         if (index < 0) continue;
         const message = next.messages[index]!;
+        // A receipt gives no reason, so it adds nothing to a refusal home already explained.
+        if (receipt.fate === "prompt_refused" && refusedByHome(message)) continue;
         const moved = moveTo(message, fateOfReceipt(receipt.fate));
         if (moved === message) continue;
         const list = [...next.messages];

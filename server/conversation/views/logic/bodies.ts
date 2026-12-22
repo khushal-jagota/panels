@@ -285,6 +285,7 @@ export function row_body(
         ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
         ...(source.refusal_code === undefined ? {} : { refusal_code: source.refusal_code }),
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_uncertain':
@@ -372,7 +373,11 @@ export function row_body(
     }
     case 'user_input_requested':
     case 'user_input_failed': {
-      const answer = settlement?.kind === 'user_input_answered' ? settlement : null;
+      // A decline settles with the same answered event, tagged `decline`. The tag, not an
+      // empty answer list, tells the two apart.
+      const settled = settlement?.kind === 'user_input_answered' ? settlement : null;
+      const answer = settled !== null && settled.user_input_action !== 'decline' ? settled : null;
+      const declined = settled !== null && settled.user_input_action === 'decline' ? settled : null;
       const failure =
         settlement?.kind === 'user_input_failed'
           ? settlement
@@ -382,6 +387,9 @@ export function row_body(
       const body = {
         kind: 'user_input',
         request_id: source.request_id,
+        ...(source.kind === 'user_input_requested' && source.can_decline
+          ? { can_decline: true }
+          : {}),
         questions:
           source.kind === 'user_input_requested'
             ? source.questions.map((question) => ({
@@ -392,12 +400,14 @@ export function row_body(
         state:
           answer !== null
             ? 'answered'
-            : failure !== null
-              ? 'failed'
-              : dead_reason !== null
-                ? 'dead'
-                : 'live',
-        dead_reason: answer !== null || failure !== null ? null : dead_reason,
+            : declined !== null
+              ? 'declined'
+              : failure !== null
+                ? 'failed'
+                : dead_reason !== null
+                  ? 'dead'
+                  : 'live',
+        dead_reason: answer !== null || declined !== null || failure !== null ? null : dead_reason,
         answers:
           answer === null
             ? null
@@ -414,9 +424,10 @@ export function row_body(
               })),
         failure_detail: failure?.detail ?? null,
       } as UserInputRowBody;
-      if (answer?.answer_id) {
+      // A decline keeps a distinct applied/saved/unconfirmed fate, like an ordinary answer.
+      if (settled?.answer_id) {
         body.answer_fate =
-          answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
+          settled.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
       return body;
     }
@@ -472,6 +483,7 @@ export function row_body(
         ending: source.ending,
         error_summary: source.error_summary,
         automatic_compaction_result: source.automatic_compaction_result,
+        ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
       };
     default:
       return null;

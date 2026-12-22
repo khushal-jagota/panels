@@ -335,7 +335,8 @@ test('the automatic opener carries its notice and notes after an intervening nat
 
 test('an uncertain Worker delivery errors the exact attempt once, even if the Ticket pauses', async () => {
   const f = await interrupted_worker();
-  const reason = /uncertain.*Provider lost its receipt/;
+  // The agent's own words stay with the conversation. The Ticket and its alert get the plain reason.
+  const reason = 'Recovery delivery is uncertain.';
   await f.child.configure('write_prompt', {
     error: { name: 'PromptWriteFailed', message: 'Provider lost its receipt' },
     barrier: 'uncertain-receipt',
@@ -350,27 +351,31 @@ test('an uncertain Worker delivery errors the exact attempt once, even if the Ti
     await f.child.release('uncertain-receipt');
   }
   expect(await delivered).toBeInstanceOf(PromptDeliveryUncertain);
-  expect(f.interruption().recovery_state).toBe('unable_to_resume');
+  expect(f.interruption()).toMatchObject({
+    recovery_state: 'unable_to_resume',
+    detail: expect.stringContaining('Provider lost its receipt'),
+  });
   expect(f.attempt()).toMatchObject({
     attempt_id: f.resume_attempt_id,
     state: 'errored',
     turn_number: null,
-    error_reason: expect.stringMatching(reason),
+    error_reason: reason,
   });
   f.database.write((tx) => reconcile(tx, [], now));
   expect(await f.message('ordinary', 'Inspect before retry.')).toBeInstanceOf(
     PromptDeliveryUncertain,
   );
   f.database.read((sql) => {
-    expect(ticket_detail(sql, f.ticket_id, now, OWNER).worker_error_reason).toMatch(reason);
+    expect(ticket_detail(sql, f.ticket_id, now, OWNER).worker_error_reason).toBe(reason);
     expect(workspace_ticket(sql, f.ticket_id, OWNER)).toMatchObject({
-      worker_error_reason: expect.stringMatching(reason),
+      worker_error_reason: reason,
     });
-    expect(
-      sql.all("SELECT recipient_kind,summary FROM needs WHERE ticket_id=? AND kind='error_alert'", [
-        f.ticket_id,
-      ]),
-    ).toEqual([{ recipient_kind: 'chief', summary: expect.stringMatching(reason) }]);
+    const alerts = sql.all(
+      "SELECT recipient_kind,summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
+      [f.ticket_id],
+    );
+    expect(alerts).toEqual([{ recipient_kind: 'chief', summary: expect.stringContaining(reason) }]);
+    expect(JSON.stringify(alerts)).not.toContain('Provider lost its receipt');
   });
 });
 

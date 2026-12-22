@@ -47,6 +47,7 @@ export function refused_row(
   mode: PromptDeliveryMode,
   refusal_reason: PromptDeliveryRefusalReason,
   refusal_detail: string | null = null,
+  saved_session_missing = false,
   refusal_code: RefusalCode | null = null,
 ): PromptDeliveryRefusedEventPayload {
   return new PromptDeliveryRefusedEventPayload({
@@ -54,6 +55,7 @@ export function refused_row(
     mode,
     refusal_reason,
     refusal_detail,
+    saved_session_missing,
     refusal_code,
   });
 }
@@ -75,6 +77,7 @@ export function refused_with_first_message(
       message.requested_mode ?? DEFAULT_DELIVERY_MODE,
       first.refusal_reason,
       first.refusal_detail,
+      first.saved_session_missing,
       first.refusal_code,
     )
   );

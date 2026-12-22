@@ -101,7 +101,11 @@ export function read_conversation_state(
         : null,
     pending_user_input:
       user_input?.kind === 'user_input'
-        ? { request_id: user_input.request_id, questions: user_input.questions }
+        ? {
+            request_id: user_input.request_id,
+            ...(user_input.can_decline ? { can_decline: true } : {}),
+            questions: user_input.questions,
+          }
         : null,
   };
 }
