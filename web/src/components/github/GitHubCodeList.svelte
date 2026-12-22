@@ -41,19 +41,19 @@
 </div>
 
 <style>
-  .github-code { display:grid; border-radius:var(--radius-lg); overflow:clip; background:var(--surface-recessed); font-family:var(--font-ui); }
+  .github-code { display:grid; grid-template-columns:minmax(0, 1fr); border-radius:var(--radius-lg); overflow:clip; background:var(--surface-recessed); font-family:var(--font-ui); }
   .github-find { display:flex; align-items:center; gap:9px; height:46px; padding:0 var(--space-4); color:var(--tone-tertiary); background:var(--wash-context); }
   .github-find:focus-within { box-shadow:inset 0 0 0 var(--focus-width) var(--focus-ring); border-radius:var(--radius-lg) var(--radius-lg) 0 0; }
   svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .github-find input { flex:1; min-width:0; padding:0; border:0; outline:0; background:none; color:var(--tone-strong); font:var(--type-body) var(--font-ui); }
   .github-find input::placeholder { color:var(--tone-tertiary); }
-  .github-rows { display:grid; max-height:min(296px, 40vh); padding:6px 6px 56px; overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(#000 calc(100% - 96px), transparent); }
+  .github-rows { display:grid; grid-template-columns:minmax(0, 1fr); max-height:min(296px, 40vh); padding:6px 6px 56px; overflow-y:auto; scrollbar-width:none; mask-image:linear-gradient(#000 calc(100% - 96px), transparent); }
   .github-rows.end { padding-bottom:6px; mask-image:none; }
   .github-rows button { display:flex; align-items:center; gap:var(--space-2); height:48px; padding:0 var(--space-3); border:0; border-radius:9px; background:none; color:var(--tone-tertiary); font:var(--type-small) var(--font-ui); text-align:left; cursor:pointer; --focus-offset:calc(-1 * var(--focus-width)); }
   .github-rows button:disabled { opacity:.5; cursor:default; }
   @media (hover:hover) and (pointer:fine) { .github-rows button:not(:disabled):hover { background:var(--wash-context); } }
   .github-rows b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-strong); font-size:var(--type-body); font-weight:500; }
-  .github-rows span { flex:none; }
+  .github-rows span { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .github-rows i { flex:none; display:grid; place-items:center; width:20px; height:20px; margin-left:auto; border-radius:6px; background:var(--wash-selected); color:var(--surface-raised); }
   .github-rows [aria-checked="true"] i { background:var(--tone-strong); }
   .github-rows i svg { width:15px; height:15px; stroke-width:2; }
