@@ -839,6 +839,15 @@ test('setup after a power loss removes only an untouched unfinished folder that 
         await refused(() => {}, /has a start file/, again, host);
         rmSync(path);
       }
+    // The power went before the mark. A look in the Finder adds a file of its own.
+    for (const names of [[], [UNFINISHED_FILE + '.new', '.DS_Store']]) {
+      rmSync(request.root, { recursive: true, force: true });
+      mkdirSync(request.root);
+      for (const name of names) writeFileSync(join(request.root, name), '');
+      await assert.rejects(install_home(request, deps), /already exists/);
+      await install_home(again, deps);
+      for (const path of [command, start_file]) rmSync(path);
+    }
     // A link in place of the folder is not followed.
     restore();
     const elsewhere = join(f.base, 'elsewhere');
@@ -852,6 +861,8 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     // The job files inside the folder start nothing, and they go away with it.
     for (const { path, inside_home, update_job } of start_files('darwin'))
       if (inside_home && !update_job) write(path);
+    file('.DS_Store')(request.root);
+    file('data/.DS_Store')(request.root);
     const on_disk: unknown[] = [];
     disk.forced = () =>
       on_disk.push({

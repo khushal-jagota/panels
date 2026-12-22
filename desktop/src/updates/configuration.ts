@@ -5,6 +5,8 @@ export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const NO_WINDOW_DELAY_MS = 10 * 60 * 1000;
 export const BLOCKED_RETRY_MS = 10 * 60 * 1000;
 export const WAITING_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+/** How long a quit waits for the last check and its download. */
+export const QUIT_CHECK_LIMIT_MS = 15_000;
 export const RUN_POLL_MS = 2_000;
 export const UPDATE_WAIT_MS = 5 * 60 * 1000;
 // A press can outlive a lost reply, but never authorizes an indefinite install.

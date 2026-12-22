@@ -4,7 +4,8 @@
  * The mark is in the installation root from its first moment until just before the installer
  * enables the home. So a marked home never started, and a home that ever started has no mark. On
  * a Mac, nothing outside the folder names a marked home. The mark is outside `data/`, so no move,
- * backup or restore carries it.
+ * backup or restore carries it. An empty folder, or one with only the half-written mark, comes from
+ * a power loss before the mark.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -36,6 +37,7 @@ import type { StartedHome } from './service_definition.ts';
 
 /** `desktop/src/this_mac/setup.ts` looks for the same name. */
 export const UNFINISHED_FILE = 'installation-unfinished.json';
+const HALF_WRITTEN_MARK = UNFINISHED_FILE + '.new';
 /** The database gets its real name only after the mark holds its digest. */
 export const NEW_DATABASE = 'planner.db.new';
 
@@ -63,7 +65,7 @@ function write_mark(root: DirectoryProof, mark: UnfinishedInstallation): void {
   current_directory(root);
   const fd = open_relative(
     root.fd,
-    UNFINISHED_FILE + '.new',
+    HALF_WRITTEN_MARK,
     constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
     0o600,
   );
@@ -73,7 +75,7 @@ function write_mark(root: DirectoryProof, mark: UnfinishedInstallation): void {
   } finally {
     close_native_descriptor(fd);
   }
-  rename_relative(root.fd, UNFINISHED_FILE + '.new', root.fd, UNFINISHED_FILE);
+  rename_relative(root.fd, HALF_WRITTEN_MARK, root.fd, UNFINISHED_FILE);
   fsyncSync(root.fd);
 }
 export function mark_unfinished(root: DirectoryProof, service: string): void {
@@ -130,6 +132,13 @@ function read_mark(root: string, service: string): UnfinishedInstallation | null
     return null;
   }
 }
+/** The Finder writes `.DS_Store` into a folder that a person only looks at. */
+function holds_no_installation(root: string): boolean {
+  return (
+    lstatSync(root).isDirectory() &&
+    readdirSync(root).every((name) => name === HALF_WRITTEN_MARK || name === '.DS_Store')
+  );
+}
 /** The app can go while its installer goes on. A mark from before this start of the machine has none. */
 function installer_runs(root: string, mark: UnfinishedInstallation): boolean {
   const started_ms = Date.now() - uptime() * 1000;
@@ -152,6 +161,7 @@ const INSTALLED = [
   /^data\/planner\.db(\.new(-wal|-shm|-journal)?)?$/,
   /^machine\/(runtime|data|data\/identity\.json|data\/\.?machine-credential\.json(\.[0-9a-f]{32})?)$/,
   /^machine\/providers(\/[^/]+)?$/,
+  /(^|\/)\.DS_Store$/,
 ];
 const RELEASE_COPIES = ['app', 'machine/runtime'];
 
@@ -177,6 +187,7 @@ function holds_work(home: StartedHome, mark: UnfinishedInstallation): boolean {
  */
 export function remove_unfinished_home(home: StartedHome, execution: ReleaseExecution): void {
   const { root, service } = home;
+  if (holds_no_installation(root)) return remove_root(root, execution);
   const mark = read_mark(root, service);
   if (!mark) throw new Error(`The installation root already exists: ${root}`);
   if (installer_runs(root, mark))

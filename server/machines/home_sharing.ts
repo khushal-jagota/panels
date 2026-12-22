@@ -7,10 +7,12 @@
  * stop the home from starting again, so the new file is loaded once before it replaces the old.
  */
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { parse } from 'yaml';
 import { loadConfig, type Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
+import { request_control } from '../lifecycle/control.ts';
 
 /** What the Mac app sends: the Tailscale login to trust and the home's Tailscale HTTPS origin. */
 export interface HomeAddressSettings {
@@ -61,26 +63,25 @@ export function write_home_address(
 ): void {
   if (config.trusted_ingress_provider !== null)
     refuse('This home already trusts a Tailscale login. Change it in its config file.');
+  write_settings(config_path, environment, {
+    trusted_ingress_provider: 'tailscale',
+    trusted_ingress_allowed_login: settings.login,
+    trusted_ingress_canonical_origin: settings.origin,
+  });
+}
+
+function write_settings(
+  config_path: string,
+  environment: NodeJS.ProcessEnv,
+  settings: Record<string, string>,
+): void {
   if (INGRESS_VARIABLES.some((name) => environment[name] !== undefined))
     refuse('This home takes its Tailscale settings from its service environment');
   const text = readFileSync(config_path, 'utf8');
   const current: unknown = parse(text) ?? {};
   if (!is_record(current)) refuse('The home’s config file is not a mapping');
   const next = `${config_path}.next`;
-  writeFileSync(
-    next,
-    JSON.stringify(
-      {
-        ...current,
-        trusted_ingress_provider: 'tailscale',
-        trusted_ingress_allowed_login: settings.login,
-        trusted_ingress_canonical_origin: settings.origin,
-      },
-      null,
-      2,
-    ) + '\n',
-    { mode: 0o600 },
-  );
+  writeFileSync(next, JSON.stringify({ ...current, ...settings }, null, 2) + '\n', { mode: 0o600 });
   try {
     loadConfig(next, { ...environment });
   } catch (error) {
@@ -88,4 +89,45 @@ export function write_home_address(
     throw error;
   }
   renameSync(next, config_path);
+}
+
+/** Take the Mac's new Tailscale name. The trusted login stays as it is. */
+export function write_home_name(
+  config_path: string,
+  origin: string,
+  environment: NodeJS.ProcessEnv,
+): void {
+  write_settings(config_path, environment, { trusted_ingress_canonical_origin: origin });
+}
+
+/** The home answers this and then restarts through its supervisor, which reads the settings. */
+export function restart_after(
+  reply: FastifyReply,
+  control_socket: string,
+  failed: () => void = () => {},
+): void {
+  reply.raw.once('finish', () => {
+    request_control(control_socket, { version: 1, operation: 'restart' }).catch(
+      (error: unknown) => {
+        console.warn('home restart after the Tailscale settings failed', error);
+        failed();
+      },
+    );
+  });
+}
+
+/** The config file and the supervisor's socket, which the service gives the home. */
+export function restart_paths(): { config_path: string; control_socket: string } {
+  const config_path = process.env.PLAN_CONFIG_PATH;
+  const control_socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
+  if (!config_path || !control_socket)
+    refuse('This home cannot restart itself to take the settings');
+  return { config_path, control_socket };
+}
+
+/** A browser names the page's origin or site on each write, and the app's own call has neither. */
+export function refuse_page(request: FastifyRequest): void {
+  const site = request.headers['sec-fetch-site'];
+  if (request.headers.origin !== undefined || (site !== undefined && site !== 'none'))
+    throw new PlannerError('agent_forbidden', 'A page cannot set the address of this home');
 }
