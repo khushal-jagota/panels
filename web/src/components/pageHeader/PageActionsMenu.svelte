@@ -148,7 +148,7 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .item:hover:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; } }
   .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
-  .label { flex:none; }
+  .label { flex:none; max-width:100%; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }
   hr { border:0; border-top:var(--border-hairline) solid var(--border-color); margin:var(--space-1) 10px; }
   form { padding:6px 10px var(--space-2); }

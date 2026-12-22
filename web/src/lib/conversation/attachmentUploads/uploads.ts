@@ -1,5 +1,6 @@
 import { randomClientId } from "../../clientIdentity";
 import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "./updateHandoff";
+import { byteSizeText } from "../../byteSize";
 import { isSafeConversationFileName } from "../pendingFiles";
 import { SvelteMap } from "svelte/reactivity";
 import { recallDraftUploads, rememberDraftUploads } from "./localSends";
@@ -43,7 +44,7 @@ export class AttachmentTransfers {
   }
   create(file: File, id: number, destination: UploadDestination): PendingAttachment {
     if (!isSafeConversationFileName(file.name) || file.size < 0 || file.size > MAX_ATTACHMENT_BYTES)
-      throw new Error("Choose a file up to 250 MiB.");
+      throw new Error(`Choose a file up to ${byteSizeText(MAX_ATTACHMENT_BYTES)}.`);
     const attachment: PendingAttachment = { id, fileKey: randomClientId(), fileName: file.name, byteCount: file.size, mediaType: file.type || "application/octet-stream", destination: {...destination}, phase: "uploading", receivedBytes: 0, file,
       ...(/^image\/(png|jpeg|gif|webp)$/.test(file.type) ? { previewUrl: URL.createObjectURL(file) }
         : /^video\//.test(file.type) || /\.(mp4|mov|webm)$/i.test(file.name) ? { localVideoUrl: URL.createObjectURL(file) } : {}) };
