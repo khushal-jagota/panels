@@ -126,8 +126,11 @@ async function ensure_child(
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
-  if (missing_saved_session_identifier(host.options.store, state.record))
+  if (missing_saved_session_identifier(host.options.store, state.record)) {
+    // No session was left to recover, so an explicit New conversation must not keep this one.
+    if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
+  }
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -589,9 +592,6 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      // No session was left to recover, so an explicit New conversation must not keep this one.
-      if (next instanceof SavedSessionMissing && state.reserved_turn === reservation)
-        state.recovered_failed_child = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
       // A refused ensure_child built no replacement, or already quarantined and discarded it. The
       // exception is a remote child whose start failed: it stays assigned in state.child.

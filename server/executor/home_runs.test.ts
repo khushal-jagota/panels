@@ -359,17 +359,37 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   let incarnation_current = true;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
   let started = false;
-  const next_child = () => {
+  /** The agents of conversations other than 'core', each in its first turn. */
+  const others = new Map<string, ChildReference>();
+  const next_child = (options: Parameters<BackendChildFactory>[0]) => {
+    const { conversation_id } = options.resolved_start;
+    if (conversation_id !== 'core') {
+      const other = { ...reference, child_id: conversation_id, conversation_id };
+      others.set(conversation_id, other);
+      return new MachineRemoteChild(other, commands, skill_snapshot);
+    }
     if (started) return new MachineRemoteChild(reference, commands, skill_snapshot);
     started = true;
     return proxy;
   };
   const factory = Object.assign(next_child, {
-    recover: () =>
-      new MachineRemoteChild(reference, commands, skill_snapshot, {
-        pending_prompt: retained_pending,
-      }),
+    recover: ({ conversation_id }: ChildReference) =>
+      others.has(conversation_id)
+        ? new MachineRemoteChild(others.get(conversation_id)!, commands, skill_snapshot)
+        : new MachineRemoteChild(reference, commands, skill_snapshot, {
+            pending_prompt: retained_pending,
+          }),
     retained_runs: () => [
+      ...[...others.values()].map(
+        (other) =>
+          new RetainedBackendRun({
+            reference: other,
+            turn: { conversation_id: other.conversation_id, turn_number: 1 },
+            delivery_uncertain: false,
+            retirement_confirmed: false,
+            incarnation_current: true,
+          }),
+      ),
       new RetainedBackendRun({
         reference,
         turn: retained_pending?.turn ?? retained_turn,
@@ -457,7 +477,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
           target.command_id,
           target.child.executor_incarnation,
           target.operation,
-          'core',
+          target.child.conversation_id,
           target.child.child_id,
           target.turn!.turn_number,
           JSON.stringify(envelope),
@@ -497,7 +517,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
       pending = true,
       replaced?: {
         turn: WireValue<'TurnToken'>;
-        remote_recovery: NonNullable<ConversationCoreOptions['remote_recovery']>;
+        remote_recovery?: ConversationCoreOptions['remote_recovery'];
         incarnation_current?: boolean;
       },
     ) => {
@@ -2011,7 +2031,7 @@ async function queue_behind_first_prompt(options: { delivered: boolean } = { del
     f.finish(
       {
         command_id: target.command_id,
-        child: f.reference,
+        child: target.child,
         disposition: 'succeeded',
         result: {
           kind: 'prompt_accepted',
@@ -2072,6 +2092,113 @@ test('queued messages reach the retained session once and in order across two ho
     expect(await second.core.held_prompts('core')).toEqual([]);
   } finally {
     await second.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: a message that Send now passed is lost or sent twice after a restart, or the send in one
+// conversation drops a waiting message in another. The test above sends its queue in order.
+test('Send now on a later message leaves the earlier one queued across two home restarts', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+  const f = await queue_behind_first_prompt();
+  const accept_next = async (count: number) => {
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    const prompt = f.prompts[count - 1];
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(prompt.command_id)).toBe(true));
+    await f.accept(prompt);
+    return prompt;
+  };
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'other',
+      model: 'model',
+      workspace_folder: '/workspace',
+    }),
+  );
+  const to_other = (id: string) =>
+    f.core.send('other', text_message_content(`for the other: ${id}`), {
+      sender_label: 'Owner',
+      sender_message_id: id,
+    });
+  const starting = to_other('other-first');
+  await accept_next(2);
+  await starting;
+  await to_other('other-queued');
+
+  const [, second] = await f.core.held_prompts('core');
+  const sending = f.core.promote_held_prompt('core', second.held_prompt_id, 'send_now', {
+    reason: 'held_prompt_promotion',
+  });
+  await vi.waitFor(() => expect(f.cancels).toHaveLength(1));
+  const [cancel] = f.cancels;
+  await f.mailbox.publish_settlements([
+    [
+      {
+        command_id: cancel.command_id,
+        command_sequence: 9,
+        created_at_vps_ms: 9,
+        child_command: cancel,
+      },
+      {
+        command_id: cancel.command_id,
+        child_outcome: {
+          command_id: cancel.command_id,
+          child: f.reference,
+          disposition: 'succeeded',
+          result: {},
+        },
+        model_list: null,
+      },
+    ],
+  ]);
+  const { turn } = await accept_next(3);
+  expect((await sending)!.constructor.name).toBe('PromptDeliveryStarted');
+
+  const waiting = async (home: ReturnType<typeof setup>, id: string) =>
+    (await home.core.held_prompts(id)).map((row) => row.sender_message_id);
+  const reopen = () => f.restore(false, { turn: turn!, incarnation_current: true });
+  const first = reopen();
+  resume_recipient_deliveries(first.core);
+  await first.core.wait_until_quiescent();
+  await first.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+  const restarted = reopen();
+  try {
+    resume_recipient_deliveries(restarted.core);
+    await restarted.core.wait_until_quiescent();
+    expect(await waiting(restarted, 'core')).toEqual(['first-queued']);
+    expect(await waiting(restarted, 'other')).toEqual(['other-queued']);
+    expect(f.prompts).toHaveLength(3);
+
+    await restarted.core.take_backend_event(turn!, new TurnEnded({ ending: 'completed' }));
+    await accept_next(4);
+    expect(await waiting(restarted, 'other')).toEqual(['other-queued']);
+    await restarted.core.take_backend_event(
+      { conversation_id: 'other', turn_number: 1 },
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await accept_next(5);
+    await restarted.core.wait_until_quiescent();
+    const delivered = (id: string) =>
+      restarted.store
+        .read_events_after(id, 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
+    expect(delivered('core')).toEqual(['sender', 'second-queued', 'first-queued']);
+    expect(delivered('other')).toEqual(['other-first', 'other-queued']);
+    expect(
+      f.prompts.slice(2).map((prompt) => (prompt.arguments as never)['sender_content']),
+    ).toMatchObject([
+      [{ text: 'then write the notes' }],
+      [{ text: 'check the build' }],
+      [{ text: 'for the other: other-queued' }],
+    ]);
+    expect(await waiting(restarted, 'core')).toEqual([]);
+    expect(await waiting(restarted, 'other')).toEqual([]);
+    expect(f.prompts).toHaveLength(5);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
   }
 });

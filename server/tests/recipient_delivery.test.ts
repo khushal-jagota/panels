@@ -37,11 +37,13 @@ import {
   prune_finished_recipient_deliveries,
   hold_recipient_delivery,
 } from '../message_delivery/data/recipient_deliveries.ts';
+import { confirm_remote_child_termination } from '../conversation/runtime/remote.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
   BackendSteerAccepted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  NeedsRebind,
   TurnEnded,
   type BackendChild,
   VendorSessionCursorRebound,
@@ -239,6 +241,73 @@ test('a normal Manager reset still starts a new conversation during prompt admis
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
+
+// Risk: an agent recovers, then loses its session before its ID is saved. The mark of the healthy
+// recovery then keeps the lost conversation, and New conversation needs a second press.
+// The 'healthy' case proves that the mark still protects a recovered conversation.
+test.each(['direct', 'queued', 'healthy'])(
+  'the first Manager reset after a recovery starts anew only without a session (%s)',
+  async (path) => {
+    const f = setup();
+    await f.start();
+    const key = 'manager_recovered';
+    f.database.write((tx) =>
+      tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']),
+    );
+    try {
+      const sending = f.send('first', 'first');
+      const broken: BackendChild = await f.child;
+      vi.spyOn(broken, 'write_prompt').mockRejectedValueOnce(
+        new NeedsRebind('The agent process ended.', { failed_child_recovery: true }),
+      );
+      expect((await sending).constructor.name).toBe('PromptDeliveryStarted');
+      expect(f.children).toHaveLength(2);
+      const recovered = f.children[1] as BackendChild & (typeof f.children)[number];
+      if (path === 'healthy') {
+        expect(await reset_agent_conversation(f.core, f.database, key)).toBe('core');
+        return;
+      }
+      if (path === 'queued')
+        expect(await f.send('again', 'again')).toBeInstanceOf(PromptDeliveryQueued);
+      else {
+        await recovered.finish();
+        await vi.waitFor(() => expect(f.core.runtime_turn('core')).toBeNull());
+      }
+      await recovered.stop();
+      await confirm_remote_child_termination(f.core, recovered.reference!);
+      if (path === 'direct') await f.send('again', 'again');
+      await f.core.wait_until_quiescent();
+      const events = f.store.read_events_after('core', 0).map(({ payload }) => payload);
+      expect(events).toContainEqual(
+        expect.objectContaining(
+          path === 'direct'
+            ? { kind: 'prompt_delivery_refused', saved_session_missing: true }
+            : {
+                kind: 'system_notice',
+                notice_text: expect.stringMatching(/saved session.*missing/),
+              },
+        ),
+      );
+      expect(f.children).toHaveLength(2);
+      expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
+      await f.core.start_conversation(
+        new ConversationStartRequest({
+          conversation_id: 'fresh',
+          model: 'model',
+          workspace_folder: '/workspace',
+        }),
+      );
+      await f.core.send('fresh', text_message_content('hello'), {
+        sender_label: 'Owner',
+        sender_message_id: 'hello',
+      });
+      expect(f.children).toHaveLength(3);
+      expect((await f.children[2].inspect()).delivered_text).toEqual(['hello']);
+    } finally {
+      await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    }
+  },
+);
 
 // Existing native-receipt tests do not interleave two producers through the admission lock.
 // Reuse their scripted process. The second conversation proves the absence of a global wait.

@@ -16,12 +16,24 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createConversationRoutes } from '../conversation/routes.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { create } from './ticket_fixture.ts';
 
 // Risk: a lost response makes an answer land twice.
 async function with_asks() {
-  const f = setup();
+  // A client reads its open question from the published attention.
+  let producer: SignalPublicationCoordinator | undefined;
+  const f = setup({
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    core: { save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations) },
+  });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;

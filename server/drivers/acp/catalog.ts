@@ -61,20 +61,18 @@ type CatalogProbePhase =
 /** Why a discovery probe failed, so the card diagnosis stays neutral and names no raw text. */
 interface CatalogFailureContext {
   readonly phase: CatalogProbePhase;
-  /** The probe's own time limit elapsed. */
-  readonly timed_out: boolean;
-  /** Shutdown, the caller or custody stopped this probe. */
-  readonly cancelled: boolean;
+  /** What stopped the probe. Its reason is that of the stop that came first. */
+  readonly stopped: AbortSignal;
 }
 
 /**
  * Turn a discovery failure into a safe card diagnosis. The driver sign-in test keeps its
- * precedence, then cancellation stays silent. A pre-spawn environment failure is neutral unless
- * the driver recognizes it by type and returns fixed guidance. A failure after the process starts
- * but before `initialize` reports a neutral startup message and an optional setup check from the
- * driver's static manifest text. A closed wire does not prove a process exit or a missing
- * credential, so the message claims neither. No error text, executable path, standard error or
- * wire data reaches the card.
+ * precedence. A time limit gives a warning, also when it is the caller's. Any other stop stays
+ * silent. A pre-spawn environment failure is neutral unless the driver recognizes it by type and
+ * returns fixed guidance. A failure after the process starts but before `initialize` reports a
+ * neutral startup message and an optional setup check from the driver's static manifest text. A
+ * closed wire does not prove a process exit or a missing credential, so the message claims neither.
+ * No error text, executable path, standard error or wire data reaches the card.
  */
 function classify_catalog_failure(
   catalog: AcpCatalog,
@@ -82,12 +80,14 @@ function classify_catalog_failure(
   context: CatalogFailureContext,
 ): CatalogAnswer {
   if (catalog.sign_in_error?.(error)) return answer({ identity: identity('unauthenticated') });
-  if (context.cancelled) return answer();
   const label = catalog.driver.client.label;
-  if (context.timed_out)
+  if (context.stopped.aborted) {
+    const { reason } = context.stopped;
+    if (!(reason instanceof DOMException && reason.name === 'TimeoutError')) return answer();
     return answer({
       diagnoses: [`${label} could not list models. ${label} did not respond in time.`],
     });
+  }
   if (context.phase === 'environment') {
     const guidance = catalog.environment_error?.(error);
     return answer({ diagnoses: [guidance ?? `${label} could not list models.`] });
@@ -183,15 +183,15 @@ export function create_catalog(
     const signals = [closing.signal, timeout];
     if (signal) signals.push(signal);
     const progress: { phase: CatalogProbePhase } = { phase: 'environment' };
-    // Custody passes its own cancel signal. Keep it, so a custody cancellation reads as one.
-    let custody_signal: AbortSignal | undefined;
+    let stopped = AbortSignal.any(signals);
     const run = (cancel?: AbortSignal) => {
-      custody_signal = cancel;
+      // Custody passes its own cancel signal. Keep it, so a custody cancellation reads as one.
+      if (cancel) stopped = AbortSignal.any([stopped, cancel]);
       return probe(
         catalog,
         host,
         executable,
-        AbortSignal.any(cancel ? [...signals, cancel] : signals),
+        stopped,
         () => stop ?? custody?.stop_options(),
         progress,
       );
@@ -203,11 +203,7 @@ export function create_catalog(
     } catch (error) {
       return classify_catalog_failure(catalog, error, {
         phase: progress.phase,
-        timed_out: timeout.aborted,
-        cancelled:
-          closing.signal.aborted ||
-          (signal?.aborted ?? false) ||
-          (custody_signal?.aborted ?? false),
+        stopped,
       });
     } finally {
       reads.delete(pending);
