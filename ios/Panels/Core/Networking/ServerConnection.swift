@@ -228,6 +228,9 @@ enum ConnectionTestHooks {
     /// Closes the socket and opens a new one. The network returned, so the old one can be dead
     /// and still look open.
     @ObservationIgnored var replaceSocket: (() -> Void)?
+    /// The server answered a try, so work that did not reach it can go. At most once or twice for
+    /// each try: an answer to the saved work itself must not start more of it.
+    @ObservationIgnored var serverAnswered: (() -> Void)?
 
     // The socket and ordinary requests can see the same announcement together.
     @ObservationIgnored var followMove: ((HomeLocation.Reply) async -> Void)?
@@ -262,11 +265,19 @@ enum ConnectionTestHooks {
         if state == .connected { state = .connecting }
         return Attempt(generation: generation, contact: contact, started: now(), number: tries)
     }
+    /// The server answered an ordinary request of this try. Something between the phone and the
+    /// server can stop the socket alone, and saved work needs only the requests.
+    func reached(_ attempt: Attempt?) {
+        guard let number = attempt?.number, number == tries, state == .lost else { return }
+        serverAnswered?()
+    }
     /// The server answered this try, and the socket is ready.
     func connected(_ attempt: Attempt?) {
         guard let number = attempt?.number, number == tries else { return }
         losses = 0; lastFailure = nil
-        if state != .connected { state = .connected }
+        guard state != .connected else { return }
+        state = .connected
+        serverAnswered?()
     }
     /// This try failed, or its connection dropped. The next one waits 1, 2, 4, then 8 s: a phone
     /// in the foreground wants to be current again soon.

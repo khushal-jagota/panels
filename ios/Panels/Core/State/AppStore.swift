@@ -173,6 +173,10 @@ import SwiftUI
             guard let live = self?.live else { return }
             Task { await live.replace() }
         }
+        connection.serverAnswered = { [weak self] in
+            guard let self else { return }
+            Outbox.shared.serverAnswered(LocalStore.server(self.baseURL))
+        }
         restore()
     }
 

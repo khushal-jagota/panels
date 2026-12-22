@@ -23,7 +23,7 @@ import os
     var networkAvailable = true {
         didSet {
             guard networkAvailable != oldValue else { return }
-            if networkAvailable { backoff = [:] }
+            if networkAvailable { backoff = [:]; unreached = [:] }
             for wake in foregroundWakes.values { wake.continuation.yield(()) }
         }
     }
@@ -43,6 +43,9 @@ import os
     private struct MissingVideoBytes: Error {}
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
+    /// Items whose last attempt did not reach the server. While the connection is lost they have
+    /// no clock of their own: they go when the server answers one of the connection's tries.
+    @ObservationIgnored private var unreached: [String: Set<String>] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
 
     // MARK: Reads
@@ -216,7 +219,8 @@ import os
         while !Task.isCancelled {
             await drain(api: api, wakeForeground: false)
             let timer: Task<Void, Never>?
-            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate, let delay = retryDelay(server: server) {
+            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate,
+               let delay = retryDelay(server: server, connectionLost: connectionLost(api)) {
                 timer = Task {
                     do { try await Task.sleep(for: .seconds(delay)); continuation.yield(()) } catch { }
                 }
@@ -226,10 +230,24 @@ import os
             if event == nil { return }
         }
     }
-    /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
-    func retryDelay(server: String) -> TimeInterval? {
-        guard let rows = try? store.outgoing.runnable(server: server), !rows.isEmpty else { return nil }
-        return rows.map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
+    /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits,
+    /// or everything waits for the connection.
+    func retryDelay(server: String, connectionLost: Bool = false) -> TimeInterval? {
+        guard let rows = try? store.outgoing.runnable(server: server) else { return nil }
+        return rows.filter { !(connectionLost && waitsForConnection($0.id, server: server)) }
+            .map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
+    }
+    /// The server can be reached again. A wait that ends here is no attempt, and an item that the
+    /// server answered without settling keeps its own wait.
+    func serverAnswered(_ server: String) {
+        guard let released = unreached.removeValue(forKey: server), !released.isEmpty else { return }
+        for id in released { backoff[server]?[id] = nil }
+        foregroundWakes[server]?.continuation.yield(())
+    }
+    private func waitsForConnection(_ id: String, server: String) -> Bool { unreached[server]?.contains(id) == true }
+    /// Outside the foreground loop nothing watches the connection, so a notification reply just tries.
+    private func connectionLost(_ api: APIClient) -> Bool {
+        foregroundWakes[LocalStore.server(api.baseURL)] != nil && api.serverConnection?.state == .lost
     }
     private func deferAttempt(server: String, id: String) {
         let delay = backoff[server]?[id].map { min(Self.maximumRetryDelay, $0.delay * 2) } ?? Self.initialRetryDelay
@@ -354,12 +372,16 @@ import os
                 let rows = (try? store.outgoing.runnable(server: server)) ?? []
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
+                unreached[server]?.formIntersection(open)
+                let lost = connectionLost(api)
                 let ready = rows.filter {
                     !visited.contains($0.id) && !activeLanes.contains($0.lane)
+                        && !(lost && waitsForConnection($0.id, server: server))
                         && (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now()
                 }
                 for row in ready where activeLanes.count < 2 && !activeLanes.contains(row.lane) {
                     visited.insert(row.id); activeLanes.insert(row.lane)
+                    unreached[server]?.remove(row.id)
                     group.addTask {
                         await self.process(row, api: api, server: server)
                         continuation.yield(.finished(row.lane))
@@ -414,7 +436,9 @@ import os
     }
     private func settleFailure(_ failure: Failure, id: String, server: String, restoreMessageDraft: Bool = false) async {
         switch failure {
-        case .later: deferAttempt(server: server, id: id)
+        case .later:
+            deferAttempt(server: server, id: id)
+            unreached[server, default: []].insert(id)
         case .updateRequired: break
         case .unsettled(let note):
             if (try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: Self.unsettledAttemptBound, note: note) }) == false {

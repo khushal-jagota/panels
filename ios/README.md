@@ -82,6 +82,7 @@ change signal and each open conversation ask again at once from their own cursor
 same try, and none has its own clock for a lost connection. A return to the app or of the
 network starts the waits again with a try at once, and replaces a socket that still looks
 open. A pull, or a refresh after a save, starts one try at once. A pull ends when that try fails.
+The [outbox](Offline.md#the-outbox) follows the same tries for work that did not reach the server.
 
 "Connected" says only that the socket is open. Each screen keeps its own mark for fresh data:
 `AppStore.viewState` for the navigation view, and `isStale` for each ordinary response.

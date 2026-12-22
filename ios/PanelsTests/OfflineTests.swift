@@ -2081,6 +2081,64 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages.sorted(), ["outage-a", "outage-b"])
     }
 
+    /// Risk: the outbox keeps its own clock while the connection is lost, or stays quiet when it
+    /// returns. An item that the server answered must keep its own wait, and nothing goes twice.
+    func testUnreachedWorkFollowsTheConnectionAndAnsweredWorkKeepsItsWait() async throws {
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let connection = ServerConnection(server: api.baseURL, now: { 0 })
+        let client = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        connection.serverAnswered = { [server] in outbox.serverAnswered(server) }
+        connection.begin()
+        func save(_ id: String) throws {
+            try store.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        func wait(until done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done())
+        }
+        // The server answers this one three times without settling it, so it waits 20 seconds now.
+        // The loop's own timer sleeps in real time, and that is too long to help this test pass.
+        try save("busy")
+        OfflineProtocol.state.messageStatus = 503
+        for pause in [5.0, 10, 0] { await outbox.drain(api: client); clock += pause }
+        XCTAssertEqual(OfflineProtocol.state.writes, ["busy", "busy", "busy"])
+
+        // The connection is lost. A new message still tries once, and then has no clock.
+        let first = await connection.nextTry(server: client.baseURL)
+        connection.lost(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(first))
+        OfflineProtocol.state.offline = true
+        try save("new")
+        let loop = Task { await outbox.run(api: client) }
+        defer { loop.cancel() }
+        // An item that did not try yet asks for the shortest wait. Only "busy" has a clock after it.
+        func onlyBusyHasAClock() -> Bool { (outbox.retryDelay(server: server, connectionLost: true) ?? 0) > 2 }
+        try await wait(until: onlyBusyHasAClock)
+        let requests = OfflineProtocol.state.requests.count
+        clock += 6
+        await outbox.drain(api: client)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests, "Its own time passed, and it asks nothing")
+        try save("late")
+        await outbox.drain(api: client)
+        try await wait(until: onlyBusyHasAClock)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests + 1)
+
+        // The server answers the connection's next try. "late" goes before its own time.
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.messageStatus = 200
+        connection.tryNow()
+        let second = await connection.nextTry(server: client.baseURL)
+        connection.connected(second)
+        try await wait { ["new", "late"].allSatisfy { outbox.work(server, id: $0)?.state == .sent } }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "late", "new"], "The answered item keeps its own wait")
+        clock += 14
+        await outbox.drain(api: client)
+        try await wait { outbox.work(server, id: "busy")?.state == .sent }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "busy", "late", "new"], "Nothing goes twice")
+    }
+
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })
