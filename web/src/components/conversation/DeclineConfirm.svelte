@@ -32,10 +32,12 @@
   $effect(() => { subject; return () => finish(false); });
 </script>
 
-<!-- The keys belong to this dialog: Escape must not also close the conversation under it. -->
+<!-- Until the dialog is closed, no key reaches the page under it: Escape must not close the conversation,
+     and a number must not choose an answer. The dialog's own buttons and Escape still work. -->
+<svelte:window onkeydowncapture={(event) => { if (dialog?.open) event.stopPropagation(); }} />
+
 <dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={`${heading}-detail`} data-decline-confirm
-  oncancel={(event) => { event.preventDefault(); finish(false); }}
-  onkeydown={(event) => event.stopPropagation()}>
+  oncancel={(event) => { event.preventDefault(); finish(false); }}>
   <h2 id={heading}>Decline this question?</h2>
   <p id={`${heading}-detail`}>The staff member goes on without your answer. What you entered is deleted.</p>
   <footer>

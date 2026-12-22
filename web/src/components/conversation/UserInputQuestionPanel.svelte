@@ -7,6 +7,7 @@
   import {
     completeUserInputAnswers,
     declineLosesAnswer,
+    savedAnswerFiles,
     filesRefusedNote,
     pendingAnswerAttachments,
     rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
@@ -244,7 +245,8 @@
 
   let canDeclineNow = $derived(!locked && declineReady && answerAvailable);
   function wouldLoseAnswer(): boolean {
-    const files = [...Object.values(allAttachments).flat(), ...Object.values(standaloneDrafts).flatMap((entry) => entry.uploads)];
+    const files = [...Object.values(allAttachments).flat(), ...Object.values(standaloneDrafts).flatMap((entry) => entry.uploads),
+      ...savedAnswerFiles(messageKey, answerConversationId, request)];
     return declineLosesAnswer(request.questions, effectiveDraft, files, { words: inheritedText, files: borrowedFiles?.() ?? [] });
   }
 

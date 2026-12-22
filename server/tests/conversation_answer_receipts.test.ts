@@ -275,6 +275,9 @@ test('answer uploads retain readable files and their identity across retries and
         byte_count: 19,
       },
     ]);
+    // Chat draws the question from this row. It carries the marks as the read above does.
+    expect(projected).not.toHaveProperty('can_decline');
+    for (const question of projected.questions) expect(question).not.toHaveProperty('text_only');
     const received = (await child.inspect()).answers['input-1'];
     expect(
       received.find((answer) => answer.question_id === 'proof')!.attachments![0].stored_file_id,
@@ -306,6 +309,13 @@ test('answer uploads retain readable files and their identity across retries and
     await f.core.wait_until_quiescent();
     expect(await waiting()).toMatchObject({
       request_id: expect.stringContaining('form-1'),
+      can_decline: true,
+      questions: [{ question_id: 'place', text_only: true }],
+    });
+    const form = f.store
+      .read_events_after('core', 0)
+      .findLast((row) => row.kind === 'user_input_requested')!.payload;
+    expect(row_body(form, { created_at: 100, settlement: null })).toMatchObject({
       can_decline: true,
       questions: [{ question_id: 'place', text_only: true }],
     });

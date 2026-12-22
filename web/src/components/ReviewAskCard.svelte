@@ -62,7 +62,8 @@
     withOwnAnswer,
     toggleUserInputChoice,
     userInputAnswerFor,
-    userInputUploadDraftKey,
+    reviewUploadDraftKey,
+    savedAnswerFiles,
     type SavedUserInputDraft,
     type UserInputDraft
   } from "../lib/conversation/userInput";
@@ -97,7 +98,7 @@
   function releaseAttachments(): void {
     for (const [questionId, entry] of Object.entries(attachmentDrafts)) {
       releasePendingImages(entry.images);
-      clearAttachmentDraft(`answer:${conversationId}:${draftRequestId}:${questionId}`);
+      clearAttachmentDraft(reviewUploadDraftKey(conversationId, draftRequestId, questionId));
     }
     attachmentDrafts = {};
   }
@@ -206,11 +207,10 @@
   let declineConfirm = $state<DeclineConfirm | null>(null);
   const canDeclineNow = (requestId: string) => !destroyed && userInput?.request_id === requestId && Boolean(userInput.can_decline)
     && !busy && !attachmentReadBusy && available && answered !== requestId;
-  /** The answer can hold files from the conversation page too. This card keeps those but does not draw them. */
   function wouldLoseAnswer({ request_id, questions }: NonNullable<typeof userInput>): boolean {
     const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
-    const files = questions.flatMap(({ question_id }) => [...answerAttachments[question_id] ?? [], ...savedDraft?.attachmentsByQuestion[question_id] ?? [],
-      ...recallDraftVideo(userInputUploadDraftKey(key, conversationId, request_id, question_id))]);
+    const files = [...Object.values(answerAttachments).flat(), ...Object.values(savedDraft?.attachmentsByQuestion ?? {}).flat(),
+      ...savedAnswerFiles(key, conversationId, { requestId: request_id, questions })];
     return declineLosesAnswer(questions, draft, files,
       { words: savedDraft?.inheritedText, files: recallDraftVideo(followUpUploadDraftKey(key, request_id)) });
   }
@@ -315,7 +315,7 @@
                 {#if attachmentDraft}
                 <div class="ask-own-words">
                   <DraftComposer
-                    draftKey={`answer:${conversationId}:${draftRequestId}:${question.question_id}`}
+                    draftKey={reviewUploadDraftKey(conversationId, draftRequestId, question.question_id)}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
                     bind:uploads={attachmentDraft.uploads}
                     bind:images={attachmentDraft.images}

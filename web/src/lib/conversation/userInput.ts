@@ -6,6 +6,7 @@ import type {
 } from "./wire";
 import { pendingUploadsAsPieces } from "./videoUploads/pieces";
 import type { PendingAttachment } from "./videoUploads/contracts";
+import { recallDraftVideo } from "./videoUploads/localSends";
 import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
 import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
 
@@ -230,5 +231,21 @@ export function filesNotInAnswer(
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
 
+/** The files that Review attached to an answer, in the same store. */
+export const reviewUploadDraftKey = (conversationId: string, requestId: string, questionId: string): string =>
+  `answer:${conversationId}:${requestId}:${questionId}`;
+
 /** The files of the message that a question borrowed the box from, in the same store. */
 export const followUpUploadDraftKey = (composerKey: string, requestId: string): string => `${composerKey}:follow-up:${requestId}`;
+
+/** The files that either view saved for an answer. Neither view draws the files of the other one. */
+export function savedAnswerFiles(
+  composerKey: string,
+  conversationId: string,
+  request: { requestId: string; questions: readonly UserInputQuestion[] }
+): PendingAttachment[] {
+  return request.questions.flatMap(({ question_id }) => [
+    ...recallDraftVideo(userInputUploadDraftKey(composerKey, conversationId, request.requestId, question_id)),
+    ...recallDraftVideo(reviewUploadDraftKey(conversationId, request.requestId, question_id))
+  ]);
+}

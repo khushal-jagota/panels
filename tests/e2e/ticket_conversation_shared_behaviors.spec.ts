@@ -244,9 +244,13 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await option('Staging').click();
   await expect(option('Now')).toBeVisible();
   await input.fill('After the review.');
-  // An answer in progress asks first. Escape and Cancel send nothing and keep it, and a number key
-  // chooses nothing behind the dialog.
-  for (const leave of [() => page.keyboard.press('Escape'), () => confirm.locator('[data-decline-cancel]').click()]) {
+  // An answer in progress asks first. Escape and Cancel send nothing and keep it. No key reaches the
+  // conversation behind the dialog, also not in the moment that the dialog takes to leave.
+  const cancelThenPress = () => confirm.evaluate((dialog) => {
+    dialog.querySelector<HTMLElement>('[data-decline-cancel]')!.click();
+    for (const key of ['Escape', '1']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  for (const leave of [() => page.keyboard.press('Escape'), cancelThenPress]) {
     await decline.click();
     await expect(confirm.getByRole('heading', { name: 'Decline this question?' })).toBeVisible();
     await expect(confirm.locator('[data-decline-cancel]')).toBeFocused();
@@ -254,6 +258,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     await captureSuccess(page, 'decline-asks-first.png');
     await leave();
     await expect(confirm).toBeHidden();
+    await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-state', 'opened');
     await expect(option('Now')).toBeVisible();
     await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
     await expect(input).toHaveValue('After the review.');

@@ -108,6 +108,8 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await page.route('**/user-input-declines', (route) => route.fulfill({ json: { fate: 'refused' } }), { times: 1 });
     await decline.click();
     await confirm.locator('[data-decline-confirmed]').click();
+    // The dialog holds the page until it has left.
+    await expect(confirm).toBeHidden();
     await expect(shown.locator('[data-review-ask-note]')).toContainText('The backend did not take that decline.');
     await expect(words).toHaveValue('After the review.');
     expect(declines).toHaveLength(1);
