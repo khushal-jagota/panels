@@ -236,6 +236,7 @@ it("never swaps the note or the choice of a decision that waits", async () => {
 it("does not take an answer for a receipt unless every part names this decision", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
+  await settle(1);
   const saved = app.waiting()[0];
   const receipt = { operation_id: saved.operationId, ticket_id: "ticket", decision: "approve", field: "plan", proposal_id: 2, created_at: 1,
     outcome: "applied", error: null,

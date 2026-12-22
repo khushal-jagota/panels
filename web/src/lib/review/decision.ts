@@ -28,7 +28,7 @@ export const DECISION_ANSWER_MS = 400;
 
 const waiting = writable<SavedDecision[]>([]);
 const returned = writable<ReturnedDecision[]>([]);
-/** Pressed just now. The card still waits for the answer, so no screen says that it waits. */
+/** Pressed just now. No screen says that it waits until the card had its answer and moved on. */
 const answering = new Set<string>();
 /** Settled, until the screens show what the server made of it. */
 const settling = new Map<string, SavedDecision>();
@@ -283,7 +283,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const attachmentCount = attachments.length || undefined;
   const identity = decisionIdentity(ticketId, command.proposal_id);
-  if (connection) answering.add(identity);
+  answering.add(identity);
   try {
     await locked(identity, async () => {
       const previous = recall(identity);
