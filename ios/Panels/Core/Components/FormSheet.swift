@@ -48,6 +48,7 @@ struct SheetForm<Content: View>: View {
                 content
             }
             .disabled(action.busy)
+            .modifier(ServerConnectionBannerInset())
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(action.busy) }

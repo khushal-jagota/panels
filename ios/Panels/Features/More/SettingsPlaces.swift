@@ -23,6 +23,7 @@ struct SettingsPlaces: View {
             updatesRow
         }.listRowBackground(PanelsTheme.raised)
         Section {
+            place("Devices", symbol: "iphone", route: .devices)
             place("Usage", symbol: "chart.bar", route: .usage)
             place("Diagnostics", symbol: "server.rack", route: .vps)
         }
