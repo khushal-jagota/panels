@@ -39,6 +39,8 @@ export class MovingHomes {
   private readonly hasher = new FileHasher();
   /** The homes that a move collects now. Only their old machines can send. */
   private readonly collected = new Set<string>();
+  /** When the last bytes of a home arrived here, on the clock of `performance`. */
+  private readonly received_at = new Map<string, number>();
 
   constructor(db_path: string) {
     this.data_folder = dirname(resolve_path_sync(db_path));
@@ -49,6 +51,15 @@ export class MovingHomes {
       throw new PlannerError('validation', 'This home already moves. Wait until that move ends.');
     this.collected.add(owner_id);
   }
+  received(owner_id: string): void {
+    this.received_at.set(owner_id, performance.now());
+  }
+  last_received(owner_id: string): number {
+    return this.received_at.get(owner_id) ?? 0;
+  }
+  collected_owners(): string[] {
+    return [...this.collected];
+  }
   is_collected(owner_id: string): boolean {
     return this.collected.has(owner_id);
   }
@@ -57,6 +68,7 @@ export class MovingHomes {
       if (!keep) await this.remove(owner_id);
     } finally {
       this.collected.delete(owner_id);
+      this.received_at.delete(owner_id);
     }
   }
   async remove(owner_id: string): Promise<void> {

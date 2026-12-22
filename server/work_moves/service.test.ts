@@ -51,7 +51,8 @@ import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
-import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { PromptDeliveryRefused, PromptDeliveryStarted } from '../conversation/contracts.ts';
+import { text_message_content } from '../conversation/message_content.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -67,7 +68,10 @@ function setup() {
   const system = new InMemoryConversationSystem();
   const home_move = {
     prepare: vi.fn(async () => {}),
-    finish: vi.fn(async (): Promise<AwaitedHome | null> => null),
+    finish: vi.fn(async (): Promise<{ home: AwaitedHome | null; note: string }> => ({
+      home: null,
+      note: 'No home came.',
+    })),
     end: vi.fn(async () => {}),
   };
   const registry = {
@@ -440,13 +444,37 @@ test('Chief and Manager moves retain their own destination after reset and recei
     expect(kill).not.toHaveBeenCalled();
     expect(read_agent_conversation(database, key)).toBe(running);
     expect(waits()).toEqual({});
+    const target = owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
+    const available = () => database.read((sql) => require_recipient_available(sql, target));
+    // Nobody proved that the agent stopped, so it takes no message until a move or reset proves it.
+    kill.mockRejectedValueOnce(new Error('the stop is unknown'));
+    expect(await move()).toMatchObject({ moved: false, error: 'the stop is unknown' });
+    expect(available).toThrow('unfinished');
+    // After a proven stop, a move that fails leaves the agent ready on its old machine.
+    home_move.finish.mockImplementationOnce(async () => {
+      expect(available).toThrow('unfinished');
+      throw new Error('"b.txt" did not arrive.');
+    });
+    expect(await move()).toMatchObject({
+      moved: false,
+      error: expect.stringMatching(/^"b.txt" did not arrive\. The agent stopped and stays on .+\./),
+    });
+    expect(available).not.toThrow();
+    expect(database.read((sql) => agent_machine_id(sql, owner))).toBe(HOME_MACHINE_ID);
+    const again = await system.send(running, text_message_content('Go on'), {
+      sender_label: 'You',
+      sender_message_id: `again-${home_id}`,
+    });
+    expect(again).toBeInstanceOf(PromptDeliveryStarted);
+    kill.mockClear();
+    home_move.end.mockClear();
     home_move.finish.mockImplementationOnce(async () => {
       expect(kill).toHaveBeenCalledOnce();
-      return home;
+      return { home, note: home.note };
     });
     const result = await move();
     expect(result).toMatchObject({ moved: true, error: null, note: home.note });
-    expect(home_move.end).toHaveBeenCalledTimes(2);
+    expect(home_move.end).toHaveBeenCalledOnce();
     expect(waits()).toEqual({ home_list: home.list, move_id: 'move-1', move_note: home.note });
     // Until the home arrives, the same move starts the agent again and asks for no other home.
     home_move.prepare.mockClear();
@@ -513,7 +541,9 @@ test('bulk moves require a completed server move and preserve individual refusal
   registry.work_move_source.mockRejectedValue(new Error('Push source work first'));
   const result = await move_everything(services, ORIGINAL_MAC_MACHINE_ID);
   expect(
-    result.results.every((entry) => !entry.moved && entry.error === 'Push source work first'),
+    result.results.every(
+      (entry) => !entry.moved && entry.error?.startsWith('Push source work first'),
+    ),
   ).toBe(true);
   expect(read(database, ticket.id).machine_id).toBe(HOME_MACHINE_ID);
   // Reuse this bulk fixture to prove partial background results persist independently.

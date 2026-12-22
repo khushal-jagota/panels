@@ -215,7 +215,11 @@ export class HomeExecutorRegistry {
         database: this.database,
         homes: this.moving_homes,
         ask: async (machine_id, request) =>
-          (await this.ask_until_answered(machine_id, request)).home ?? {},
+          (
+            await this.ask_until_answered(machine_id, request, () =>
+              this.moving_homes.last_received(request.owner_id),
+            )
+          ).home ?? {},
       },
       owner,
     );
@@ -231,11 +235,14 @@ export class HomeExecutorRegistry {
   private async ask_until_answered(
     machine_id: string,
     request: WorkMoveSourceRequest,
+    /** A large home on a slow line can take hours, so its limit counts from its last bytes. */
+    last_received: () => number = () => 0,
   ): Promise<WorkMoveSourceResult> {
-    const deadline = performance.now() + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
+    const started = performance.now();
     for (;;) {
       const answer = await this.ask_work_move_source_once(machine_id, request);
       // Large files take longer than one answer can. A machine says so only while files arrive.
+      const deadline = Math.max(started, last_received()) + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
       if (answer.files_sending === true && performance.now() < deadline) continue;
       if (answer.error || !answer.proof)
         throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');

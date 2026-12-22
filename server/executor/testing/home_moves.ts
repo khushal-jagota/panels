@@ -148,6 +148,14 @@ export async function check_home_moves(options: Options): Promise<void> {
     const from = a.folder(owner_id);
     const to = b.folder(owner_id);
     const held = join(root, 'moving-homes', owner_id);
+    // The agent never ran, so there is nothing to bring, and the move says so.
+    const nothing = registry.begin_home_move(owner);
+    await nothing.prepare(a.machine_id, b.machine_id);
+    expect(await nothing.finish(a.machine_id, b.machine_id)).toEqual({
+      home: null,
+      note: expect.stringContaining(`no home folder for this agent at "${from}"`),
+    });
+    await nothing.end();
     const write = async (folder: string, path: string, text: string, mode = 0o644) => {
       await mkdir(dirname(join(folder, path)), { recursive: true });
       await rm(join(folder, path), { force: true });
@@ -178,7 +186,7 @@ export async function check_home_moves(options: Options): Promise<void> {
         expect(() => registry.begin_home_move(owner)).toThrow('already moves');
         await home_move.prepare(source.machine_id, target.machine_id);
         await while_working();
-        const home = await home_move.finish(source.machine_id, target.machine_id);
+        const { home, note } = await home_move.finish(source.machine_id, target.machine_id);
         database.write((tx) =>
           write_work_destination(
             tx,
@@ -191,6 +199,7 @@ export async function check_home_moves(options: Options): Promise<void> {
             home,
           ),
         );
+        return note;
       } finally {
         await home_move.end();
       }

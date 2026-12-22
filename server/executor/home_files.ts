@@ -187,7 +187,7 @@ export class HomeFiles {
   private readonly message_root: string;
   private readonly tickets: string;
   private readonly managers: string;
-  private readonly moving_homes: Pick<MovingHomes, 'file'>;
+  private readonly moving_homes: Pick<MovingHomes, 'file' | 'received'>;
   private readonly media_signal: AbortSignal;
   private readonly operations = new Set<Promise<unknown>>();
   private readonly cleanup_failures = new Set<unknown>();
@@ -627,6 +627,7 @@ export class HomeFiles {
             }
             digest?.update(piece);
             count += piece.byteLength;
+            if (manifest.scope === 'home') this.moving_homes.received(manifest.owner_id);
           }
         }
         if (count !== budget || (digest && digest.digest('hex') !== manifest.sha256))

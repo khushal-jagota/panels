@@ -4,6 +4,7 @@ import { panels, workTarget } from '../core/authority/logic.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
+  hold_agents_that_stop,
 } from '../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
@@ -182,6 +183,8 @@ export async function move_work(
       return work;
     });
   let home_move: HomeMove | undefined;
+  let release_agent = () => {};
+  let stays_on: string | undefined;
   try {
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
@@ -212,14 +215,21 @@ export async function move_work(
             });
           if (owner.kind === 'ticket')
             await stop_command_run(database, owner.id, previous.machine_id, now);
+          else {
+            // The stop is proven, so the stored block ends here. A move that fails later, or a server
+            // that stops, leaves the agent on its machine with its home, ready for a message.
+            release_agent = hold_agents_that_stop([{ ...lifecycle_target, conversation_id: null }]);
+            database.write((tx) => finish_recipient_lifecycle(tx, lifecycle_target, generation));
+            stays_on = database.read((sql) => read_machine(sql, previous.machine_id).name);
+          }
           progress('verifying');
           const source = await registry.work_move_source(previous.machine_id, owner);
           if (owner.kind !== 'ticket' && home_move === undefined)
             throw new PlannerError('validation', 'The work changed. Retry the move.');
-          const home = (await home_move?.finish(previous.machine_id, machine_id)) ?? null;
+          const finished = await home_move?.finish(previous.machine_id, machine_id);
           const from = database.read((sql) => read_machine(sql, previous.machine_id).name);
           const start = home_start_words(source);
-          note = home?.note ?? move_note(source, from);
+          note = finished?.note ?? move_note(source, from);
           // A person hears of a start that nobody could check.
           if (source.checkout_note !== undefined) note = join_words(note, start);
           // The arrival names what the home cannot send.
@@ -237,10 +247,13 @@ export async function move_work(
               source,
               now(),
               worker_note,
-              home,
+              finished?.home,
             );
-            finish_recipient_lifecycle(tx, lifecycle_target, generation);
+            if (owner.kind === 'ticket')
+              finish_recipient_lifecycle(tx, lifecycle_target, generation);
           });
+          stays_on = undefined;
+          release_agent();
         } else if (
           // An earlier move recorded this machine, but the files did not arrive. Start again.
           owner.kind === 'ticket'
@@ -336,11 +349,17 @@ export async function move_work(
       title,
       machine_id,
       moved,
-      error: error instanceof Error ? error.message : 'The move failed.',
+      error: [
+        error instanceof Error ? error.message : 'The move failed.',
+        ...(stays_on === undefined
+          ? []
+          : [`The agent stopped and stays on ${stays_on}. Send it a message to start it again.`]),
+      ].join(' '),
       // The files stayed behind, also when the new Worker did not start.
       ...(moved && note !== undefined ? { note } : {}),
     };
   } finally {
+    release_agent();
     await home_move
       ?.end()
       .catch((error: unknown) => console.warn('Cannot remove the copy of a moved home', error));

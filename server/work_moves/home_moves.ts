@@ -31,8 +31,8 @@ type HomeOwner = Exclude<WorkMoveOwner, { kind: 'ticket' }>;
 export interface HomeMove {
   /** Before the stop. A refusal here leaves the agent at work. */
   prepare(from: string, to: string): Promise<void>;
-  /** After the stop. Null when the agent never had a home. */
-  finish(from: string, to: string): Promise<AwaitedHome | null>;
+  /** After the stop. The home is null when the old machine has none. */
+  finish(from: string, to: string): Promise<{ home: AwaitedHome | null; note: string }>;
   end(): Promise<void>;
 }
 interface HomeMoveOptions {
@@ -136,7 +136,7 @@ export function begin_home_move(
           'validation',
           `${machine_name(from)} has no home folder for this agent at "${answer.folder}". The home cannot move.`,
         );
-      return null;
+      return { answer, list: null };
     }
     const entries = await homes.entries(owner_id, list.sha256);
     await check(entries, to);
@@ -156,10 +156,15 @@ export function begin_home_move(
     async finish(from, to) {
       // The old machine never got this home, so the complete one is still here.
       const home = waiting();
-      if (home !== null) return { ...home, move_id: randomUUID() };
+      if (home !== null) return { home: { ...home, move_id: randomUUID() }, note: home.note };
       const collected = await collect(from, to, true);
-      if (collected === null) return null;
-      const { answer, list, entries } = collected;
+      const { answer, list } = collected;
+      if (list === null)
+        return {
+          home: null,
+          note: `${machine_name(from)} has no home folder for this agent at "${answer.folder}", so none came. The agent starts with a new one.`,
+        };
+      const { entries } = collected;
       const missing = await homes.missing(owner_id, entries);
       if (missing.length)
         throw new PlannerError(
@@ -174,7 +179,7 @@ export function begin_home_move(
         (special.length
           ? ` These are no files, so they stayed on ${machine}: ${name_list(special.slice(0, SHOWN_NAMES), answer.special_files_count)}.`
           : '');
-      return { move_id: randomUUID(), list, note };
+      return { home: { move_id: randomUUID(), list, note }, note };
     },
     end: async () => homes.end(owner_id, waiting() !== null),
   };
