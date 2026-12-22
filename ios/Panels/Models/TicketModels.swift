@@ -97,32 +97,46 @@ struct TicketProposal: Codable, Sendable, Hashable {
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
-/// One cache per home. A failed refresh leaves the last successful result in place.
-@MainActor @Observable final class ModelCatalogs {
-    enum Key: Hashable {
-        case machine(String), owner(ConversationOwner)
+/// Each machine's model list is one shared resource, whose key names the machine.
+enum ModelResources {
+    /// The same ID in every home: `HOME_MACHINE_ID` in server/execution_identity.ts.
+    static let homeMachineID = "75a49e78-97de-4e28-8dc5-79646761c46f"
+    private static let path = "/api/conversation/backends"
 
-        init(_ owner: ConversationOwner, machineID: String?) {
-            self = machineID.map(Self.machine) ?? .owner(owner)
+    static func catalog(_ owner: ConversationOwner, machineID: String?) -> ResourceRegistration<TicketBackendCatalog> {
+        var key = path
+        if let machineID {
+            if machineID != homeMachineID { key += "?machine_id=" + encoded(machineID) }
+        } else if case .ticket(let id) = owner {
+            key += "?ticket_id=" + encoded(id)
         }
+        return ResourceRegistration(key: key, read: read)
     }
 
-    private var values: [Key: TicketBackendCatalog] = [:]
-    @ObservationIgnored private var reads: [Key: Task<TicketBackendCatalog, Error>] = [:]
+    /// `encodeURIComponent`, because the server compares the whole key.
+    private static func encoded(_ id: String) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        return id.addingPercentEncoding(withAllowedCharacters: plain) ?? id
+    }
 
-    subscript(key: Key) -> TicketBackendCatalog? { values[key] }
-
-    @discardableResult
-    func load(_ key: Key, refresh: Bool = false,
-              read: @escaping @MainActor () async throws -> TicketBackendCatalog) async throws -> TicketBackendCatalog {
-        if !refresh, let cached = values[key] { return cached }
-        if let pending = reads[key] { return try await pending.value }
-        let pending = Task { try await read() }
-        reads[key] = pending
-        defer { reads[key] = nil }
-        let catalog = try await pending.value
-        values[key] = catalog
-        return catalog
+    /// The backend route also finds models that the home has not saved yet; `/api/resource-body`
+    /// gives saved facts only.
+    @Sendable private static func read(_ api: APIClient, key: String) async throws -> ResourceRead {
+        let items = URLComponents(string: key)?.queryItems ?? []
+        let ticketID = items.first { $0.name == "ticket_id" }?.value
+        let data = try await api.modelCatalogData(ticketID: ticketID, query: (ticketID == nil ? items : []) + [.init(name: "versioned", value: "true")])
+        let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        // An older home answers with the list alone. The oldest gives its own list for any
+        // machine, so a list for another machine must say whose it is.
+        if answer?["backends"] != nil {
+            guard !items.contains(where: { $0.name == "machine_id" }) else {
+                throw APIError(status: 0, message: "Update the home to list this machine's models.")
+            }
+            return ResourceRead(data: data)
+        }
+        guard answer?["key"] as? String == key, let body = answer?["body"],
+              let epoch = answer?["epoch"] as? String, let revision = answer?["revision"] as? String else { throw URLError(.badServerResponse) }
+        return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed, .sortedKeys]), epoch: epoch, revision: revision)
     }
 }
 
@@ -161,6 +175,60 @@ struct TicketBackendCatalog: Decodable, Sendable {
         }
     }
 }
+/// What a model sheet says in place of its choices. After a failed read the error stands alone.
+enum ModelListNote: Equatable {
+    case loading, unavailable
+
+    static func of(loaded: Bool, failed: Bool, selected: TicketBackend?) -> Self? {
+        guard selected == nil, !failed else { return nil }
+        return loaded ? .unavailable : .loading
+    }
+}
+
+/// The picks in an open model sheet. They stay in the sheet until its own button writes them.
+struct ModelChoice: Equatable, Sendable {
+    var backend = ""
+    var model = ""
+    var effort = ""
+    private var filled = false
+
+    init(backend: String = "", model: String = "", effort: String = "") {
+        self.backend = backend; self.model = model; self.effort = effort
+    }
+
+    /// Fills in the setup that the sheet starts from, as soon as the list has its card. Later
+    /// lists leave the picks alone, but fill in a model that no earlier list had.
+    mutating func fill(from start: ModelChoice, in cards: [TicketBackend]) {
+        guard let card = cards.first(where: { $0.id == start.backend }) else {
+            if backend.isEmpty { self = start }
+            return
+        }
+        let offered = card.choice(start.model.isEmpty ? card.defaultModelId : start.model)?.id ?? ""
+        let first = !filled && (backend.isEmpty || backend == start.backend)
+        guard first || (filled && model.isEmpty && backend == start.backend && !offered.isEmpty) else { return }
+        backend = start.backend
+        model = offered
+        if first || effort.isEmpty { effort = start.effort }
+        filled = true
+        dropMissingEffort(in: cards)
+    }
+
+    /// A level that the list does not offer is not sent. Without a card, nothing is known.
+    mutating func dropMissingEffort(in cards: [TicketBackend]) {
+        guard let card = cards.first(where: { $0.id == backend }), !card.efforts(for: model).contains(effort) else { return }
+        effort = ""
+    }
+
+    mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
+        guard key != backend else { return }
+        filled = true
+        let card = cards.first { $0.id == key }
+        backend = key
+        model = card?.choice(card?.defaultModelId)?.id ?? ""
+        effort = card?.defaultReasoningEffort ?? ""
+    }
+}
+
 struct TicketBackend: Decodable, Identifiable, Sendable {
     struct Model: Decodable, Identifiable, Sendable {
         let modelId: String
@@ -195,8 +263,14 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
     }
 
+    func efforts(for model: String) -> [String] { choice(model)?.reasoningEffortOptions ?? reasoningEffortOptions }
+
+    /// The picked row is what already runs. With no saved model, that is the backend's default,
+    /// and it stays unnamed.
+    func keeps(_ saved: String?, picked: String) -> Bool { choice(saved ?? defaultModelId)?.id == picked }
+
     func label(in drivers: DriverCatalog?) -> String {
-        if drivers?.driver(id)?.machineNamed == true, let name = choices.first?.name { return name }
+        if drivers?.driver(id)?.machineNamed == true, let name = availableModels.first?.name { return name }
         return DriverCatalog.label(id, in: drivers)
     }
 }
