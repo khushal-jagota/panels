@@ -10,6 +10,7 @@
  * agent's backend received. When a core part lands, its Ticket changes this file and the cases
  * stay.
  */
+import { MetricsRuntime } from '../../environments/vps_metrics/runtime.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { expect, onTestFinished, vi } from 'vitest';
@@ -448,6 +449,8 @@ export async function open_world(): Promise<World> {
     );
   });
   for (const [key, value] of Object.entries(environment(path))) vi.stubEnv(key, value);
+  // No behavior reads VPS metrics, and their sampler and readers were most of each server start.
+  vi.spyOn(MetricsRuntime.prototype, 'start').mockResolvedValue();
 
   let monotonic_seconds = 1000;
   let now = START;
