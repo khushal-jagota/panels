@@ -232,6 +232,7 @@ else:
   work=''
   pid=''
   interrupted=''
+  installing=''
   # Root's own files stay in a folder that only root can change. The panels user could
   # otherwise put a link there and have root overwrite a file of its choice.
   # A terminal has its own folder, because the end of a job always deletes the job's folder.
@@ -239,7 +240,14 @@ else:
   rm -rf -- "$root_work"
   mkdir -m 700 "$root_work"
   cleanup() {
+    trap '' HUP INT TERM
     [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+    # A stop can meet the installer after the home is ready. This run started without a home, and
+    # it still holds the lock, so the home is its own. A refusal of the installer leaves no home.
+    if [ -n "$installing" ] && [ -n "$interrupted" ] \
+      && as_home systemctl --user is-active --quiet "$HOME_SERVICE"; then
+      note_new_home || true
+    fi
     rm -rf -- "$root_work"
     [ "$mode" = terminal ] || rm -f "$RUN/open"
     [ -z "$work" ] || rm -rf -- "$work"
@@ -254,7 +262,8 @@ else:
     fi
   }
   trap cleanup EXIT
-  trap 'interrupted=1; exit 130' INT TERM
+  # The shell acts on a signal after the command that runs, so the installer first comes to its end.
+  trap 'interrupted=1; exit 130' HUP INT TERM
 
   # Says "free", "ours" or "taken" for port 443, which the home needs. Funnel would open the
   # home to the internet, so it counts as taken.
@@ -295,6 +304,9 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
     ) >"$root_work/note"
     mkdir -p -m 700 "$NOTE_FOLDER"
     (umask 077 && cp "$root_work/note" "$NOTE.new" && mv "$NOTE.new" "$NOTE")
+  }
+  note_new_home() {
+    write_note "$(home_identity)" "$(settings_hash)"
   }
   note_fits() {
     [ -d "$NOTE_FOLDER" ] && [ ! -L "$NOTE_FOLDER" ] && [ -f "$NOTE" ] && [ ! -L "$NOTE" ] || return 1
@@ -462,12 +474,30 @@ with socket.socket() as listener:
   else
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
       --proto-redir '=https' --max-time 120 --output "$work/panels_install.py" "$INSTALLER_URL"
-    # --foreground lets Ctrl-C in a terminal reach the installer.
-    set -- timeout --foreground --kill-after=600 "$INSTALL_SECONDS" \
-      "$python" "$work/panels_install.py" home
+    set -- "$python" "$work/panels_install.py" home
     if [ -n "$time_zone" ]; then set -- "$@" --time-zone "$time_zone"; fi
-    as_home env TMPDIR="$work" "$@"
-    write_note "$(home_identity)" "$(settings_hash)"
+    # `timeout` passes on the end of a terminal, and the installer cannot undo its work after that.
+    # Ctrl-C and a stop reach the installer itself, so this program only waits for it.
+    install_program='
+import signal, subprocess, sys
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+for number in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(number, lambda *_: None)
+installer = subprocess.Popen(sys.argv[2:])
+try:
+    sys.exit(installer.wait(int(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    installer.terminate()
+try:
+    installer.wait(600)
+except subprocess.TimeoutExpired:
+    installer.kill()
+sys.exit("Regular Staff setup refused: The install did not end in time.")
+'
+    installing=1
+    as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@"
+    note_new_home
+    installing=''
   fi
 
   report step tailscale
@@ -508,7 +538,7 @@ while any([held(path) for path in sys.argv[2:]]):
         || fail tailscale-not-installed "This server is still updating itself."
       # A stop must not break a package install in the middle, so it waits for the end.
       if (
-        trap '' INT TERM
+        trap '' HUP INT TERM
         APT_CONFIG="$root_work/apt.conf" DEBIAN_FRONTEND=noninteractive "$python" -c '
 import subprocess, sys
 sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))

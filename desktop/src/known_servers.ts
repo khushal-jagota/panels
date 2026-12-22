@@ -12,17 +12,21 @@ import type { ShownServerKey } from './server_setup_results';
 interface Remembered {
   /** The server's public key, in base64 as in known_hosts. */
   readonly key?: string;
-  /** A setup started there, and this Mac did not see its end. */
-  readonly working?: true;
+  /** When a setup started there, in milliseconds, if this Mac did not see its end. */
+  readonly workingSince?: number;
 }
+
+/** The longest that a setup works on a server: two hours, and twenty minutes to stop. */
+export const WORK_LIMIT_MS = 140 * 60_000;
 
 export interface KnownServer {
   /** Key types that this Mac knows for the server. Asking for them first avoids a false alarm. */
   readonly keyTypes: readonly string[];
   /** Whether the password can go to the server with this key. A first key is saved before the answer. */
   checkKey(key: Buffer): 'trusted' | ShownServerKey;
-  working(): boolean;
-  setWorking(working: boolean): void;
+  /** When a setup that can still work there started. */
+  workingSince(): number | undefined;
+  setWorkingSince(time: number | undefined): void;
 }
 
 /** The form that known_hosts uses for a server. */
@@ -41,13 +45,12 @@ export async function readKnownServer(
     const all = readOwn(files.own);
     return Object.hasOwn(all, address) ? all[address] : undefined;
   };
-  const remember = (more: { key?: string; working?: true | undefined }) => {
+  const remember = (more: { key?: string; workingSince?: number | undefined }) => {
     const text = JSON.stringify({ ...readOwn(files.own), [address]: { ...remembered(), ...more } }, null, 2);
     mkdirSync(dirname(files.own), { recursive: true });
     writeFileSync(`${files.own}.next`, text, { mode: 0o600 });
     renameSync(`${files.own}.next`, files.own);
   };
-  const working = () => remembered()?.working === true;
   // The app's own entry wins: the person accepted a key that known_hosts can still contradict.
   const saved = remembered()?.key;
   const mac = await knownHostsKeys(address, files.knownHosts ?? join(homedir(), '.ssh/known_hosts'));
@@ -68,9 +71,12 @@ export async function readKnownServer(
       known = [text];
       return 'trusted';
     },
-    working,
-    setWorking(next) {
-      if (next !== working()) remember({ working: next || undefined });
+    workingSince() {
+      const since = remembered()?.workingSince;
+      return since !== undefined && Date.now() - since < WORK_LIMIT_MS ? since : undefined;
+    },
+    setWorkingSince(time) {
+      if (time !== remembered()?.workingSince) remember({ workingSince: time });
     },
   };
 }

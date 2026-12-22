@@ -32,7 +32,7 @@ export const SERVER_SETUP_SENTENCES = {
   'unsafe-address': 'Your server sent an address that is not safe to open, so the setup stopped.',
   stopped: 'The setup stopped before it finished. Try again to continue.',
   canceled: 'The setup was canceled.',
-  'still-running': 'The setup may still be running on your server, because it could not be told to stop.',
+  'still-running': 'A setup may still be running on your server, because this Mac could not stop it.',
 } as const;
 
 export type ServerSetupResultName = keyof typeof SERVER_SETUP_SENTENCES;

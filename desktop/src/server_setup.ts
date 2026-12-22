@@ -19,7 +19,7 @@ import {
   type ConnectConfig,
   type ServerHostKeyAlgorithm,
 } from 'ssh2';
-import { readKnownServer, type KnownServer } from './known_servers';
+import { readKnownServer, WORK_LIMIT_MS, type KnownServer } from './known_servers';
 import { readMacTailscale, type MacTailscale } from './mac_tailscale';
 import { readSetupLine, safeTailscalePage, type ServerSetupEvent } from './server_setup_lines';
 import { SERVER_SETUP_SENTENCES, SetupEnd, type ServerSetupResult, type ShownServerKey } from './server_setup_results';
@@ -55,8 +55,8 @@ const TOO_MANY_FAILURES = 2;
 const JOB = 'regular-staff-setup.service';
 const RUN_FOLDER = '/run/regular-staff-setup';
 const UPLOAD_LIMIT_MS = 2 * 60_000;
-/** The job ends by itself after two hours, and stops within twenty minutes. */
-const RUN_LIMIT_MS = 150 * 60_000;
+/** The job ends by itself before this. */
+const RUN_LIMIT_MS = WORK_LIMIT_MS + 10 * 60_000;
 const STOP_LIMIT_MS = 90_000;
 const DEVICE_LIMIT_MS = 30_000;
 /** The most of one line, and of the end of each stream, that this side keeps. */
@@ -108,7 +108,7 @@ export async function setUpServer(
 
 /** Without a sign-in, nothing can stop what an earlier try left behind. */
 function canceledEarly(server: KnownServer): SetupEnd {
-  return new SetupEnd(server.working() ? 'still-running' : 'canceled');
+  return new SetupEnd(server.workingSince() ? 'still-running' : 'canceled');
 }
 
 async function signIn(
@@ -141,6 +141,8 @@ function connect(
   return new Promise<Connection | undefined>((resolve, reject) => {
     if (signal.aborted) return reject(canceledEarly(server));
     const client = new Client();
+    // A key file that cannot be read ends this before a connection opens.
+    const ownKey = request.password === undefined ? ownPrivateKey() : undefined;
     // ssh2 cannot close a socket that waits for the server's last answer, so this side holds it.
     const socket: Socket = openSocket({ host: request.host, port: request.port ?? 22 });
     const close = () => {
@@ -157,6 +159,9 @@ function connect(
       resolve(undefined);
       close();
     };
+    const lost = (error?: Error) =>
+      end(new SetupEnd(sawKey ? 'connection-lost' : 'unreachable', { detail: error?.message }));
+    socket.on('error', lost);
     const cancel = () => end(canceledEarly(server));
     signal.addEventListener('abort', cancel, { once: true });
 
@@ -183,7 +188,7 @@ function connect(
     };
     if (request.password === undefined) {
       config.agent = process.env.SSH_AUTH_SOCK;
-      config.privateKey = ownPrivateKey();
+      config.privateKey = ownKey;
     } else {
       config.authHandler = passwordOnce(username, request.password, refuse, end) as ConnectConfig['authHandler'];
       client.on('change password', () => end(new SetupEnd('password-expired')));
@@ -199,12 +204,12 @@ function connect(
       if (error.level === 'agent') return; // ssh2 goes on with the next way to sign in.
       if (error.level === 'client-authentication') return refuse();
       // An SSH agent with many keys: OpenSSH ends the connection after some refused ones.
-      if (request.password === undefined && error.code === TOO_MANY_FAILURES) return refuse();
-      end(new SetupEnd(sawKey ? 'connection-lost' : 'unreachable', { detail: error.message }));
+      if (sawKey && request.password === undefined && error.code === TOO_MANY_FAILURES) return refuse();
+      lost(error);
     });
     client.on('close', () => {
       signal.removeEventListener('abort', cancel);
-      end(new SetupEnd(sawKey ? 'connection-lost' : 'unreachable'));
+      lost();
     });
     client.connect(config);
   });
@@ -296,7 +301,7 @@ async function runSetup(
   ].map(quote);
   const unsafe = new AbortController();
   const stopping = AbortSignal.any([signal, unsafe.signal]);
-  const workedBefore = server.working();
+  const workingBefore = server.workingSince();
   let origin: string | undefined;
   try {
     origin = await followJob(client, request, options, server, mac, onEvent, stopping, () => unsafe.abort());
@@ -305,10 +310,12 @@ async function runSetup(
     // The work on the server does not end with this connection, so stop it as well.
     const stopped = await stopJob(client, request, options);
     if (!stopped) {
-      server.setWorking(true);
+      server.setWorkingSince(Date.now());
       throw new SetupEnd('still-running');
     }
-    server.setWorking(stopped.other && workedBefore);
+    server.setWorkingSince(stopped.other ? workingBefore : undefined);
+    // An earlier try of this Mac can have started that other job.
+    if (stopped.other && workingBefore) throw new SetupEnd('still-running');
     if (stopped.origin === undefined) throw new SetupEnd(signal.aborted ? 'canceled' : 'unsafe-address');
     origin = stopped.origin; // It finished before the cancel reached it.
   }
@@ -350,11 +357,11 @@ async function followJob(
     });
   }
   const root = asRoot(request, uid);
-  const workedBefore = server.working();
+  const workingBefore = server.workingSince();
   let refusal: SetupEnd | undefined;
   let done: string | undefined;
   let home: string | undefined;
-  server.setWorking(true);
+  server.setWorkingSince(Date.now());
   try {
     const result = await run(
       client,
@@ -389,7 +396,7 @@ async function followJob(
     );
     if (done === undefined && !refusal) {
       // Nothing started, for example because sudo refused.
-      server.setWorking(workedBefore);
+      server.setWorkingSince(workingBefore);
       throw withoutReport(result.stderr);
     }
   } catch (error) {
@@ -397,7 +404,7 @@ async function followJob(
     if (done === undefined && !refusal) throw error;
   }
   // "busy" is about somebody else's setup.
-  server.setWorking(refusal?.result.name === 'busy' && workedBefore);
+  server.setWorkingSince(refusal?.result.name === 'busy' ? workingBefore : undefined);
   if (done !== undefined) return done;
   if (refusal!.result.name === 'home-exists' && home?.endsWith(`.${mac.tailnet}`) && (await isDevice(request, home)))
     throw new SetupEnd('home-exists', { detail: refusal!.result.detail, origin: home });
@@ -418,7 +425,7 @@ function asRoot(request: ServerSetupRequest, uid: string | undefined) {
     : { prefix: "LC_ALL=C sudo -S -p '' ", input: `${request.password}\n` };
 }
 
-/** Stop the job of this request, but no `other`. Undefined if it can still run. */
+/** Stop the job of this request, but no `other` that runs. Undefined if it can still run. */
 async function stopJob(
   client: Client,
   request: ServerSetupRequest,
@@ -430,11 +437,24 @@ async function stopJob(
 cd ${RUN_FOLDER} 2>/dev/null || exit 0
 exec 9>start.lock
 flock -w 60 9 || exit 1
-[ "$(cat options 2>/dev/null)" = "$(printf "%s\\n" "$@")" ] || { echo other; exit 0; }
-case "$(systemctl show --property=ActiveState --value ${JOB})" in
-  inactive | failed) cat result 2>/dev/null; exit 0 ;;
-esac
-systemctl stop --no-block ${JOB}`;
+runs() {
+  case "$(systemctl show --property=ActiveState --value ${JOB})" in inactive | failed) return 1 ;; esac
+}
+if [ "$(cat options 2>/dev/null)" != "$(printf "%s\\n" "$@")" ]; then
+  if runs; then echo other; fi
+  exit 0
+fi
+if runs; then
+  s=0
+  systemctl stop --no-block ${JOB} || s=$?
+  # 5 means that the job ended by itself just before.
+  case $s in 0 | 5) ;; *) exit 1 ;; esac
+  # A job that is at its end can still report a ready home.
+  for second in 1 2 3; do if runs; then sleep 1; fi; done
+fi
+# An old result can be about a home that is gone.
+if [ -e "$(getent passwd panels | cut -d: -f6)/.local/share/panels-home" ]; then cat result 2>/dev/null; fi
+exit 0`;
   const limits = { signal: new AbortController().signal, limit: STOP_LIMIT_MS };
   try {
     const { stdout } = await run(client, 'id -u', { ...limits, input: '' });

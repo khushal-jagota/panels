@@ -2,6 +2,7 @@
 // The SSH server here is the one that ssh2 includes. The script never runs in this file: a stub
 // answers in its place. The workflow "First server and machine installation" runs the real one.
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { generateKeyPairSync, createHash } = require('node:crypto');
 const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const net = require('node:net');
@@ -483,6 +484,69 @@ test('a cancel before the sign-in says that the work may go on after a lost conn
   setup = succeeds;
   assert.equal((await setUp(port, { serversFile })).result.name, 'done');
   assert.equal(await cancelEarly(), 'canceled');
+  // No job works longer than its own limit, so an old memory of one says nothing.
+  setup = (_channel, _finish, client) => client._sock.destroy();
+  assert.equal((await setUp(port, { serversFile })).result.name, 'connection-lost');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 60 * 60_000 });
+  assert.equal(await cancelEarly(), 'canceled');
+});
+
+test('a cancel does not deny an earlier job of this Mac that still works with other options', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword, stopped: 'other\n', setup: (_channel, _finish, client) => client._sock.destroy(),
+  });
+  const serversFile = freshFile();
+  const cancel = async () => (await setUp(port, ...cancelsInUpload({ serversFile }))).result.name;
+  assert.equal(await cancel(), 'canceled', "somebody else's job");
+  assert.equal((await setUp(port, { serversFile, timeZone: 'Europe/Paris' })).result.name, 'connection-lost');
+  assert.equal(await cancel(), 'still-running');
+  assert.equal(await cancel(), 'still-running');
+});
+
+test('the stop reports a home that became ready, and never one that is gone', async (t) => {
+  // The stop itself runs here, in a folder of its own and with a stand-in for each system command.
+  const { port, seen } = await server(t, { authenticate: takesPassword });
+  await setUp(port, ...cancelsInUpload());
+  const place = mkdtempSync(join(folder, 'stop-'));
+  const [run, bin, home] = ['run', 'bin', 'home'].map((name) => join(place, name));
+  for (const path of [run, bin, join(home, '.local/share/panels-home')]) mkdirSync(path, { recursive: true });
+  const stand = (name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o700 });
+  stand('flock', 'exit 0');
+  stand('sleep', 'exit 0');
+  stand('getent', `echo "panels:x:1:1::${home}:/bin/sh"`);
+  stand('systemctl', `case "$1" in show) cat ${place}/state ;; stop) . ${place}/on-stop ;; esac`);
+  const command = seen.commands.at(-1).replace('/run/regular-staff-setup', run);
+  assert.ok(command.includes(`cd ${run} `) && !command.includes('/run/regular-staff-setup'));
+  const options = ['--owner-login', 'pat@example.com', '--tailnet', 'fictional.ts.net'].join('\n');
+  const done = `regular-staff-setup done ${ORIGIN}\n`;
+  const stop = ({ state, onStop = 'exit 9', result = '', saved = options }) => {
+    writeFileSync(join(place, 'state'), `${state}\n`);
+    writeFileSync(join(place, 'on-stop'), `${onStop}\n`);
+    writeFileSync(join(run, 'options'), `${saved}\n`);
+    writeFileSync(join(run, 'result'), result);
+    const { status, stdout } = spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` },
+    });
+    return [status, stdout];
+  };
+  const ends = `echo inactive >${place}/state; printf '${done.trim()}\\n' >${run}/result`;
+  assert.deepEqual(stop({ state: 'active', onStop: ends }), [0, done], 'it reported a ready home at its end');
+  assert.deepEqual(stop({ state: 'active', onStop: `${ends}; exit 5` }), [0, done], 'it ended just before the stop');
+  assert.equal(stop({ state: 'active', onStop: 'exit 1' })[0], 1, 'the stop failed');
+  assert.deepEqual(stop({ state: 'active', saved: 'another' }), [0, 'other\n']);
+  assert.deepEqual(stop({ state: 'inactive', saved: 'another', result: done }), [0, ''], 'the other job ended');
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
+  rmSync(join(home, '.local'), { recursive: true });
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, ''], 'the home is gone');
+});
+
+test('a key file that cannot be read has a result, also when the server refuses the connection', async (t) => {
+  t.after(keepEnvironment());
+  process.env.HOME = mkdtempSync(join(folder, 'home-'));
+  mkdirSync(join(process.env.HOME, '.ssh/id_rsa'), { recursive: true });
+  assert.equal((await setUp(1, { password: undefined })).result.name, 'stopped');
+  // An error that nobody listens for ends the process in this time.
+  await new Promise((done) => setTimeout(done, 100));
 });
 
 test('a server that ignores the end of a connection does not keep it open', async (t) => {
@@ -614,4 +678,18 @@ test('a server that stops counting keys at one name still lets the next name try
   });
   assert.equal((await setUp(port, { password: undefined })).result.name, 'done');
   assert.deepEqual(seen.names, ['root', 'ubuntu']);
+  // Before the server's key, the same number says nothing about a sign-in.
+  let connections = 0;
+  const early = net.createServer((socket) => {
+    connections += 1;
+    socket.on('error', () => {});
+    const body = Buffer.concat([Buffer.from([1, 0, 0, 0, 2]), Buffer.alloc(8)]);
+    const packet = Buffer.concat([Buffer.alloc(4), Buffer.from([6]), body, Buffer.alloc(6)]);
+    packet.writeUInt32BE(packet.length - 4);
+    socket.end(Buffer.concat([Buffer.from('SSH-2.0-early\r\n'), packet]));
+  });
+  await new Promise((done) => early.listen(0, '127.0.0.1', done));
+  t.after(() => early.close());
+  assert.equal((await setUp(early.address().port, { password: undefined })).result.name, 'unreachable');
+  assert.equal(connections, 1);
 });

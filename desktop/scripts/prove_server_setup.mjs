@@ -203,7 +203,8 @@ await setUp('connection-lost', {
 });
 assert.equal(jobState(), 'active');
 await setUp('busy', { timeZone: 'Europe/Paris' });
-await setUp('canceled', { timeZone: 'Europe/Paris', cancelInUpload: new AbortController() });
+// An earlier try of this Mac lost its connection, and its job still works.
+await setUp('still-running', { timeZone: 'Europe/Paris', cancelInUpload: new AbortController() });
 assert.equal(jobState(), 'active', "a cancel leaves another request's setup alone");
 await setUp('still-running', { signal: AbortSignal.abort() });
 assert.equal(jobState(), 'active');
