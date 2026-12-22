@@ -49,7 +49,7 @@ export function new_home_database(): Database {
   database.write((tx) => {
     tx.run("INSERT INTO conversation_runtime_epoch VALUES (1,'home')");
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES ('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
       [CONVERSATION],
     );
   });
@@ -63,6 +63,10 @@ export class HandMachine {
   loads_sessions = false;
   /** After a Stop, the queue waits for the word of the agent. */
   confirms_stops = false;
+  /** The steers that the agent names as unread when a Stop comes. */
+  unread_steers: string[] = [];
+  refuses_prompts = false;
+  silent_prompts = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -197,7 +201,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
         agent_acceptance_proven: true,
       },
       steer: { kind: 'steer_accepted', composed_content_delivered: true },
-      cancel_running_turn: { cancellation: 'published', unread_steers: [] },
+      cancel_running_turn: { cancellation: 'published', unread_steers: machine.unread_steers },
     })[command.operation as string] ?? {};
   const item = (
     kind: 'backend_event' | 'child_stopped',
@@ -229,7 +233,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
   const accept = async (command: Command) => {
     if (command.operation === 'start')
       await event(command, 'vendor_session_cursor_rebound', { vendor_session_cursor: 's' }, null);
-    if (command.operation === 'stop') await prove_stop(command);
+    if (command.operation === 'write_prompt' && machine.silent_prompts) return;
+    if (command.operation === 'write_prompt' && machine.refuses_prompts)
+      await answer(
+        command,
+        { error_type: 'BackendPromptRejected', error_message: 'Not now' },
+        'refused',
+      );
+    else if (command.operation === 'stop') await prove_stop(command);
     else await answer(command, accepted(command));
   };
   const prove_stop = (command: Command) =>
@@ -264,7 +275,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     return found!;
   };
   /** The conversation that the agent has now. A move gives it a new one. */
-  const here = () => read_agent_conversation(database, 'chief_of_staff') ?? CONVERSATION;
+  const here = () => read_agent_conversation(database, 'manager_chief') ?? CONVERSATION;
   const get = async (path: string) => {
     const response = await app.inject({ method: 'GET', url: '/api/conversation' + path });
     if (response.statusCode !== 200) throw new Error(`${path}: ${response.body}`);

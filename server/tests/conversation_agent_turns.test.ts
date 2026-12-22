@@ -95,7 +95,6 @@ test('an agent-started turn owns usage, steer, queue, and send now', async () =>
   }
 });
 
-// Task history and wake notices did not previously exist. The existing task table remains canonical.
 test('background history survives task removal and completion wakes only a driver that needs it', async () => {
   const f = setup();
   try {

@@ -64,7 +64,7 @@
         {#if found.length}{@render cards(found)}{:else}<p class="none" role="status">Nothing here for “{packageList.search.trim()}”.</p>{/if}
       </SettingsSection>
     {/if}
-    {#if managers.length}<MakePackage {managers} />{/if}
+    {#if read.data?.list_enabled && managers.length}<MakePackage {managers} />{/if}
   </SettingsRead>
 </div>
 

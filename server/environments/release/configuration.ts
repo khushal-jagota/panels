@@ -1,14 +1,11 @@
-/** Application/archive format values shared by build and admission. */
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 
 const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(
   ({ manifest }) => manifest.install?.release_files ?? [],
 );
-const driver_files_under = (prefix: string) =>
-  DRIVER_RELEASE_FILES.filter((path) => path.startsWith(prefix));
-/** Driver files outside agent_backends/ and server/, such as a driver's own scripts. */
+/** Driver files outside server/, such as a driver's own scripts. */
 export const DRIVER_SOURCE_FILES = DRIVER_RELEASE_FILES.filter(
-  (path) => !path.startsWith('agent_backends/') && !path.startsWith('server/'),
+  (path) => !path.startsWith('server/'),
 );
 /** node-gyp writes installation paths here. These build inputs are not runtime files. */
 export const PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES: readonly string[] = [
@@ -50,7 +47,7 @@ export const NODE_RUNTIME_FILES = [
   'server/node_modules/fastify/package.json',
   'server/node_modules/koffi/package.json',
   'server/node_modules/better-sqlite3/package.json',
-  ...driver_files_under('server/'),
+  ...DRIVER_RELEASE_FILES.filter((path) => path.startsWith('server/')),
 ] as const;
 // The server imports these web modules as executable code on every native target.
 export const HOME_WEB_SOURCE_FILES = [
@@ -58,11 +55,7 @@ export const HOME_WEB_SOURCE_FILES = [
   'web/src/lib/conversation/toolRunKind.ts',
   'web/src/lib/navigation/views/rescopeFrame.ts',
 ] as const;
-export const SHARED_RUNTIME_FILES = [
-  ...HOME_WEB_SOURCE_FILES,
-  'web/dist/index.html',
-  ...driver_files_under('agent_backends/'),
-] as const;
+export const SHARED_RUNTIME_FILES = [...HOME_WEB_SOURCE_FILES, 'web/dist/index.html'] as const;
 
 /** Finite archive budgets. Disk reserve is checked before each spool batch. */
 export const ARCHIVE_MAX_COMPRESSED_BYTES = 4 * 1024 ** 3;

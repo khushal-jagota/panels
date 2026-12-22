@@ -96,14 +96,8 @@ function stage(raw: unknown): StageDefinition {
   const questions = review_questions(payload.review_questions);
   if (questions.length) require_review_stage(payload.is_terminal);
   const ownership = payload.ownership_mode;
-  if (
-    ownership !== null &&
-    ownership !== 'worker' &&
-    ownership !== 'user' &&
-    ownership !== 'paired' &&
-    !command_stage
-  )
-    return fail('stage ownership_mode must be worker, user, paired, command, or null', {
+  if (ownership !== null && ownership !== 'worker' && ownership !== 'user' && !command_stage)
+    return fail('stage ownership_mode must be worker, user, command, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {

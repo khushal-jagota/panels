@@ -185,7 +185,11 @@ async function send_owned(
       queue_reason: PromptQueueReason.requested,
       system_generated: options.sender == null,
       reconciles_sequence: options.reconciles_sequence ?? null,
+      ...(options.recording_receipt?.notification_reply
+        ? { notification_reply: options.recording_receipt.notification_reply }
+        : {}),
       ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
+      ...(options.quoted_messages?.length ? { quoted_messages: options.quoted_messages } : {}),
     };
   });
   if ('fate' in accepted) {

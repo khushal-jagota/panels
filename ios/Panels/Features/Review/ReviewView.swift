@@ -412,7 +412,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     if inline {
                         VStack(alignment: .leading, spacing: 14) {
                             content.modifier(DecisionForegroundFade())
-                            if !pinned { dock }
+                            if !pinned { dock.id(DecisionNoteInSight.target) }
                         }
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                             .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
@@ -468,6 +468,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(motion.leaving)
+            .modifier(DecisionNoteInSight(focused: inline && !pinned && textEntry?.focus.wrappedValue != nil))
             .clipped()
             .modifier(DecisionScrollViewport(enabled: !inline || pinned))
             .safeAreaInset(edge: .bottom, spacing: 0) {

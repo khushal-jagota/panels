@@ -24,7 +24,6 @@ import {
   resume_delivery_pending,
 } from '../../conversation/deploy_interruptions/resume_attempt.ts';
 
-/** The conversation answered a step opener. */
 export type StepOpenerOutcome =
   | { readonly kind: 'accepted' }
   /** The opener started a turn, so the agent read it. */
@@ -35,13 +34,11 @@ export type StepOpenerOutcome =
   | { readonly kind: 'discarded'; readonly reason: string | null }
   | { readonly kind: 'uncertain' };
 
-/** The open attempt a guarded event expects to find: its id and state, or no open attempt. */
 export interface ExpectedAttempt {
   readonly attempt_id: number | null;
   readonly state: StepAttempt['state'] | null;
 }
 
-/** Refusals that mean the Worker cannot start until someone restarts it. */
 const START_FAILURES = new Set(['backend_did_not_start', 'model_resolution_failed']);
 
 interface AttemptRow {
@@ -71,7 +68,6 @@ function open_row(sql: ReadSql, ticket_id: string): AttemptRow | undefined {
   );
 }
 
-/** The Ticket's open attempt, or null. */
 export function read_open_attempt(sql: ReadSql, ticket_id: string): StepAttempt | null {
   const row = open_row(sql, ticket_id);
   if (row === undefined) return null;
@@ -92,7 +88,6 @@ export function read_open_attempt(sql: ReadSql, ticket_id: string): StepAttempt 
   };
 }
 
-/** Every change touches the Ticket, so its screens follow the attempt. */
 function touch(tx: TransactionSql, ticket_id: string, now: number): void {
   tx.run('UPDATE tickets SET updated_at=? WHERE id=?', [now, ticket_id]);
 }
@@ -159,7 +154,6 @@ function insert_attempt(
   );
 }
 
-/** Close the open attempt, if any. Filing a proposal, Done and every new attempt close it. */
 export function close_open_attempt(tx: TransactionSql, ticket_id: string, now: number): void {
   const row = open_row(tx, ticket_id);
   if (row === undefined) return;
@@ -167,7 +161,6 @@ export function close_open_attempt(tx: TransactionSql, ticket_id: string, now: n
   touch(tx, ticket_id, now);
 }
 
-/** One decision's words for the Worker, and the decide operation that holds its attachments. */
 export interface DecisionNote {
   readonly operation_id: string;
   readonly text: string;
@@ -321,7 +314,6 @@ export function all_notes_read(tx: TransactionSql, ticket_id: string): void {
     notes_read(tx, Number(attempt_id));
 }
 
-/** A decision's note goes on the attempt it opened, the Ticket's open attempt. */
 export function add_decision_note(tx: TransactionSql, ticket_id: string, note: DecisionNote): void {
   const row = open_row(tx, ticket_id);
   if (row === undefined) return;
@@ -331,7 +323,6 @@ export function add_decision_note(tx: TransactionSql, ticket_id: string, note: D
   ]);
 }
 
-/** The notes an attempt's opener carries. */
 export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[] {
   return notes_of(sql, attempt_id);
 }
@@ -380,7 +371,6 @@ export function open_next_attempt(
   now: number,
   options: {
     opener_not_delivered?: boolean;
-    /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
     resume?: { count: number; reason: string };
     /** The Ticket's Worker asked to rerun its command, so it also hears if that run fails. */
     rerun_by_worker?: boolean;
@@ -453,16 +443,11 @@ export function is_step_opener(sql: ReadSql, sender_message_id: string | null): 
   );
 }
 
-/** The open attempt holds notes that have not reached the agent. */
 export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
   const row = open_row(sql, ticket_id);
   return row !== undefined && !opener_delivered(sql, row, notes_of(sql, row.attempt_id));
 }
 
-/**
- * Take the queued attempt for its opener: it becomes active and records the opener it will send.
- * Returns null when no attempt is queued or the caller's readiness check refuses.
- */
 export function start_queued_attempt(
   tx: TransactionSql,
   ticket_id: string,
@@ -482,12 +467,7 @@ export function start_queued_attempt(
 /**
  * The opener was handed to delivery. A restart before this point means it was never sent.
  */
-export function opener_dispatched(
-  tx: TransactionSql,
-  attempt_id: number,
-  /** The change list of `apply()` carries the time. The writer itself reads none. */
-  _now: number,
-): void {
+export function opener_dispatched(tx: TransactionSql, attempt_id: number, _now: number): void {
   tx.run(
     "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started' WHERE attempt_id=? AND opener_dispatch='prepared'",
     [attempt_id],
@@ -502,13 +482,11 @@ function is_command_stage(tx: ReadSql, row: AttemptRow): boolean {
   return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'command';
 }
 
-/** The open attempt, when it is still the one named. */
 function holds(tx: ReadSql, attempt_id: number, state: StepAttemptState): AttemptRow | null {
   const row = attempt_row(tx, attempt_id);
   return row !== undefined && row.state === state ? row : null;
 }
 
-/** The conversation answered the attempt's opener. */
 export function settle_opener(
   tx: TransactionSql,
   attempt_id: number,
@@ -598,7 +576,6 @@ function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
   return known === null ? code : `could not start (${known.cause}): ${known.sentence}`;
 }
 
-/** The opener was never handed to the conversation. The step is due again. */
 export function opener_not_sent(tx: TransactionSql, attempt_id: number, now: number): void {
   const row = holds(tx, attempt_id, 'active');
   if (row === null || row.turn_number !== null) return;
@@ -638,7 +615,6 @@ export function fail_attempt(
   fail(tx, row, reason, now);
 }
 
-/** The attempt the Ticket holds now, as a guarded event expects it. */
 export function expected_open_attempt(sql: ReadSql, ticket_id: string): ExpectedAttempt {
   const row = open_row(sql, ticket_id);
   return row === undefined
@@ -686,7 +662,6 @@ export function attempt_started(
   touch(tx, row.ticket_id, now);
 }
 
-/** The attempt is active and follows this turn. */
 function following(tx: ReadSql, attempt_id: number, turn_number: number): AttemptRow | null {
   const row = holds(tx, attempt_id, 'active');
   return row !== null && row.turn_number === turn_number ? row : null;
@@ -708,7 +683,6 @@ export function attempt_waiting(
   touch(tx, row.ticket_id, now);
 }
 
-/** The turn the attempt follows failed. The attempt errors, and its supervisor hears of it once. */
 export function attempt_failed(
   tx: TransactionSql,
   attempt_id: number,
@@ -849,7 +823,6 @@ function is_command_attempt(sql: ReadSql, row: AttemptRow): boolean {
   );
 }
 
-/** Whether the captured attempt can take up a new turn in its original Worker conversation. */
 export function read_resume_attempt(
   sql: ReadSql,
   attempt_id: number,
@@ -865,7 +838,7 @@ export function read_resume_attempt(
     facts.stage !== row.stage ||
     facts.stage_is_terminal ||
     facts.has_pending_proposal ||
-    (facts.ownership_mode !== 'worker' && facts.ownership_mode !== 'paired') ||
+    facts.ownership_mode !== 'worker' ||
     facts.conversation_id !== conversation_id ||
     !sql.get(
       'SELECT 1 FROM tickets t JOIN conversations c ON c.conversation_id=t.conversation_id ' +
@@ -878,7 +851,6 @@ export function read_resume_attempt(
   return row;
 }
 
-/** The backend settled an ordinary delivery that carried the captured attempt's recovery notice. */
 export function settle_resume_attempt(
   tx: TransactionSql,
   attempt_id: number,
@@ -922,7 +894,6 @@ function resume_of(
     : undefined;
 }
 
-/** Why the attempt's opener resumes cut-off work, or null for an ordinary step. */
 export function resume_reason(sql: ReadSql, attempt_id: number): string | null {
   return (
     sql.get<{ resume_reason: string | null }>(
@@ -932,12 +903,10 @@ export function resume_reason(sql: ReadSql, attempt_id: number): string | null {
   );
 }
 
-/** Reaching Done ends the step: the attempt closes, and its notes with it. */
 export function end_for_done(tx: TransactionSql, ticket_id: string, now: number): void {
   close_open_attempt(tx, ticket_id, now);
 }
 
-/** Read a ledger state as an opener outcome. Unsettled states are not outcomes yet. */
 export function opener_outcome_from_ledger(
   state: string,
   reason: string | null,

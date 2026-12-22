@@ -1,4 +1,3 @@
-// Updater tests exercise the compiled native logic without a browser or app host.
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

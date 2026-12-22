@@ -35,11 +35,7 @@ import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
-import type {
-  WorkMoveRequest,
-  WorkMoveResult,
-  WorkMoveBatchResult,
-} from '../work_moves/contracts.ts';
+import { follow_move } from './work_moves.ts';
 
 type Body = Record<string, any>;
 const quote = (value: string, slash = false): string => {
@@ -750,15 +746,13 @@ async function recap(inv: Invocation): Promise<CommandResult> {
     });
   const text = await read_text(inv, { inline: 'message', label: 'recap' });
   const json_body = { recap: text };
-  const data =
-    self.kind === 'chief'
-      ? await send(inv, 'PUT', '/api/workers/chief-of-staff/recap', { json_body })
-      : await send(
-          inv,
-          'PATCH',
-          `/api/${self.kind === 'ticket' ? 'tickets' : 'managers'}/${quote(self.id)}`,
-          { json_body },
-        );
+  const id = self.kind === 'chief' ? 'chief' : self.id;
+  const data = await send(
+    inv,
+    'PATCH',
+    `/api/${self.kind === 'ticket' ? 'tickets' : 'managers'}/${quote(id)}`,
+    { json_body },
+  );
   return emit(data, inv.values.as_json, 'recap written');
 }
 /** One message as text: who sent it and what it says. */
@@ -1114,49 +1108,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           )
           .join('\n'),
       );
-    case 'machine move-work': {
-      if (
-        [v.ticket_id != null, v.manager_id != null, v.chief, v.everything].filter(Boolean)
-          .length !== 1
-      )
-        return fail_validation(
-          inv,
-          'Choose exactly one of --ticket, --manager, --chief or --everything',
-        );
-      let results: WorkMoveResult[];
-      if (v.everything) {
-        const result: WorkMoveBatchResult = await send(inv, 'POST', '/api/work-moves/everything', {
-          json_body: { machine_id: v.machine_id },
-        });
-        data = result;
-        results = result.results;
-      } else {
-        const body: WorkMoveRequest = {
-          machine_id: v.machine_id,
-          owner: v.chief
-            ? { kind: 'chief' }
-            : v.ticket_id != null
-              ? { kind: 'ticket', id: v.ticket_id }
-              : { kind: 'manager', id: v.manager_id },
-        };
-        const result: WorkMoveResult = await send(inv, 'POST', '/api/work-moves', {
-          json_body: body,
-        });
-        data = result;
-        results = [result];
-      }
-      const output = emit(
-        data,
-        as_json,
-        results
-          .map(
-            (result) =>
-              `${result.title}: ${result.error ? `${result.moved ? 'Moved, but ' : ''}${result.error}` : result.moved ? 'Moved' : 'Already on this machine'}${result.note ? `. ${result.note}` : ''}`,
-          )
-          .join('\n'),
-      );
-      return results.some((result) => result.error !== null) ? { ...output, exit_code: 1 } : output;
-    }
+    case 'machine move-work':
+    case 'machine follow-move':
+      return follow_move(inv);
     case 'machine register':
       data = await send(inv, 'POST', '/api/machines', { json_body: { name: v.name } });
       return emit(
@@ -1523,7 +1477,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       await send(inv, 'POST', `/api/managers/${v.manager_id}/conversation/reset`);
       return emit({ ok: true }, as_json, `${scalar(v.manager_id)} has a fresh session`);
     case 'chief reset':
-      await send(inv, 'POST', '/api/chief/conversation/reset');
+      await send(inv, 'POST', '/api/managers/chief/conversation/reset');
       return emit({ ok: true }, as_json, 'The Boss has a fresh session');
     case 'manager settle':
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/settled`, {

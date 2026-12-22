@@ -37,6 +37,8 @@ These rules hold for all three channels.
 
 The browser combines bursts of changes and shares reads across the visible screen. If a revision check overlaps the first model request for a Ticket, the browser checks the revision when the choices arrive. A different revision triggers a fresh request. The conversation pane reads its record on open, even without a socket. It reads again when each live subscription starts to catch changes before the first frame. The feed supplies new rows. Changes to the queue, turn, asks or machine presence can require details from the record.
 
+Review reads the messages to the User after the read mark from `GET /api/conversation/conversations/:conversation_id/unread-messages`. The answer includes the mark. The reply box reads the same queue as the open conversation at `GET /api/conversation/conversations/:conversation_id`. It subscribes to `conversation_view` with `transcript=false` and checks the queue again on the first frame, on a queue change and at turn end.
+
 The server announces machine presence changes. A screen polls only while an update or a move can progress without such a signal. A hidden tab checks revisions when it returns.
 
 A socket drop changes nothing on screen for five seconds. After that, the sidebar shows "Can't reach Regular Staff", or "This device is offline" when the operating system reports no network, until the socket returns. The page stays as it was: what is open stays open. A read that gets no answer, or none in time, leaves the data on screen without an error line. A send or a button press in the first seconds waits for the socket. Once the sign shows, it does not go: the words stay in the box with "Not sent: can't reach Regular Staff." or the card says "Not done". Nothing is sent again by itself, with one exception: Approve and Send back are saved on the device and go when the connection returns ([Review](review.md)). The browser reopens the socket, checks revisions, reads again every body whose last read failed, and asks for the connection log. The navigation and conversation indicators report individual feed failures while the socket stays live. Drafts and outgoing messages survive a refresh.
@@ -56,6 +58,10 @@ A few writers commit quietly on purpose: skill history, conversation-only rows, 
 Deployment status and the "this app is older than the server" prompt ride the same wake, then make a small status read. See [Deployment](deployment.md).
 
 The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network. A change can arrive while a read of the same data runs. If a person caused it, the phone stops that read and reads again at once. If the server reported it, that read ends first, and one more read follows.
+
+## A moved server in the browser
+
+A page at the old address of a moved server shows a card with the new address. It opens in a new tab, because a browser keeps drafts for each address. The old tab still has the text to copy. Decisions that wait never go, so the card says that the person must make them again at the new address. The page trusts only the server that it came from. A browser cannot read why a socket was refused, so after a failed reopen the page asks `/api/server-link`. `web/src/lib/serverMove.ts` holds this. The Mac app follows by itself, see [The desktop app](desktop.md).
 
 ## The live socket
 

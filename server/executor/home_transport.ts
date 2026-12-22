@@ -27,7 +27,7 @@ import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/con
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { StallSource } from '../stalls/contracts.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
-import type { InputFile, UploadSource, WireValue } from './contracts.ts';
+import type { InputFile, MailboxSettlements, UploadSource, WireValue } from './contracts.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
@@ -244,6 +244,11 @@ export class HomeExecutor {
     const answer = await observe_promise(task, answer_within * 1000);
     if (!answer.completed) throw new PlannerError('retry_later', 'the VPS is still saving this');
     return answer.value;
+  }
+  /** The endpoint stays until the server restarts, but no request of its machine reaches it. */
+  async machine_removed(settled: MailboxSettlements): Promise<void> {
+    this.presence.machine_removed();
+    await this.mailbox.publish_settlements(settled);
   }
   health() {
     return this.presence.health();

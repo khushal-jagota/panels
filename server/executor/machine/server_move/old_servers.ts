@@ -63,7 +63,7 @@ export function read_old_server_location(data_folder: string): ServerLocation | 
     return null;
   }
 }
-function moved_away(root: string, server_id: string): boolean {
+export function moved_away(root: string, server_id: string): boolean {
   const location = read_old_server_location(join(root, 'data'));
   return location?.state === 'moved' && location.server_id === server_id;
 }
@@ -130,7 +130,7 @@ async function start_files(options: ServerPlaceOptions, service: string): Promis
     if (missing(error)) return [];
     throw error;
   });
-  return names.filter((name) => name.startsWith(service + '.'));
+  return names.filter((name) => service === '' || name.startsWith(service + '.'));
 }
 function start_file_folder(options: ServerPlaceOptions): string {
   return join(
@@ -244,4 +244,24 @@ export async function point_command_at(command: PanelsCommand, root: string): Pr
   } finally {
     await rm(temporary, { force: true });
   }
+}
+
+/** The folders of old servers, with the service name of each one that still has start files. */
+export async function old_servers(
+  options: Omit<ServerPlaceOptions, 'server_id'>,
+): Promise<{ root: string; service: string | null }[]> {
+  const place = { ...options, server_id: '' };
+  const suffix = options.platform === 'darwin' ? '.plist' : '.service';
+  const names = (await start_files(place, '')).flatMap((name) =>
+    name.endsWith(suffix) ? [name.slice(0, -suffix.length)] : [],
+  );
+  return Promise.all(
+    (await server_roots(place)).map(async (root) => {
+      const services: string[] = [];
+      for (const name of names)
+        if ((await service_root(place, name).catch(() => null)) === root) services.push(name);
+      // Its schedules and its machine code have the same name with a word at the end.
+      return { root, service: services.sort((a, b) => a.length - b.length)[0] ?? null };
+    }),
+  );
 }

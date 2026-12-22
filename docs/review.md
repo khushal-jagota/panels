@@ -18,13 +18,15 @@ The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Ticket
 
 One server read supplies the queue to all devices and the command line. The navigation index identifies what waits and when. The server applies the owner's skips and counts new and skipped cards. The usual revision check keeps each screen current.
 
+The browser applies decisions, read marks and skips from the outbox to that queue for both the cards and the summary. After an answer or a confirmed change to a proposal, the browser reads the queue again.
+
 Review opens on the summary. Review new and Review skipped each start a pass. The current card stays until the owner acts or the card leaves the queue. Review then chooses the oldest card left in that pass. The summary stays until the owner starts another pass.
 
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
 Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. A card takes one snapshot of its messages when it appears. Later messages stay new after Mark read, a reply or Skip, even from the bar under a file.
 
-In one browser tab, Review, workspace pages, and file previews share the text in each [composer](conversations.md#one-composer). A reply belongs to a Ticket, Manager, or Chief. Each proposal and each question has its own draft. Skip and reload keep the text. A successful send or decision clears only the submitted text. A refusal or an uncertain result keeps it.
+In one browser tab, Review, workspace pages, and file previews share the words and files in each [composer](conversations.md#one-composer). A reply belongs to a Ticket, Manager, or Chief. Each proposal and each question has its own draft. Skip and reload keep the words and the file references. Uploads continue when the User leaves a page in the app. A successful send or decision clears only the submitted words and files. A refusal or an uncertain result keeps it.
 
 The controls stay below an open artifact. Replies, notes, and typed answers accept the same files, including videos. Text entry never chooses a proposal decision. See [Skipped cards](#skipped-cards).
 

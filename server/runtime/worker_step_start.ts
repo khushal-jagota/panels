@@ -87,9 +87,7 @@ export interface WorkerStepStartOptions {
   conversation_system: ConversationSystem;
   worker_type_registry: WorkerTypeRegistry;
   now: () => number;
-  /** Keeps the pictures and files that travel with a decision. */
   message_files?: ConversationMessageFiles;
-  /** The existing upload owner pins and adopts files from accepted decisions. */
   upload_service?: AttachmentUploadService;
 }
 /**
@@ -127,13 +125,11 @@ function step_decisions(
   }
   return recorded;
 }
-/** The pictures and files a saved decision command carries. */
 function decision_attachments(command_json: string | null): SentPiece[] {
   if (command_json === null) return [];
   const command = JSON.parse(command_json) as { attachments?: SentPiece[] };
   return command.attachments ?? [];
 }
-/** A delivery fate as the step owner reads it. */
 function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutcome {
   if (fate instanceof PromptDeliveryRefused)
     return { kind: 'refused', reason: fate.refusal_reason };
@@ -283,8 +279,6 @@ async function _admitted_start_ready_worker_step(
       const upload_checks: CheckedAttachmentUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
-        // The attempt's decision notes go first, each with the pictures and files its decide
-        // operation carried. The opener's prompt row records who decided what.
         const feedback = database.read((sql) =>
           step_attempts.decision_notes(sql, attempt_id).map((note) => ({
             decision_id: note.operation_id,
@@ -338,7 +332,6 @@ async function _admitted_start_ready_worker_step(
                 prompt.model_text,
               ].join('\n\n'),
             );
-            // Pictures and files that came with a decision go after the words, in the order sent.
             const attachments: MessagePiece[] = [];
             for (const row of feedback) {
               if (!row.decision) continue;

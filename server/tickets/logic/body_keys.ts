@@ -1,4 +1,3 @@
-/** The keys the Ticket create and edit routes accept. The routes and `panels ticket schema` read these lists. */
 export const TICKET_CREATE_KEYS = [
   'worker_type',
   'workflow',

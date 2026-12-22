@@ -57,50 +57,60 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       path: skills.write_skill_file(database, request.params.skill_name, request.body, options()),
     };
   });
-  app.get('/workers/chief-of-staff/settings', () => database.read(service.read_chief_settings));
+
+  const recap = (body: Record<string, unknown>) =>
+    service.update_chief_recap(database, body, clock.nowUnix());
+  const avatar = (body: Record<string, unknown>) => {
+    if (!('avatar' in body) || Object.keys(body).some((key) => !['avatar', 'colour'].includes(key)))
+      throw new PlannerError('validation', 'Set an avatar for The Boss. A color is optional.');
+    const colour = 'colour' in body ? parse_colour(body.colour) : undefined;
+    const avatar = parse_avatar_choice(body.avatar);
+    return database.write((tx) => set_chief_avatar(tx, avatar, colour, services.clock.nowUnix()));
+  };
+
   app.put('/workers/chief-of-staff/recap', (request, reply) => {
-    if (!dictionaryBody(request.body, reply)) return;
-    return service.update_chief_recap(database, request.body, services.clock.nowUnix());
+    if (dictionaryBody(request.body, reply)) return recap(request.body);
   });
   app.put('/workers/chief-of-staff/avatar', (request, reply) => {
-    if (!dictionaryBody(request.body, reply)) return;
-    if (
-      !('avatar' in request.body) ||
-      Object.keys(request.body).some((key) => !['avatar', 'colour'].includes(key))
-    )
-      throw new PlannerError('validation', 'Set an avatar for The Boss. A color is optional.');
-    const colour = 'colour' in request.body ? parse_colour(request.body.colour) : undefined;
-    const avatar = parse_avatar_choice(request.body.avatar);
-    return database.write((tx) => set_chief_avatar(tx, avatar, colour));
+    if (dictionaryBody(request.body, reply)) return avatar(request.body);
   });
-  app.put('/workers/chief-of-staff/launch-defaults', async (request, reply) => {
+  app.patch('/managers/chief', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const { edited_from, ...raw } = request.body;
-    const next = service.validate_launch_defaults(raw);
-    const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
-    await discover_model(
-      database,
-      machine,
-      require_conversation_backend_key(next.employee_backend),
-      next.employee_launch_model,
-    );
-    return service.update_chief_launch_defaults(
-      database,
-      database.read((sql) =>
-        service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
-      ),
-      edited_from,
-    );
+    return 'recap' in request.body ? recap(request.body) : avatar(request.body);
   });
-  for (const method of ['PUT', 'PATCH'] as const) {
-    app.route({
-      method,
-      url: '/workers/chief-of-staff/skill',
-      handler: (request, reply) => {
-        if (!dictionaryBody(request.body, reply)) return;
-        return service.save_chief_skill(database, request.body, options());
-      },
+  for (const base of ['/managers/chief', '/workers/chief-of-staff']) {
+    app.get(base + '/settings', () => database.read(service.read_chief_settings));
+    app.put(base + '/launch-defaults', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const { edited_from, ...raw } = request.body;
+      const next = service.validate_launch_defaults(raw);
+      const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
+      await discover_model(
+        database,
+        machine,
+        require_conversation_backend_key(next.employee_backend),
+        next.employee_launch_model,
+      );
+      return service.update_chief_launch_defaults(
+        database,
+        database.read((sql) =>
+          service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
+        ),
+        edited_from,
+      );
     });
+    for (const method of ['PUT', 'PATCH'] as const) {
+      app.route({
+        method,
+        url: base + '/skill',
+        handler: (request, reply) => {
+          if (!dictionaryBody(request.body, reply)) return;
+          return service.save_chief_skill(database, request.body, options());
+        },
+      });
+    }
+  }
+  for (const method of ['PUT', 'PATCH'] as const) {
     app.route<{ Params: { worker_type: string } }>({
       method,
       url: '/workers/:worker_type/skill',

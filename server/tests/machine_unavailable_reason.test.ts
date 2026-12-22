@@ -17,7 +17,10 @@ test('each machine reason names that machine and reads only its own refusal', ()
   const database = fixture();
   const build_host = '66666666-6666-4666-8666-666666666666';
   database.write((tx) => {
-    tx.run("INSERT INTO machines VALUES (?,'Build host','server','cyan',0)", [build_host]);
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,'Build host','server','cyan',0)",
+      [build_host],
+    );
     record_refusal(
       tx,
       {

@@ -1,4 +1,5 @@
 import type { AttachmentUploadService } from './conversation/attachment_uploads/service.ts';
+import { install_home_name } from './machines/home_name.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
@@ -38,7 +39,6 @@ export interface Changes {
   subscribe(callback: () => void): () => void;
   emit(): void;
 }
-/** A restricted entry point supplies its own HTTP surface. */
 export interface HttpExposure {
   allows(method: string, route: string): boolean;
   allowsBody(method: string, route: string, body: unknown): boolean;
@@ -48,7 +48,6 @@ export interface HttpExposure {
   maxLiveConnections: number;
   maxLiveSubscriptions: number;
   executorTransport: boolean;
-  /** The sentence a client shows when this surface refuses a route or body. */
   refusalMessage: string;
 }
 export interface AppServices {
@@ -68,7 +67,6 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
-  /** More executor routes that authenticate machines themselves, such as the server move. */
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -83,6 +81,14 @@ export async function createApp(config: Config, services: AppServices): Promise<
   });
   services.own_app?.(app);
   const exposure = services.httpExposure;
+  install_slow_task_logging(app);
+  app.decorate('executor_registry', services.executor ?? null);
+  const clock = services.clock ?? buildClock(config);
+  const request_lifetime = install_request_lifetime(app, services.request_lifetime);
+  const changes = services.changes ?? new ChangeSignal();
+  initialize_server_location(services.database);
+  installCompatibility(app);
+  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
       if (!exposure.admitTraffic())
@@ -102,14 +108,6 @@ export async function createApp(config: Config, services: AppServices): Promise<
           .send({ error: { code: 'unavailable_in_this_home', message: exposure.refusalMessage } });
     });
   }
-  install_slow_task_logging(app);
-  app.decorate('executor_registry', services.executor ?? null);
-  const clock = services.clock ?? buildClock(config);
-  const request_lifetime = install_request_lifetime(app, services.request_lifetime);
-  const changes = services.changes ?? new ChangeSignal();
-  initialize_server_location(services.database);
-  installCompatibility(app);
-  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   installMiddleware(
     app,
     config,
@@ -138,6 +136,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     services.waitingScreensRoot,
     trial,
   );
+  install_home_name(app, config);
   if (exposure?.executorTransport !== false) {
     app.register(
       create_executor_routes({

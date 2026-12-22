@@ -12,6 +12,7 @@ import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
 import { wasSharingFor } from "./desktop/homeSharing";
 import { pictureUrl } from "./lib/sidebarCards";
+import { keepPushSubscription } from "./lib/pushSubscription";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
@@ -28,6 +29,7 @@ const whenIdle = (work: () => void) => {
   if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 2000 }); else setTimeout(work, 1000);
 };
 whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
+whenIdle(() => { void keepPushSubscription().catch(() => undefined); });
 whenIdle(() => { void ticketView().catch(() => undefined); void managerView().catch(() => undefined); });
 void drivers.then(() => whenIdle(() => {
   for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;

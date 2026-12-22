@@ -1,11 +1,11 @@
 import { isAbove, requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
-/** Durable browser progress; the existing move service remains the relocation authority. */
+/** Durable move progress; the existing move service remains the relocation authority. */
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_machine } from '../machines/data.ts';
+import { read_present_machine } from '../machines/data.ts';
 import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
@@ -14,15 +14,22 @@ import { read_work, unfinished_work, work_move_status } from './data.ts';
 import { move_work } from './service.ts';
 import type { WorkMoveServices } from './service.ts';
 
-export function read_operations(sql: ReadSql): WorkMoveOperation[] {
+export function read_operations(sql: ReadSql, operation_id?: string): WorkMoveOperation[] {
   return sql
     .all<{ operation_json: string }>(
-      'SELECT operation_json FROM work_move_operations ORDER BY started_at_ms DESC,operation_id',
+      operation_id === undefined
+        ? 'SELECT operation_json FROM work_move_operations ORDER BY started_at_ms DESC,operation_id'
+        : 'SELECT operation_json FROM work_move_operations WHERE operation_id=?',
+      operation_id === undefined ? [] : [operation_id],
     )
     .map((row) => JSON.parse(row.operation_json) as WorkMoveOperation);
 }
-export function visible_operations(sql: ReadSql, actor: Principal): WorkMoveOperation[] {
-  const operations = read_operations(sql);
+export function visible_operations(
+  sql: ReadSql,
+  actor: Principal,
+  operation_id?: string,
+): WorkMoveOperation[] {
+  const operations = read_operations(sql, operation_id);
   if (isAbove(sql, actor, panels)) return operations;
   return operations.flatMap((operation) => {
     const items = operation.items.filter((item) => isAbove(sql, actor, workTarget(item.owner)));
@@ -56,9 +63,22 @@ export function set_phase(
   index: number,
   phase: WorkMovePhase,
   now: number,
+  failure_code?: string,
 ): void {
   const item = operation.items[index]!;
   if (item.phase === phase) return;
+  if (phase === 'failed') {
+    console.error(
+      JSON.stringify({
+        event: 'work_move_failed',
+        operation_id: operation.operation_id,
+        item: index,
+        kind: item.owner.kind,
+        phase: item.phase,
+        failure_code,
+      }),
+    );
+  }
   const previous = item.phases.at(-1);
   if (previous) previous.finished_at_ms = now;
   item.phase = phase;
@@ -91,17 +111,19 @@ export function interrupt_operations(services: Pick<WorkMoveServices, 'database'
             'The server stopped before the move finished. Check the current machine and conversation, then retry the move or start a new conversation there.',
           ...(moved && item.note !== undefined ? { note: item.note } : {}),
         };
-        set_phase(operation, index, 'failed', now);
+        set_phase(operation, index, 'failed', now, 'server_restart');
       }
       operation.finished_at_ms = now;
       write_operation(tx, operation);
     }
   });
 }
-function active_owners(sql: ReadSql): ReadonlySet<string> {
-  return new Set(
+function active_owners(sql: ReadSql): ReadonlyMap<string, WorkMoveOperation> {
+  return new Map(
     read_active_operations(sql).flatMap((operation) =>
-      operation.items.filter((item) => item.result === null).map((item) => owner_key(item.owner)),
+      operation.items
+        .filter((item) => item.result === null)
+        .map((item) => [owner_key(item.owner), operation] as const),
     ),
   );
 }
@@ -112,7 +134,7 @@ export function create_operation(
 ): WorkMoveOperation {
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
-    read_machine(tx, machine_id);
+    read_present_machine(tx, machine_id);
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',
@@ -120,10 +142,16 @@ export function create_operation(
       );
     const owners = owner === undefined ? unfinished_work(tx) : [owner];
     const active = active_owners(tx);
-    if (owners.some((selected) => active.has(owner_key(selected))))
+    const conflict = owners
+      .map((selected) => active.get(owner_key(selected)))
+      .find((operation) => operation !== undefined);
+    if (conflict)
       throw new PlannerError(
         'validation',
         'This work already has a move in progress. Follow its progress before another move.',
+        conflict.machine_id === machine_id && (owner !== undefined || conflict.everything)
+          ? { operation_id: conflict.operation_id }
+          : {},
       );
     return write_new_operation(tx, machine_id, owners, owner === undefined);
   });
@@ -200,17 +228,13 @@ export async function run_operation(
 ): Promise<void> {
   const update = (mutate: (operation: WorkMoveOperation) => void) =>
     services.database.write((tx) => {
-      const row = tx.get<{ operation_json: string }>(
-        'SELECT operation_json FROM work_move_operations WHERE operation_id=?',
-        [accepted.operation_id],
-      )!;
-      const operation = JSON.parse(row.operation_json) as WorkMoveOperation;
+      const operation = read_operations(tx, accepted.operation_id)[0]!;
       mutate(operation);
       write_operation(tx, operation);
     });
   for (const [index, item] of accepted.items.entries()) {
     let pending = false;
-    const result = await move_work(
+    const { failure_code, ...result } = await move_work(
       services,
       { owner: item.owner, machine_id: accepted.machine_id },
       (phase, conversation_id, delivery_pending, note) => {
@@ -228,7 +252,13 @@ export async function run_operation(
     update((operation) => {
       if (pending || operation.items[index]!.result !== null) return;
       operation.items[index]!.result = result;
-      set_phase(operation, index, result.error === null ? 'complete' : 'failed', Date.now());
+      set_phase(
+        operation,
+        index,
+        result.error === null ? 'complete' : 'failed',
+        Date.now(),
+        failure_code,
+      );
     });
   }
   update((operation) => {
@@ -261,7 +291,7 @@ export class WorkMoveOperationRuntime {
       () => this.tasks.delete(task),
       (error) => {
         this.tasks.delete(task);
-        console.error('Work move operation failed', error);
+        console.error('Work move operation failed', operation.operation_id, error);
       },
     );
   }

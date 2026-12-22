@@ -1,5 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
-import type { PromptDeliveryFate } from '../conversation/contracts.ts';
+import type { PromptDeliveryFate, RefusalCode } from '../conversation/contracts.ts';
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
 export interface MessageDeliveryResult {
@@ -13,9 +13,17 @@ export interface OwnerSendOutcome {
   readonly conversation_id: string | null;
   readonly outcome: 'pending' | 'delivered' | 'refused' | 'discarded' | 'uncertain';
   readonly refusal_reason: string | null;
+  readonly refusal_code: RefusalCode | null;
   readonly reason: string | null;
+  /**
+   * Home removed the conversation that a first message made. No row there shows this refused
+   * message. Null while home can still remove it.
+   */
+  readonly conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   readonly saved_session_missing?: true;
+  /** Present when the iPhone that sent this reply gets a push of the refusal. */
+  readonly refusal_has_push?: true;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

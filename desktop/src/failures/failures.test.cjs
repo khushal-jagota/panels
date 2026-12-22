@@ -35,7 +35,7 @@ test('a legacy 422 preserves only failures for an hourly retry and power events 
   const load = Module._load;
   t.mock.method(Module, '_load', function(name, parent, ...args) {
     if (name === 'electron') return { app: { getPath: () => folder }, powerMonitor };
-    if (name === './server_address') return { serverAddress: () => 'https://test.invalid' };
+    if (name === './server_address') return { serverAddress: () => 'https://test.invalid', serverScope: () => 'https://test.invalid' };
     if (name === './client_identity') return {
       desktopIdentity: () => ({ device_id: 'desktop' }), desktopIdentityHeaders: () => ({}),
     };

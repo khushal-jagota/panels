@@ -48,7 +48,7 @@ struct TicketStepRow: View {
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
-                            .padding(.bottom, 8).id(TicketNoteInSight.target).padding(.bottom, -8)
+                            .padding(.bottom, 8).id(DecisionNoteInSight.target).padding(.bottom, -8)
                     } else if current {
                         if presentation.runsCommand {
                             Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)

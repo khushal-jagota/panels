@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -53,23 +54,25 @@ if (process.argv.includes('login')) {
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
   const select = (id, category, currentValue, values) =>
     ({ id, name: id, category, type: 'select', currentValue, options: values.map((value) => ({ value, name: value })) });
-  const session = (current) => [select('model', 'model', current, plan().models), select('effort', 'thought_level', 'low', ['low', 'high'])];
+  const session = (current, models) => [select('model', 'model', current, models), select('effort', 'thought_level', 'low', ['low', 'high'])];
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
     if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
     if (method === 'session/new') {
-      if (plan().no_session) return log('no session');
-      if (plan().signed_out) return send({ id, error: { code: -32000, message: 'Authentication required' } });
-      return send({ id, result: { sessionId: 's', configOptions: session(plan().models[0]) } });
+      const state = plan();
+      if (state.no_session) return log('no session');
+      if (state.signed_out) return send({ id, error: { code: -32000, message: 'Authentication required' } });
+      return send({ id, result: { sessionId: 's', configOptions: session(state.models[0], state.models) } });
     }
     if (method !== 'session/set_config_option') return;
     log('ask ' + params.value);
     const reply = () => {
-      if ((plan().held ?? []).includes(params.value)) return setTimeout(reply, 5);
-      const code = (plan().refused ?? {})[params.value];
+      const state = plan();
+      if ((state.held ?? []).includes(params.value)) return setTimeout(reply, 5);
+      const code = (state.refused ?? {})[params.value];
       if (code) return send({ id, error: { code, message: params.value + ' CODE-1234 /private/path' } });
-      const silent = (plan().silent ?? []).includes(params.value);
-      send({ id, result: { configOptions: session(silent ? plan().models[0] : params.value) } });
+      const silent = (state.silent ?? []).includes(params.value);
+      send({ id, result: { configOptions: session(silent ? state.models[0] : params.value, state.models) } });
     };
     reply();
   });
@@ -95,7 +98,12 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
   mkdirSync(folder, { recursive: true });
   writeFileSync(executable, AGENT);
   chmodSync(executable, 0o755);
-  const plan = (value: Plan) => writeFileSync(join(folder, 'plan.json'), JSON.stringify(value));
+  const plan = (value: Plan) => {
+    // The agent can read the plan between truncation and the first byte of a write.
+    const next = join(folder, 'plan.next');
+    writeFileSync(next, JSON.stringify(value));
+    renameSync(next, join(folder, 'plan.json'));
+  };
   plan(first);
   const log = () =>
     existsSync(join(folder, 'log'))
@@ -226,7 +234,11 @@ async function names_then_levels() {
   expect(home.levels()).toEqual({ now: both, slow: null, bad: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
-  home.plan({ models, refused: { bad: -32602 } });
+  const release_slow = async (next: Plan) => {
+    await vi.waitFor(() => expect(home.log().slice(-2)).toEqual(['start', 'ask slow']));
+    home.plan(next);
+  };
+  await release_slow({ models, refused: { bad: -32602 } });
   await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both }));
   expect(JSON.parse(home.saved())).toMatchObject({ model_read: 'model_refused' });
   expect(home.saved()).not.toMatch(/bad|CODE|private/);
@@ -254,7 +266,7 @@ async function names_then_levels() {
   expect(home.saved()).not.toContain('bad');
 
   // The agent accepts it now, so neither the gap nor its warning stays.
-  home.plan({ models });
+  await release_slow({ models });
   await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both, bad: both }));
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true, diagnoses: [] });
 }

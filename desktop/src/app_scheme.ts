@@ -7,8 +7,9 @@
 import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { namedServer } from './home_api';
 import { lastSessionIdentity } from './last_session';
-import { serverAddress } from './server_address';
+import { serverAddress, serverScope } from './server_address';
 import type { Comparison } from './server_change';
 import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
@@ -24,7 +25,6 @@ export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
 export const SCREENS_URL = `panels://${SCREENS_HOST}/`;
 export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
-/** The packed bundle: `web/dist`, `assets` and `static`, and the address page. */
 export const PACKED = join(__dirname, 'packed');
 let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
 export function selectScreenPresentation(value: ScreenPresentation): void { presentation = value; }
@@ -101,12 +101,8 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
- * Only the app's own pages may write through the forward.
- *
- * A page from another site can run inside the app, for example in an artifact frame. Its
- * requests to the app scheme carry no Origin header, so neither the forward nor the
- * server could tell them from the screens' own. Here Electron names the frame that sent
- * each request, so a write from any frame outside `panels://app` is cancelled.
+ * Requests from artifact frames carry no Origin header, so writes from frames outside
+ * panels://app must be cancelled here.
  */
 function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
@@ -135,7 +131,7 @@ function refuseWritesFromOtherSites(): void {
 export function isForTheAppAlone(pathname: string): boolean {
   let path: string;
   try { path = decodeURIComponent(pathname); } catch { return true; }
-  return /^\/api\/machines\/home-address\/*$/i.test(path.replace(/\/{2,}/g, '/'));
+  return /^\/api\/machines\/home-address(\/|$)/i.test(path.replace(/\/{2,}/g, '/'));
 }
 
 function screensFile(pathname: string): string | null {
@@ -180,7 +176,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
     let body = await readFile(file);
     if (relative === 'web/dist/index.html' && appSha) {
       const escaped = appSha.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
-      const address = (serverAddress() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
+      // The screens use it only to name what they save for this server.
+      const address = (serverScope() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
       body = Buffer.from(body.toString('utf8').replace('</head>', `<meta name="panels-app-sha" content="${escaped}"><meta name="panels-server-address" content="${address}"></head>`));
     }
     return new Response(body, {
@@ -196,11 +193,8 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
 }
 
 /**
- * Send one screen request to the server and hand back its response as it streams.
- *
- * If the server cannot be reached, answer with a network error, not an HTTP error. The page
- * reads a network error as "the server is not there" and an HTTP error as "the server answered".
- * The live feeds do not pass through here: the page opens its own WebSocket.
+ * An unreachable server must answer with a network error, because the page reads an HTTP error as
+ * the server having answered.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
   const write = request.method !== 'GET' && request.method !== 'HEAD';
@@ -240,8 +234,15 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   if (kept && response.status === 401) await session.defaultSession.clearCache();
   // Tailscale answers so for a home that is down.
   if ([502, 503, 504].includes(response.status)) server.lost();
-  // Preserve Electron's fetch metadata and untouched body so its native relay owns
-  // cancellation when the page closes a stream. A new Response loses that relay.
+  // A server that moved saved nothing. To the page it is a lost server, so the page keeps its work
+  // and asks again. The comparison finds the new address in the meantime.
+  if (response.status === 503 && namedServer(response)?.state === 'moved') {
+    void response.body?.cancel().catch(() => undefined);
+    void server.compare();
+    return Response.error();
+  }
+  // A new Response object loses Electron's native relay, which cancels the stream when the page
+  // closes it.
   const encoding = response.headers.get('content-encoding');
   if (encoding && encoding.trim().toLowerCase() !== 'identity')
     response.headers.delete('content-length');

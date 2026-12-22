@@ -5,7 +5,7 @@ import { canMoveServerTo, serverMovePhaseText } from "../src/lib/machines/logic/
 import type { Machine, ServerMovePhase, ServerMoveResponse, ServerMoveView } from "../src/lib/machines/contracts";
 
 const machine: Machine = { machine_id: "m2", name: "Mac 2", icon: "laptop", color: "jade", is_home: false,
-  available: true, running_workers: 0, waiting_tickets: 0 };
+  available: true, running_workers: 0, joined: true, waiting_tickets: 0 };
 const run = (phase: ServerMovePhase, failure: string | null = null): ServerMoveView => ({ move_id: "v1", target_machine_id: "m2",
   server_url: "https://new.example.com", port: 8767, phase, failure, note: null, started_at_ms: 1, updated_at_ms: 2 });
 const active = ["preparing", "copying", "paused", "committing"] as const;

@@ -1,5 +1,4 @@
 import { numeric_kind, numeric_value } from '../../core/http/numeric_json.ts';
-/** Pure identity validation and discovery from a paired process observation. */
 import type { WorkerProcess, WorkerProcessRecord, ProcessObservation } from '../contracts.ts';
 
 export function process_from_json(value: unknown): WorkerProcess {

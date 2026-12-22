@@ -51,6 +51,7 @@ import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
 import { ticket_start_resources } from './tickets/resource_versions.ts';
+import { ManagerPackageResources } from './packages/resource_versions.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
@@ -100,6 +101,7 @@ export function createAreasRuntime(
         }),
     };
   }
+  let managerPackages: ResourceProvider;
   let ticketStarts: ResourceProvider;
   const conversation = createConversationRuntime();
   const previews = createPreviewRoutes();
@@ -157,6 +159,7 @@ export function createAreasRuntime(
       configure_conversation_start(database, config);
       ticketStarts = ticket_start_resources(database);
       configure_chief_resources(config);
+      managerPackages = new ManagerPackageResources(config);
       configure_manager_resources(clock);
       configure_measure_resources(clock);
       configure_headline_resources(clock);
@@ -207,6 +210,7 @@ export function createAreasRuntime(
           routes: createResourceRoutes([
             ...resourceProviders,
             ticketStarts,
+            managerPackages,
             ...additionalResourceProviders(),
           ]),
         },

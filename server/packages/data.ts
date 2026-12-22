@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { read_manager_avatar } from '../managers/avatars.ts';
@@ -59,7 +60,14 @@ export const chat_has_package_card = (sql: ReadSql, conversation_id: string): bo
     "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='package_drafted' LIMIT 1",
     [conversation_id],
   ) !== undefined;
-export function read_manager_package(sql: ReadSql, manager_id: string): ManagerPackageResponse {
+export function read_manager_package(
+  sql: ReadSql,
+  manager_id: string,
+  config: Config,
+): ManagerPackageResponse {
+  return { ...manager_draft(sql, manager_id), list_enabled: Boolean(config.package_list_url) };
+}
+function manager_draft(sql: ReadSql, manager_id: string) {
   read_manager(sql, manager_id);
   const row = package_row(sql, manager_id);
   const draft: Package | null = row?.draft
@@ -80,7 +88,7 @@ export function prepare_publish(
   manager_id: string,
   revision: unknown,
 ): { id: string; key: string; package: Package } {
-  const { draft, draft_revision } = read_manager_package(tx, manager_id);
+  const { draft, draft_revision } = manager_draft(tx, manager_id);
   if (!draft) throw new PlannerError('validation', 'This Manager has no draft of a package.');
   if (revision !== draft_revision)
     throw new PlannerError(

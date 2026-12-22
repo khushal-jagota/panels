@@ -18,7 +18,7 @@ function gate(): { opened: Promise<void>; open: () => void } {
 
 async function chiefPage(server: ServerHandle, context: Parameters<typeof openPage>[0], conversation: string): Promise<Page> {
   await post(server, `/api/test/signals/${conversation}/start`);
-  await bindConversation(server, 'agent', 'chief_of_staff', conversation);
+  await bindConversation(server, 'agent', 'manager_chief', conversation);
   await post(server, `/api/test/signals/${conversation}/finish`);
   const page = await openPage(context, server, '#/workspace/chief-of-staff', '[data-conversation-input]');
   page.setDefaultTimeout(WAIT_MS);
@@ -113,7 +113,7 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   const buffer = Buffer.from('Keep every byte.');
   await page.locator('[data-conversation-file-input]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer });
   delayTranscript = true;
-  await page.route('**/api/chief/conversation/send', async route => {
+  await page.route('**/api/managers/chief/conversation/send', async route => {
     await opening.opened;
     await route.continue();
   }, { times: 1 });
@@ -198,7 +198,7 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
 
 test('a file attached while the pane loads is accepted', async ({ signalServer, newContext }) => {
   await post(signalServer, '/api/test/signals/loading/start');
-  await bindConversation(signalServer, 'agent', 'chief_of_staff', 'loading');
+  await bindConversation(signalServer, 'agent', 'manager_chief', 'loading');
   await post(signalServer, '/api/test/signals/loading/finish');
   const context = await newContext();
   await keepHttpRequests(context);

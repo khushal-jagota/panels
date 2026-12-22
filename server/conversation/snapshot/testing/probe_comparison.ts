@@ -1,4 +1,3 @@
-/** Exercise the real probe with recorded machine answers and local catalog sources. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { CommandOutcome } from '../contracts.ts';
 import type { ClaudeModelCatalog } from '../../../drivers/claude/runtime/contracts.ts';

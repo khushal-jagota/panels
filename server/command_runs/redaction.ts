@@ -56,6 +56,25 @@ export class RunSecrets {
     }
     return merged;
   }
+  /** A whole text with each complete value replaced. A text with no value returns unchanged. */
+  redacted(text: string): string {
+    const bytes = Buffer.from(text);
+    const masked = this.masked(bytes, false);
+    return masked.length === 0 ? text : with_markers(bytes, bytes.length, masked).toString();
+  }
+}
+
+/** The first `end` bytes of `text`, with a marker in place of each masked range. */
+function with_markers(text: Buffer, end: number, masked: readonly Masked[]): Buffer {
+  const parts: Buffer[] = [];
+  let from = 0;
+  for (const range of masked) {
+    if (range.start >= end) break;
+    parts.push(text.subarray(from, range.start), Buffer.from(`[redacted:${range.name}]`));
+    from = range.end;
+  }
+  parts.push(text.subarray(from, end));
+  return Buffer.concat(parts);
 }
 
 /**
@@ -91,14 +110,6 @@ export class RedactedStream {
   }
   private emit(text: Buffer, cut: number, masked: readonly Masked[]): void {
     if (cut === 0) return;
-    const parts: Buffer[] = [];
-    let from = 0;
-    for (const range of masked) {
-      if (range.start >= cut) break;
-      parts.push(text.subarray(from, range.start), Buffer.from(`[redacted:${range.name}]`));
-      from = range.end;
-    }
-    parts.push(text.subarray(from, cut));
-    this.sink(Buffer.concat(parts));
+    this.sink(with_markers(text, cut, masked));
   }
 }

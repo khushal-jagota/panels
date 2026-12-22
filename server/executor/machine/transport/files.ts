@@ -145,7 +145,6 @@ export class MachineFileTransport {
       signal,
     );
   }
-  /** File sync: the home removes its copy of a file that this machine no longer has. */
   async remove_ticket_file(manifest: FileManifest, signal?: AbortSignal): Promise<void> {
     await this.client.sessions.request(
       {
@@ -165,7 +164,6 @@ export class MachineFileTransport {
       },
     );
   }
-  /** File sync: one file version for the Ticket's served folder, outside every conversation. */
   async upload_ticket_file(
     manifest: FileManifest,
     source: string,

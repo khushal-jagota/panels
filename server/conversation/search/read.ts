@@ -1,4 +1,4 @@
-import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
+import { CHIEF_AGENT_KEY, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -36,11 +36,11 @@ const CHIEF_CONVERSATIONS = `
       WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
     )`;
 const MANAGER_CONVERSATIONS = `
-  SELECT a.conversation_id, 'manager', m.id, m.title FROM managers m
+  SELECT a.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN agents a ON a.agent_key='manager_' || m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id) AND a.conversation_id IS NOT NULL
   UNION
-  SELECT h.conversation_id, 'manager', m.id, m.title FROM managers m
+  SELECT h.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id)`;
 
@@ -52,7 +52,7 @@ function scope_sql(scope: ReturnType<typeof searchScope>): string {
       : '';
   const ownership =
     scope.manager !== null
-      ? "AND t.manager_kind='manager' AND t.manager_id=@caller_id"
+      ? 'AND t.manager_id=@caller_id'
       : scope.ticket !== null
         ? 'AND t.id=@caller_id'
         : '';

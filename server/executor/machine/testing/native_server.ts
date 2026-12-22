@@ -140,6 +140,13 @@ export async function start_native_server(
     registry,
     endpoint,
     credential,
+    machines_named(name: string) {
+      return context.database
+        .read((sql) =>
+          sql.all<{ machine_id: string }>('SELECT machine_id FROM machines WHERE name=?', [name]),
+        )
+        .map((row) => row.machine_id);
+    },
     diagnostics() {
       return {
         health: endpoint.health_payload(),
@@ -181,6 +188,7 @@ export async function start_native_server(
     async create_turn(
       backend: 'claude' | 'codex',
       content: MessageContent = text_message_content('[CASE:plain]'),
+      machine_id = ORIGINAL_MAC_MACHINE_ID,
     ) {
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
       const model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL;
@@ -191,7 +199,7 @@ export async function start_native_server(
           now: context.clock.nowUnix(),
           title_max_chars: 200,
           worker_type: 'coding',
-          machine_id: ORIGINAL_MAC_MACHINE_ID,
+          machine_id,
           employee_backend: backend,
           employee_launch_model: model,
           employee_launch_reasoning_effort: null,

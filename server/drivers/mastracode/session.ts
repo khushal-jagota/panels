@@ -10,7 +10,16 @@ async function main() {
   console.log = console.error;
   process.env.MASTRACODE_DISABLE_TITLE_GENERATION = '1';
   const { createMastraCode, runMC, denyPolicy, autoApprovePolicy } = await import(entry);
-  const policy = dangerous_mode ? dangerous_mode_policy(autoApprovePolicy, denyPolicy) : denyPolicy;
+  const policy = dangerous_mode
+    ? dangerous_mode_policy(autoApprovePolicy, denyPolicy)
+    : {
+        onToolApproval: denyPolicy.onToolApproval,
+        onSuspension: (event: { toolName: string; suspendPayload?: { kind?: string } }) =>
+          event.toolName === 'request_access' &&
+          event.suspendPayload?.kind === 'sandbox_access_request'
+            ? { resumeData: 'No' }
+            : denyPolicy.onSuspension(event),
+      };
   const boot = await createMastraCode({
     cwd: process.cwd(),
     createInitialThread: false,

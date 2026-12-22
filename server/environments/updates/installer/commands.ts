@@ -28,7 +28,6 @@ import type {
   InstallerRequest,
 } from './contracts.ts';
 
-/** The update card shows this when the update snapshot finds a damaged database. */
 export const SNAPSHOT_INTEGRITY_FAILURE_REASON =
   'The database failed its integrity check during the update snapshot, so the update stopped before any change. Regular Staff raised a Backup failed alert';
 export class InstallFailed extends Error {
@@ -76,7 +75,6 @@ export function assert_phase(value: InstallerPhase, argv: readonly string[]): vo
   if (performance.now() / 1000 >= value.deadline)
     throw new InstallerCommandTimeout(argv, value.timeout_seconds);
 }
-/** Inherited/discarded output and real return status differ from the build runner. */
 export async function run_installer_command(
   argv: readonly string[],
   value: InstallerPhase,

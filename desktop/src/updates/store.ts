@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readJson, removeJson, writeJson } from '../stored_json';
+import { jsonNames, readJson, removeJson, writeJson } from '../stored_json';
 import type { ConfirmedUpdate, UpdateStore } from './contracts';
 import { desktopRelease } from './logic';
 
@@ -10,6 +10,15 @@ function file(address: string | null): string {
 
 function handledFile(address: string): string {
   return `handled-update-${createHash('sha256').update(address).digest('hex')}.json`;
+}
+
+/**
+ * A saved update holds its server's address. After a change of server or Remove, delete the others.
+ * The handled records stay: without one, a return to that server starts its last update again.
+ */
+export function forgetOtherUpdates(address: string | null): void {
+  for (const name of jsonNames())
+    if (name.startsWith('confirmed-update-') && name !== file(address)) removeJson(name);
 }
 
 function text(value: unknown): value is string {
@@ -44,8 +53,8 @@ export const updateStore: UpdateStore = {
   save: record => writeJson(file(record.address), record),
   clear: address => removeJson(file(address)),
   handled(address) {
-    const record = readJson<{ address?: unknown; attemptId?: unknown }>(handledFile(address));
-    return record?.address === address && text(record.attemptId) ? record.attemptId : null;
+    const record = readJson<{ attemptId?: unknown }>(handledFile(address));
+    return text(record?.attemptId) ? record.attemptId : null;
   },
-  markHandled: (address, attemptId) => writeJson(handledFile(address), { address, attemptId }),
+  markHandled: (address, attemptId) => writeJson(handledFile(address), { attemptId }),
 };

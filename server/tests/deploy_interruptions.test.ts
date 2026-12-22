@@ -215,7 +215,6 @@ async function interrupted_worker(duplicate_capture = false) {
 
 test('a Manager message resumes the captured step and retires only its queued opener', async () => {
   const f = await interrupted_worker(true);
-  // Suppression releases the reservation without giving up the resume.
   const intent = {
     kind: 'attempt',
     identity: 'prompt:9',
@@ -273,7 +272,6 @@ test('a Manager message resumes the captured step and retires only its queued op
       ]),
     ),
   ).toEqual({ state: 'done', submission_id: null });
-  // A sender still preparing that opener can report it unsent after the receipt.
   f.database.write((tx) => apply(tx, 'opener_not_sent', opener.attempt_id, now));
   await f.child.finish();
   await vi.waitFor(() =>
@@ -498,7 +496,6 @@ test('deletion after selection blocks the recovery send and dispatch of a stale 
       .spyOn(f.core, 'automatic_start_request')
       .mockImplementation(async (...args) => {
         const start = await request(...args);
-        // The first request classifies this candidate. The second runs just before the send.
         if (requests.mock.calls.length === 2) {
           const ticket_id = link_ticket_workspace(f.database);
           f.database.write((tx) => apply(tx, 'delete', ticket_id, { principal: OWNER, now }));

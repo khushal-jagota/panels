@@ -1,4 +1,3 @@
-/** Journal worker lifecycle gaps that value/SQL comparison cannot prove. */
 import {
   existsSync,
   mkdtempSync,
@@ -252,7 +251,6 @@ test('stop during module load owns the unstarted journal and never opens its dat
   expect(() => acquire_process_lock(f.spool)).toThrow('outbox is already owned');
   writeFileSync(f.release, 'release');
   expect(await opening).toBeInstanceOf(ServerLifecycleError);
-  // Observed timeout does not require a retry just to resume real cleanup.
   await observe_shutdown(f.owner.settled(), deadline(), 'module-load cleanup stalled');
   expect(existsSync(f.database)).toBe(false);
   const lease = acquire_process_lock(f.spool);
@@ -318,7 +316,6 @@ test('shutdown drains one admitted multi-chunk finish and retains the lock acros
   const excess = expect(journal.poll_cursor()).rejects.toThrow('operation capacity');
   const stopping = expect(f.owner.stop(deadline())).rejects.toThrow('journal close blocked');
   await Promise.all([finishing, ...queued, excess, stopping]);
-  // Every advertised byte arrived before stop. EOF needs no further admission.
   expect((await delivery.next()).done).toBe(true);
   expect(f.journal_fault).not.toHaveBeenCalled();
   const snapshot = createReadAccess(f.database);
@@ -525,7 +522,6 @@ async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqli
 test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
   const f = await fixture();
   let journal = await open_production_journal(f.owner);
-  // An optional cache hint travels only with an empty reply and consumes no journal sequence.
   const hint = { commands: [], warm_repository: 'file:///example' };
   const received = await journal.record_decoded_poll_reply(JSON.stringify(hint), 'inc', 0);
   expect(received.warm_repository).toBe(hint.warm_repository);
@@ -584,7 +580,6 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
       expect(db.prepare('SELECT command_id FROM command_compaction_queue').all()).toEqual([]),
     );
     expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
-    // A settled result can also be waiting on output publication.
     await journal.mark_reported(['prompt']);
     await journal.mark_outputs_published('prompt');
     await vi.waitFor(() =>
@@ -679,7 +674,6 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     let journal = await open_production_journal(f.owner);
     const progress = () =>
       db.prepare('SELECT last_rowid FROM command_compaction_scan').pluck().get();
-    // Recovery enqueues one command, so the first batch visits 31 legacy rows.
     await vi.waitFor(() => expect(progress()).toBe(31));
     expect(await journal.poll_cursor()).toBe(65);
     const payload_size = (id: string) =>

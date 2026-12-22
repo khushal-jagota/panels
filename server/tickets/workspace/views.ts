@@ -10,7 +10,7 @@ import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
 import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
-import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
+import { broken_ticket, blocker_summary_json, ticket_json, ticket_machine_name } from '../views.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -58,7 +58,10 @@ export function workspace_ticket(
   const ticket = data.read_ticket(sql, ticket_id),
     definition = ticket.workflow,
     gate = definition.stages.find((s) => s.id === ticket.stage)?.gating_field;
-  const detail = ticket_json(ticket),
+  const detail: Record<string, unknown> = {
+      ...ticket_json(ticket),
+      machine_name: ticket_machine_name(sql, ticket),
+    },
     pending = detail.pending_proposal as Record<string, unknown> | null,
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };
   delete workflow.guidance;

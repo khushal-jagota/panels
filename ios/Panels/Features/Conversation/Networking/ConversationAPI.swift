@@ -4,6 +4,8 @@ struct ReplyOutcome: Decodable, Sendable {
     let outcome: String
     let refusalReason: String?
     let reason: String?
+    /// Home sends this iPhone a push of the refusal. An older home does not say.
+    let refusalHasPush: Bool?
 }
 
 extension APIClient: ConversationServing {

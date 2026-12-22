@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -29,6 +30,7 @@ import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configurat
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
+import { RELEASE_AGENTS } from '../agents.ts';
 
 interface Options {
   base: string;
@@ -89,6 +91,16 @@ async function machine_service_snapshot(label: string) {
   };
 }
 
+async function claude_version(folder: string): Promise<string | null> {
+  const program = join(folder, 'claude');
+  try {
+    return (await promisify(execFile)(program, ['--version'], { timeout: 30_000 })).stdout;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const url = `http://127.0.0.1:${o.port}`;
   const candidate = (await readFile(join(o.base, 'candidate.sha'), 'utf8')).trim();
@@ -104,6 +116,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   };
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
+  const carried_claude = await claude_version(
+    join(o.base, 'installed/app', RELEASE_AGENTS, '.bin'),
+  );
   const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
@@ -598,6 +613,12 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }
     assert.notEqual(before.conversation_id, after.conversation_id);
+    if (carried_claude !== null)
+      assert.equal(
+        await claude_version(join(homedir(), '.local/share/panels/backends/claude/current/bin')),
+        carried_claude,
+        'The account must keep the Claude Code that the predecessor carried',
+      );
     await verify_smoke_history(url, preserved);
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
@@ -685,6 +706,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           candidate,
           machine_id: o.machine_id,
           reported_build: expectedBuild,
+          kept_claude: carried_claude,
           baseline_file_check: missingMachine
             ? 'joined text turn and Worker-written Ticket artifact'
             : 'file attachment delivered to the joined agent',

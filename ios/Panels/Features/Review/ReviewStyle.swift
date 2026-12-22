@@ -256,6 +256,31 @@ struct CommandRunLine: View {
     }
 }
 
+/// The system scrolls a focused field clear of the keyboard only. On the Ticket page the docked
+/// message box still covers the note, and in Review the first letter scrolls it behind the keyboard.
+struct DecisionNoteInSight: ViewModifier {
+    static let target = "decision-note"
+    let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Room: Equatable { var covered: CGFloat; var content: CGFloat }
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onScrollGeometryChange(for: Room.self) { Room(covered: $0.contentInsets.bottom, content: $0.contentSize.height) } action: { old, new in
+                    if new.covered > old.covered || new.content > old.content { show(proxy) }
+                }
+                .onChange(of: focused) { _, _ in if ConversationKeyboard.shared.up { show(proxy) } }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard focused else { return }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
+    }
+}
+
 /// A note and two explicit decisions. Files can carry the entire revision request.
 struct DecisionNoteActions: View {
     @Binding var note: String

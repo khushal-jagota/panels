@@ -1,4 +1,3 @@
-/** Sealed first-home entry: one JSON object on stdin, no source checkout. */
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';

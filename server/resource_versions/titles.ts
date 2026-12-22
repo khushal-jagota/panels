@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from '../managers/supervisors.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
@@ -19,7 +20,7 @@ export class TitleResources implements ResourceProvider {
     const row =
       match[1] === 'tickets'
         ? sql.get<{ title: string }>('SELECT title FROM tickets WHERE id=?', [id])
-        : sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [
+        : sql.get<{ title: string }>(`SELECT title FROM ${ORDINARY_MANAGERS} WHERE id=?`, [
             current_manager_id(sql, id),
           ]);
     if (!row) throw new PlannerError('not_found', 'title not found', { id });

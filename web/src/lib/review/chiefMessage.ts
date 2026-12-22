@@ -8,7 +8,7 @@ export const chiefAttemptMetadataKey = 'panels:review-chief-attempt-destination'
 
 export async function readChiefPointer(): Promise<string | null> {
   const { conversation_id } = await fetchJson<Pick<ChiefManagementSettings, 'conversation_id'>>(
-    '/api/chief/conversation', { signal: AbortSignal.timeout(25_000) }
+    '/api/managers/chief/conversation', { signal: AbortSignal.timeout(25_000) }
   );
   return conversation_id;
 }

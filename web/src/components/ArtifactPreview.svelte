@@ -25,8 +25,6 @@
   import FileDocument from "./FileDocument.svelte";
   import type { FramePage } from "../lib/framePage";
 
-  /** The artifact viewer: the artifact over the page it was opened from, with the controls of
-   *  a small browser in its bar. */
   let {
     target,
     reloadSignal = 0,
@@ -43,15 +41,10 @@
     reloadSignal?: number;
     registerArtifactFrame?: RegisterManagedArtifactFrame;
     element?: HTMLElement | null;
-    /** The artifacts the viewer moved through, when a link inside one opened another. */
     history?: { canGoBack: boolean; canGoForward: boolean; back(): void; forward(): void; follow(file: ViewerTarget): void };
     onRefresh: () => void;
     onClose: () => void;
-    /** The controls of what held the link, such as a proposal's note and decisions. Given,
-     *  they stand under the artifact as its own footer, sized by their content, and the
-     *  page's conversation steps aside while the artifact is open. */
     bar?: Snippet;
-    /** Whether the viewer is on screen. Until then it loads its file unseen. */
     revealed?: boolean;
     /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
@@ -60,7 +53,6 @@
     ? { href: target.href, label: "App preview", kind: "html" } : resolvePreview(target));
   const desktop = isDesktopWindow();
 
-  /** The frame of an HTML artifact, and where it is in its own history. */
   let containedHref = $state<string | null>(null);
   let frame = $state<HTMLIFrameElement | null>(null);
   let remote: ReturnType<typeof connectDesktopPreview> | null = null;
@@ -95,9 +87,10 @@
     else if (frame && frameState.canGoForward) frameForward(frame);
     else history?.forward();
   }
-  /** The page the viewer is on, in a browser: Chrome on desktop, a new tab on the web. A
-   *  Panels file goes to the browser at the server's address, as before. The address of a
-   *  page of another site is closed to the viewer, so it opens the last page it could read. */
+  /**
+   * A cross-origin frame's address is unreadable to the viewer, so it opens the last address it
+   * could read.
+   */
   function openOutside(): void {
     const address = (frameState.url ?? frameState.lastKnownUrl)?.href ?? new URL(resolved.href, window.location.href).href;
     window.open(address, "_blank", "noopener");
@@ -159,9 +152,6 @@
     };
   }
 
-  /** What the viewer shows: the file, then each file it moves to. Back, Forward, Refresh or a
-   *  link keep the file on screen while the next one loads, for up to a second, and the next
-   *  one then fades in over it. The one that has arrived replaces those under it. */
   type FileBody = { id: number; key: string; target: ViewerTarget; reloadSignal: number; containedHref: string | null; kind: string; first: boolean };
   let nextBodyId = 0;
   let bodyKey = $derived(`${resolved.href}\n${reloadSignal}\n${containedHref ?? ""}`);
@@ -173,14 +163,12 @@
       const current = bodies.at(-1);
       const kind = containedHref ? "html" : resolved.kind;
       if (current?.key === key) { if (current.target !== next) current.target = next; return; }
-      // Where the viewer does not fade, the file changes in place, as it always did.
       if (current && !viewerFades()) { Object.assign(current, { key, target: next, reloadSignal, containedHref, kind }); return; }
       const body: FileBody = { id: nextBodyId++, key, target: next, reloadSignal, containedHref, kind, first: !current };
       bodies = current ? [...bodies, body] : [body];
     });
   });
 
-  /** One file in the viewer, from its wait to its arrival. */
   function fileBody(element: HTMLElement, body: FileBody) {
     const content = element.firstElementChild as HTMLElement;
     const fades = viewerFades();
@@ -228,7 +216,6 @@
     containedHref = url.href;
   }
 
-  /** Command-[ and the other history keys on the Panels page itself. Escape is the page's. */
   function onKeydown(event: KeyboardEvent): void {
     const action = viewerKeyAction(event, isEditableTarget(event.target), desktop);
     if (action !== "back" && action !== "forward") return;

@@ -117,7 +117,7 @@ describe("contentless change stream refresh", () => {
     // An open WebSocket can swallow a sent frame without any error.
     const http = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ conversation_id: "c", fate: "started" }));
     vi.stubGlobal("fetch", http);
-    const path = "/api/chief/conversation/send";
+    const path = "/api/managers/chief/conversation/send";
     const send = postOwnerSend(path, {
       conversation_id: "c", sender_label: "Owner", sender_message_id: "one", mode: "queue", content: [{ piece: "text", text: "Hello" }]
     });
@@ -151,7 +151,8 @@ describe("contentless change stream refresh", () => {
     stubPage();
     vi.stubGlobal("document", stubPageDocument());
     const probe = vi.fn(async () => { throw new Error("no network path"); });
-    vi.stubGlobal("fetch", probe);
+    // Only this question goes into the connection log. A failed reopen also asks where the server is.
+    vi.stubGlobal("fetch", (...args: Parameters<typeof probe>) => String((args as unknown[])[0]) === "/api/server-link" ? Promise.reject(new Error("no network path")) : probe(...args));
     const first = await startOpen();
     expect(get(connectionStatus)).toBe("connecting");
     first.ready();

@@ -7,7 +7,6 @@ import type { AnyAgentDriver } from '../drivers/core/driver.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { DRIVER_IMPORT_ALLOWANCES, DRIVER_NAME_ALLOWANCES } from './driver_name_allowances.ts';
 
-/** The stages of the open driver model that remove allowances. */
 export const DRIVER_STAGES = [
   'Closed lists',
   'Core',
@@ -20,9 +19,7 @@ export const DRIVER_STAGES = [
 ] as const;
 export type DriverStage = (typeof DRIVER_STAGES)[number];
 export interface DriverNameAllowance {
-  /** Repository-relative file, or a directory prefix ending in '/'. */
   readonly path: string;
-  /** The driver whose names the path may contain. */
   readonly driver_kind: string;
   /**
    * When set, the allowance covers only the exact token that equals this environment name,
@@ -31,19 +28,15 @@ export interface DriverNameAllowance {
    */
   readonly name?: string;
   readonly reason: string;
-  /** The stage that removes the allowance. */
   readonly until: DriverStage;
 }
 export interface DriverImportAllowance {
-  /** Repository-relative file, or a directory prefix ending in '/'. */
   readonly path: string;
-  /** The driver package the path may reach. */
   readonly driver_kind: string;
   readonly reason: string;
   readonly until: DriverStage;
 }
 export interface SourceFile {
-  /** Repository-relative, with '/' separators. */
   readonly path: string;
   readonly text: string;
 }
@@ -60,7 +53,6 @@ export type DriverFinding =
       readonly path: string;
       readonly line: number;
       readonly target: string;
-      /** The driver package reached from outside it, which an import allowance may cover. */
       readonly reached_driver_kind: string | null;
       readonly message: string;
     };
@@ -69,7 +61,6 @@ export interface DriverNameReport {
   readonly uncovered: readonly DriverFinding[];
   readonly stale_names: readonly DriverNameAllowance[];
   readonly stale_imports: readonly DriverImportAllowance[];
-  /** Allowances whose until names no stage. */
   readonly invalid: readonly (DriverNameAllowance | DriverImportAllowance)[];
 }
 type DriverFacts = Pick<AnyAgentDriver, 'driver_kind' | 'manifest'>;
@@ -121,7 +112,6 @@ function contains_sequence(parts: readonly string[], sequence: readonly string[]
     if (sequence.every((part, index) => parts[start + index] === part)) return true;
   return false;
 }
-/** Each driver's kind, executable override and home environment names. */
 function banned_names(drivers: readonly DriverFacts[]): { kind: string; parts: string[] }[] {
   return drivers.flatMap((driver) =>
     [
@@ -139,13 +129,10 @@ interface Token {
   readonly line: number;
 }
 interface ImportReference {
-  /** Null when the target is computed. */
   readonly specifier: string | null;
-  /** The literal text inside a computed target, such as a template's fixed parts. */
   readonly computed_text: string;
   readonly line: number;
   readonly type_only: boolean;
-  /** import() or a require call, rather than a static import. */
   readonly dynamic: boolean;
 }
 /**
@@ -283,7 +270,6 @@ function word_tokens(text: string): Token[] {
     line: line_at(text, match.index),
   }));
 }
-/** Blank comments out, keeping line breaks and string contents. */
 function without_c_comments(text: string): string {
   let output = '',
     quote: string | null = null;
@@ -391,7 +377,6 @@ function import_findings(
         add(reference.line, target, 'Only driver.ts may load the runtime, with import().');
     } else if (
       !target.startsWith('server/drivers/core/') &&
-      // The shared record guard, already in the installer bundle.
       target !== 'server/core/records.ts' &&
       target !== `${package_root}manifest.ts` &&
       target !== `${package_root}client.ts` &&
@@ -482,9 +467,7 @@ function repository_files(root: string): SourceFile[] {
     const directory = join(root, scanned);
     try {
       if (statSync(directory).isDirectory()) walk(directory);
-    } catch {
-      // A checkout without the iPhone or web tree has nothing there to check.
-    }
+    } catch {}
   }
   return files.sort((left, right) => (left.path < right.path ? -1 : 1));
 }

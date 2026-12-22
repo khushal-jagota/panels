@@ -1,4 +1,3 @@
-/** Public cards use the shared field names and UTC timestamp text. */
 import type { ProviderOptionDescriptor } from '../../../web/src/lib/usage/contracts/model.ts';
 import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
 import { model_ids, type BackendStateStore } from '../backend_state.ts';
@@ -14,11 +13,7 @@ export function datetime_json(value: Date): string {
     ? iso.slice(0, -5) + 'Z'
     : iso.replace(/\.(\d{3})Z$/, (_match, fraction: string) => '.' + fraction + '000Z');
 }
-/**
- * A card window in the shape cards have always had: `model_id` is the provider's scope, and
- * `model_ids` the catalog models it covers. A window without a reset time stays off cards,
- * whose readers require one. The Limits page shows it.
- */
+/** Keep a window without a reset time off cards, because card readers require one. */
 function card_usage_windows(
   windows: readonly BackendUsageWindow[],
   models: BackendSnapshot['available_models'],
@@ -39,9 +34,7 @@ function card_usage_windows(
         ],
   );
 }
-/** What a card says beyond its probe. Another machine's card: its driver, and false for both. */
 export interface CardFacts {
-  /** The driver behind this card, or null. */
   readonly driver: CardDriver | null;
   readonly can_sign_in: boolean;
   /** The agent's own entry and the machine's code both allow an install. */
@@ -77,7 +70,6 @@ export function snapshot_json(
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;
-  // The account this machine signs in to, as the Usage page shows it.
   const account = backend_state?.read_account_usage(snapshot.backend_key, machine_id) ?? null;
   const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
@@ -147,9 +139,7 @@ export function snapshot_json(
           },
     ...(snapshot.model_read ? { model_read: snapshot.model_read } : {}),
     diagnoses: [...snapshot.diagnoses],
-    /** When the machine last answered for this card. Null: never, or before Panels kept it. */
     read_at: card?.read_at ? datetime_json(card.read_at) : null,
-    /** The last read since then that the machine did not answer. The card above is older. */
     refresh_failure: card?.refresh_failure
       ? {
           failed_at: datetime_json(card.refresh_failure.failed_at),
@@ -162,7 +152,6 @@ export function snapshot_json(
         : {
             observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
             windows: card_usage_windows(account.windows, models),
-            /** A refresh is asking for this account now. */
             checking: account.checking,
             failure: account.failure === null ? null : usage_failure_json(account.failure),
           },
