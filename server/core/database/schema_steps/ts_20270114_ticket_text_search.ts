@@ -25,7 +25,7 @@ const columns: readonly { name: string; text: (ticket: string) => string }[] = [
  * the old table, and no schema check reports it.
  */
 export const ticket_text_search_step: SchemaStepBody = {
-  revision: 'ts_20270113_ticket_text_search',
+  revision: 'ts_20270114_ticket_text_search',
   apply(tx) {
     // An explicit document ID keeps the entries stable even if VACUUM moves the Ticket.
     tx.run(

@@ -23,6 +23,11 @@ export const pi_driver: AgentDriver<null> = {
       feature: 'Pi RPC with cancellation status on agent_settled',
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
+    account_install: {
+      kind: 'npm',
+      package: '@earendil-works/pi-coding-agent',
+      ended_packages: ['@mariozechner/pi-coding-agent'],
+    },
     status_recipe: {
       executable_name: 'pi',
       missing_binary_diagnosis: 'Install Pi and put `pi` on PATH or set PLAN_PI_EXECUTABLE.',

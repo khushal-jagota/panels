@@ -33,8 +33,6 @@
 </span>
 
 <style>
-  /* The mark column: every mark in one 14px box. Your marks (Review, Paired, Errored) draw a
-     2.4 line; the grey agent mark keeps 1.8. */
   .rail-mark { position:relative; display:flex; align-items:center; justify-content:center; width:14px; height:var(--rail-row-line); }
   .rail-mark-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; }
   .rail-mark-icon :global(svg) { width:14px; height:14px; stroke-width:1.8; }
@@ -46,8 +44,6 @@
   .rail-mark-icon--errored { color:var(--accent-error); }
   .rail-mark-icon--waiting { color:var(--tone-tertiary); }
   .rail-mark-icon--agent { color:var(--rail-tone-label); }
-  /* The mark's name, after the pointer rests --rail-mark-name-delay on the mark itself. It shows nothing while a
-     Mac's activity is unknown, when the working mark is not drawn. */
   .rail-mark-name { position:absolute; right:-6px; bottom:calc(100% + 4px); z-index:5; white-space:nowrap; padding:4px 8px; border-radius:6px; background:var(--surface-raised); box-shadow:var(--rail-preview-shadow); color:var(--rail-tone-bright); font-size:12px; font-weight:var(--weight-body); line-height:16px; opacity:0; pointer-events:none; transition:opacity var(--motion-fast) var(--motion-ease); }
   /* With a mouse it looks like the one tooltip (Tooltip.svelte). */
   @media (hover:hover) and (pointer:fine) {

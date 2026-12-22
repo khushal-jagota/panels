@@ -27,7 +27,6 @@ import {
   restore_quarantined_files,
   purge_quarantined_files,
 } from '../files/lifecycle.ts';
-/** Serialize Manager lifecycle operations across asynchronous conversation calls. */
 class LifecycleLock {
   private tail: Promise<void> = Promise.resolve();
   async run<T>(operation: () => Promise<T>): Promise<T> {
@@ -103,7 +102,6 @@ export function delete_manager(
   options: {
     principal: Principal;
     now: () => number;
-    /** Without a choice, a Manager that has Tickets or measure sources stays. */
     tickets?: ManagerTicketFate | null;
   },
 ): Promise<{

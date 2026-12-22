@@ -8,6 +8,8 @@ export function cancellable_environment(
   return {
     site_updater: environment.site_updater?.bind(environment),
     install_bundled: environment.install_bundled?.bind(environment),
+    npm_command: environment.npm_command?.bind(environment),
+    broken_override: environment.broken_override?.bind(environment),
     executable_path: (name) => {
       signal.throwIfAborted();
       return environment.executable_path(name);

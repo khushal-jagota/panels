@@ -1,7 +1,3 @@
-/**
- * What makes a workflow valid. The Ticket core owns this rule. Worker-type presets, defaults and
- * the creation inputs sit outside the core and call it; they know no stage rules of their own.
- */
 import { PlannerError } from '../../../core/contracts.ts';
 import {
   BRIEF_FIELD_ID,

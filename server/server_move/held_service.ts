@@ -1,7 +1,3 @@
-/**
- * The new server's side of a move. It starts held by its marker, answers the target's test
- * job over the local executor link, and on commit takes the next move number in one write.
- */
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -81,7 +77,6 @@ export class HeldServerMove {
     if (state === 'done') this.release(marker);
   }
 
-  /** `GET /api/server-move/held`: which move holds this server. */
   identity(): ServerMoveHeldIdentity {
     if (this.marker === null) throw new PlannerError('not_found', 'No move holds this server.');
     return { move_id: this.marker.move_id };
@@ -95,7 +90,6 @@ export class HeldServerMove {
     return this.finished;
   }
 
-  /** The routes ask this with the authenticated machine of a local executor link request. */
   require_target(machine_id: string): ServerMoveHeldMarker {
     const marker = this.marker;
     if (marker === null) throw new PlannerError('not_found', 'No move holds this server.');
@@ -169,10 +163,7 @@ export class HeldServerMove {
     return { server_id: next.server_id, move_number: next.move_number };
   }
 
-  /**
-   * Remove the marker, then reopen writes. The normal work timer of the server services starts
-   * normal work once writes are open.
-   */
+  /** Remove the marker, then reopen writes. */
   private release(marker: ServerMoveHeldMarker): void {
     const { data_directory, write_admission } = this.options;
     try {

@@ -49,7 +49,7 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 
 Regular Staff saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, a send-back's opener uses Steer. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
 
-A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again.
+A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again. If the turn was cut off, its resume carries them.
 
 A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. The stop keeps the turn that ran when the decision was made, so a late stop never ends the next step's turn. Done opens no new step. See [Review](review.md).
 
