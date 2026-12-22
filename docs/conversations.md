@@ -32,7 +32,7 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates on the home or Refresh on another machine.
+The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
@@ -84,7 +84,25 @@ Each machine’s executor asks its installed tools for model choices in the same
 
 The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
 
-Settings → Backends shows installed versions. The User and The Boss can update Claude and Codex on the selected machine. Antigravity uses the machine’s own `agy` installation. New processes use the installed tools. A CLI upgrade or a new model needs no Panels release.
+### Update a backend
+
+In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
+
+The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in the sealed release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
+
+When an update changes files in place, the machine queues it and holds new starts for that installation. Settings shows how many Workers still use it. The last exit starts the update. Other tools stay available.
+
+To release new starts without an update, choose Cancel update before the write starts. An update that already writes files must finish. The queue stays on the machine when Settings closes. If the executor stops before the write, it drops the queued request.
+
+The machine checks the version after each attempt. It also checks the affected tool when its files change or a new process starts. When the version changes, open model pickers receive fresh choices without a restart.
+
+If a custom installation hides its installer, the machine administrator can set its documented command in `/etc/panels/backend-updates.json`. Use the absolute launcher path as the key. Use a list with the absolute updater path and each argument as separate entries.
+
+```json
+{"/opt/example/bin/agent":["/opt/example/bin/agent","update"]}
+```
+
+Root must own this file and its directory. Only root can write to them. Do not use symbolic links or put secrets in arguments. The command runs as the machine account.
 
 ### Sign-in and sign-out
 
@@ -106,6 +124,8 @@ Each machine can offer one extra agent that speaks ACP over standard input and o
 3. Make root the owner of the file and its directory. Allow the executor to read the file. Restrict write access to root. Use no symbolic links for either.
 4. Restart the executor on that machine after each change.
 5. Choose the machine and select the agent by name in the model picker.
+
+For updates, add `update_command` to the same file. If the tool does not support `--version`, add `version_command`. Each command is a list with the absolute executable path and separate arguments. The version command must report the installed version.
 
 Use a trusted executable and fixed arguments. Keep credentials out of the arguments. Regular Staff starts the program directly in the workspace. The agent itself can read project files and use its account permissions.
 

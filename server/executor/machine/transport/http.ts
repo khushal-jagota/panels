@@ -311,6 +311,16 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  async backend_changed(key: string, signal: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: `/api/executor/backends/${encodeURIComponent(key)}/changed`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 202) throw http_error(reply.status, reply.body);
+  }
   async backend_secret(id: string, signal?: AbortSignal): Promise<string> {
     const reply = await this.json({
       loop: 'reads',

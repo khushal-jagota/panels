@@ -144,6 +144,7 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['GET', '/api/conversation/backends?refresh=true'],
     ['POST', '/api/conversation/backends/refresh', {}],
     ['POST', '/api/conversation/backends/codex/update', {}],
+    ['DELETE', '/api/conversation/backends/codex/update/sample'],
     ['POST', '/api/conversation/backends/codex/sign-in', {}],
     [
       'POST',

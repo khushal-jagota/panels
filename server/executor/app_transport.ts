@@ -1,3 +1,5 @@
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
@@ -389,6 +391,21 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           throw error;
         }
       };
+    // A notice carries no models or commands. Fetch the authoritative card on the same relay.
+    app.post(
+      '/api/executor/backends/:backend_key/changed',
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        const key = parse_backend_instance_id(
+          (request.params as { backend_key: string }).backend_key,
+        );
+        if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
+        void endpoint.catalog
+          .snapshot(key, { refresh: true, after_change: true })
+          .catch(() => console.warn('Could not read the changed backend', key));
+        return reply.code(202).send({});
+      }),
+    );
     app.get<{ Params: { secret_id: string } }>(
       '/api/executor/backend-secrets/:secret_id',
       work(async (request, reply) => {

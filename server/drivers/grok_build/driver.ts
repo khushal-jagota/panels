@@ -31,8 +31,8 @@ export const grok_build_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'grok login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: '/.grok/bin/grok',
+      native_update_command: ['grok', 'update'],
       manual_only_detail: 'Update Grok Build on the machine that runs it.',
     },
     sign_in: {

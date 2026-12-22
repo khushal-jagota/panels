@@ -25,8 +25,14 @@ export const hermes_agent_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'hermes setup',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      homebrew_packages: ['hermes-agent'],
+      native_path_marker: [
+        '/.hermes/hermes-agent/.hermes/bin/hermes',
+        '/.hermes/hermes-agent/venv/bin/hermes',
+        '/.hermes/hermes-agent/.venv/bin/hermes',
+        '/.local/bin/hermes',
+      ],
+      native_update_command: ['hermes', 'update', '--yes', '--no-gateway-restart'],
       manual_only_detail: 'Update Hermes Agent on the machine that runs it.',
     },
     // Nous Portal is Hermes' own sign-in.

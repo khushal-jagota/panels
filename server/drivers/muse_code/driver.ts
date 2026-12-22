@@ -27,8 +27,8 @@ export const muse_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'muse login',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: '/.local/bin/muse',
+      native_update_command: ['/usr/bin/env', 'MUSE_LAUNCHER_INSTALL=1', 'muse'],
       manual_only_detail: 'Update Muse Code on the machine that runs it.',
     },
     sign_in: {

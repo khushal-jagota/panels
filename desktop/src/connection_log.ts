@@ -8,7 +8,10 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, writeJson } from './stored_json';
 import { serverAddress } from './server_address';
-import { desktopIdentityHeaders } from './client_identity';
+import { desktopIdentity, desktopIdentityHeaders } from './client_identity';
+import { createHash } from 'node:crypto';
+import { FailureQueue } from './failures/queue';
+import { setReporter, startWorkspace, workspace } from './failures/report';
 
 const EVENTS_FILE = 'connection-events.json';
 const MAX_EVENTS = 200;
@@ -27,6 +30,46 @@ type NativeEvent = {
   kind: 'power';
   power?: 'suspend' | 'resume' | 'lock' | 'unlock';
 };
+
+let failures: FailureQueue | undefined;
+let nextBatchAt = 0;
+
+// Share the device budget with power events, but never mix the two payloads.
+// A server that cannot read a failure must still receive every power event.
+export function selectFailureLog(): void {
+  failures?.stop();
+  setReporter(() => {});
+  startWorkspace(false);
+  const address = serverAddress();
+  if (!address) return;
+  try {
+    const id = desktopIdentity().device_id;
+    const key = createHash('sha256').update(JSON.stringify([address, id])).digest('hex');
+    const path = join(app.getPath('userData'), 'failures-' + key + '.json');
+    const headers = desktopIdentityHeaders();
+    const selected = new FailureQueue(path, async body => {
+      if (address !== serverAddress() || sendTimer || Date.now() < nextBatchAt) return 0;
+      nextBatchAt = Date.now() + SEND_DELAY_MS;
+      const response = await fetch(address + '/api/client-events', {
+        method: 'POST', body, redirect: 'error', headers: { ...headers, 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(SEND_LIMIT_MS),
+      });
+      return response.status;
+    }, async () => {
+      const query = new URLSearchParams({ failures: '1', device_id: id, limit: '1' });
+      const response = await fetch(address + '/api/connection-records?' + query, {
+        headers, redirect: 'error', signal: AbortSignal.timeout(SEND_LIMIT_MS),
+      });
+      return response.ok && Array.isArray((await response.json()).sources);
+    });
+    failures = selected;
+    setReporter(cause => {
+      if (cause === 'interrupted') selected.noteQuit();
+      else selected.report(cause);
+    });
+    void selected.start();
+  } catch { /* An unavailable identity or data folder cannot prevent startup. */ }
+}
 
 let queue: NativeEvent[] | null = null;
 let sendTimer: NodeJS.Timeout | null = null;
@@ -54,6 +97,8 @@ async function send(): Promise<void> {
   const address = serverAddress();
   const batch = events().slice(0, MAX_BATCH);
   if (!address || batch.length === 0) return;
+  if (Date.now() < nextBatchAt) { scheduleSend(nextBatchAt - Date.now()); return; }
+  nextBatchAt = Date.now() + SEND_DELAY_MS;
   let status: number;
   try {
     const response = await fetch(`${address}/api/client-events`, {
@@ -78,7 +123,10 @@ async function send(): Promise<void> {
 }
 
 export function startPowerLog(): void {
-  powerMonitor.on('suspend', () => record({ kind: 'power', power: 'suspend' }));
+  powerMonitor.on('suspend', () => {
+    workspace?.suspend();
+    record({ kind: 'power', power: 'suspend' });
+  });
   powerMonitor.on('resume', () => record({ kind: 'power', power: 'resume' }));
   powerMonitor.on('lock-screen', () => record({ kind: 'power', power: 'lock' }));
   powerMonitor.on('unlock-screen', () => record({ kind: 'power', power: 'unlock' }));
