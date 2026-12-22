@@ -43,6 +43,10 @@ export const MOVE_QUESTION_GAP_SECONDS = 10;
 export const MAX_ARTIFACT_UPLOADS = 2;
 /** Tries to bring a moved Ticket's files in one start. The next start tries again. */
 export const TICKET_FILES_MAX_ATTEMPTS = 4;
+/** Where a moved home is built, below the home itself. */
+export const HOME_ARRIVING_FOLDER = '.arriving-files/home';
+/** The longest name of one file on Linux and macOS. */
+export const MAX_NAME_BYTES = 255;
 /** A moved Ticket's files leave at least this much disk free on the new machine. */
 export const TICKET_FILES_FREE_BYTES = 1024 ** 3;
 // Contact with the home that one bad item can use before later items pass it.

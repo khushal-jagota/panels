@@ -18,14 +18,16 @@ import {
   MOVE_QUESTION_GAP_SECONDS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
-  TICKET_FILES_MAX_ATTEMPTS,
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
 import { CHECKOUT_RECORD } from '../../../ticket_workspaces/filesystem/checkout_record.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
+import { pause, refused, with_attempts } from './attempts.ts';
 import { ExecutorHttpError } from './errors.ts';
+import type { HomeList } from '../../wire.generated.ts';
+import { bring_home } from './home_arrival.ts';
 import type { MachineFileTransport } from './files.ts';
 import {
   bring_ticket_files,
@@ -51,6 +53,8 @@ function wire_path(scope: SyncedFileScope, relative_path: string): string {
   return scope === 'ticket' ? relative_path : relative_path.slice(ARTIFACTS.length + 1);
 }
 
+/** The Boss has no synced folder. Its lock is all that an arrival needs here. */
+const CHIEF_OWNER = 'chief';
 export interface ArtifactSyncOptions {
   readonly scope: SyncedFileScope;
   readonly store: Pick<
@@ -65,6 +69,8 @@ export interface ArtifactSyncOptions {
     | 'list_ticket_files'
     | 'download_ticket_file'
     | 'confirm_ticket_files'
+    | 'list_served_artifacts'
+    | 'confirm_home'
   >;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
@@ -110,41 +116,11 @@ function describe(error: unknown): string {
     return `HTTP ${error.status} ${error.code}: ${error.message}`;
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
-/**
- * The home answered that it will never take this request as sent. A home from before the
- * file sync answers 404, and 408, 409 and 429 pass with time, so those retry.
- */
-function refused(error: unknown): boolean {
-  return (
-    error instanceof ExecutorHttpError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![404, 408, 409, 429].includes(error.status)
-  );
-}
 const runs_elsewhere = (error: unknown) =>
   error instanceof ExecutorHttpError && error.code === 'agent_forbidden';
 const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
 const unreadable = (error: unknown) =>
   ['EACCES', 'EPERM', 'ELOOP'].includes(error_code(error) ?? '');
-
-/** Ends after the time, on an abort, or when `started` hands its end to another caller. */
-function pause(
-  seconds: number,
-  signal: AbortSignal,
-  started: (end: () => void) => void = () => {},
-): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(done, seconds * 1000);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-    started(done);
-  });
-}
 
 export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
@@ -245,9 +221,9 @@ export class MachineArtifactSync {
     const { transfer, owners_root } = this.options;
     const folder = join(owners_root, ticket_id);
     signal = AbortSignal.any([signal, this.cancellation.signal]);
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.with_folder(ticket_id, async () => {
+    await with_attempts(
+      () =>
+        this.with_folder(ticket_id, async () => {
           signal.throwIfAborted();
           if (!(await move_arrived(folder, move))) {
             const arrived = await prepare_arrival(folder, move);
@@ -256,15 +232,58 @@ export class MachineArtifactSync {
             await arrived();
           }
           await transfer.confirm_ticket_files(ticket_id, signal);
-        });
-        return;
-      } catch (error) {
-        signal.throwIfAborted();
-        if (refused(error) || attempt >= TICKET_FILES_MAX_ATTEMPTS) throw error;
-        this.options.warn(`Ticket files did not arrive ticket=${ticket_id}: ${describe(error)}`);
-        await pause(OUTBOX_RETRY_INITIAL_SECONDS * 2 ** (attempt - 1), signal);
-      }
-    }
+        }),
+      signal,
+      (error) =>
+        this.options.warn(`Ticket files did not arrive ticket=${ticket_id}: ${describe(error)}`),
+    );
+  }
+  /**
+   * The home of a Manager or of The Boss that moved here. Ends when it is in `folder` and the
+   * server knows it. With `served` folders nothing of it is synced, so nothing is recorded.
+   */
+  async bring_home_before_start(
+    owner_id: string,
+    folder: string,
+    list: HomeList,
+    move: TicketMove,
+    signal: AbortSignal,
+    { served = false } = {},
+  ): Promise<void> {
+    const { files, transfer } = this.options;
+    signal = AbortSignal.any([signal, this.cancellation.signal]);
+    await with_attempts(
+      () =>
+        this.with_folder(owner_id, async () => {
+          signal.throwIfAborted();
+          if (!(await move_arrived(folder, move))) {
+            const arrived = await prepare_arrival(folder, move);
+            const { move_note } = move;
+            await bring_home({ owner_id, folder, list, files, transfer, move_note, signal });
+            if (!served && owner_id !== CHIEF_OWNER) await this.record_served(owner_id, signal);
+            await arrived();
+          }
+          await transfer.confirm_home(owner_id, move.move_id, signal);
+        }),
+      signal,
+      (error) => this.options.warn(`Home did not arrive owner=${owner_id}: ${describe(error)}`),
+    );
+  }
+  /** The next pass sends and removes only what differs from the artifacts that the home serves. */
+  private async record_served(manager_id: string, signal: AbortSignal): Promise<void> {
+    const { store, transfer } = this.options;
+    const { files } = await transfer.list_served_artifacts(manager_id, signal);
+    const owner_id = this.options.inventory_owner?.(manager_id) ?? manager_id;
+    for (const row of store.home_files('manager', owner_id))
+      store.forget_home_file('manager', owner_id, row.relative_path);
+    for (const { relative_path, sha256, byte_count } of files)
+      store.record_home_file('manager', {
+        owner_id,
+        relative_path,
+        sha256,
+        byte_count,
+        modified_ns: -1n,
+      });
   }
   private async bring(
     ticket_id: string,

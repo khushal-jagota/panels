@@ -1,4 +1,4 @@
-import { errorMessage } from "../ui";
+import { saveFailureText } from "./saveFailure";
 
 /**
  * Only the latest press may move the switch back, because an older press that fails after a newer
@@ -26,7 +26,6 @@ export async function toggleOptimistically(
   } catch (error) {
     if (state.attempt !== attempt) return;
     state.shown = saved();
-    const detail = errorMessage(error);
-    state.error = detail === "request failed" ? failureText : `${failureText} ${detail}`;
+    state.error = saveFailureText(error, failureText);
   }
 }
