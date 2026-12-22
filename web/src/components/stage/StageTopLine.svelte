@@ -11,6 +11,7 @@
   import { tick, untrack } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import { foldedActionCount } from "../../lib/stage/topLineFold";
   import { TOP_LINE_GAP_PX, TOP_LINE_NAME_CLEARANCE_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../../lib/stage/config";
   import { shownTopLine, stageTopLineName } from "../../lib/stage/frame.svelte";
@@ -139,7 +140,8 @@
   }
 
   function choose(control: HTMLElement): void {
-    closeMenu();
+    // Focus goes back first, so what the action opens can return it here too.
+    closeMenu(true);
     control.click();
   }
 
@@ -173,7 +175,7 @@
     aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} tabindex={folded.length > 0 ? 0 : -1} aria-hidden={folded.length > 0 ? undefined : "true"}
     onclick={() => void toggleMenu()}>•••</button>
   {#if menuOpen && folded.length > 0}
-    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
+    <div class="stage-top-line-menu popover-panel" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" in:popoverIn out:popoverOut {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
       {#each folded as control}
         <button type="button" role="menuitem" class="stage-top-line-menu-item" disabled={disabled(control)} onclick={() => choose(control)}>{label(control)}</button>
       {/each}
@@ -199,7 +201,8 @@
   .stage-top-line-more:not(.stage-top-line-more--shown) { display:inline-flex; position:absolute; right:0; visibility:hidden; }
   .stage-top-line-menu { min-width:200px; padding:var(--space-1); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .stage-top-line-menu-item { display:block; width:100%; padding:6px 10px; border:0; border-radius:6px; background:transparent; color:var(--tone-primary); font:inherit; font-size:var(--type-row); text-align:left; cursor:pointer; white-space:nowrap; }
-  .stage-top-line-menu-item:hover:not(:disabled), .stage-top-line-menu-item:focus-visible { background:var(--surface-hover); }
+  .stage-top-line-menu-item:focus-visible { background:var(--surface-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .stage-top-line-menu-item:hover:not(:disabled) { background:var(--surface-hover); } }
   .stage-top-line-menu-item:disabled { color:var(--tone-faint); cursor:default; }
 
   /* The lifted line, laid on one 28px row: the place one line with an ellipsis, the actions

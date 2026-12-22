@@ -25,6 +25,8 @@ export class TurnInFlight {
   readonly token: TurnToken;
   readonly automatic_compaction: boolean;
   cancel_requested = false;
+  /** Claude answered the prompt itself with its error for a model that it cannot use. */
+  model_not_found = false;
   command_replies: string[] = [];
   readonly owned_steer_uuids = new Set<string>();
   // The id the prompt was sent with. Null for a native command or automatic compaction.

@@ -15,7 +15,8 @@
    *  primary action, in the product menu (the queued message's menu: a floating panel, pill
    *  rows, arrow keys, Escape back to the trigger). */
   import { tick } from "svelte";
-  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
+  import { POP_AWAY } from "../../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../../lib/motion/popover";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import ItemIcon from "./ItemIcon.svelte";
@@ -115,13 +116,13 @@
       <div
         bind:this={menu}
         id={menuId}
-        class="cv-message-menu"
+        class="cv-message-menu popover-panel"
         role="menu"
         tabindex="-1"
         aria-label={label}
         popover="manual"
         {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "bottom-end")}
-        in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
+        in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}
         data-conversation-message-menu
         onkeydown={moveMenuFocus}
         onfocusout={(event) => {
@@ -151,7 +152,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .cv-message-menu-more:hover:not(:disabled), .cv-message-menu-more[aria-expanded="true"] { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-message-menu-more:hover:not(:disabled), .cv-message-menu-more[aria-expanded="true"] { background: var(--cv-control); color: var(--cv-t1); } }
   .cv-message-menu-more:disabled { cursor: default; }
   .cv-message-menu-more:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .cv-message-menu {
@@ -181,7 +182,8 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .cv-message-menu-item:hover:not(:disabled), .cv-message-menu-item:focus-visible { background: var(--cv-control); outline: none; }
+  .cv-message-menu-item:focus-visible { background: var(--cv-control); outline: none; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-message-menu-item:hover:not(:disabled) { background: var(--cv-control); outline: none; } }
   .cv-message-menu-item:disabled { color: var(--cv-t3); cursor: default; }
   .cv-message-menu-item.is-danger { color: var(--cv-failure-ink); }
   .cv-message-menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--cv-line); }

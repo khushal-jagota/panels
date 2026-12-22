@@ -58,34 +58,21 @@ export function compose_worker_step_prompt(
   const owner_label = stage_owner_label(ownership);
   const waits_for_review = ticket.stage_reviewers[ticket.stage] !== null;
   let instruction =
-    field === 'consequences' && ownership !== 'user'
-      ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
-        'complete the authorized Consequences work and submit its verified report. ' +
+    `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
+    (ownership === 'user'
+      ? `open the collaborative discussion for the '${field}' field. ` +
+        'Ask bounded questions or resume the Stage conversation, and do not file a ' +
+        'proposal until the discussion has enough shared understanding. ' +
         (waits_for_review
-          ? 'The Reviewer decides on the Consequences report. '
-          : 'Panels accepts the Consequences report automatically. ') +
-        'Preserve actual blockers and required human work. ' +
-        'Do not repeat completed side effects. ' +
-        `Stage owner: ${owner_label}.`
-      : ownership === 'user'
-        ? `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
-          `open the collaborative discussion for the '${field}' field. ` +
-          'Ask bounded questions or resume the Stage conversation, and do not file a ' +
-          'proposal until the discussion has enough shared understanding. ' +
-          (field === 'consequences'
-            ? waits_for_review
-              ? 'Once the required human work is complete, the Reviewer decides on the Consequences report. '
-              : 'Once the required human work is complete, Panels accepts the Consequences report automatically. '
-            : waits_for_review
-              ? 'The Reviewer decides on the proposal. '
-              : 'Panels accepts the proposal automatically after the discussion. ') +
-          `Stage owner: ${owner_label}.`
-        : `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
-          `take the next step and propose the '${field}' field. ` +
-          (waits_for_review
-            ? 'The Reviewer decides on the proposal. '
-            : 'Panels accepts the proposal automatically. ') +
-          `Stage owner: ${owner_label}.`;
+          ? 'The Reviewer decides on the proposal. '
+          : 'Panels accepts the proposal automatically after the discussion. ')
+      : `take the next step and propose the '${field}' field. ` +
+        (waits_for_review
+          ? 'The Reviewer decides on the proposal. '
+          : 'Panels accepts the proposal automatically. ')) +
+    "Do the work that this Stage's instructions ask for before you propose. " +
+    'Do not repeat an external action that is already complete. ' +
+    `Stage owner: ${owner_label}.`;
   if (options.resume_reason != null)
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
@@ -111,17 +98,6 @@ export function compose_worker_step_prompt(
         text: instruction,
         quoted: false,
       },
-      ...(field === 'consequences'
-        ? [
-            {
-              name: 'Consequences work and recovery',
-              text: options.worker_type_definition.stages.find(
-                (stage) => stage.id === ticket.stage,
-              )!.instructions,
-              quoted: true,
-            },
-          ]
-        : []),
       ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
       ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],

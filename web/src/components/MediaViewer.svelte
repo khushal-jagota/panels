@@ -85,7 +85,7 @@
     padding: 0; border: 0; border-radius: var(--radius-pill);
     background: var(--media-viewer-button-fill); color: var(--media-overlay-text); cursor: pointer;
   }
-  .media-viewer-button:hover { background-image: var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .media-viewer-button:hover { background-image: var(--interaction-hover); } }
   .media-viewer-button:focus { outline: 0; }
   .media-viewer-button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .media-viewer-button svg { width: calc(var(--space-5) - var(--space-1)); height: calc(var(--space-5) - var(--space-1)); }

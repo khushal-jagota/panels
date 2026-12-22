@@ -26,6 +26,8 @@ export const HELD_POLL_EVIDENCE_MS = LEASE_INTERVAL_SECONDS * 1500;
 export const MAX_MAILBOX_POLL_COMMANDS = 32;
 export const MAX_MAILBOX_POLL_BYTES = 4 * 1024 * 1024;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
+/** A stop that failed is repeated after this time, while its machine is present. */
+export const STOP_REPEAT_SECONDS = 60;
 export const CLEANUP_RECHECK_TIMEOUT_SECONDS = 30;
 export const DRAIN_RETRY_INITIAL_SECONDS = 1;
 export const DRAIN_RETRY_MAX_SECONDS = 60;
@@ -35,7 +37,7 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
-/** A machine's first transcript scan builds its cache. It stays within the browser's 120 s scan limit. */
+/** A machine's first transcript scan builds its cache. A page does not wait for it. */
 export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
 export const CATALOG_CLEANUP_SECONDS = 2;
 export const MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS = 10;

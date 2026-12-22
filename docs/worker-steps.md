@@ -61,7 +61,7 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | started or injected, Paired opener | The attempt waits, so no second automatic opener is sent. |
 | queued, Paired opener | A send-back with guidance stays active until its receipt. Other queued openers move to waiting. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
-| any other refusal, or suppressed | The attempt closes and a new queued one opens, so a later pass can try again. |
+| any other refusal, or suppressed | The attempt closes and a new queued one opens. It [waits](needs.md#the-mover) before the next try. |
 | uncertain | The attempt becomes errored. Regular Staff does not resend a prompt that may have arrived. |
 | dropped because its need ended | Nothing. Done or a send back already ended the step. |
 
@@ -71,7 +71,7 @@ On a Staff owned stage the agent runner reports each turn in the Ticket's conver
 
 The first turn includes the shared skills, the specialist skill and the Ticket’s saved guide. Regular Staff sends matching instructions once. If a specialist rule differs, the Worker sees both versions and follows the saved guide where they conflict. Codex receives the Worker role in its session instructions. Other drivers keep the role in the first message.
 
-Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Consequences carries the completion rule and any returned report. The Worker checks existing results before it repeats a side effect.
+Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Each step tells the Worker to do the work of the stage before it proposes, and not to repeat an external action that is already complete.
 
 ## Where it shows up
 

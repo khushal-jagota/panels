@@ -2,6 +2,7 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { conversation_owner_is_gone } from '../../agent_identity/data.ts';
 
 function archived_manager(sql: ReadSql, target: Principal): { id: string; title: string } | null {
   if (target.kind !== 'manager') return null;
@@ -12,11 +13,54 @@ function archived_manager(sql: ReadSql, target: Principal): { id: string; title:
     ) ?? null
   );
 }
-/** Whether a recipient can take a prompt now: no lifecycle change holds it, and it is not archived. */
-export function recipient_is_available(sql: ReadSql, target: Principal): boolean {
-  return !recipient_lifecycle(sql, target).retiring && archived_manager(sql, target) === null;
+/**
+ * Whether a notice for this recipient is worth keeping: it can take a prompt now, or it waits for
+ * its own delete. A delete can fail, and then the notice must still be there.
+ */
+export function recipient_keeps_notices(sql: ReadSql, target: Principal): boolean {
+  return (
+    !stored_lifecycle(sql, target).retiring &&
+    archived_manager(sql, target) === null &&
+    !conversation_is_orphaned(sql, target)
+  );
+}
+/** The Ticket or the Manager that this conversation worked for is deleted. */
+function conversation_is_orphaned(sql: ReadSql, target: { kind: string; id: string }): boolean {
+  return target.kind === 'conversation' && conversation_owner_is_gone(sql, target.id);
+}
+/** An agent that stops for good, or until a restore. */
+export interface AgentToStop {
+  readonly kind: 'ticket' | 'manager';
+  readonly id: string;
+  readonly conversation_id: string | null;
+}
+/** The agents that wait for their delete or archive, one entry for each that runs. */
+const being_stopped = new Set<readonly AgentToStop[]>();
+/**
+ * Take no message and start no work for these agents until the release. This is not stored, so a
+ * delete that fails or a server that stops leaves nothing closed.
+ */
+export function hold_agents_that_stop(agents: readonly AgentToStop[]): () => void {
+  being_stopped.add(agents);
+  return () => being_stopped.delete(agents);
+}
+function is_being_stopped(matches: (agent: AgentToStop) => boolean): boolean {
+  return [...being_stopped].some((agents) => agents.some(matches));
+}
+/** Messages that already wait in this conversation stay there: its owner can remain. */
+export function conversation_waits_for_deletion(conversation_id: string): boolean {
+  return is_being_stopped((agent) => agent.conversation_id === conversation_id);
 }
 export function recipient_lifecycle(
+  sql: ReadSql,
+  target: Principal,
+): { generation: number; retiring: number } {
+  const stored = stored_lifecycle(sql, target);
+  return is_being_stopped((agent) => agent.kind === target.kind && agent.id === target.id)
+    ? { ...stored, retiring: 1 }
+    : stored;
+}
+function stored_lifecycle(
   sql: ReadSql,
   target: Principal,
 ): { generation: number; retiring: number } {
@@ -27,6 +71,10 @@ export function recipient_lifecycle(
     ) ?? { generation: 0, retiring: 0 }
   );
 }
+/** A conversation outlives its Ticket or Manager as a record. It starts nothing more. */
+export function conversation_has_no_owner(): PlannerError {
+  return new PlannerError('not_found', 'The Ticket or Manager of this conversation is deleted.');
+}
 export function require_recipient_available(sql: ReadSql, target: Principal): void {
   // A crash or failed cleanup retains the fence until an explicit lifecycle retry proves it.
   // Refuse this send terminally so the sender's inbox can admit its later writes.
@@ -35,6 +83,7 @@ export function require_recipient_available(sql: ReadSql, target: Principal): vo
       'validation',
       'The recipient has an unfinished restart, reset, cleanup, deletion, or move. Retry that lifecycle operation before sending another message.',
     );
+  if (conversation_is_orphaned(sql, target)) throw conversation_has_no_owner();
   const archived = archived_manager(sql, target);
   if (archived !== null)
     throw new PlannerError(

@@ -44,7 +44,7 @@
   import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
-  import ShortcutTooltip from "./components/keyboard/ShortcutTooltip.svelte";
+  import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
   // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
@@ -410,7 +410,7 @@
 <SignInSheetHost />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
-<ShortcutTooltip />
+<Tooltip />
 
 <!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}

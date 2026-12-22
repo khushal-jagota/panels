@@ -25,6 +25,7 @@
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
+  import ApproveWord from "./ApproveWord.svelte";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
@@ -65,7 +66,7 @@
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
-  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
+  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -222,7 +223,8 @@
     if (approvesDirectly) {
       originalPlan=plan;
       void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
-    } else openApproval(button);
+    } else if (scopePicker?.expanded) scopePicker.close();
+    else openApproval(button);
   }
   // The stage picker gives focus back to where the owner was: the note when they approved from
   // it, else the page. Never to Approve.
@@ -275,7 +277,7 @@
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}><ApproveWord ends={finalApproval}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg></ApproveWord></Button>
     </div>
   </div>
 {/snippet}
@@ -301,9 +303,9 @@
   /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
      the ghost actions about the queue, 16px, then the decision group (secondary, then primary),
      the most important furthest right; 8px between buttons. */
-  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
-  .worker-proposal.composer-only { padding:0; background:none; border:0; border-radius:0; }
+  .worker-proposal.composer-only { padding:0; background:none; box-shadow:none; border:0; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
   /* The header of a Ticket page's step: the stage at the left, its Reviewer key at the right. */
   .proposal-line { display:flex; align-items:stretch; justify-content:space-between; gap:var(--space-2); min-height:var(--button-main-height); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0; }
@@ -351,6 +353,6 @@
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
-  .worker-proposal.in-step { background:none; padding:0; border:0; }
+  .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

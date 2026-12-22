@@ -1,3 +1,7 @@
+import {
+  remove_folders_of_deleted_managers,
+  settle_quarantined_manager_files,
+} from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
@@ -39,6 +43,8 @@ import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
+import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
+import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
 import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
@@ -96,14 +102,16 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
-  readonly areas = createAreasRuntime(() =>
-    this.backend.value
+  readonly recorded_usage_windows = new RecordedUsageWindows();
+  readonly areas = createAreasRuntime(() => [
+    new RecordedUsageResources(this.recorded_usage_windows),
+    ...(this.backend.value
       ? [
           new BackendPickerResources(this.backend.value),
           new UsageAccountResources(this.backend.value),
         ]
-      : [],
-  );
+      : []),
+  ]);
   readonly conversationWrites = new ConversationHttpWriteScope();
   readonly recorded_usage = this.resources.service<RecordedUsageService>(
     'recorded usage',
@@ -464,11 +472,10 @@ export class ServerServices {
             backend_state: backendServices.backend_state,
             backend_ids: backendServices.backend_ids,
             machine_backends: backendServices.machine_backends,
-            allowance_refresh: {
-              backends: backendServices,
-              announce: () => changes.emit(),
-              run: async (operation) => await conversationWrites.run(operation),
-            },
+            recorded_windows: this.recorded_usage_windows,
+            announce: () => changes.emit(),
+            run: async (operation) => await conversationWrites.run(operation),
+            allowance_refresh: { backends: backendServices },
           }),
         },
         {
@@ -636,6 +643,11 @@ export class ServerServices {
       if (normal_starting) return normal_starting;
       normal_starting = Promise.resolve().then(async () => {
         if (this.lifetime.isClosing()) return;
+        // Before a conversation can set up a new home folder for a Manager.
+        context.database.read((sql) => {
+          settle_quarantined_manager_files(sql, this.config.db_path);
+          remove_folders_of_deleted_managers(sql, this.config.db_path);
+        });
         const executor_ready = begin_startup_phase('executor');
         await this.executor.value?.start();
         executor_ready();

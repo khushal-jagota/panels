@@ -34,8 +34,8 @@
 .page-list .page-meta { font:var(--list-meta); color:var(--cv-system-ink); }
 .page-list .page-slot { display:grid; place-items:center; flex:none; width:var(--cv-mark-slot); color:var(--cv-t3); }
 .page-list .page-line:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--cv-focus-offset)); }
-.page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold); }
-.page-list .list-card.open { background:var(--cv-well); }
+.page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold),box-shadow var(--list-fold); }
+.page-list .list-card.open { background:var(--cv-list-card); box-shadow:var(--page-card-lift); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
 /* The motion engine owns the fold: its height and its fade move on the move timing
    (lib/motion/fold.ts). A closed fold is held at no height. */
@@ -52,8 +52,8 @@
 /* A row that opens a card or a folder is a disclosure row: app.css lights it. */
 @media (hover:hover) {
   .page-list .page-line:hover { color:var(--cv-t2); }
-  .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); }
-  .page-list .list-card .page-line:not(.disclosure-row):hover { background-image:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); } }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-list .list-card .page-line:not(.disclosure-row):hover { background-image:var(--interaction-hover); } }
 }
 @media (max-width:720px) {
   .page-list { --list-pad:var(--cv-s3); }

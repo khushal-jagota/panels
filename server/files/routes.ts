@@ -30,8 +30,9 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
+import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
+import { count_documents } from './walks.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 import {
