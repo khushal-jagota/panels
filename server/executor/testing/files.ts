@@ -1,4 +1,3 @@
-/** Pure file proof fixtures. Importing this module never starts its CLI. */
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, readdirSync, readlinkSync } from 'node:fs';
 import {
@@ -415,7 +414,6 @@ async function main(raw: Spec): Promise<void> {
     (result.missing as unknown[]).push(await outcome(() => input('withdrawn')));
     const steer = await input('steer');
     await steer.close();
-    // One large distinct-block round trip, metering actual positional reads and writes.
     const large_path = new ConversationMessageFiles(spec.path).path_of('c', spec.ids[0]!);
     const status = await files.file_digest(large_path);
     const large = {
@@ -488,7 +486,6 @@ async function main(raw: Spec): Promise<void> {
       let premature: unknown;
       try {
         for await (const _piece of truncated.chunks) {
-          /* consume */
         }
       } catch (error) {
         premature = error;
@@ -510,7 +507,6 @@ async function main(raw: Spec): Promise<void> {
       clearImmediate(heartbeat);
     }
     result.performance = { elapsed_ms: performance.now() - start, max_gap_ms };
-    // Incoming cleanup retains its acquired parent even after the inbox moves that pathname.
     const original_store = inbox.store_upload;
     inbox.store_upload = async () => {
       await rename(staging.staging, staging.staging + '-held');
@@ -535,7 +531,6 @@ async function main(raw: Spec): Promise<void> {
       await unlink(staging.staging);
       await rename(staging.staging + '-held', staging.staging);
     }
-    // A never-consumed capability stays owned until the supplied invocation cutoff.
     const capability = await input('steer');
     const request = new AbortController();
     const held = held_upload(Buffer.from('resul'));

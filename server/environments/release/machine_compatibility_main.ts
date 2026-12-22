@@ -1,4 +1,3 @@
-/** Hosted native cross-version proof. No publication, service installation, or account login. */
 import assert from 'node:assert/strict';
 import { createWriteStream } from 'node:fs';
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -360,8 +359,8 @@ try {
       server!.endpoint.presence.is_present(),
   );
   console.info('Machine compatibility: previous published runtime leased');
-  // Historical Linux releases put bundled tools ahead of HOME/.local/bin.
-  // The provider's explicit executable setting selects the scripted peer.
+  // Historical Linux releases put bundled tools ahead of HOME/.local/bin, so the provider's
+  // explicit executable setting selects the scripted peer.
   const turn = await server.create_turn(SCRIPTED_MACHINE_BACKEND);
   await server.turn_result(turn.conversation_id);
   console.info(

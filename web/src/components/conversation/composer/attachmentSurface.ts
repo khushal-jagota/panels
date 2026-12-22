@@ -1,4 +1,3 @@
-/** Every composer receives files through the same surface, regardless of its layout. */
 export interface ComposerAttachmentSurfaceOptions {
   disabled: boolean;
   onFiles: (files: File[]) => void;

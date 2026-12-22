@@ -1,4 +1,3 @@
-/** Signed launcher identity and recovery of the preceding release’s launcher trial. */
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -69,10 +68,10 @@ export async function wait_for_launcher_recovery(root: string): Promise<void> {
   }
 }
 
-/** Preserve the supervisor's tracked PID across the handoff: exec the installed
- * requester in its signed Worker mode, which starts this exact Node and forwards
- * signals. The older launchd job can remain loaded while the new runtime and all
- * its work start under the new signed application. */
+/**
+ * The handoff must exec the requester so the supervisor's tracked PID survives; the older launchd
+ * job can stay loaded.
+ */
 export async function enter_signed_runtime(
   root: string,
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -99,8 +98,10 @@ export async function enter_signed_runtime(
   );
 }
 
-/** codesign reports an implicitly generated requirement as a source comment.
- * Ad-hoc signatures without a displayed requirement identify this exact CodeDirectory. */
+/**
+ * codesign prints an implicit requirement as a comment line, and ad-hoc signatures without one
+ * are identified by their CDHash.
+ */
 export function mac_designated_requirement(display: string): string {
   const explicit = /^[ \t]*designated[ \t]*=>[ \t]*(\S[^\r\n]*)$/m.exec(display);
   const implied = /^[ \t]*#[ \t]*designated[ \t]*=>[ \t]*(\S[^\r\n]*)$/m.exec(display);
@@ -111,8 +112,10 @@ export function mac_designated_requirement(display: string): string {
   throw new Error('Cannot read the installed Mac signing requirement.');
 }
 
-/** Permit the published signing transition once. Later identities must satisfy
- * the installed designated requirement. Qualification can use two ad-hoc apps. */
+/**
+ * The signing identity may change once; later identities must satisfy the installed designated
+ * requirement.
+ */
 export async function check_launcher_identity(source: string, installed: string): Promise<boolean> {
   await verify_bundle(installed);
   const signature = async (app: string) => {

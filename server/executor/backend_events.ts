@@ -1,4 +1,3 @@
-/** The executor's closed backend-event registry and native core constructors. */
 import type * as Backend from '../conversation/backends/contracts.ts';
 import { WIRE_SCHEMA } from './wire.generated.ts';
 import type { MessageContent } from '../conversation/message_content.ts';
@@ -12,7 +11,6 @@ import { decode_value, encode_value, matches_schema } from './protocol_values.ts
 import { ExecutorValidationError } from './protocol_errors.ts';
 import { native_class_name, wire_classes } from './protocol_classes.ts';
 
-// Match actual core constructors without relying on JavaScript constructor names.
 const event_types = WIRE_SCHEMA.event_codecs as Record<
   BackendEventMethod,
   WireRootName & keyof typeof wire_classes
@@ -21,13 +19,12 @@ const event_methods = new Map<string, BackendEventMethod>(
   Object.entries(event_types).map(([method, root]) => [root, method as BackendEventMethod]),
 );
 
-/** Incoming event arguments become the existing native core classes. */
 export type DecodedBackendEvent = Backend.BackendEventValue;
 function construct(constructor: Function, fields: unknown): object {
   return Reflect.construct(constructor, [fields]);
 }
 function fields(value: unknown): Record<string, unknown> {
-  return value as Record<string, unknown>; // Input already passed the selected wire schema.
+  return value as Record<string, unknown>;
 }
 function objects(value: unknown, convert: (value: unknown) => object): object[] {
   return (value as unknown[]).map(convert);
@@ -37,7 +34,6 @@ function message_piece(value: unknown): object {
     if (matches_schema(value, root)) return construct(wire_classes[root], value);
   throw new ExecutorValidationError('Invalid message piece.');
 }
-/** Input already passed its message schema. */
 export function native_message_content(value: unknown): MessageContent {
   return objects(value, message_piece) as MessageContent;
 }

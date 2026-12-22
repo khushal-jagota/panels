@@ -19,10 +19,8 @@ describe("the seams of a Ticket or a Review card", () => {
   it("pulse only when a card lands after another card, in its colour", () => {
     const card = (key: string, colour: string | null = "colour-1") => ({ card: key, colour });
     expect(reviewCardLanded(card("ticket:t1"), card("message:c2", "colour-2"))).toBe("colour-2");
-    // The first card after Review's final page, or one reached from another page.
     expect(reviewCardLanded({ final: "quiet" }, card("ticket:t1"))).toBeNull();
     expect(reviewCardLanded(null, card("ticket:t1"))).toBeNull();
-    // Back to the final page, the same card again, and its colour arriving late.
     expect(reviewCardLanded(card("ticket:t1"), { final: "new" })).toBeNull();
     expect(reviewCardLanded(card("ticket:t1"), card("ticket:t1"))).toBeNull();
     expect(reviewCardLanded(card("ticket:t1", null), card("ticket:t1"))).toBeNull();
@@ -31,17 +29,14 @@ describe("the seams of a Ticket or a Review card", () => {
 });
 
 describe("the one colour the seams settle on", () => {
-  // Distinct risk: the final page's colour once came in through its own layer and its own timing,
-  // and jumped on arrival from another page. Every intent now resolves to one step of one colour
-  // that the one crossfade moves to: a place and a card at their deep step, and Review's final
-  // page at Review's lit step while new cards wait and its deep step when nothing is new.
+  // The final page's colour once had its own layer and timing, and jumped on arrival from another
+  // page.
   it("is Review's view while there is one, else the place's", () => {
     expect(seamTarget("colour-3", null)).toEqual({ colour: "colour-3", step: "deep" });
     expect(seamTarget(null, null)).toEqual({ colour: null, step: "deep" });
     expect(seamTarget("colour-gold", { final: "quiet" })).toEqual({ colour: "colour-gold", step: "deep" });
     expect(seamTarget("colour-gold", { final: "new" })).toEqual({ colour: "colour-gold", step: "lit" });
     expect(seamTarget("colour-gold", { card: "ticket:t1", colour: "colour-4" })).toEqual({ colour: "colour-4", step: "deep" });
-    // A card whose colour is not known yet keeps the colour on screen.
     expect(seamTarget("colour-gold", { card: "ticket:t1", colour: null })).toBeNull();
   });
 });

@@ -127,7 +127,6 @@ async function provider(handler: RequestListener): Promise<string> {
   if (!address || typeof address === 'string') throw new Error('address');
   return `http://127.0.0.1:${address.port}`;
 }
-// The runner was absent from existing coverage: this proves its actual process/IPC boundary.
 test('good child sees frozen data and the exact environment allowlist; parent retains numeric candidates', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-environment-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -175,7 +174,6 @@ test('good child sees frozen data and the exact environment allowlist; parent re
   expect(numeric_value(result.observations[0]!.value)).toBe(9007199254740992);
   expect(numeric_value(result.observations[1]!.value)).toBe(0);
 });
-// Failed child output cannot escape into atomic retention or persist an exception secret.
 test('failed script discards provisional outputs and retains only safe diagnostics', async () => {
   const result = await new Runtime().execute(
     admission(
@@ -236,7 +234,6 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
       response.end(`{"error":"synthetic refusal of ${authorization}"}`);
     } else response.end('{"value":12.5}');
   });
-  // The canonical collection below proves the same encrypted credential/HTTP path.
   const source = db.write((sql) =>
     create_source(
       sql,
@@ -347,9 +344,8 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
   ).toEqual({ value: 12.5, run_id: collected.completed.run.id });
   db.close();
 });
-// Risk: a fields credential does not reach the script, or the published App Store Connect
-// example signs a token Apple rejects (DER in place of raw ES256, wrong claims). The bearer
-// test above covers only header credentials. This runs the guidance example itself.
+// Risk: a fields credential does not reach the script, or the App Store Connect example signs a
+// token Apple rejects.
 test('a fields credential reaches the script, which signs its own App Store Connect token', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-fields-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -409,7 +405,6 @@ test('a fields credential reaches the script, which signs its own App Store Conn
       Buffer.from(signature!, 'base64url'),
     ),
   ).toBe(true);
-  // request() has no header form for named fields, so it refuses one by name.
   const refused = await new Runtime().execute(
     admission(
       module(
@@ -421,8 +416,6 @@ test('a fields credential reaches the script, which signs its own App Store Conn
   expect(refused.failure).toMatchObject({ code: 'credential_unavailable' });
   expect(JSON.stringify([result, refused])).not.toContain('PRIVATE KEY');
 });
-// A detached descendant can retain stdout after the owned child exits. Its exact
-// recorded PID is test-owned and is always killed, including assertion failures.
 test('a detached descendant cannot prevent direct-child reaping', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-descendant-'));
   const pidPath = join(root, 'pid');
@@ -462,7 +455,6 @@ test('a detached descendant cannot prevent direct-child reaping', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-// Smaller configured limits exercise real enforcement without consuming production budgets on the VPS.
 test('stdout and private control frames share the output byte budget', async () => {
   for (const [body, ordinaryBytes] of [
     ["process.stdout.write('x'.repeat(4096));", 4096],
@@ -495,7 +487,6 @@ test('decoded HTTP bytes accumulate across responses and exhaust the run budget'
   expect(result.failure?.budget).toBe('response_bytes');
   expect(result.metrics.response_bytes).toBe(20);
 });
-// Binary and failed replies had no coverage across the child boundary: bytes() and the excerpt.
 test('a binary reply keeps its bytes inside the request and byte budgets', async () => {
   const file = gzipSync('date\tunits\n2026-11-12\t7\n');
   const url = await provider((_request, response) => response.end(file));
@@ -514,7 +505,6 @@ test('a binary reply keeps its bytes inside the request and byte budgets', async
   expect(numeric_value(result.observations[0]!.value)).toBe(7);
   expect(result.metrics).toMatchObject({ request_count: 1, response_bytes: file.length });
 });
-// A leaked secret here would be retained in the run record.
 test.each([
   ['raise_for_status()', 'response.raise_for_status();', 'http_error'],
   ['a later script error', 'throw new Error();', 'runtime_failure'],
@@ -553,8 +543,6 @@ test('V8 old-space exhaustion is a safe budget failure and the child is reaped',
   );
   expect(result.failure?.budget).toBe('heap_bytes');
   expect(result.observations).toEqual([]);
-  // Pipe chunks have no message boundary. Exercise both diagnostic markers with
-  // a real child and a delay between writes, without another test host.
   for (const marker of ['JavaScript heap out of memory', 'Reached heap limit']) {
     const middle = Math.floor(marker.length / 2);
     const split = await new Runtime().execute(

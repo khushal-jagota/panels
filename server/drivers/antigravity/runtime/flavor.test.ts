@@ -11,7 +11,6 @@ import { ANTIGRAVITY_SIGN_IN_REQUIRED, create_antigravity_flavor } from './flavo
 
 const scratch = mkdtempSync(join(tmpdir(), 'antigravity-flavor-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-/** An `agy` that answers `--version` with this version. */
 function agy_reporting(version: string): string {
   const path = join(scratch, `agy-${version}`);
   writeFileSync(path, `#!/bin/sh\necho ${version}\n`);
@@ -40,9 +39,8 @@ const start = new ResolvedConversationStart({
   access: ConversationAccess.full,
 });
 
-// Risk: a full-access conversation stalls on permission asks, agy runs on a state directory other
-// than the CLI's own login, or a Google credential from the server's environment signs agy in as
-// someone else.
+// Risk: agy runs on a state directory other than the CLI's own login, or a server Google
+// credential signs agy in as someone else.
 test('a full-access launch skips permissions, uses the CLI login, and inherits no credential', async () => {
   const launch = await flavor.launch(start);
   expect(launch.argv).toEqual([
@@ -78,7 +76,6 @@ test('only ACP auth_required means agy needs a sign-in', () => {
   expect(flavor.requires_sign_in!(new Error('Authentication required'))).toBeNull();
 });
 
-// The ACP handshake determines whether the installed tool understands our client.
 test('launch uses the installed executable even with unfamiliar version output', async () => {
   const local = agy_reporting('custom');
   expect((await flavor_for(local).launch(start)).argv[0]).toBe(local);

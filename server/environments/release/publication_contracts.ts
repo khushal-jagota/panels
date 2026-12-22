@@ -1,4 +1,3 @@
-/** Build evidence is not an eligible publication or a production-start verdict. */
 import type { AppManifest } from './contracts.ts';
 import type { PackageLicenseInventory } from './package_license_contracts.ts';
 

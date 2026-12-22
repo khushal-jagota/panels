@@ -9,6 +9,18 @@ enum ArtifactDock: Hashable {
     case reviewMessage(itemID: String)
 }
 
+/// The pages behind the Settings list that have no route of their own above it.
+enum SettingsPage: Hashable {
+    case appearance, notifications, staff, workerTypes, archived, machines
+    case staffMember(StaffMember)
+    /// One Worker type, by its key.
+    case workerType(String)
+    /// The text of one skill, by its name.
+    case skill(String)
+}
+
+enum StaffMember: Hashable { case boss, manager, workerSkill }
+
 enum AppRoute: Hashable {
     case chief
     case review
@@ -18,7 +30,8 @@ enum AppRoute: Hashable {
     case orchestrator(String)
     case ticket(String)
     case artifact(owner: ArtifactOwner, path: String, title: String, dock: ArtifactDock)
-    case usage, vps, settings, updates, devices, archivedManagers
+    case usage, vps, settings, updates, devices
+    case settingsPage(SettingsPage)
 
     /// A page path up to the first page of a deleted Manager, or of a Ticket that went with it.
     static func path(_ path: [AppRoute], without deleted: DeletedManager) -> [AppRoute] {
@@ -31,7 +44,7 @@ enum AppRoute: Hashable {
         case .ticket(let id), .conversation(owner: .ticket(let id), id: _, linked: _): deleted.ticketIDs.contains(id)
         case .artifact(let owner, _, _, _):
             owner.kind == .manager ? owner.id == deleted.id : owner.kind == .ticket && deleted.ticketIDs.contains(owner.id)
-        case .chief, .review, .conversation(owner: .chief, id: _, linked: _), .usage, .vps, .settings, .updates, .devices, .archivedManagers: false
+        case .chief, .review, .conversation(owner: .chief, id: _, linked: _), .usage, .vps, .settings, .updates, .devices, .settingsPage: false
         }
     }
 

@@ -9,11 +9,8 @@ type Lease = {
 };
 type Scope = { leases: Set<Lease>; inactive: Set<Lease>; clock: number };
 const scopes = new WeakMap<Document, Scope>();
-// Native frames report completion to every containing observer. Weak ownership
-// also lets unobserved small Markdown sample the same relevant readiness.
 const loadedFrames = new WeakSet<HTMLIFrameElement>();
 
-/** Readiness of layout that can move this leaf, without a whole-document wait. */
 export function visibleContentTargetReady(element: HTMLElement, target: Node): boolean {
   if (!element.contains(target)) return false;
   for (let ancestor = target.parentElement; ancestor && ancestor !== element; ancestor = ancestor.parentElement) {
@@ -32,9 +29,6 @@ type ReadinessScope = () => Node | null;
 const explicitDemands = new WeakMap<HTMLElement, Set<ReadinessScope>>();
 const publishers = new WeakMap<HTMLElement, () => void>();
 
-/** Admit one scoped target through the ordinary observer and retention policy.
- * A scope that names the element itself asks for the whole element, as an opening
- * conversation does for a held body in view. */
 export function demandVisibleContent(element: HTMLElement, readinessScope: ReadinessScope): () => void {
   let demands = explicitDemands.get(element);
   if (!demands) { demands = new Set(); explicitDemands.set(element, demands); }
@@ -51,14 +45,9 @@ export function demandVisibleContent(element: HTMLElement, readinessScope: Readi
 
 const geometry = new WeakMap<HTMLElement, { hold(): void; reset(): void }>();
 
-/** Keep measured geometry while a mounted view replaces asynchronous content. */
 export function holdVisibleContentHeight(element: HTMLElement): void { geometry.get(element)?.hold(); }
-/** A new identity or width cannot reuse geometry from the previous content. */
 export function resetVisibleContentHeight(element: HTMLElement): void { geometry.get(element)?.reset(); }
 
-/** Keep a bounded number of inactive mounted views, without a detached data cache.
- * Visibility admits a view once. Only eviction or owner destruction releases it.
- */
 export function observeVisibleContent(
   element: HTMLElement,
   update: (visible: boolean, measuredHeight: number) => void,
@@ -111,7 +100,6 @@ export function observeVisibleContent(
     if (scopes?.size) {
       return [...scopes].every(scope => {
         const target = scope();
-        // A demand for the element itself waits for all of its content.
         if (target === element) return wholeContentReady();
         return target !== null && visibleContentTargetReady(element, target);
       });
@@ -176,8 +164,6 @@ export function observeVisibleContent(
     inactiveOrder: () => inactiveOrder
   };
   function rebalance() {
-    // One dormant ancestor owns its entire subtree. Child observers cannot make
-    // one document consume the whole inactive budget by themselves.
     const inactive = [...retention.leases].filter(entry => entry.inactive());
     const roots = inactive.filter(entry => !entry.element.parentElement?.closest('[data-visible-content-state="retained"]'));
     retention.inactive = new Set(roots.sort((a, b) => a.inactiveOrder() - b.inactiveOrder()));
@@ -188,8 +174,7 @@ export function observeVisibleContent(
   retention.leases.add(lease);
   element.dataset.visibleContentState = admitted ? 'retained' : 'released';
   if (admitted) {
-    // A mounted view can gain visibility management after a size threshold
-    // changes. Adopt its ownership before the first asynchronous observation.
+    // Adopt a mounted view's ownership before the first asynchronous observation.
     inactiveOrder = ++retention.clock;
     for (const child of element.querySelectorAll('iframe')) loadedFrames.add(child);
     rebalance();
@@ -198,8 +183,8 @@ export function observeVisibleContent(
   function release() {
     retention.inactive.delete(lease);
     if (!admitted || destroyed) return;
-    // Capture before the consumer removes its children. ResizeObserver can lag
-    // a visibility notification by one frame.
+    // Capture before the consumer removes its children, since ResizeObserver can lag a visibility
+    // notification by one frame.
     const measured = element.getBoundingClientRect().height;
     if (!reserved && measured > 0) height = measured;
     reserve();
@@ -207,8 +192,8 @@ export function observeVisibleContent(
     stopFrame();
     delete element.dataset.visibleContentRestoring;
     element.dataset.visibleContentState = 'released';
-    // Svelte teardown is asynchronous. Release descendants now, so they cannot
-    // retain native resources outside the budget until that teardown runs.
+    // Svelte teardown is asynchronous, so descendants are released now and cannot hold native
+    // resources outside the budget.
     for (const child of [...retention.leases]) {
       if (child !== lease && element.contains(child.element)) child.release();
     }

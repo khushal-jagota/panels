@@ -19,9 +19,11 @@ export const vibe_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_VIBE_EXECUTABLE'],
     reserved_environment_prefixes: ['VIBE_'],
+    // No account_install: its installer, uv, takes a package whose checksum is wrong.
     status_recipe: {
       executable_name: 'vibe-acp',
-      missing_binary_diagnosis: 'Install Mistral Vibe and put `vibe-acp` on PATH.',
+      missing_binary_diagnosis:
+        'To install Mistral Vibe, run `curl -LsSf https://mistral.ai/vibe/install.sh | bash` on the machine that runs it.',
       identity_arguments: null,
       login_command: 'vibe --setup',
       registry_package_name: null,

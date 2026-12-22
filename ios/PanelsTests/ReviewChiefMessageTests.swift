@@ -207,13 +207,15 @@ import XCTest
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("phone.store")
-        let store = LocalStore(url: url, beforeSave: { throw CocoaError(.fileWriteUnknown) })
+        var refuses = false
+        let store = LocalStore(url: url, beforeSave: { if refuses { throw CocoaError(.fileWriteUnknown) } })
         let page = ReviewChiefMessageModel(outbox: Outbox(store: store))
         page.restore(api: api)
         let file = ConversationSend.Piece(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")
         page.composer.draft = "Keep these words"
         page.composer.attachments = [file]
 
+        refuses = true
         let sent = await page.send()
         XCTAssertFalse(sent)
         XCTAssertNotNil(page.error)

@@ -1,18 +1,9 @@
-/**
- * Blocker rules. A Ticket waits while any Ticket that blocks it is not Done. A Ticket cannot
- * block itself, and live blocks never form a cycle.
- */
 import { PlannerError } from '../../../core/contracts.ts';
 
-/** A blocker counts only while it is not Done. */
 export function blocker_is_live(blocker_stage: string): boolean {
   return blocker_stage !== 'done';
 }
 
-/**
- * Would a live block from `blocking` onto `blocked` close a cycle? `live_blocked_by` names the
- * Tickets that a Ticket blocks through live blocks.
- */
 export function would_close_cycle(
   blocking: string,
   blocked: string,

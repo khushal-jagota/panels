@@ -152,7 +152,7 @@ import os
         XCTAssertEqual(AppRoute.path([.ticket("other"), .orchestrator("garden"), .ticket("other")], without: deleted), [.ticket("other")])
         XCTAssertEqual(AppRoute.path([.ticket("t1")], without: deleted), [])
         XCTAssertEqual(AppRoute.path([.usage, .artifact(owner: file, path: "a", title: "A", dock: .conversation(.chief))], without: deleted), [.usage])
-        XCTAssertEqual(AppRoute.path([.archivedManagers, .orchestrator("orchard")], without: deleted), [.archivedManagers, .orchestrator("orchard")])
+        XCTAssertEqual(AppRoute.path([.settingsPage(.archived), .orchestrator("orchard")], without: deleted), [.settingsPage(.archived), .orchestrator("orchard")])
     }
 }
 

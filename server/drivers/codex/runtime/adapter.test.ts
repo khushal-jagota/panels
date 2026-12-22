@@ -122,7 +122,7 @@ async function setup(
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
 
-// The actual app-server payload must keep file paths and native image inputs in both modes.
+// A read without an id while a steer waits can be the read of that steer.
 test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', async (shape) => {
   const input = await attachment_inputs('conversation', shape);
   const state = await setup(input.files);
@@ -136,10 +136,27 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     await vi.waitFor(() => expect(state.pending.has(1)).toBe(true));
     state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
     await writing;
-    const request = vi.spyOn(state.client, 'request').mockResolvedValueOnce({ turnId: 'native' });
-    await expect(state.child.steer(state.token, input.content, options)).resolves.toBeInstanceOf(
-      B.BackendSteerAccepted,
-    );
+    const request = vi.spyOn(state.client, 'request').mockResolvedValue({ turnId: 'native' });
+    const interrupt = async (turnId: string, client_ids: readonly (string | null)[]) => {
+      const threadId = 'thread';
+      for (const clientId of client_ids) {
+        const item = { type: 'userMessage', clientId };
+        await state.handler.on_notification(
+          'item/started',
+          decode_notification('item/started', { threadId, turnId, item })!,
+        );
+      }
+      const cancelled = state.child.cancel_running_turn();
+      await state.handler.on_notification('turn/completed', {
+        threadId,
+        turn: { id: turnId, status: 'interrupted', error: null },
+      });
+      return await cancelled;
+    };
+    for (const message_id of ['read', 'unread'])
+      await expect(
+        state.child.steer(state.token, input.content, { ...options, message_id }),
+      ).resolves.toBeInstanceOf(B.BackendSteerAccepted);
     const pieces = [
       { type: 'text', text: expect.stringContaining(input.text) },
       ...(input.file_path
@@ -152,18 +169,39 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     });
     expect(request).toHaveBeenCalledWith(
       'turn/steer',
-      expect.objectContaining({ expectedTurnId: 'native', input: pieces }),
+      expect.objectContaining({
+        expectedTurnId: 'native',
+        clientUserMessageId: 'unread',
+        input: pieces,
+      }),
       expect.anything(),
     );
+    const client_ids = { text: ['read'], file: [null], 'file and image': ['read', null] }[shape];
+    const proved = shape === 'text' ? { unread_steers: ['unread'] } : undefined;
+    expect(await interrupt('native', client_ids)).toEqual(proved);
+    if (shape !== 'text') return;
+
+    // The proof of the first turn does not make a read without an id certain in a later turn.
+    const token = { ...state.token, turn_number: 2 };
+    const next = state.child.write_prompt(token, input.content, {
+      ...options,
+      mode: PromptDeliveryMode.queue,
+      selection_change: null,
+    });
+    await vi.waitFor(() => expect(state.pending.has(2)).toBe(true));
+    state.reply(2, { turn: { id: 'later', status: 'inProgress' } });
+    await next;
+    request.mockResolvedValue({ turnId: 'later' });
+    await state.child.steer(token, input.content, { ...options, message_id: 'doubtful' });
+    expect(await interrupt('later', [null])).toBe(undefined);
   } finally {
     await state.child.stop();
     await input.close();
   }
 });
 
-// Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
-// reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).
-// Also prove that thread start/resume and ordinary turns keep the same configured permissions.
+// Codex pins a thread's starting effort, so an effort not set at thread start reaches the model
+// only as a later "Juice" note.
 test.each([
   ['a new thread', null, 'thread/start'],
   ['a resumed thread', 'thread', 'thread/resume'],
@@ -209,9 +247,8 @@ test.each([
   },
 );
 
-// Risk: an effort picked mid-conversation never applies, because Codex keeps the thread's
-// pinned effort for every later turn (checked live: a turn that asked for high echoed medium).
-// Gap: Codex used the generic turn-scoped plan, which applied every change on the next turn.
+// Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
+// child.
 test('an effort change needs a fresh Codex child, and a model change does not', () => {
   const plan = (target: { model: string; reasoning_effort: string | null }) =>
     codex_selection_transition({
@@ -224,7 +261,6 @@ test('an effort change needs a fresh Codex child, and a model change does not', 
   expect(plan({ model: 'sample-live', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
 });
 
-// Existing post-request failure coverage does not distinguish local input failure from a send.
 test('missing prompt input refuses before any native start and leaves no active turn', async () => {
   const state = await setup({
     path_of() {
@@ -252,7 +288,6 @@ test('missing prompt input refuses before any native start and leaves no active 
   }
 });
 
-// Native commands bypass ordinary input preparation, so their validation needs its own proof.
 test('invalid native command input refuses before a native command starts', async () => {
   const state = await setup();
   try {
@@ -338,9 +373,8 @@ test('child death before admission leaves ending and login diagnosis to the fail
   }
 });
 
-// Risk: the child exits while turn/start is pending, the wire rejects the request, and the
-// failed start is reported as a turn ending or leaves a turn behind for the next prompt.
-// Gap: the case above proves the rejection only through an invalid reply after the death.
+// Risk: the child exits while turn/start is pending, the wire rejects the request, and the failed
+// start is reported as a turn ending or leaves a turn behind for the next prompt.
 test('child death while turn/start is pending fails the write through the broken wire', async () => {
   const state = await setup();
   try {
@@ -361,7 +395,6 @@ test('child death while turn/start is pending fails the write through the broken
 });
 
 // Risk: a child that died while idle blocks the conversation until the idle janitor runs.
-// Gap: no test sends a prompt to a dead idle child. Layer: adapter unit, reusing the fake client.
 test('a prompt to a child that ended while idle asks for a new child', async () => {
   const state = await setup();
   try {
@@ -498,7 +531,6 @@ test('records Codex last input separately from cumulative usage', async () => {
   }
 });
 
-// Gap: string-only answers never prove that a native request carries an attachment path with readable bytes.
 test('Codex receives a readable managed file reference in its structured answer and retries missing files', async () => {
   const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -578,7 +610,6 @@ test('Codex receives a readable managed file reference in its structured answer 
 });
 
 // Risk: a root turn ends before its direct agent, so the completion never reaches Panels.
-// Existing prompted-turn cases cover neither child-thread events nor background lifetimes.
 test('tracks direct sub-agent work beyond the root turn and deduplicates terminal notices', async () => {
   const admit = vi.fn(async () => null);
   const state = await setup(undefined, admit);
@@ -819,8 +850,7 @@ test('cancels a pending native admission before stopping the client', async () =
   expect(state.report.mock.calls.some(([, event]) => event instanceof B.TurnEnded)).toBe(false);
 });
 
-// A terminal can survive its turn. The stop must target its process, even with a second
-// command still producing output and a late completion after the termination receipt.
+// A terminal can survive its turn, so the stop must target its process.
 test('times out only the idle Worker terminal after its turn and consumes late completion once', async () => {
   const admission = new Deferred<B.TurnToken>();
   const state = await setup(undefined, () => admission.promise, { worker: true });

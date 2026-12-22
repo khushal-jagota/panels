@@ -1,4 +1,3 @@
-/* Page rows use the conversation scale. Keep the same columns as a row opens. */
 .page-list {
   --list-pad: var(--cv-s4);
   --list-inset: calc(var(--list-pad) + var(--cv-mark-slot) + var(--cv-s2));
@@ -37,19 +36,14 @@
 .page-list .list-card { border-radius:var(--cv-r-lg); transition:background-color var(--list-fold),box-shadow var(--list-fold); }
 .page-list .list-card.open { background:var(--cv-list-card); box-shadow:var(--page-card-lift); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
-/* The motion engine owns the fold: its height and its fade move on the move timing
-   (lib/motion/fold.ts). A closed fold is held at no height. */
 .page-list .page-fold { overflow:hidden; }
 .page-list .page-fold > div { min-width:0; }
-/* A fold opens to its content and follows it as it arrives. A loading placeholder inside it
-   reserves no height, so the fold only grows and never opens past content that is shorter. */
 .page-list .page-fold .skeleton-region[data-active] { min-height:0; }
 @supports (text-box:trim-both cap alphabetic) {
   .page-list { --section-pad:var(--cv-s4); }
   .page-list .list-card .page-name, .page-list .list-card .page-meta { text-box:trim-both cap alphabetic; }
   .page-list .list-card .page-slot { height:0; align-content:center; }
 }
-/* A row that opens a card or a folder is a disclosure row: app.css lights it. */
 @media (hover:hover) {
   .page-list .page-line:hover { color:var(--cv-t2); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); } }

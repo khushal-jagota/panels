@@ -1,13 +1,3 @@
-/** What a screen shows when a read fails under it.
- *
- * ResourceState owns the three states every screen has. The rule it must keep is
- * that a screen holding data never loses it: a failed read is a line above the
- * data, not a replacement for the screen. A read that got no answer is the
- * connection's trouble, which the connection sign shows, so data stays without
- * a line. A screen with nothing to show still gives itself over to the error or
- * reserves space during the initial wait.
- */
-
 import { createRawSnippet } from "svelte";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
@@ -36,7 +26,6 @@ describe("ResourceState", () => {
     expect(markup).toContain("The server failed.");
     expect(markup.indexOf("error-line")).toBeLessThan(markup.indexOf("data-the-data"));
 
-    // A read that got no answer, or none in time, keeps the data without a line.
     for (const error of [noAnswer, noAnswerInTime]) {
       const quiet = body({ error, hasData: true });
       expect(quiet).toContain("data-the-data");
@@ -50,7 +39,6 @@ describe("ResourceState", () => {
     expect(markup).toContain("The server failed.");
     expect(markup).not.toContain("data-the-data");
 
-    // A read that got no answer, or none in time, says that the page waits for Panels.
     for (const error of [noAnswer, noAnswerInTime]) {
       const waiting = body({ error, hasData: false });
       expect(waiting).toContain("Can't load this until Regular Staff is back.");
@@ -68,8 +56,8 @@ describe("ResourceState", () => {
 
   it("begins a cold wait busy and silent, before admitting decorative shapes", () => {
     const markup = body({ loading: true });
-    // The status closes before the busy root opens, at the same top level.
-    // This protects the announcement from aria-busy deferral.
+    // The status must close before the busy root opens, because aria-busy defers the
+    // announcement.
     const elements = markup.replace(/<!--[\s\S]*?-->/g, "").trim();
     expect(elements).toMatch(/^<span class="skeleton-status" role="status"><\/span>\s*<div[^>]*aria-busy="true"/);
     expect(markup).toContain('class="skeleton-status"');

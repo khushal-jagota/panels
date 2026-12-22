@@ -1,10 +1,3 @@
-/**
- * Real Node parsers are required for early upgrade frames and cumulative headers.
- * The existing Linux browser case proves process ownership; these cases replace
- * only that service seam and reuse one small downstream host without a browser.
- * The existing listener pair now crosses the machine relay: this protects HTTP parser
- * and WebSocket behavior across the new stream boundary without another connected case.
- */
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
@@ -80,7 +73,6 @@ async function host(upstream_port: number) {
     before_connection: async () => {},
     after_connection: async () => {},
   } as unknown as PreviewService & {
-    // Test gates model the machine relay's asynchronous admission, not server process checks.
     before_connection(record: PreviewRecord): Promise<void>;
     after_connection(record: PreviewRecord, port: number): Promise<void>;
   };
@@ -255,7 +247,6 @@ test('preserves upgrade frames and enforces raw header and transfer limits on on
       browser.send(Buffer.alloc(WEBSOCKET_MESSAGE_BYTES + 1));
     });
     expect(browser.readyState).toBe(WebSocket.CLOSED);
-    // The remote stream must retain the existing socket inactivity limit.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const headers_received = new Deferred<void>();
@@ -280,8 +271,6 @@ test('preserves upgrade frames and enforces raw header and transfer limits on on
       vi.useRealTimers();
     }
 
-    // Distinct gap: generic HTTP draining does not cross preview's asynchronous
-    // process verification. Reuse this same listener pair and actual relay.
     const verification_started = performance.now();
     vi.spyOn(downstream.service, 'before_connection').mockImplementation(async () => {
       before.resolve();

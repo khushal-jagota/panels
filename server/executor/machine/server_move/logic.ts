@@ -1,4 +1,3 @@
-/** Rules of a server move on the target machine. No I/O. */
 import { join, posix } from 'node:path';
 import type { ChecksumManifest } from '../../../environments/server_state/contracts.ts';
 import type {
@@ -13,7 +12,6 @@ import type {
   ServerMoveProbeJob,
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
-import { SERVER_MOVE_DEFAULT_SERVICE } from '../../../server_move/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { is_record } from '../../../core/records.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
@@ -36,7 +34,6 @@ const PHASES: readonly ServerMovePhase[] = [
 const SHA256 = /^[0-9a-f]{64}$/;
 const REVISION = /^[0-9a-f]{40}$/;
 
-/** A move id names a folder, so it is one plain path component. */
 export function valid_move_id(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
@@ -101,10 +98,6 @@ export function parse_instruction(value: unknown): ServerMoveInstruction {
         : { provider: ingress.provider as string, allowed_login: ingress.allowed_login as string },
   };
 }
-/**
- * A listed name is a plain relative path inside the staged folder: no absolute path, no empty,
- * `.` or `..` part, no backslash and no control character.
- */
 export function valid_relative_path(value: string): boolean {
   return (
     value !== '' &&
@@ -156,7 +149,6 @@ export function parse_install_result(value: unknown, root: string): ServerMoveIn
   if (link === null) throw new ServerMoveFailure('The installer gave an invalid executor link.');
   return { root, data_directory: value.data_directory, executor_link: link };
 }
-/** Why this package cannot be installed here, or null. */
 export function package_problem(
   pack: ServerMovePackage,
   platform: ServerMovePlatform,
@@ -165,14 +157,12 @@ export function package_problem(
     ? null
     : `The server package is for ${pack.platform}, but this machine runs ${platform}.`;
 }
-/** Staged names that the complete list no longer has. */
 export function extra_staged_files(
   staged: readonly string[],
   manifest: ChecksumManifest,
 ): string[] {
   return staged.filter((path) => !Object.hasOwn(manifest, path));
 }
-/** The platform default root of a first server installation. */
 export function server_install_root(platform: ServerMovePlatform, home: string): string {
   return platform === 'darwin'
     ? join(home, 'Library', 'Application Support', 'PanelsHome')
@@ -180,14 +170,19 @@ export function server_install_root(platform: ServerMovePlatform, home: string):
 }
 export function install_request(
   record: ServerMoveRunRecord,
-  paths: { readonly root: string; readonly archive: string; readonly data_directory: string },
+  paths: {
+    readonly root: string;
+    readonly service: string;
+    readonly archive: string;
+    readonly data_directory: string;
+  },
   machine_id: string,
 ): ServerMoveInstallRequest {
   const { instruction } = record;
   return {
     command: 'install',
     root: paths.root,
-    service: SERVER_MOVE_DEFAULT_SERVICE,
+    service: paths.service,
     port: instruction.port,
     archive: paths.archive,
     archive_sha256: instruction.package.archive_sha256,
@@ -203,7 +198,6 @@ export function install_request(
     },
   };
 }
-/** The plain reason that the old server shows the owner. */
 export function failure_reason(error: unknown): string {
   const reason =
     error instanceof ServerMoveFailure

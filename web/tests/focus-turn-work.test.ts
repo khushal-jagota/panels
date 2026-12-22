@@ -63,7 +63,6 @@ function draw(options: { tasks?: ConversationViewItem[]; later?: boolean; expand
 
 describe("Focus is focus: no tool activity at all", () => {
   it("shows the subagent but keeps its child, tool calls and counts off the timeline", () => {
-    // Only the parent belongs on the timeline once both pages are present.
     const task = (sequence: number, parent_task_key?: string): ConversationViewItem => ({
       kind: "row", key: `e${sequence}`, row_kind: "background_task_started", order: { sequence, slot: 0 },
       source_sequence: sequence, sender_message_id: null, changed_through_sequence: sequence,
@@ -89,7 +88,6 @@ describe("Focus is focus: no tool activity at all", () => {
     }
   });
 
-  // The live bubble follows the server activity, including a pause for an ask.
   it("shows the live clock only in Focus, pauses it for asks and keeps earlier work at its own gap", () => {
     const states: Partial<ConversationViewStatus>[] = [
       { activity: "working" },
@@ -104,8 +102,8 @@ describe("Focus is focus: no tool activity at all", () => {
       }
       const held = draw({ expanded: false, lens, status: { activity: "background", rest: { background_work: { key: "turn:e1" } } } as Partial<ConversationViewStatus> });
       expect(held.includes("data-conversation-turn")).toBe(lens === "focus");
-      // Risk: a later turn's gap opens under an earlier turn whose background work still
-      // runs, with no line to say why. That turn counts there until its work ends.
+      // Risk: A later turn's gap opens under an earlier turn whose background work still runs,
+      // with no line to say why.
       const html = draw({ expanded: false, lens, later: true, status: { activity: "background", rest: { background_work: { key: "turn:e1", duration_seconds: null } } } as Partial<ConversationViewStatus> });
       expect([...html.matchAll(/data-conversation-turn-label="?"?[^>]*>([^<]*)</g)].map(m => m[1])).toEqual(["Working", "Worked for 1m"]);
     }
@@ -130,8 +128,6 @@ describe("Full keeps each run of tool calls behind one summary", () => {
     expect(html).not.toContain('data-conversation-row="tool_call"');
   });
 
-  // Full no longer reads a closed run's calls on open, so its line must come from the
-  // server's count of them, not fall back to "2 tool calls".
   it("says what a closed run did from the server's count, before any call is at hand", () => {
     const html = draw({ expanded: false, lens: "full", calls: false, summary: { kinds: [{ kind: "execute", count: 2 }], failed_count: 1 } });
     expect(html).toContain("Ran 2 commands");
@@ -149,7 +145,6 @@ describe("Full keeps each run of tool calls behind one summary", () => {
     const html = draw({ expanded: false, lens: "full", settled: false, running: true });
     expect(html).toContain("Running");
     expect(html).toContain("git status");
-    // No step counts on the running line.
     expect(html).not.toContain("2 steps");
   });
 });
@@ -175,7 +170,6 @@ describe("the rest line's tool sentence", () => {
     expect(presentTense("Searched for TODO")).toBe("Searching for TODO");
     expect(presentTense("Read store.ts")).toBe("Reading store.ts");
     expect(presentTense("Updated to-dos 2 of 5 done")).toBe("Updating to-dos 2 of 5 done");
-    // A title that does not lead with a known verb is left as the backend gave it.
     expect(presentTense("Bash")).toBe("Bash");
     expect(presentTense("Reader mode")).toBe("Reader mode");
   });

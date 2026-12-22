@@ -1,4 +1,3 @@
-/** The real supervisor keeps or reverts owned trials before credential handover can close. */
 import {
   existsSync,
   mkdirSync,
@@ -76,7 +75,6 @@ test.each([
     try {
       const releases = join(root, 'updates/releases');
       let runtime = join(releases, `${next_revision}-${'c'.repeat(64)}`);
-      // Only the accepted runtime, the one it replaced and an extraction in progress survive.
       for (const name of ['previous', 'older', '.install-partial'])
         mkdirSync(join(releases, name, 'node'), { recursive: true });
       writeFileSync(join(releases, 'stray-file'), 'stray');
@@ -188,7 +186,6 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         if (dirname(path) === join(root, 'updates/ready')) {
           ready_polls++;
           if (kept && ready_polls === 1) {
-            // The controller sees the pending request only after the supervisor starts this trial.
             await controller!.apply({
               schema_version: 1,
               prefetch: null,
@@ -395,7 +392,6 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
       ).toBe(true);
       if (service_boot) {
         expect(existsSync(join(root, 'updates/failure.json'))).toBe(false);
-        // A supervisor log line can span writes, even in the middle of a UTF-8 character.
         const log = timestamp_lines();
         const bytes = Buffer.from('café\nnext\npartial');
         log.write(bytes.subarray(0, 4));

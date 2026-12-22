@@ -10,7 +10,6 @@ import { maki_driver } from './driver.ts';
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
   if (!env.PLAN_MAKI_CONFIG_ROOT) return [];
   const root = resolve(env.PLAN_MAKI_CONFIG_ROOT);
-  // The installer can supply the account default explicitly, with symlinks resolved.
   const account_config = join(env.HOME || homedir(), '.config');
   if (
     root === account_config ||

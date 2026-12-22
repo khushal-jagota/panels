@@ -3,7 +3,6 @@ import { createRoutes } from './routes.ts';
 import { installSignal, participateSignal } from './publication.ts';
 import type { SignalAttachment, SignalPublicationSource } from '../conversation/contracts.ts';
 
-/** Attachment lifecycle stays separate from runtime ownership and record recovery. */
 export function createSignalNavigationRuntime(source: SignalPublicationSource) {
   const navigation = createNavigationRegistry();
   const delivery = createRoutes();

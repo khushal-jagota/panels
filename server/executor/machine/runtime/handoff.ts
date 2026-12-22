@@ -1,4 +1,3 @@
-/** Planned swaps reuse the canonical executor identity check and the durable handoff record. */
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
 import { parse_identity } from '../../../execution_identity.ts';
 import { read_record } from './records.ts';

@@ -1,4 +1,3 @@
-/** New local custody always uses exact native birth evidence, including libproc on macOS. */
 import type { LocalChildIdentity } from '../conversation/local_child_contracts.ts';
 import type { WorkerProcess, WorkerProcessPrimitives } from './contracts.ts';
 import { INSPECTION_SECONDS } from './config.ts';

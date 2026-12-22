@@ -1,4 +1,3 @@
-/** Native path safety needs real filesystem metadata, with no sockets or services. */
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +8,6 @@ import { darwin_control_socket_path } from './logic/paths.ts';
 test('Darwin private runtime refuses foreign ownership, symlinks and public permissions without repairs', () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-paths-'));
   const path = join(root, 'runtime');
-  // The public-directory refusal needs an explicit mask, independent of the runner.
   const inherited_mask = process.umask(0o022);
   try {
     expect(require_private_runtime_directory(path)).toBe(path);

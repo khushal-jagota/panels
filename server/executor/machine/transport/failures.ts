@@ -30,7 +30,6 @@ interface Entry extends FailureRecord {
 }
 type SendBatch = (body: Buffer) => Promise<number>;
 
-/** No caller waits on disk or HTTP. Only one snapshot write and one batch can be in flight. */
 export class MachineFailures {
   private readonly path: string;
   private readonly marker: string;
@@ -88,9 +87,7 @@ export class MachineFailures {
           : data.stopped
             ? 'Service started after a stop'
             : 'Previous service ended without a stop record';
-    } catch {
-      // First launch or an unreadable diagnostic file. Neither prevents startup.
-    }
+    } catch {}
     if (failed) {
       this.add('service_stopped', STARTUP_FAILURE, Math.floor(failed.mtimeMs));
       void unlink(this.marker).catch(() => {});
@@ -204,7 +201,6 @@ export class MachineFailures {
         this.changed();
         delay = FAILURE_SEND_MS;
       } else if ([400, 413, 422].includes(status)) {
-        // Isolate a rejected record without dropping its neighbors or blocking later reports.
         if (batch.length > 1) this.batch_limit = Math.floor(batch.length / 2);
         else {
           this.entries = this.entries.filter((row) => row !== batch[0]);
@@ -213,11 +209,11 @@ export class MachineFailures {
         }
         delay = FAILURE_SEND_MS;
       } else if ([404, 405, 501].includes(status)) {
-        // A previous home may lack this route. Keep the bounded queue until it upgrades.
+        // A previous home may lack this route, so the bounded queue must be kept until it
+        // upgrades.
         delay = 60 * 60_000;
       } else if (status === 429) delay = 60_000;
     } catch {
-      // The next attempt reuses the saved counts. Never report a failed report.
     } finally {
       this.sending = false;
       this.schedule(delay);

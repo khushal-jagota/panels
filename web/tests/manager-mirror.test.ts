@@ -99,8 +99,6 @@ function boardItem(rows: ManagerWorkspaceTicket[]): BoardManager {
     ...quiet };
 }
 
-// The server decides each Ticket's group (server/navigation/views/logic.test.ts holds its table).
-// Screens place rows by the group they carry, in one shared order.
 describe("the shared Item and Ticket presentation", () => {
   it("places each row in the group the server sent, in the shared order", () => {
     const keys = ["done", "blocked", "empty", "status_awaiting_approval", "agent", "backlog", "errored",

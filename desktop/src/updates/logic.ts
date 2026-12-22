@@ -19,7 +19,6 @@ export function newestDesktopRelease(releases: readonly DesktopRelease[]): Deskt
   }, null);
 }
 
-/** null means that an automatic install cannot run while a window exists or before download. */
 export function installDelay(state: UpdateLifecycle, now: number, delay: number): number | null {
   if (!state.downloaded || state.noWindowSince === null) return null;
   return Math.max(0, state.noWindowSince + delay - now);

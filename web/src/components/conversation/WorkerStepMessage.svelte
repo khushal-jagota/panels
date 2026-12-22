@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** The prompt that opens or resumes a Ticket's Worker step. Each decision it carries is its
-   *  own item, and the Worker brief after them is one folded item, "Worker brief", that opens
-   *  to its words. Focus shows the decisions the server marks for it, and no brief; Full shows
-   *  every decision and the brief. A step that did not reach the Worker shows every decision,
-   *  or its brief when it has none, and the thread's "Not delivered" line under them. Its Try
-   *  again restarts the Worker. */
   import ConversationItem from "./items/ConversationItem.svelte";
   import StepDecisionItem from "./items/StepDecisionItem.svelte";
   import MessageWords from "./items/MessageWords.svelte";
@@ -14,7 +8,6 @@
   import UndeliveredLine from "./UndeliveredLine.svelte";
   import { workerRestart } from "../../lib/workerRestart.svelte";
 
-  /** What became of a step that did not reach the Worker, or null when it arrived. */
   type StepOutcome = { kind: "refused"; reason: string; detail: string | null } | { kind: "uncertain" };
   let { opener, lens, conversationId, outcome = null }: { opener: ViewWorkerStepOpener; lens: ConversationLens; conversationId: string; outcome?: StepOutcome | null } = $props();
   let open = $state(false);
@@ -25,7 +18,7 @@
     : null);
   async function copyError(): Promise<void> {
     if (!failure) return;
-    try { await navigator.clipboard.writeText(failure.detail ?? `${failure.outcome}: ${failure.reason}`); } catch { /* Nothing to fall back to. */ }
+    try { await navigator.clipboard.writeText(failure.detail ?? `${failure.outcome}: ${failure.reason}`); } catch {}
   }
   const brief = $derived(opener.brief.trim());
   const preview = $derived(brief.split("\n", 1)[0] ?? "");
@@ -39,7 +32,6 @@
 
 <article class="chat-system" data-conversation-row="prompt" data-conversation-worker-step="">
   {#each decisions as decision, index (index)}<StepDecisionItem {decision} {conversationId} />{/each}
-  <!-- A step with no decision to show, such as one recorded before decisions were kept, shows its brief so its line has context. -->
   {#if (lens === "full" || (outcome && decisions.length === 0)) && briefPieces.length}
     <ConversationItem icon="panels" label="Worker brief" {preview} {open} onToggle={() => (open = !open)}
       details={briefWords} copyText={() => brief} data-conversation-worker-brief="" />

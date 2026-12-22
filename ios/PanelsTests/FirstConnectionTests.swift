@@ -40,6 +40,20 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertNil(ConnectLink.homeAddress(fromScanned: "WIFI:S:home;T:WPA;P:secret;;"))
     }
 
+    func testATypedAddressNeedsNoSchemeAndOneServerHasOneSpelling() {
+        let typed = { (text: String) in SettingsServerAddress.typed(text, in: self.defaults)?.absoluteString }
+        XCTAssertEqual(typed("studio.example"), "https://studio.example")
+        XCTAssertEqual(typed("studio.example:8443"), "https://studio.example:8443")
+        XCTAssertEqual(typed("  studio.example \n"), "https://studio.example")
+        XCTAssertEqual(typed("https://Studio.example:443/"), "https://studio.example")
+        for refused in ["", "   ", "not an address", "hello, world!", "http://studio.example", "me@studio.example", "studio.example/path"] {
+            XCTAssertNil(typed(refused), refused)
+        }
+        SettingsServerAddress.save(URL(string: "https://Studio.example/")!, in: defaults)
+        XCTAssertEqual(typed("studio.example"), "https://Studio.example/", "The saved server keeps its spelling")
+        XCTAssertEqual(typed("studio.example:8443"), "https://studio.example:8443")
+    }
+
     @MainActor func testWaitsForTailscaleThenConnectsByItself() async throws {
         let home = URL(string: "https://home.example.ts.net")!
         let replies = Replies([false, false, true])
@@ -163,6 +177,75 @@ final class FirstConnectionTests: XCTestCase {
     }
 }
 
+/// iOS can start the app before the first unlock, when saved data looks empty. Risk: the app opens
+/// as a new phone, or writes over what it could not read.
+@MainActor final class StartBeforeUnlockTests: XCTestCase {
+    func testTheAppWaitsWhileIOSRefusesItsSavedData() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("start-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = directory.appendingPathComponent("store"), settings = directory.appendingPathComponent("settings")
+        func allow(_ file: URL, _ allowed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: allowed ? 0o600 : 0], ofItemAtPath: file.path)
+        }
+        var events: [String] = []
+        func start() -> AppStart<String> {
+            events = []
+            return AppStart(canRead: { SavedDataAccess.canRead([store, settings]) }, restoreSettings: { events.append("settings") },
+                            open: { events.append("open"); return "home" })
+        }
+
+        XCTAssertEqual(start().opened, "home", "A new installation has neither file and does not wait")
+        try Data("saved".utf8).write(to: settings)
+        try allow(settings, false)
+        XCTAssertNil(start().opened, "After an update there can be a saved home and no store yet")
+        try allow(settings, true)
+        try Data("saved".utf8).write(to: store)
+        XCTAssertEqual(start().opened, "home")
+        XCTAssertEqual(events, ["open"], "An ordinary start leaves the settings alone")
+
+        try allow(store, false)
+        let early = start()
+        early.whenOpen { _ in events.append("tap") }
+        early.openIfReadable(unlocked: false)
+        XCTAssertNil(early.opened)
+        XCTAssertEqual(events, [], "Nothing is read or made while the app waits")
+
+        try allow(store, true)
+        early.openIfReadable(unlocked: false)
+        early.openIfReadable(unlocked: true)
+        XCTAssertEqual(events, ["settings", "open", "tap"], "It opens once, and the tap is kept")
+
+        try allow(store, false)
+        let refused = start()
+        refused.openIfReadable(unlocked: true)
+        XCTAssertEqual(refused.opened, "home", "An unlocked phone never waits")
+    }
+
+    func testSettingsThatStayEmptyComeBackFromTheirFile() throws {
+        let suite = "start-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".plist")
+        defer { UserDefaults().removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: file) }
+        func write(_ saved: [String: Any]) throws {
+            try PropertyListSerialization.data(fromPropertyList: saved, format: .binary, options: 0).write(to: file)
+        }
+        let home = "https://fern-home.example.ts.net"
+
+        // The first connection still waited, so the file has no home.
+        try write([FirstConnection.pendingKey: home])
+        SavedDataAccess.restoreSettings(from: file, to: defaults)
+        XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home)
+
+        try write(["panels.baseURL": home, "panels.appearance": "dark", "kept": "old"])
+        defaults.set("new", forKey: "kept")
+        SavedDataAccess.restoreSettings(from: file, to: defaults)
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults)?.absoluteString, home)
+        XCTAssertEqual(defaults.string(forKey: "panels.appearance"), "dark")
+        XCTAssertEqual(defaults.string(forKey: "kept"), "new", "A value that is there stays")
+    }
+}
+
 /// A change of home, from the request to the new home to the saved address. Risk: it erases or
 /// loses what the iPhone keeps for the old home, or leaves the iPhone on a home that never answered.
 @MainActor final class HomeChangeTests: XCTestCase {
@@ -249,7 +332,8 @@ final class FirstConnectionTests: XCTestCase {
         let store = AppStore(baseURL: old, session: session)
         // The same address keeps the open live updates.
         let live = store.client.live
-        let same = await store.changeHome(to: old)
+        let typed = try XCTUnwrap(SettingsServerAddress.typed("Fern-Home.example.ts.net"))
+        let same = await store.changeHome(to: typed)
         XCTAssertEqual(same, .changed)
         XCTAssertTrue(store.client.live === live)
         HomesStub.answer { _ in .fails(.timedOut) }

@@ -1,4 +1,3 @@
-/** Final fixed entry. The qualified PR determines which evidence must accompany the builds. */
 import { is_object } from '../updates/codec.ts';
 import { with_publication_entry } from './publication_entry.ts';
 import {

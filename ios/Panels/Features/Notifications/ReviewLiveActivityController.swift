@@ -52,6 +52,14 @@ import Foundation
         }
     }
 
+    /// Notifications went off on this iPhone, so no card gets an update any more.
+    func endAll() {
+        for activity in Activity<ReviewActivityAttributes>.activities {
+            let id = activity.id
+            Task { await Self.dismissActivity(id: id) }
+        }
+    }
+
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
         // Keep the generation even after ActivityKit removes this activity from its inventory.
         highestGeneration = max(highestGeneration, activity.attributes.generation.map(Int.init) ?? 0)

@@ -1,4 +1,4 @@
-/** The cross-version update attempt file, outside SQLite and database backups. */
+/** The cross-version update attempt file lives outside SQLite and database backups. */
 import {
   closeSync,
   fsyncSync,
@@ -49,6 +49,7 @@ function lock(fd: number, operation: 'exclusive' | 'unlock'): void {
 export function exclusive_existing_lock<T>(path: string, action: () => T): T {
   const fd = openSync(path, 'a+');
   try {
+    // Waiting for this file lock blocks Node's event loop.
     lock(fd, 'exclusive');
     try {
       return action();
@@ -63,7 +64,6 @@ export function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 export function read_record_json(path: string): unknown {
-  // Reject invalid UTF-8 and leave a BOM for JSON to reject.
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
     readFileSync(path),
   );
@@ -81,7 +81,6 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
   }
   replace_existing_json(path, payload);
 }
-/** Atomically replace the record in its existing parent directory. */
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
   replace_existing_text(path, JSON.stringify(payload) + '\n');
 }
@@ -134,13 +133,14 @@ export class FileUpdateAttemptStore {
       if (is_object(previous) && previous.attempt_id === attempt.attempt_id)
         payload.release = merged(previous.release, payload.release);
     } catch (error) {
-      /* A missing or unreadable previous record does not block replacement. */
       if (!missing(error))
         console.warn('The previous update attempt record is unreadable', this.path, error);
     }
     atomic_write_json(this.path, payload);
     return attempt;
   }
+  // Notify only after the lock is released, so a synchronous subscriber can re-enter without
+  // deadlock.
   create(attempt: UpdateAttempt): UpdateAttempt {
     const result = exclusive_lock(this.lock_path, () => {
       const current = this.read();

@@ -1,4 +1,3 @@
-/** The identity answer every backend reader builds. */
 import type { BackendIdentity } from './contracts.ts';
 export function identity(
   status: BackendIdentity['status'],

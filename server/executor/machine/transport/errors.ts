@@ -1,4 +1,4 @@
-/** Never include provider or request payloads in transport diagnostics. */
+/** Transport diagnostics must never include provider or request payloads. */
 export class ExecutorHttpError extends Error {
   readonly status: number;
   readonly code: string;
@@ -44,8 +44,6 @@ export function http_error(status: number, body: Uint8Array): ExecutorHttpError 
           message = [...error.message].slice(0, 500).join('');
       }
     }
-  } catch {
-    /* An invalid body retains the unknown diagnostic. */
-  }
+  } catch {}
   return new ExecutorHttpError(status, code, message);
 }

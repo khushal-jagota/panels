@@ -1,4 +1,3 @@
-/** Dangerous mode: every caller can read the switch, and Only the User can change it. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -19,7 +18,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       },
     },
     async (request) => {
-      // Stricter than the rule for Panels itself: the Chief stands above Panels but not here.
       const caller = services.identity(request).principal;
       if (caller.kind !== 'owner')
         throw new PlannerError('agent_forbidden', 'Only the User can change Dangerous mode', {
@@ -29,9 +27,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const saved = services.database.write((tx) =>
         write_dangerous_mode(tx, enabled, services.clock.nowUnix()),
       );
-      // On, it answers the asks that wait. Off, it waits for answers already on their way, then
-      // gives back every ask that Dangerous mode claimed and did not answer.
-      // The switch is saved. A failure here is logged, so the caller still learns the new state.
       try {
         await services.conversationSystem?.settle_permission_asks_for_dangerous_mode?.();
       } catch (error) {

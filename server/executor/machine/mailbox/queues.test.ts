@@ -1,6 +1,7 @@
-/** Risk: the machine dispatches a preview request but journals a result without its answer, so
- * the home reports "did not answer" while every other preview check passes. The connected
- * preview test stands in for this queue, so only this seam proves the branch and its encoding. */
+/**
+ * The connected preview test stands in for this queue, so only this seam proves that the preview
+ * answer is journaled and encoded.
+ */
 import { expect, test, vi } from 'vitest';
 import { decode_json } from '../../protocol.ts';
 import type { QueueDependencies } from './contracts.ts';

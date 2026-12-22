@@ -329,13 +329,15 @@ import XCTest
         connection.begin()
         XCTAssertNil(connection.attempt(server: url))
         for code in [URLError.cancelled, .secureConnectionFailed, .badServerResponse, .cannotDecodeRawData] {
-            XCTAssertNil(ServerConnection.failure(URLError(code)))
+            XCTAssertNil(ServerConnectionFailure(URLError(code)))
         }
-        XCTAssertNil(ServerConnection.failure(APIError(status: 503, message: "reachable")))
+        XCTAssertNil(ServerConnectionFailure(APIError(status: 503, message: "reachable")))
     }
 
     func testOnlyUnreachableTransportFailuresRequireTailscaleState() {
-        for code in [URLError.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet] {
+        // The two mobile data codes were in one of the app's lists and not in the other.
+        for code in [URLError.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
+                     .dataNotAllowed, .internationalRoamingOff] {
             XCTAssertTrue(ServerReadFailure(URLError(code)).isServerUnreachable, "\(code)")
             XCTAssertTrue(ServerReadFailure(NSError(domain: NSURLErrorDomain, code: code.rawValue)).isServerUnreachable)
         }
@@ -343,7 +345,8 @@ import XCTest
             XCTAssertFalse(ServerReadFailure(URLError(code)).isServerUnreachable, "\(code)")
         }
         // Individual reads show no connection state: a passing transport failure leaves no local note.
-        for code in [URLError.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost, .notConnectedToInternet] {
+        for code in [URLError.timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost, .notConnectedToInternet,
+                     .dataNotAllowed, .internationalRoamingOff, .cancelled] {
             XCTAssertNil(ServerReadFailure.note(URLError(code)), "\(code)")
             XCTAssertNil(ServerReadFailure.note(NSError(domain: NSURLErrorDomain, code: code.rawValue)), "\(code)")
         }
@@ -385,6 +388,7 @@ import XCTest
         for status in [502, 503, 504] {
             let lost = try XCTUnwrap(error(response(status)))
             XCTAssertNil(ServerReadFailure.note(lost), "\(status)")
+            XCTAssertFalse(ServerReadFailure(lost).isServerUnreachable, "The open chat does not start again")
             XCTAssertEqual(ServerActionFailure.message(lost), "Not confirmed. It may be done.")
             XCTAssertFalse(ServerReadFailure.isPassing(lost), "The outbox's resend rule does not change")
             let contact = connection.contact

@@ -1,6 +1,4 @@
-/** Gap: the live bypass dropped deltas during an outage, outside the durable event sequence.
- * Exercise the real spool and existing publication door without a backend or network host.
- */
+/** Risk: deltas are dropped during an outage, outside the durable event sequence. */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,7 +64,6 @@ test('offline event publication preserves every delta and its order with complet
       },
     });
     const sink = events.event_sink(reference);
-    // More than the previous live queue retained, with no HTTP sender present.
     for (let index = 0; index < 70; index++)
       await sink.report(turn, new AgentMessageDelta({ text_delta: String(index) }));
     await sink.report(turn, new ModelThinkingHappened());
@@ -110,8 +107,6 @@ test('offline event publication preserves every delta and its order with complet
   }
 });
 
-// Gap: an autonomous turn must receive the core token before later native events,
-// and native steer/cancel must see that same token. No network/backend is needed.
 test('agent turn start waits for its durable receipt and installs the allocated token', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agent-turn-receipt-'));
   const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
@@ -172,7 +167,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,
     }).event_sink(reference);
-    // An old lease has no opt-in. Skip unsupported work before a durable item or waiter exists.
     expect(await sink.start_agent_turn!('Old home')).toBeNull();
     expect(confirm).not.toHaveBeenCalled();
     expect(store.pending_count()).toBe(0);
@@ -192,7 +186,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       method: 'agent_turn_started',
       arguments: { reason: 'Sub-agent finished' },
     });
-    // An actual cancel followed by send-now replacement cannot overtake activation.
     const report_failure = vi.fn();
     const dependencies = {
       incarnation: 'inc',
@@ -208,7 +201,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       operation: 'cancel_running_turn',
       arguments: { kind: 'cancel_running_turn' },
     } as const;
-    // A steer for an ended prior turn must refuse without waiting for its replacement.
     const commands = new MachineCommandService(dependencies);
     const send_steer = (turn_number: number) =>
       commands.run({
@@ -285,7 +277,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(await started).toEqual(token);
     await replacement;
-    // The resumed Worker must receive the notice even when the backend skips role text.
     expect(write_prompt).toHaveBeenCalledWith(
       expect.anything(),
       [{ text: 'Fresh checkout\n\nSend now' }],
@@ -301,7 +292,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     });
     expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
-    // The first accepted input can also be a steer into an agent-started turn.
     const delivered = vi.fn();
     child.notice = { text: 'New checkout', delivered };
     steer.mockResolvedValueOnce(new BackendSteerAccepted());
@@ -324,7 +314,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     presence.failed('Connection lost');
     expect(await sink.start_agent_turn!('Offline home')).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(1);
-    // Existing traffic still crosses the same publication path after the skipped start.
     await sink.report(
       token,
       new AgentMessageCompleted({ content: text_message_content('ordinary turn') }),
@@ -344,7 +333,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
         row_envelope(store.sender_id, store.pending().at(-1)!).payload as BackendEvent,
       ),
     ).toMatchObject({ parent_task_id: 'study', tool_call_id: 'call-1', run_id: 'run-1' });
-    // A home that cannot decode timer reports never receives one, and keeps its idle policy.
     await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     expect(sink.admits_native_timers!()).toBe(false);
     presence.accepted(true, true);
@@ -358,7 +346,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
         'native_timers_reported',
       ],
     );
-    // The timer mark crosses the wire, so home applies the Ticket rule to the machine's timer.
     const timer_abort = new AbortController();
     const timer_start = sink.start_agent_turn!('A timer fired', timer_abort.signal, {
       native_timer: true,
@@ -370,7 +357,6 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     timer_abort.abort();
     expect(await timer_start).toBeNull();
-    // A pending network receipt releases source custody when native shutdown aborts it.
     presence.accepted(true);
     const shutdown = new AbortController();
     const offline = sink.start_agent_turn!('During shutdown', shutdown.signal);

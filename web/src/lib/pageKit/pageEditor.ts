@@ -2,17 +2,14 @@ import { tick } from 'svelte';
 import { updatePageBlock } from './presentation';
 import type { Block, PageDocument } from './contracts';
 
-// Only unfinished commands live here. Accepted documents remain in server queries.
 const tails = new Map<string, Promise<unknown>>();
 const writingListeners = new Map<string, Set<(writing: boolean) => void>>();
 function publishWriting(id: string) {
   for (const listener of writingListeners.get(id) ?? []) listener(tails.has(id));
 }
 /**
- * The write ends when the server answers, and a queued edit starts then. The caller and
- * the writing mark wait a little longer, until the screen shows the accepted document or
- * a short limit passes. A control drops its own pending state when its edit resolves, so
- * without that wait it shows the old state for a moment.
+ * A queued edit starts when the server answers, but the caller and writing mark wait until the
+ * screen shows it or a limit passes.
  */
 function enqueue<T>(id: string, command: () => Promise<T>, shown: () => Promise<unknown>): Promise<T> {
   const next = (tails.get(id) ?? Promise.resolve()).catch(() => undefined).then(command);
@@ -28,14 +25,8 @@ function enqueue<T>(id: string, command: () => Promise<T>, shown: () => Promise<
 }
 
 /**
- * The revisions that this browser's own accepted writes moved each document through.
- *
- * The server admits a write only at the current revision. So an accepted write from one
- * revision to the next proves that nothing else changed the document between them. A
- * control that still shows a revision from this chain differs from the newest one only
- * by this browser's own edits, and its edit is sent at the newest. The editor then needs
- * no read before the next edit. A change from elsewhere is still refused: it is not in
- * the chain, so the server sees an old revision.
+ * An accepted write proves nothing else changed the document in between, so an edit from this
+ * browser's own earlier revision is sent at the newest.
  */
 const ownRevisions = new Map<string, { passed: Set<number>; newest: number }>();
 function admittedRevision(id: string, asked: number): number {
@@ -46,7 +37,6 @@ function isSuperseded(id: string, revision: number): boolean {
   return ownRevisions.get(id)?.passed.has(revision) === true;
 }
 function recordAccepted(id: string, from: number, to: number): void {
-  // A revision that did not move forward is not this chain. Start again from nothing.
   if (to <= from) { ownRevisions.delete(id); return; }
   const own = ownRevisions.get(id);
   if (own && own.newest === from) { own.passed.add(from); own.newest = to; }

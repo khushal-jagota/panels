@@ -15,7 +15,6 @@ const keyRequest: CredentialRequestRowBody = {
   replacement: null, state: "pending", credential: null, delivery: null
 };
 
-/** A message the server holds for the busy agent, as the ledger hands it to the pane. */
 function held(key: string, text: string): SentMessage {
   return {
     messageId: key, restored: true, fromServer: true, conversationId: "c-1", content: [{ piece: "text", text }],
@@ -41,8 +40,7 @@ describe("a waiting ask in the docked conversation", () => {
   });
 });
 
-// Risk: a pending key request taking over the composer again. It hid the text box for hours,
-// and a second request split between the composer and Chat.
+// Risk: a pending key request taking over the composer again.
 describe("a pending key request", () => {
   it("stays in Chat as its card, and the composer keeps its text box", () => {
     const rows = [
@@ -63,7 +61,6 @@ describe("the header", () => {
   it("says the dock's state while the Worker is set up: no setup step, Machine offline when the Mac is away", () => {
     const workerSetup = { step: "preparing_workspace" as const, began_at: 1, machine_id: "mac" };
     const setting = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", workerSetup } }).body.replace(/<!--[^]*?-->/g, "");
-    // The shared system line with its spinner; the clock joins once the page is live.
     expect(setting).toMatch(/<div class="cv-system-line[^>]*data-conversation-rest-line[^>]*><div[^>]*><span[^>]*data-conversation-system-mark="spinner"[^]*?<span class="cv-system-line-words[^>]*>Setting up</);
     expect(setting).not.toContain("preparing workspace");
     for (const conversationState of ["opened", "rest"] as const) {

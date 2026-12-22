@@ -1,12 +1,9 @@
-/** The scripted Codex app server that answers the smoke's conversation on the default backend. */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** What the scripted app server answers a turn that names no scripted case. */
 export const DEFAULT_BACKEND_PEER_REPLY = 'native output';
 
-/** Writes the scripted executable on the private account’s machine PATH, with private traces. */
 export async function write_default_backend_peer(
   root: string,
   source: string,

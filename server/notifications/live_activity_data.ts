@@ -36,7 +36,6 @@ function prune_history(sql: TransactionSql, now: number): void {
   );
 }
 
-/** Old clients can refresh tokens but cannot establish that the phone is clear. */
 export function register_live_activity(
   sql: TransactionSql,
   device: { device_token: string; bundle_id: string; environment: APNsDevice['environment'] },
@@ -48,7 +47,6 @@ export function register_live_activity(
     ['owner', device.device_token, device.bundle_id, device.environment],
   );
   if (!registered) return { registered: false, applied: false, generation: 0 };
-  // A report or a new token can make a Live Activity push due, so the push loop wakes for it.
   notice_after_commit(sql, ATTENTION_CHANGED);
   sql.run(
     'INSERT INTO notification_live_activities(device_id,updated_at) VALUES (?,?) ON CONFLICT(device_id) DO NOTHING',
@@ -142,7 +140,7 @@ export function register_live_activity(
     selected_id = null;
     last_cards = null;
   } else if (activities.length > 0) {
-    // Retained/older activities still need cleanup on the phone. They never authorize a start.
+    // Retained or older activities still need cleanup on the phone; they never authorize a start.
     if (row.phase === 'clear') phase = 'unknown';
   }
   sql.run(
@@ -219,7 +217,10 @@ export function reserve_live_activity(
   };
 }
 
-/** Always record the attempt outcome. Only its unchanged reservation can change activity state. */
+/**
+ * Always record the attempt outcome, but only its unchanged reservation can change activity
+ * state.
+ */
 export function finish_live_activity(
   sql: TransactionSql,
   reservation: LiveActivityReservation,
@@ -240,7 +241,8 @@ export function finish_live_activity(
       attempt_id,
     ],
   );
-  // Append completion too: event order distinguishes a report before/after a same-second result.
+  // Append the completion event too, since event order separates a report from a same-second
+  // result.
   sql.run(
     `INSERT INTO notification_live_activity_events
     (device_id,generation,kind,occurred_at,completed_at,count,outcome,apns_status,failure_category,registration_version,attempt_id)
@@ -261,7 +263,8 @@ export function finish_live_activity(
       attempt_id,
     ],
   );
-  // A phone report, new registration, or later generation invalidates this result, including failures.
+  // A phone report, new registration, or later generation invalidates this result, including
+  // failures.
   if (result.delivered) {
     sql.run(
       `UPDATE notification_live_activities SET last_cards_json=?,last_attempt_at=?,updated_at=?
@@ -291,7 +294,7 @@ export function finish_live_activity(
   prune_history(sql, now);
 }
 
-/** A process restart leaves delivery uncertain, not permission for another start. */
+/** A restart leaves a pending delivery uncertain, and that must never trigger another start. */
 export function reconcile_live_activity_attempts(sql: TransactionSql, now: number): void {
   sql.run(
     "UPDATE notification_live_activity_events SET outcome='unknown',completed_at=?,failure_category='server_restart' WHERE outcome='pending'",
@@ -303,7 +306,6 @@ export function reconcile_live_activity_attempts(sql: TransactionSql, now: numbe
   prune_history(sql, now);
 }
 
-/** Bounded, token-free diagnostics. The route requires authenticated owner access. */
 export function live_activity_history(sql: ReadSql): unknown[] {
   return sql.all(
     'SELECT * FROM notification_live_activity_events ORDER BY event_id DESC LIMIT 200',

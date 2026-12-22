@@ -1,4 +1,6 @@
-/** macOS lacks pidfds. Only an immediate exact libproc birth check permits a signal. */
+/**
+ * macOS lacks pidfds, so a signal is allowed only after an immediate exact libproc birth check.
+ */
 import { getPriority, setPriority } from 'node:os';
 import type { LocalHostBootIdentity } from '../../conversation/local_child_contracts.ts';
 import type { WorkerProcess, WorkerProcessPrimitives } from '../../worker_supervision/contracts.ts';
@@ -18,7 +20,6 @@ import type { DarwinWorkerProcessInfo } from '../../executor/machine/platform.ts
 
 export interface DarwinWorkerKernel {
   info(pid: number): DarwinWorkerProcessInfo | null;
-  /** A missing PID returns null. Unreadable sysctl evidence throws. */
   birth(pid: number): string | null;
   snapshot(deadline: number): ReadonlyMap<number, WorkerProcess>;
   exists(pid: number): boolean;
@@ -80,8 +81,8 @@ export class DarwinWorkerProcesses implements WorkerProcessPrimitives {
     try {
       observed = await observe_promise(host_probe, Math.max(0, deadline - this.#clock()) * 1000);
     } catch (error) {
-      // A waiter gets its own probe after the prior owner releases failed evidence.
-      // Its deadline and command owner remain its own. Owner failures never retry here.
+      // A waiter probes again after the prior owner's failure, under its own deadline and command
+      // owner; owner failures never retry here.
       if (!owns_probe) return this.host_boot(deadline);
       throw error;
     }
@@ -116,8 +117,8 @@ export class DarwinWorkerProcesses implements WorkerProcessPrimitives {
       if (!this.#native.exists(recorded.pid)) return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
-      // libproc can refuse a cross-user PID too. KERN_PROC_PID exposes its
-      // actual start time without granting signal authority over that process.
+      // libproc can refuse a cross-user PID, while KERN_PROC_PID still exposes its actual start
+      // time without signal authority.
       return this.#birth_absent(recorded);
     }
     try {
@@ -143,7 +144,8 @@ export class DarwinWorkerProcesses implements WorkerProcessPrimitives {
     try {
       const current = this.#native.info(recorded.pid);
       if (current === null || current.birth !== recorded.birth) return false;
-      // No asynchronous boundary separates this check from the signal.
+      // The liveness check and the signal must stay synchronous, or the PID can be reused between
+      // them.
       this.#native.signal(recorded.pid, signum);
       return true;
     } catch (error) {

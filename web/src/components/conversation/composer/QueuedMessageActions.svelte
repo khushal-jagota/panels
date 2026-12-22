@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../../../lib/motion/popover";
 
   let {
     heldPromptId,
@@ -107,7 +108,7 @@
       class="chat-qrow-more"
       data-conversation-held-more
       aria-haspopup="menu"
-      aria-controls={menuId}
+      aria-controls={open ? menuId : undefined}
       aria-expanded={open}
       aria-label="Queued message actions"
       title="More"
@@ -121,17 +122,17 @@
       }}
     ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg></button>
     {/if}
-    {#if !contextOnly || open}
+    {#if open}
     <div
       bind:this={menu}
       id={menuId}
-      class="chat-qrow-menu"
+      class="chat-qrow-menu popover-panel"
       role="menu"
       tabindex="-1"
       aria-label="Queued message"
-      hidden={!open}
       popover="manual"
-      {@attach open && floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-end")}
+      in:popoverIn out:popoverOut
+      {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-end")}
       data-conversation-held-menu
       onkeydown={moveMenuFocus}
       onfocusout={(event) => {
@@ -217,7 +218,6 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-more[aria-expanded="true"], .chat-qrow-more[aria-expanded="true"]:hover:not(:disabled) { background: var(--cv-control-edge); color: var(--cv-t1); } }
   .chat-qrow-more:disabled { cursor: default; }
   .chat-qrow-more:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
-  .chat-qrow-menu[hidden] { display: none; }
   .chat-qrow-menu {
     width: max-content;
     min-width: 160px;
