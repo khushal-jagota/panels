@@ -26,13 +26,6 @@ import WebKit
             SharedServerAddress.forget()
             NativeClientIdentity.forget()
         },
-        .init(name: "notifications") {
-            NotificationController.shared.forget()
-            for activity in Activity<ReviewActivityAttributes>.activities {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-            try? await UNUserNotificationCenter.current().setBadgeCount(0)
-        },
         .init(name: "saved copy and outbox") {
             if LocalStore.shared.isOpen { try LocalStore.shared.eraseAll() }
             // A store that never opened holds nothing open; its files go from disk.
@@ -40,6 +33,15 @@ import WebKit
                 try FileManager.default.removeItem(at: LocalStore.directory)
             }
             await ArtifactCopies.shared.eraseAll()
+        },
+        .init(name: "notifications") {
+            NotificationController.shared.forget()
+            for activity in Activity<ReviewActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+            // Not awaited: on a fresh simulator this call can fail to return, and the badge
+            // must not hold up the erase.
+            UNUserNotificationCenter.current().setBadgeCount(0, withCompletionHandler: nil)
         },
         .init(name: "settings and web data") {
             if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
