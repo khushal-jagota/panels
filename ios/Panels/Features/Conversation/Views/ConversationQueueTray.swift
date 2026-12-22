@@ -12,6 +12,7 @@ struct ConversationQueueTray: View {
     @Environment(\.colorScheme) private var scheme
     @State private var openID: String?
     @State private var openHeight: CGFloat = 44
+    @State private var position = ScrollPosition(edge: .bottom)
     @State private var pinned = true
     @State private var faded = false
 
@@ -30,54 +31,60 @@ struct ConversationQueueTray: View {
     var body: some View {
         let prompts = model.heldPrompts
         let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(prompts, id: \.heldPromptId) { prompt in
-                        let id = prompt.heldPromptId
-                        row(prompt, open: openID == id)
-                            .overlay(alignment: .top) {
-                                if id != prompts.first?.heldPromptId {
-                                    divider.frame(height: 1).padding(.leading, 14)
-                                }
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(prompts, id: \.heldPromptId) { prompt in
+                    let id = prompt.heldPromptId
+                    row(prompt, open: openID == id)
+                        .overlay(alignment: .top) {
+                            if id != prompts.first?.heldPromptId {
+                                divider.frame(height: 1).padding(.leading, 14)
                             }
-                            .opacity(changingID == id ? 0.45 : 1)
-                            .transition(.queueFold)
-                            .id(id)
-                    }
-                }
-                .padding(.bottom, 8)
-                .disabled(changingID != nil)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(pinned ? .bottom : nil, for: .sizeChanges)
-            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.minY > 2 } action: { _, value in
-                faded = value
-            }
-            .onScrollPhaseChange { _, phase, context in
-                if phase == .idle {
-                    let geometry = context.geometry
-                    pinned = geometry.visibleRect.maxY >= geometry.contentSize.height - 2
+                        }
+                        .opacity(changingID == id ? 0.45 : 1)
+                        .transition(.queueFold)
+                        .id(id)
                 }
             }
-            .frame(height: height)
-            .onChange(of: openID) {
-                if let openID { proxy.scrollTo(openID, anchor: .top) }
+            .scrollTargetLayout()
+            .padding(.bottom, 8)
+            .disabled(changingID != nil)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) {
+            $0.contentSize.height - $0.visibleRect.height
+        } action: { _, overflow in
+            if overflow <= 0 { pinned = true }
+            if pinned, openID == nil { position.scrollTo(edge: .bottom) }
+        }
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.minY > 2 } action: { _, value in
+            faded = value
+        }
+        .onScrollPhaseChange { _, phase, context in
+            if phase == .interacting { pinned = false }
+            if phase == .idle {
+                let geometry = context.geometry
+                pinned = geometry.visibleRect.maxY >= geometry.contentSize.height - 2
             }
-            .onChange(of: openHeight) {
-                if let openID { proxy.scrollTo(openID, anchor: .top) }
-            }
-            .onChange(of: prompts.map(\.heldPromptId)) { _, ids in
-                if let openID, !ids.contains(openID) { self.openID = nil }
-            }
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: faded ? 24 : 0)
-                    Color.black
-                }
+        }
+        .frame(height: height)
+        .onChange(of: openID) {
+            if let openID { position.scrollTo(id: openID, anchor: .top) }
+        }
+        .onChange(of: openHeight) {
+            if let openID { position.scrollTo(id: openID, anchor: .top) }
+        }
+        .onChange(of: prompts.map(\.heldPromptId)) { _, ids in
+            if let openID, !ids.contains(openID) { self.openID = nil }
+        }
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: faded ? 24 : 0)
+                Color.black
             }
         }
         .background(PanelsTheme.Web.surface2)
