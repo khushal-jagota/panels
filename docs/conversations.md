@@ -344,7 +344,7 @@ Each conversation publishes one status: its unread message mark, its open questi
 
 After each application save, Regular Staff updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
-The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it.
+The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it. When messages split a long run, the server can skip distant groups outside the requested page. The Manager workspace reads its own conversation list from the history catalog, including the current conversation.
 
 After an update, Regular Staff can rebuild these facts in the background. Each conversation reads from the notebook until its facts catch up. The server applies the same Focus and Full rules for web, Mac and iPhone when it reads a page. A display change needs no rewrite. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 

@@ -18,6 +18,7 @@ export interface Source {
   removed: boolean;
   parent_task_key?: string;
   skipped_calls?: number;
+  skipped_work?: { messages: number; calls: number };
   first_finish?: number;
 }
 export interface RowRecord extends Source {
@@ -187,7 +188,8 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
         }
       } else if (row_kind !== 'token_usage') group = null;
       if (row_kind === 'agent_message' && turn) {
-        turn.full_message_count++;
+        turn.full_message_count += 1 + (row.skipped_work?.messages ?? 0);
+        turn.tool_call_count += row.skipped_work?.calls ?? 0;
         turn.latest_full_message_sequence = sequence;
         if (effect.focus_visible) {
           turn.focus_message_count++;
@@ -274,7 +276,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     rows,
     candidates,
     pending_send,
-    compact: events.some((e) => e.skipped_calls),
+    compact: events.some((e) => e.skipped_calls || e.skipped_work),
     repair,
   };
 }
