@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -115,6 +115,7 @@ export function app_join(options: AppJoinOptions) {
   const kept_file = join(options.data, 'this-mac-question.json');
   const views: AppView[] = [];
   const credentials: string[] = [];
+  const stops: object[] = [];
   const setup = new setup_code.ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:9',
     answers: async () => false,
@@ -168,6 +169,8 @@ export function app_join(options: AppJoinOptions) {
   return {
     /** Each view that the app gave its page. */
     views,
+    /** What each stop left, and the seconds until the join and its job ended. */
+    stops,
 
     /** The join works, its credential stays private, and an agent works on this Mac. */
     async join() {
@@ -185,7 +188,6 @@ export function app_join(options: AppJoinOptions) {
     /** A stop leaves nothing on this Mac and one machine in the home, and a new try works. */
     async stopped_join() {
       assert.equal(await question().ask(options.origin, true), true);
-      const seen: string[] = [];
       let machine_id: string | undefined;
       // The first stop meets the unpacking, and the second one a job that waits for the home.
       for (const [moment, reached] of [
@@ -197,18 +199,29 @@ export function app_join(options: AppJoinOptions) {
         const early = ends.then((end) => assert.fail(`It ended before the stop: ${end.problem}`));
         await Promise.race([wait_until(`The join did not reach: ${moment}`, reached), early]);
         void early.catch(() => {});
+        const stopped_at = performance.now();
+        const seconds = () => Math.round((performance.now() - stopped_at) / 100) / 10;
+        let job_gone_after: number | null = null;
+        const job_ends = wait_until('The job never ended', async () => {
+          if (await options.job_is_loaded()) return false;
+          job_gone_after = seconds();
+          return true;
+        }).catch(() => {});
         await setup.stop();
         const end = await ends;
+        const join_ended_after = seconds();
+        const stayed = own_paths().filter((path) => existsSync(path));
+        await job_ends;
+        stops.push({ moment, join_ended_after, job_gone_after, stayed });
         assert.deepEqual([end.phase, end.problem], ['failed', 'Setup stopped before it finished.']);
-        for (const path of own_paths()) await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
-        assert.equal(await options.job_is_loaded(), false);
+        assert.deepEqual(stayed, [], 'The stopped join left files');
+        assert.notEqual(job_gone_after, null, 'The job never ended');
         machine_id ??= one_machine();
         assert.equal(one_machine(), machine_id);
-        seen.push(moment);
       }
       options.home_hears(true);
       assert.equal(await joined(), machine_id);
-      return { stopped_at: seen, then: 'joined as the same machine' };
+      return { stops, then: 'joined as the same machine' };
     },
 
     /** The question waits for an answer, and goes away after a No and after a join. */

@@ -66,6 +66,7 @@ let server:
 let home_hears = true;
 let refused = 0;
 let views: readonly unknown[] = [];
+let stops: readonly unknown[] = [];
 const requests = createWriteStream(join(evidence, 'machine-requests.jsonl'));
 requests.on('error', () => {});
 /** Stands in for Tailscale Serve: HTTPS, and the owner's login on each request. */
@@ -210,7 +211,7 @@ try {
       await home.stop_turn(turn.conversation_id);
     },
   });
-  views = cases.views;
+  ({ views, stops } = cases);
   steps.result = await cases[chosen]();
   await run(['codesign', '--verify', '--strict', paths.app]);
   const quiesce = await run([paths.console, 'executor', 'quiesce', '--exit-when-ready']);
@@ -237,6 +238,7 @@ try {
   await attempt(() => run(['launchctl', 'unsetenv', 'NODE_EXTRA_CA_CERTS'], true));
   clearInterval(keeping_logs);
   await keep_logs();
+  await writeFile(join(evidence, 'stops.json'), JSON.stringify(stops, null, 2) + '\n');
   await writeFile(join(evidence, 'app-views.json'), JSON.stringify(views, null, 2) + '\n');
   owner.seal();
   await attempt(async () => {
