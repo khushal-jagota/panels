@@ -1245,10 +1245,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)
         .filter(([, ids]) => ids.length)
         .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
+      const now_at =
+        data.stage && data.stage !== data.filed_stage
+          ? `\nThe Ticket is now at ${scalar(data.stage)}.`
+          : '';
       return emit(
         data,
         as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}`,
+        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${now_at}`,
       );
     }
     case 'ticket approve':
@@ -1271,8 +1275,13 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const body = await read_json_input(inv, 'Ticket edit input');
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
+      await read_design_files(inv, body.add_stages);
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
-      return emit(data, as_json, `${scalar(data.id)} edited`);
+      return emit(
+        data,
+        as_json,
+        `${scalar(data.id)} edited${data.stage_change_receipt ? `\n${data.stage_change_receipt}` : ''}`,
+      );
     }
     case 'ticket history': {
       const tid = ticket_id(inv, v.ticket_id);

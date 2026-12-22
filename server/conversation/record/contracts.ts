@@ -269,6 +269,7 @@ export interface DeliveredPromptOptions {
   readonly composed_content_delivered?: boolean;
   readonly recording_receipt?: NativeMessageOperation | null;
   readonly extra_recording_receipts?: readonly NativeMessageOperation[];
+  readonly told_stages?: ToldStages;
 }
 export interface AcceptedRecordEvent<T> {
   readonly result: T;
@@ -280,10 +281,18 @@ export type RecordCommitParticipant<T> = (
   take: () => T,
 ) => AcceptedRecordEvent<T>;
 
-export interface WorkerStepMemoryNote {
-  readonly after_sender_message_id: string;
+/** The stages of a Ticket as a message told them to its Worker. */
+export interface ToldStages {
+  readonly ticket_id: string;
+  readonly told: string;
+}
+/** Text from Panels that goes to a Worker with another message. */
+export interface WorkerNote {
+  /** The message that it follows. Null puts it after the last one. */
+  readonly after_sender_message_id: string | null;
   readonly sender_message_id: string;
   readonly text: string;
+  readonly told_stages: ToldStages;
 }
 
 export interface PromptAdmission {
@@ -298,7 +307,8 @@ export interface ConversationRecordStore {
   worker_step_memory_note(
     conversation_id: string,
     sender_message_ids: readonly string[],
-  ): WorkerStepMemoryNote | null;
+  ): WorkerNote | null;
+  stage_change_note(conversation_id: string): WorkerNote | null;
   bind_interruption_delivery(
     conversation_id: string,
     turn_number: number,

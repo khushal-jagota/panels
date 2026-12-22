@@ -57,12 +57,6 @@ export interface AcceptedAgentMessage {
   readonly pending: boolean;
 }
 
-/** These exact bytes belong to home after acceptance. */
-export interface RetainedMessageFile {
-  readonly manifest: WireValue<'FileManifest'>;
-  readonly bytes: Buffer;
-}
-
 export class RecipientDeliveryStale extends Error {}
 
 export interface RecipientAttempt {

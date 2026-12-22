@@ -84,11 +84,11 @@ export function privateEnvironment(root: string): Record<string, string> {
   };
 }
 
-async function loopbackListener(): Promise<Server> {
+async function loopbackListener(port = 0): Promise<Server> {
   const listener = createServer();
   await new Promise<void>((done, fail) => {
     listener.once('error', fail);
-    listener.listen(0, '127.0.0.1', done);
+    listener.listen(port, '127.0.0.1', done);
   });
   return listener;
 }
@@ -106,6 +106,22 @@ function logTail(path: string, lines = 40): string {
     return readFileSync(path, 'utf8').split('\n').slice(-lines).join('\n');
   } catch {
     return '(no server log)';
+  }
+}
+
+function spawnServer(entry: string, environment: Record<string, string>, logPath: string, listener: Server): ChildProcess {
+  const log = openSync(logPath, 'a');
+  try {
+    return spawn(process.execPath, [entry], {
+      // The assets mount and config.yaml resolve from the repository root.
+      cwd: REPO_ROOT,
+      env: environment,
+      stdio: ['ignore', log, log, listenerDescriptor(listener)],
+    });
+  } finally {
+    closeSync(log);
+    // The server holds the only other copy, so its exit closes the listener.
+    listener.close();
   }
 }
 
@@ -141,21 +157,8 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
     PLAN_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
     ...options.environment,
   });
-  const log = openSync(logPath, 'w');
-  let child: ChildProcess;
-  try {
-    const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
-    child = spawn(process.execPath, [join(REPO_ROOT, entry)], {
-      // The assets mount and config.yaml resolve from the repository root.
-      cwd: REPO_ROOT,
-      env: environment,
-      stdio: ['ignore', log, log, listenerDescriptor(listener)],
-    });
-  } finally {
-    closeSync(log);
-    // The server holds the only other copy, so its exit closes the listener.
-    listener.close();
-  }
+  const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
+  const child = spawnServer(join(REPO_ROOT, entry), environment, logPath, listener);
   // The listener descriptor belongs to this child alone.
   const { PLAN_SERVER_LISTENER_FD: _listener, ...shared } = environment;
   const handle: ServerHandle = { base, port, root, dbPath, logPath, environment: shared, process: child };
@@ -191,6 +194,16 @@ export async function stopServer(handle: ServerHandle): Promise<void> {
   const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
   await exited;
   clearTimeout(timer);
+}
+
+/** The same home at the same address, with a new server process, as after an update. */
+export async function restartServer(handle: ServerHandle): Promise<void> {
+  const entry = handle.process.spawnargs[1]!;
+  await stopServer(handle);
+  const environment = { ...handle.environment, PLAN_SERVER_LISTENER_FD: '3' };
+  handle.process = spawnServer(entry, environment, handle.logPath, await loopbackListener(handle.port));
+  const meta = await fetch(`${handle.base}/api/meta`);
+  if (meta.status !== 200) throw new Error(`/api/meta after the restart -> ${meta.status}`);
 }
 
 export function serverLogTail(handle: ServerHandle, lines = 200): string {

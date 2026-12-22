@@ -106,12 +106,6 @@ export function read_worker_management_detail(
     settings: read_worker_settings(sql, registry, worker_type),
   };
 }
-export function read_worker_launch_defaults_for_ticket_creation(
-  registry: WorkerTypeRegistry,
-  worker_type: string,
-): ManagedWorkerLaunchDefaults {
-  return launch_defaults(registry.require(worker_type).worker_profile);
-}
 export function update_worker_launch_defaults(
   database: Database,
   worker_type: string,
@@ -222,6 +216,8 @@ export function save_worker_type_definition(
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
+  /** What must be saved together with the Worker type, or not at all. */
+  with_save: (tx: TransactionSql) => void = () => {},
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
@@ -268,6 +264,7 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);

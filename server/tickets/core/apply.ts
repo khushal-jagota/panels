@@ -129,6 +129,8 @@ const INTENTS = {
   // The Worker's launch settings and conversation link.
   employee_configuration: intent(data.write_employee_configuration, ticket_and_options),
   conversation_started: intent(data.write_ticket_conversation_start, ticket_and_options),
+  /** A message told the Worker which stages the Ticket has. */
+  stages_told: intent(data.record_told_stages, ticket_and_options),
   conversation_start_removed: intent(data.remove_ticket_conversation_start, ticket_and_options),
   conversation_link_cleared: intent(data.clear_ticket_conversation_link, ticket_and_options),
   last_chosen_configuration: intent(

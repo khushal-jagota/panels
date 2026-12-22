@@ -23,6 +23,8 @@ export type FetchOptions = {
   transport?: RequestTransport;
   /** The request goes on when its page closes. Its body can be 64 KB at most. */
   keepalive?: boolean;
+  /** The outbox holds this write and sends it again. An update keeps no second copy. */
+  keptInOutbox?: boolean;
   responseMetadata?: { decodedBytes?: number };
 };
 
@@ -84,7 +86,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(path, init, options.limitMs, options.transport);
+    response = await clientFetch(path, init, options.limitMs, options.transport, options.keptInOutbox);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw noAnswer(method);
