@@ -1,6 +1,8 @@
 <script lang="ts">
   import { shownReadError } from "../../lib/connectionSign";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { fetchJson } from "../../lib/api";
+  import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
@@ -49,12 +51,19 @@
   let addButton = $state<HTMLElement | null>(null);
   let sheet = $state<HTMLElement | null>(null);
   let nameField = $state<HTMLInputElement | null>(null);
+  // A machine joins at the home's Tailscale address. The Mac app with the home on this Mac sets it up.
+  let share = $state(false);
 
   async function startAdding() {
-    adding = true; newName = ""; addError = null; grant = null; copied = null;
+    adding = true; newName = ""; addError = null; grant = null; copied = null; share = false;
+    try {
+      const { home_address } = await fetchJson<{ home_address: string | null }>("/api/machines/home-address", { cache: "no-store" });
+      share = home_address === null && await canShareHomeHere();
+    } catch { /* The join command says what is wrong. */ }
     await tick();
-    nameField?.focus();
+    if (share) sheet?.focus(); else nameField?.focus();
   }
+  onMount(() => { if (returnedFromHomeSharing("computer")) void startAdding(); });
   function finishAdding() {
     adding = false; grant = null; copied = null;
     addButton?.querySelector("button")?.focus();
@@ -213,6 +222,16 @@
   <div class="machine-scrim" role="presentation" onclick={scrimClick} data-add-machine in:scrimArrives out:scrimLeaves>
     {#if !grant}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label="Add a machine" tabindex="-1" bind:this={sheet} onkeydown={sheetKeydown}>
+        {#if share}
+          <div class="machine-sheet-form">
+            <h3>Add a machine</h3>
+            <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
+            <div class="machine-actions machine-actions--end">
+              <Button variant="ghost" onclick={finishAdding}>Cancel</Button>
+              <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Set up Tailscale</Button>
+            </div>
+          </div>
+        {:else}
         <form class="machine-sheet-form" onsubmit={(event) => { event.preventDefault(); void createJoinCommand(); }}>
           <h3>Add a machine</h3>
           <label class="machine-field">Name<input class="machine-input" bind:this={nameField} bind:value={newName} required maxlength="80" disabled={creating} placeholder="Second machine" autocomplete="off" /></label>
@@ -222,6 +241,7 @@
             <Button type="submit" variant="primary" disabled={creating || !newName.trim()}>{creating ? "Creating…" : "Create join command"}</Button>
           </div>
         </form>
+        {/if}
       </div>
     {:else}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label={`Join ${newName.trim()}`} tabindex="-1" bind:this={sheet}

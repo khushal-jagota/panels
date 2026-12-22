@@ -34,6 +34,9 @@ const bridge: PanelsBridge = {
   tailscaleIsOn: () => call('tailscaleIsOn'),
   findTailscaleHomes: () => call('findTailscaleHomes'),
   openTailscaleApp: () => call('openTailscaleApp'),
+  openHomeSharing: (purpose) => call('openHomeSharing', purpose),
+  homeSharingPurpose: () => call('homeSharingPurpose'),
+  shareThisHome: () => call('shareThisHome'),
   useServerAddress: (address) => call('useServerAddress', address),
   shareLink: (link) => call('shareLink', link),
 };

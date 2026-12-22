@@ -1,11 +1,15 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import { onMount } from "svelte";
   import AddIPhoneDialog from "./AddIPhoneDialog.svelte";
+  import { returnedFromHomeSharing } from "../../desktop/homeSharing";
 
   /* The Settings sections in their groups. In the wide layout they open in the sidebar's
      bottom card while Settings is on the page; on a phone they are Settings' first screen. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
   let addIPhone = $state<AddIPhoneDialog | null>(null);
+  // Sharing the home for an iPhone ends back here, where the code is next.
+  onMount(() => { if (returnedFromHomeSharing("iphone")) addIPhone?.open(); });
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>

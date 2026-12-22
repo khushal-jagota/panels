@@ -104,13 +104,15 @@ panels project create --name "My project" --repository-url https://github.com/OW
 
 The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
-Make the first project before step 4. After step 4, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
+Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
 For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
 
 ### 4. Reach the home from a different device
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
+
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone or Add a machine, then Set up Tailscale. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 

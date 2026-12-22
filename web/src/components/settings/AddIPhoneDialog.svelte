@@ -3,6 +3,7 @@
   import { fetchJson } from "../../lib/api";
   import { iphoneConnectLink } from "../../lib/iphone/connectLink";
   import { desktopBridge } from "../../desktop/bridge";
+  import { canShareHomeHere, startHomeSharing } from "../../desktop/homeSharing";
   import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
   import Button from "../Button.svelte";
 
@@ -13,7 +14,7 @@
   type View =
     | { kind: "loading" }
     | { kind: "code"; link: string; svg: string }
-    | { kind: "no-address" }
+    | { kind: "no-address"; share: boolean }
     | { kind: "error" };
 
   const heading = $props.id();
@@ -36,7 +37,8 @@
   async function read(): Promise<void> {
     try {
       const { home_address } = await fetchJson<{ home_address: string | null }>("/api/machines/home-address", { cache: "no-store" });
-      if (home_address === null) { view = { kind: "no-address" }; return; }
+      // The Mac app with the home on this Mac sets up Tailscale itself. Elsewhere, the guide says how.
+      if (home_address === null) { view = { kind: "no-address", share: await canShareHomeHere() }; return; }
       const link = iphoneConnectLink(home_address);
       view = { kind: "code", link, svg: renderSVG(link, { border: 2 }) };
     } catch {
@@ -70,6 +72,8 @@
     <p>Open the Camera on your iPhone and point it at this code.</p>
     <p class="small">No Regular Staff on your iPhone yet? Scan anyway, or <a href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">get it on TestFlight</a>. Then scan this code once more in the app.</p>
     {#if sent}<p class="small" role="status">{sent}</p>{/if}
+  {:else if view.kind === "no-address" && view.share}
+    <p>Your iPhone reaches this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
   {:else if view.kind === "no-address"}
     <p>Your iPhone reaches this home through Tailscale. Set up Tailscale Serve on this home first, then come back here.</p>
     <p class="small"><a href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md" target="_blank" rel="noreferrer">How to set up Tailscale</a></p>
@@ -80,6 +84,8 @@
     {#if view.kind === "code"}
       {@const link = view.link}
       <Button variant="secondary" onclick={() => void sendLink(link)}>Send link instead</Button>
+    {:else if view.kind === "no-address" && view.share}
+      <Button variant="secondary" onclick={() => void startHomeSharing("iphone")}>Set up Tailscale</Button>
     {:else if view.kind === "error"}
       <Button variant="secondary" onclick={() => { view = { kind: "loading" }; void read(); }}>Try again</Button>
     {/if}

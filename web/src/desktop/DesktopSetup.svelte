@@ -4,9 +4,11 @@
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep, { canFindHome, type FindHomeAction } from "./FindHomeStep.svelte";
+  import ShareHomeStep, { type ShareHomeAction } from "./ShareHomeStep.svelte";
+  import type { HomeSharingPurpose } from "../../../desktop/src/bridge";
   import installation from "../../../ops/mac-home/installation.md?raw";
 
-  type Step = "where" | "tailscale" | "join-tailscale" | "find" | "have" | "install" | "connect";
+  type Step = "where" | "tailscale" | "join-tailscale" | "find" | "have" | "install" | "connect" | "share-tailscale" | "share";
   let step = $state<Step>("where");
   let reverse = $state(false);
   let place = $state<"local" | "remote" | null>(null);
@@ -25,6 +27,13 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let guideObserver: MutationObserver | undefined;
   let findAction = $state<FindHomeAction>(null);
+  // Set when Add iPhone or Add a machine sent the person here to share the home on this Mac.
+  let sharing = $state<HomeSharingPurpose | null>(null);
+  let shareAction = $state<ShareHomeAction>(null);
+  // Setup shows nothing until it knows whether it opened for sharing.
+  let starting = $state(true);
+  // Cancel returns to the server, which a running or part-done sharing cannot.
+  const canCancel = $derived(stored !== null && !shareAction?.busy && !shareAction?.changed);
   // The address form opened from the find step, so Back returns there.
   let addressFromFind = $state(false);
   const findOffered = canFindHome();
@@ -32,10 +41,16 @@
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
     `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
-  const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "tailscale" || step === "join-tailscale" || step === "find" ? false : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
+  const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "tailscale" || step === "join-tailscale" || step === "find" || step === "share-tailscale" || step === "share" ? false : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
 
   onMount(async () => {
-    [stored, local] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress()]);
+    [stored, local, sharing] = await Promise.all([
+      desktopBridge().storedServerAddress(),
+      desktopBridge().localServerAddress(),
+      desktopBridge().homeSharingPurpose?.() ?? null,
+    ]);
+    if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
+    starting = false;
   });
   onDestroy(() => { clearTimeout(copyTimer); guideObserver?.disconnect(); });
 
@@ -92,7 +107,7 @@
     if (step === "find" && event.key === "Enter" && findAction && !(event.target as HTMLElement).closest("a, .inline-link, .assist-bar")) {
       event.preventDefault(); findAction.run(); return;
     }
-    if (event.key === "Escape" && stored !== null) { event.preventDefault(); void desktopBridge().returnToServer(); }
+    if (event.key === "Escape" && canCancel) { event.preventDefault(); void desktopBridge().returnToServer(); }
     if (event.key === "Enter" && !(event.target as HTMLElement).closest('form, a, .copy, .disclose, .inline-link, .assist-bar')) {
       event.preventDefault(); forward();
     }
@@ -162,7 +177,7 @@
   <div class="window-top-row" aria-hidden="true"></div>
   <div class="assist-body" bind:this={body}>
     <div class="assist-col">
-      {#key step}
+      {#if !starting}{#key step}
         <section class="step" class:reverse aria-labelledby="setup-title" data-step={step}>
           {#if step === "where"}
             <img class="mark" src="/static/icon-192.png" alt="" />
@@ -191,6 +206,10 @@
             <TailscaleStep purpose="server" onready={() => void show("have")} />
           {:else if step === "join-tailscale"}
             <TailscaleStep purpose="join" onready={() => void show("find")} />
+          {:else if step === "share-tailscale"}
+            <TailscaleStep purpose="share" onready={() => void show("share")} />
+          {:else if step === "share" && sharing}
+            <ShareHomeStep purpose={sharing} bind:action={shareAction} />
           {:else if step === "find"}
             <FindHomeStep bind:action={findAction} onseparate={() => void show("where", true)} onaddress={enterAddress} />
           {:else if step === "have"}
@@ -227,16 +246,18 @@
             </form>
           {/if}
         </section>
-      {/key}
+      {/key}{/if}
     </div>
   </div>
   <footer class="assist-bar">
-    {#if stored !== null}<button type="button" class="button button--ghost button--main" disabled={busy || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
+    {#if canCancel}<button type="button" class="button button--ghost button--main" disabled={busy || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
     <span class="spacer"></span>
-    {#if step !== "where"}<button type="button" class="button button--secondary button--main" disabled={busy || findAction?.busy} onclick={back}>Back</button>{/if}
+    {#if step === "share"}
+      {#if shareAction && !shareAction.busy}<button type="button" class="button button--primary button--main" onclick={shareAction.run}>{shareAction.label}</button>{/if}
+    {:else if step !== "where" && step !== "share-tailscale"}<button type="button" class="button button--secondary button--main" disabled={busy || findAction?.busy} onclick={back}>Back</button>{/if}
     {#if step === "find"}
       {#if findAction}<button type="button" class="button button--primary button--main" disabled={findAction.busy} onclick={findAction.run}>{#if findAction.busy}<i class="spinner" aria-hidden="true"></i>{/if}{findAction.busy ? "Connecting…" : findAction.label}</button>{/if}
-    {:else if step !== "tailscale" && step !== "join-tailscale"}<button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>{/if}
+    {:else if !["tailscale", "join-tailscale", "share-tailscale", "share"].includes(step)}<button id={step === "connect" ? "connect" : undefined} type="button" class="button button--primary button--main" disabled={!canContinue} onclick={forward}>{#if busy}<i class="spinner" aria-hidden="true"></i>{/if}{busy ? "Checking…" : step === "connect" ? "Connect" : "Continue"}</button>{/if}
   </footer>
 </main>
 

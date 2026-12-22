@@ -28,6 +28,20 @@ export type TailscaleHomeSearch =
   | { kind: 'unavailable' }
   | { kind: 'searched'; account: string; homes: TailscaleHome[] };
 
+/**
+ * How sharing this Mac's home over Tailscale ended. `https-off`: the Tailscale account has no
+ * HTTPS certificates or MagicDNS yet, which `settings` turns on. A problem with `changed` came
+ * after the home took its new settings: the app can no longer go back to it at its loopback
+ * address, and a new run continues where this one stopped.
+ */
+export type HomeSharingResult =
+  | { kind: 'shared'; address: string }
+  | { kind: 'https-off'; settings: string }
+  | { kind: 'problem'; problem: string; changed?: true };
+
+/** What the person was adding when the workspace sent them to share the home. */
+export type HomeSharingPurpose = 'iphone' | 'computer';
+
 /** The desktop wire shape of server/client_versions/contracts.ts. */
 export interface DesktopClientIdentity {
   kind: 'desktop';
@@ -81,6 +95,19 @@ export interface PanelsBridge {
   findTailscaleHomes?(): Promise<TailscaleHomeSearch>;
   /** Setup only: open the Tailscale app, so that the person can switch accounts. Bridge version 5. */
   openTailscaleApp?(): Promise<void>;
+  /**
+   * App only, after a click: open setup's sharing steps for a home on this Mac, and say whether
+   * it did. Never for a server elsewhere. Missing in apps before bridge version 6, where the
+   * workspace keeps its "no Tailscale address" message.
+   */
+  openHomeSharing?(purpose: HomeSharingPurpose): Promise<boolean>;
+  /** Setup only: what setup's sharing steps are for, or null when setup opened for another reason. */
+  homeSharingPurpose?(): Promise<HomeSharingPurpose | null>;
+  /**
+   * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
+   * address. A run that stopped part way continues. Bridge version 6.
+   */
+  shareThisHome?(): Promise<HomeSharingResult>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
   /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
