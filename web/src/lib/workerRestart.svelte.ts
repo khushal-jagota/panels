@@ -36,7 +36,6 @@ export function provideWorkerRestart(restart: WorkerRestart): void {
   setContext(KEY, restart);
 }
 
-/** The restart of the Ticket whose conversation this is, or undefined outside a Ticket page. */
 export function workerRestart(): WorkerRestart | undefined {
   return getContext<WorkerRestart | undefined>(KEY);
 }
