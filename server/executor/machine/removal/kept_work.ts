@@ -1,6 +1,6 @@
 /** Work that nobody else has. A removal must never delete it. */
 import { basename, join } from 'node:path';
-import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
+import { LOGS_DIRECTORY, instruction_file_names } from '../../../agent_homes/agent_home.ts';
 import {
   ARTIFACTS_DIRECTORY,
   BUILD_CACHE_DIRECTORY,
@@ -35,8 +35,7 @@ const SEARCHES = 4;
 /** What Regular Staff puts in a Ticket folder. Its artifacts and logs have a check of their own. */
 const TICKET_ENTRIES = new Set<string>([
   OWNERSHIP_FILE,
-  'AGENTS.md',
-  'CLAUDE.md',
+  ...instruction_file_names(),
   ARTIFACTS_DIRECTORY,
   LOGS_DIRECTORY,
   BUILD_CACHE_DIRECTORY,
@@ -55,9 +54,10 @@ export interface KeptWorkOptions {
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
 }
-/** Claude leaves its own lock in the folder of a Ticket. */
-async function only_agent_lock(folder: string): Promise<boolean> {
-  return (await names_in(join(folder, '.claude'))).every((name) => name.endsWith('.lock'));
+/** Some agents leave a hidden folder with only their own lock. */
+async function holds_only_locks(folder: string): Promise<boolean> {
+  const names = await names_in(folder);
+  return names.length > 0 && names.every((name) => name.endsWith('.lock'));
 }
 export class KeptWorkSearch {
   private readonly options: KeptWorkOptions;
@@ -146,7 +146,7 @@ export class KeptWorkSearch {
         !TICKET_ENTRIES.has(name) &&
         !is_rebuilt(name) &&
         !name.startsWith('.clone-') &&
-        !(name === '.claude' && (await only_agent_lock(folder)))
+        !(name.startsWith('.') && (await holds_only_locks(join(folder, name))))
       )
         this.keep(owner_id, join(folder, name), 'work beside the checkout');
     // An old server took this folder from another machine, and its move copied each file.
