@@ -185,6 +185,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             let shows = ConversationThreadCell.Shows(id: id, revision: revisions[id] ?? 0)
             guard cell.shows != shows else { return }
             cell.shows = shows
+            HarborTrace.trace.note("cell " + id)
             let viewport = viewport(for: id)
             let content = self.content(entry)
                 .environment(\.conversationRowViewport, viewport)
@@ -214,6 +215,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         /// After each layout pass rows may have moved or grown without a scroll.
         private func laidOut() {
+            HarborTrace.trace.view = view
+            HarborTrace.trace.note("layout \(order.count)")
             for (id, viewport) in viewports { place(viewport, id: id) }
             laidOutDistance = distanceFromLatest
             laidOutSize = view.contentSize
@@ -253,6 +256,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 }
                 nextEntries[entry.id] = entry
             }
+            HarborTrace.trace.note("entries \(ids.count) \(changed.count)")
             let structural = ids != order
             guard structural || !changed.isEmpty else { return }
             // Rows that find no message in the list open the thread, and rows that leave none
@@ -757,5 +761,55 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     /// Forget heights of rows that left the thread.
     func retain(_ ids: Set<String>) {
         heights = heights.filter { ids.contains($0.key) }
+    }
+}
+
+@MainActor final class HarborTrace: NSObject {
+    static let trace = HarborTrace()
+    weak var view: UICollectionView?
+    var link: CADisplayLink?
+    var start = 0.0
+    var count = 0
+    var lines: [String] = []
+    func begin(_ action: String, _ stop: String) {
+        if link != nil { finish() }
+        start = CACurrentMediaTime()
+        count += 1
+        lines = ["0 tap \(action) \(stop) \(Date().timeIntervalSince1970)"]
+        link = CADisplayLink(target: self, selector: #selector(sample))
+        link?.add(to: .main, forMode: .common)
+    }
+    func note(_ event: String) {
+        if link != nil { lines.append("\((CACurrentMediaTime()-start)*1000) " + event) }
+    }
+    func last(_ v: UIView) -> UITextView? {
+        if let text = v as? UITextView, text.text?.contains("Harbor lights") == true { return text }
+        for sub in v.subviews.reversed() { if let text = last(sub) { return text } }
+        return nil
+    }
+    @objc func sample() {
+        let ms = (CACurrentMediaTime()-start)*1000
+        if ms > 1800 { finish(); return }
+        guard let view, let w = view.window, let layer = view.layer.presentation(), let screen = w.layer.presentation() else { return }
+        let x = layer.convert(layer.bounds, to: screen).minX
+        let gap = view.contentSize.height + view.adjustedContentInset.bottom - layer.bounds.maxY
+        var baseline: CGFloat = -1
+        for cell in view.visibleCells {
+            if let text = last(cell), let shown = text.layer.presentation() {
+                baseline = shown.convert(shown.bounds, to: screen).maxY
+                break
+            }
+        }
+        lines.append("\(ms) frame \(x) \(gap) \(baseline) \(view.visibleCells.count)")
+    }
+    func finish() {
+        link?.invalidate()
+        link = nil
+        let id = ProcessInfo.processInfo.environment["HARBOR_ID"] ?? "stub"
+        guard let origin = AppStore.configuredBaseURL else { return }
+        var request = URLRequest(url: origin.appendingPathComponent("trace/\(id)-\(count)"))
+        request.httpMethod = "POST"
+        request.httpBody = Data(lines.joined(separator: "\n").utf8)
+        URLSession.shared.dataTask(with: request).resume()
     }
 }
