@@ -22,7 +22,7 @@ test('server address check refuses HTTP, failed probes and other identities with
   const location = initialize_server_location(database);
   await expect(
     set_server_address(database, 'http://server.example', async () => location),
-  ).rejects.toThrow(/HTTPS/);
+  ).rejects.toThrow('Use an address such as');
   await expect(
     set_server_address(database, 'https://server.example', async () => {
       throw new Error('unreachable');
