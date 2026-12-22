@@ -119,6 +119,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     const operations: string[] = [];
     let available = true;
     let installs = true;
+    const install_id = '0b9b14f6-3fe8-4bcc-a23b-e57af4c4b410';
     let install_failure: string | undefined;
     let sign_in_state = 'pending';
     let queued = false;
@@ -179,7 +180,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
             }
             if (request.operation === 'install_backend') {
               // Only the agent crosses to the machine.
-              expect(request).toEqual({ backend_key: key, operation: 'install_backend' });
+              expect(request).toEqual({
+                backend_key: key,
+                operation: 'install_backend',
+                update_id: install_id,
+              });
               return { outcome: 'succeeded', detail: 'Installed 2.0.0.', output_tail: '' };
             }
             if (request.operation === 'cancel_update') {
@@ -284,6 +289,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         app.inject({
           method: 'POST',
           url: `/api/conversation/backends/${agent}/install${selection}${query}`,
+          payload: { install_id },
           ...more,
         });
       database.write((tx) => {
@@ -297,11 +303,13 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       operations.length = 0;
       const refused = [
         await install('unknown'),
-        await install('codex', { payload: { version: '1.0.0' } }),
+        await install('codex', { payload: {} }),
+        await install('codex', { payload: { install_id: 'any text' } }),
+        await install('codex', { payload: { install_id, version: '1.0.0' } }),
         await install('codex', {}, '&address=https%3A%2F%2Fexample.test'),
         await install('codex', { headers: launch_headers(database, 'c_chief') }),
       ];
-      expect(refused.map(({ statusCode }) => statusCode)).toEqual([422, 422, 422, 400]);
+      expect(refused.map(({ statusCode }) => statusCode)).toEqual([422, 422, 422, 422, 422, 400]);
       expect(refused.at(-1)!.json().error.code).toBe('agent_forbidden');
       expect(operations).toEqual([]);
       expect((await install('codex')).json().outcome).toBe('succeeded');
@@ -321,6 +329,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       install_failure = undefined;
       expect(await missing()).toEqual({
         install_note: 'Update Regular Staff on this machine, then you can install it from here.',
+        why: null,
       });
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];

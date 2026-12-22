@@ -1,4 +1,5 @@
 /** Only display state crosses this boundary. Provider credentials stay on the machine. */
+import { randomUUID } from 'node:crypto';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type {
@@ -65,7 +66,9 @@ export async function run_backend_request(
       // The same job list as updates: the install goes on when the asker leaves, and an install
       // and an update of one agent never run together.
       const result =
-        updates && signal ? await updates.start(key, signal, perform, true) : await perform(signal);
+        updates && signal
+          ? await updates.start(key, signal, perform, request.update_id ?? randomUUID())
+          : await perform(signal);
       return { ...result };
     }
     if (request.operation === 'cancel_update') {

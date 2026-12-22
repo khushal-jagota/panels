@@ -5,6 +5,8 @@ import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 
 interface Job {
   readonly id: string;
+  /** The installs that a page asked for and this job answers. */
+  readonly asked: Set<string>;
   readonly install: boolean;
   readonly cancel: AbortController;
   readonly queued: PromiseWithResolvers<void>;
@@ -33,7 +35,7 @@ export class BackendUpdates {
   }
   status(key: string, id?: string): BackendUpdateResult | undefined {
     const job = this.jobs.get(key);
-    if (!job || (id && job.id !== id)) return;
+    if (!job || (id && job.id !== id && !job.asked.has(id))) return;
     if (job.result) return id ? job.result : undefined;
     const workers = job.workers?.() ?? 0;
     return {
@@ -67,16 +69,27 @@ export class BackendUpdates {
     key: BackendInstanceId,
     signal: AbortSignal,
     update: (signal: AbortSignal) => Promise<BackendUpdateResult>,
-    install = false,
+    /** The page's own number for an install. Asked again with it, the machine answers for that
+     * install and starts no second one. So a page that lost an answer only repeats its question. */
+    install_id?: string,
   ): Promise<BackendUpdateResult> {
+    const install = install_id !== undefined;
+    const known = install ? this.status(key, install_id) : undefined;
+    if (known) return known;
     const active = this.status(key);
-    if (active) return active;
+    if (active) {
+      if (install) this.jobs.get(key)!.asked.add(install_id);
+      return active;
+    }
     const job: Job = {
-      id: randomUUID(),
+      id: install_id ?? randomUUID(),
+      asked: new Set(),
       install,
       cancel: new AbortController(),
       queued: Promise.withResolvers<void>(),
     };
+    // An install can take minutes, so its page asks again and no request waits for it.
+    if (install) job.queued.resolve();
     this.jobs.set(key, job);
     let queued = false;
     const task = (async () => {
@@ -88,7 +101,7 @@ export class BackendUpdates {
           ? cancelled
           : {
               outcome: 'failed',
-              detail: 'The machine could not complete the update.',
+              detail: `The machine could not complete the ${install ? 'install' : 'update'}.`,
               output_tail: '',
             };
       }

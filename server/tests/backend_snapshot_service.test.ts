@@ -1,3 +1,4 @@
+import type { BackendUpdateResult } from '../conversation/snapshot/contracts.ts';
 import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
 import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
 import { run_backend_request } from '../executor/backend_controls.ts';
@@ -443,12 +444,39 @@ test('an update uses only its recording environment and distinguishes changed, u
     update: { outcome: 'failed' },
   });
   expect(options.every((option) => option.refresh && option.discover_update_advisory)).toBe(true);
-  // A page that opens after a failed install still learns why it failed.
+  // One install, however often its page asks. Another page that asks meanwhile joins it.
+  const agent = parse_backend_instance_id('codex');
+  let runs = 0;
+  let end!: (result: BackendUpdateResult) => void;
+  const ask = (id: string) =>
+    updates.start(
+      agent,
+      signal,
+      () => {
+        runs++;
+        return new Promise<BackendUpdateResult>((resolve) => (end = resolve));
+      },
+      id,
+    );
   const failed = { outcome: 'failed', detail: 'The disk is full.', output_tail: '' } as const;
-  await updates.start(parse_backend_instance_id('codex'), signal, async () => failed, true);
+  expect(await ask('i1')).toMatchObject({ outcome: 'queued', detail: 'Installing…' });
+  expect(await ask('i1')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
+  expect(await ask('i2')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
+  end(failed);
+  await updates.settled();
+  expect([await ask('i1'), await ask('i2'), runs]).toEqual([failed, failed, 1]);
+  // A page that opens later still learns why it failed. A new try does not get that old reason.
   expect(await control('capabilities')).toMatchObject({ install_failure: failed.detail });
+  expect(await ask('i3')).toMatchObject({ outcome: 'queued' });
+  expect(await control('capabilities')).not.toHaveProperty('install_failure');
+  end(failed);
+  await updates.settled();
   updates.found('codex');
   expect(await control('capabilities')).not.toHaveProperty('install_failure');
+  // An error that nobody expected names the install, not an update.
+  await updates.start(agent, signal, () => Promise.reject(new Error('x')), 'i4');
+  await updates.settled();
+  expect(updates.status('codex', 'i4')!.detail).toBe('The machine could not complete the install.');
 });
 // Distinct gap: successful route comparisons cannot prove cleanup after catalog failure.
 test('catalog failure cancels and joins the outstanding allowance read', async () => {

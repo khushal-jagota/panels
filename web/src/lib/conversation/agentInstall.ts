@@ -1,80 +1,55 @@
 /** Puts an agent on a machine that has none, and waits for the outcome.
  *
  * The machine owns the install: it goes on when nobody watches, and while this page has no
- * connection. So an answer that never came says nothing about it. Then this asks the machine
- * until it answers, and never starts a second install.
+ * connection. So this page gives the install a number and only repeats one question: how does
+ * this install go? The first question that arrives starts it. Asked again, the machine answers
+ * for the same install and starts no second one.
  */
 
-import {
-  ConversationWireError,
-  installBackend,
-  queuedBackendUpdate,
-  readBackends,
-  type BackendUpdateResult,
-  type ConversationBackendKey
-} from "./wire";
+import { ConversationWireError, installBackend, type BackendUpdateResult, type ConversationBackendKey } from "./wire";
+import { QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 
-const LOOK_AGAIN_MS = 3000;
-/** How often in a row the machine can leave a question open: ten minutes, as long as an install
- *  can run. A page that sleeps, such as on a locked phone, does not count down. */
-const UNANSWERED_LIMIT = 200;
-/** A machine that knows of no install can still be about to start it. Ask it once more. */
-const IDLE_LIMIT = 2;
-
-/** What asking the machine said: an outcome, or nothing yet. */
-type Asked = BackendUpdateResult | "no answer" | "no install";
+const ASK_AGAIN_MS = 3000;
+/** How long the machine can leave the question open. An install itself ends after ten minutes. */
+const NO_ANSWER_LIMIT_MS = 10 * 60 * 1000;
+/** The longest that one question and its pause take. A page that slept took longer, and the time
+ *  it slept says nothing about the machine. */
+const LONGEST_TURN_MS = QUEUED_BACKEND_UPDATE_LIMIT_MS + ASK_AGAIN_MS;
 
 /**
  * Resolves once the agent is there, or once `left` says that nobody waits any more. Rejects with
  * a sentence that says what to do next.
  */
 export async function installAgent(
-  key: ConversationBackendKey, machineId: string, wait: (ms: number) => Promise<void>, left: () => boolean
+  key: ConversationBackendKey, machineId: string, installId: string,
+  wait: (ms: number) => Promise<void>, left: () => boolean
 ): Promise<void> {
-  let asked: Asked = await installBackend(key, machineId).catch((problem: unknown) => {
-    if (machineCanStillWork(problem)) return "no answer" as const;
-    throw problem;
-  });
-  let updateId: string | undefined;
+  let first = true;
   let unanswered = 0;
-  let idle = 0;
-  while (typeof asked === "string" || asked.outcome === "queued") {
-    if (typeof asked !== "string") updateId = asked.update_id;
-    unanswered = asked === "no answer" ? unanswered + 1 : 0;
-    idle = asked === "no install" ? idle + 1 : 0;
-    if (idle === IDLE_LIMIT) throw new Error("The install did not start. Try again.");
-    if (unanswered === UNANSWERED_LIMIT)
-      throw new Error("This machine has not answered for ten minutes. The install can still finish. Look here again later.");
-    // The first question goes out at once, so an answer that was only lost costs no time.
-    if (unanswered !== 1 || updateId !== undefined) await wait(LOOK_AGAIN_MS);
+  while (!left()) {
+    const asked = performance.now();
+    let answer: BackendUpdateResult | null = null;
+    try {
+      answer = await installBackend(key, machineId, installId);
+    } catch (problem) {
+      if (refuses(problem, first)) throw problem;
+    }
+    first = false;
+    if (answer !== null && answer.outcome !== "queued") {
+      if (answer.outcome === "failed" || answer.outcome === "cancelled") throw new Error(answer.detail);
+      return;
+    }
     if (left()) return;
-    asked = updateId === undefined ? await look(key, machineId) : await follow(key, machineId, updateId);
-  }
-  if (asked.outcome === "failed" || asked.outcome === "cancelled") throw new Error(asked.detail);
-}
-
-/** No answer reached this page (0), a home that restarts (502), or a silent machine (504). A 503
- *  is the home's word that the machine never got the request. */
-function machineCanStillWork(problem: unknown): boolean {
-  return !(problem instanceof ConversationWireError) || [0, 502, 504].includes(problem.status);
-}
-
-async function follow(key: ConversationBackendKey, machineId: string, updateId: string): Promise<Asked> {
-  try {
-    return await queuedBackendUpdate(key, machineId, updateId);
-  } catch (problem) {
-    // 409: the machine has no such install any more, such as after its own restart.
-    return problem instanceof ConversationWireError && problem.status === 409 ? look(key, machineId) : "no answer";
+    await wait(ASK_AGAIN_MS);
+    unanswered = answer === null ? unanswered + Math.min(performance.now() - asked, LONGEST_TURN_MS) : 0;
+    if (unanswered >= NO_ANSWER_LIMIT_MS)
+      throw new Error("This machine has not answered for ten minutes. The install can still finish. Look here again later.");
   }
 }
 
-async function look(key: ConversationBackendKey, machineId: string): Promise<Asked> {
-  const cards = await readBackends(true, machineId).catch(() => null);
-  const card = cards?.find(item => item.backend_key === key);
-  // An old card of a machine that is away says nothing about now.
-  if (card === undefined || card.refresh_failure) return "no answer";
-  if (card.installed) return { outcome: "succeeded", detail: "", output_tail: "" };
-  if (card.pending_update?.outcome === "queued") return card.pending_update;
-  if (card.install_failure) return { outcome: "failed", detail: card.install_failure, output_tail: "" };
-  return "no install";
+/** Only a definite no ends the wait. A 503 is one for the first question alone: the home then
+ *  knows that the machine never got it. Later, it is a machine that is away for a moment. */
+function refuses(problem: unknown, first: boolean): boolean {
+  if (!(problem instanceof ConversationWireError)) return false;
+  return (problem.status >= 400 && problem.status < 500) || (first && problem.status === 503);
 }

@@ -33,6 +33,8 @@ import {
 import { snapshot_json, sign_in_json } from './presentation.ts';
 import type { CardFacts } from './presentation.ts';
 import { BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
+/** A page makes a random UUID for each install that a person asks for. */
+const INSTALL_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Explicit in-process test adapters supply their own card hooks. */
 function card_facts(runtime: BackendHttpRuntime, key: string, home = true): CardFacts {
   return {
@@ -109,7 +111,8 @@ async function machine_cards(
   return Promise.all(
     snapshots.map(async (snapshot) => {
       let update;
-      let install_failure: string | undefined;
+      // Null: the machine knows of none. Undefined: nobody asked it.
+      let install_failure: string | null | undefined;
       let capabilities = runtime.backend_state?.read_machine_capabilities(
         machine_id,
         snapshot.backend_key,
@@ -130,7 +133,8 @@ async function machine_cards(
           });
         if (value !== null) {
           if (value.update) update = decode_machine_update(value.update);
-          if (typeof value.install_failure === 'string') install_failure = value.install_failure;
+          install_failure =
+            typeof value.install_failure === 'string' ? value.install_failure : null;
           capabilities = {
             can_sign_in: value.can_sign_in === true,
             reports_allowance_usage: value.reports_allowance_usage === true,
@@ -161,7 +165,7 @@ async function machine_cards(
               installable && controls?.installs !== true
                 ? 'Update Regular Staff on this machine, then you can install it from here.'
                 : undefined,
-            install_failure,
+            install_failure: installable ? install_failure : undefined,
           },
           machine_id,
         ),
@@ -599,7 +603,8 @@ export function createBackendRoutes(
       return runtime.backend_snapshots.update_backend(key, { signal: signal_of(request) });
     });
     // Installing runs a vendor's code in the machine account. The request names one agent of the
-    // fixed list and one machine, and nothing else. An update reads the progress of the install.
+    // fixed list, one machine and the page's own number for the install, and nothing else. The
+    // same request again asks how that install goes.
     app.post('/backends/:backend_key/install', async (request) => {
       const caller = services.identity(request).principal;
       if (caller.kind !== 'owner')
@@ -607,21 +612,22 @@ export function createBackendRoutes(
           principal_kind: caller.kind,
         });
       const key = backend(runtime, request.params);
-      const body = request.body ?? {};
+      const { install_id, ...more } = object(request.body) ? request.body : {};
       const query = scalarQueries(object(request.query) ? request.query : {});
       if (
-        !object(body) ||
-        Object.keys(body).length > 0 ||
+        typeof install_id !== 'string' ||
+        !INSTALL_ID.test(install_id) ||
+        Object.keys(more).length > 0 ||
         Object.keys(query).some((name) => name !== 'machine_id')
       )
-        throw new HttpError(422, 'An install names an agent and a machine only.');
+        throw new HttpError(422, 'An install names an agent, a machine and its own number only.');
       if (runtime.driver_of(key)?.manifest.account_install === undefined)
         throw new HttpError(404, `${key} cannot be installed from Regular Staff`);
       return decode_machine_update(
         await remote_action(
           runtime,
           selected_machine(runtime, request.query),
-          { backend_key: key, operation: 'install_backend' },
+          { backend_key: key, operation: 'install_backend', update_id: install_id },
           signal_of(request),
         ),
       );

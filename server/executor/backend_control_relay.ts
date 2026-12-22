@@ -105,7 +105,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
       signal.throwIfAborted();
       const result = await this.mailbox.wait_result(
         command.command_id,
-        request.operation === 'update_backend' || request.operation === 'install_backend'
+        request.operation === 'update_backend'
           ? null
           : request.operation === 'read_usage_summary'
             ? USAGE_SUMMARY_LIMIT_SECONDS

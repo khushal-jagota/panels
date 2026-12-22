@@ -488,8 +488,9 @@ export type BackendSnapshot = {
   can_install?: boolean;
   /** What to do before this machine can install the agent. */
   install_note?: string;
-  /** Why the last install on this machine failed. The machine forgets it when it restarts. */
-  install_failure?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: this read did not ask the
+   *  machine. It forgets the reason when it restarts. */
+  install_failure?: string | null;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
@@ -884,11 +885,12 @@ export function updateBackend(
   }, BACKEND_UPDATE_LIMIT_MS);
 }
 
-/** Installs the agent for the machine's account. The request names the agent and the machine only. */
-export function installBackend(backendKey: ConversationBackendKey, machineId: string): Promise<BackendUpdateResult> {
-  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId), {
-    method: "POST"
-  }, BACKEND_UPDATE_LIMIT_MS);
+/** Installs the agent for the machine's account, or says how the install with this number goes. */
+export function installBackend(
+  backendKey: ConversationBackendKey, machineId: string, installId: string
+): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId),
+    postJson({ install_id: installId }), QUEUED_BACKEND_UPDATE_LIMIT_MS);
 }
 
 export function queuedBackendUpdate(

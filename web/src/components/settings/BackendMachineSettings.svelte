@@ -91,6 +91,8 @@
     return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
   }
   function openSheet(backend: { key: ConversationBackendKey; label: string }, action: SheetAction, tick?: ReadonlySet<string>): void {
+    // A new try starts here. What the last one said is over.
+    if (results[backend.key]?.outcome === "failed") delete results[backend.key];
     sheet.open(backend, action, sheetChoices(backend.key, action), tick);
   }
   function loginLine(key: ConversationBackendKey): string | null {
@@ -117,14 +119,30 @@
   /** When some row has a "…" menu, rows without one keep its place, so the Sign in buttons line up. */
   const anyRowMenu = $derived(backends.some(backend => rowActions(backend).menu.length > 0));
 
+  /** A plain read does not ask the machine why an install failed. Until one does, the row keeps
+   *  what it knows, so it does not change back and forth. */
+  function withKnownFailures(cards: BackendSnapshot[]): BackendSnapshot[] {
+    const known = new Map(snapshots.map(card => [card.backend_key, card.install_failure]));
+    return cards.map(card => card.installed || card.install_failure !== undefined
+      ? card : { ...card, install_failure: known.get(card.backend_key) });
+  }
+  function show(cards: BackendSnapshot[]): void {
+    const missing = new Set(snapshots.filter(card => !card.installed).map(card => card.backend_key));
+    // The agent is there now, so what the row said about its install is over.
+    for (const card of cards)
+      if (card.installed && missing.has(card.backend_key) && results[card.backend_key]?.outcome === "failed")
+        delete results[card.backend_key];
+    snapshots = withKnownFailures(cards);
+  }
+
   async function refresh() {
     refreshing = true;
     refreshError = null;
     try {
-      const result = await loadBackendPageSnapshots(value => { snapshots = value; },
+      const result = await loadBackendPageSnapshots(show,
         () => readBackends(false, machineId), () => readBackends(true, machineId));
       if (result.snapshots) {
-        snapshots = result.snapshots;
+        show(result.snapshots);
         for (const card of snapshots) {
           if (card.pending_update?.outcome === "queued" && !updating[card.backend_key])
             follow(card.backend_key, card.pending_update);
@@ -242,7 +260,8 @@
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
         {@const result = updating[backend.key] ? undefined : results[backend.key]}
-        {@const failed = result?.outcome === "failed"}
+        <!-- The machine's own reason is the newest one about an install. -->
+        {@const failed = result?.outcome === "failed" && !(snapshot?.installed === false && snapshot.install_failure)}
         {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result.detail}` : null}>
@@ -271,7 +290,7 @@
             {@const logins = loginLine(backend.key)}
             {#if snapshot?.installed === false && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
-              {#if snapshot.install_failure && !failed}
+              {#if snapshot.install_failure}
                 <p class="backend-logins" data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</p>
               {/if}
               {#if note}

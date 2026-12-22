@@ -60,7 +60,7 @@ export function createSheetPorts(reloadCards: (machineId: string) => Promise<voi
       submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
     }),
     signOut: (key, id) => signOutBackend(key, id),
-    install: (key, id, left) => installAgent(key, id, ms => new Promise(resolve => setTimeout(resolve, ms)), left),
+    install: (key, id, left) => installAgent(key, id, crypto.randomUUID(), ms => new Promise(resolve => setTimeout(resolve, ms)), left),
     reloadCards,
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)

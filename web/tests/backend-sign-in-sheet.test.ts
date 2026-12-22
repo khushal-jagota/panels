@@ -322,32 +322,39 @@ it("a machine without the agent gets it first, then the sign-in, and a failed in
   expect([...new Set(seen)]).toEqual(["installing queued", "failed queued", "failed installing", "failed signing_in", "failed done"]);
 });
 
-// Risk: a phone locks while an agent installs. Each request then fails, the page says "Not
-// installed" about an install that goes on, and Try again starts a second one.
-it("an install outlives a dead network, a restarting home and a silent machine, and is asked for once", async () => {
+// Risk: a phone locks or the home restarts while an agent installs. The page says "Not installed"
+// about an install that goes on, takes an old failure for a new one, or starts a second install.
+it("an install outlives every lost answer, is one install however often it is asked for, and ends on a definite no", async () => {
+  const queued = { outcome: "queued", update_id: "u1", workers: 0, detail: "Installing…", output_tail: "" };
   const json = (body: unknown, status = 200) => () =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const lost = (status: number) => json({ detail: "x" }, status);
   const dead = () => { throw new TypeError("Failed to fetch"); };
-  const card = (facts: object) => json({ backends: [{ backend_key: "claude", installed: false, available_models: [], diagnoses: [], ...facts }] });
-  const queued = { outcome: "queued", update_id: "u1", workers: 0, detail: "Installing…", output_tail: "" };
-  const script = async (answers: (() => Response)[]) => {
+  let clock = 0;
+  const time = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const script = async (answers: (() => Response)[], turn = 3000) => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      asked.push(`${init?.method ?? "GET"} ${new URL(String(input instanceof Request ? input.url : input), "http://home.test").pathname.split("/").slice(4).join("/")}`);
+      asked.push(`${init?.method} ${new URL(String(input), "http://home.test").pathname.split("/").slice(4).join("/")} ${String(init?.body)}`);
       return answers.length > 0 ? answers.shift()!() : dead();
     });
-    const outcome = await installAgent("claude", "vps", async () => {}, () => false).then(() => "installed", (problem: Error) => problem.message);
+    const outcome = await installAgent("claude", "vps", "i1", async () => { clock += turn; }, () => false)
+      .then(() => "installed", (problem: Error) => problem.message);
     vi.unstubAllGlobals();
     return { asked, outcome };
   };
-  const held = await script([dead, dead, dead, json({}, 502), card({ pending_update: queued }), dead, json({ detail: "x" }, 503), json({ detail: "x" }, 504), json(queued),
-    json({ outcome: "succeeded", detail: "", output_tail: "" })]);
+  const done = json({ ...queued, outcome: "succeeded" });
+  const held = await script([dead, lost(500), lost(502), json(queued), lost(503), lost(504), json(queued), lost(500), done]);
   expect(held.outcome).toBe("installed");
-  expect(held.asked.filter(request => request.startsWith("POST"))).toHaveLength(1);
-  expect((await script([dead, card({ install_failure: "The disk is full." })])).outcome).toBe("The disk is full.");
-  expect((await script([dead, card({}), card({})])).outcome).toBe("The install did not start. Try again.");
-  expect((await script([])).outcome).toContain("can still finish");
-  // The home took the request back, so nothing started.
-  const refused = await script([json({ detail: "The selected machine did not answer." }, 503)]);
-  expect(refused).toEqual({ asked: ["POST claude/install"], outcome: "The selected machine did not answer." });
+  expect(new Set(held.asked)).toEqual(new Set(['POST claude/install {"install_id":"i1"}']));
+  expect((await script([dead, json({ ...queued, outcome: "failed", detail: "The disk is full." })])).outcome).toBe("The disk is full.");
+  for (const status of [503, 422]) {
+    const refused = await script([lost(status), done]);
+    expect([refused.outcome, refused.asked.length]).toEqual(["x", 1]);
+  }
+  // Ten minutes of time, not a number of questions. A page that slept for a day counts one turn.
+  expect((await script([])).asked).toHaveLength(200);
+  expect((await script([], 100_000)).asked).toHaveLength(6);
+  expect((await script([dead, dead, done], 86_400_000)).outcome).toBe("installed");
+  time.mockRestore();
 });

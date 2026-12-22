@@ -48,8 +48,8 @@ export interface CardFacts {
   readonly can_install?: boolean;
   /** What to do before this machine can install the agent. */
   readonly install_note?: string;
-  /** Why the last install on this machine failed. */
-  readonly install_failure?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: the machine was not asked. */
+  readonly install_failure?: string | null;
   readonly reports_allowance_usage: boolean;
 }
 /** The model's own effort list as one reasoning select. The card list is no fallback. */
@@ -168,7 +168,7 @@ export function snapshot_json(
     can_sign_in: facts.can_sign_in,
     ...(!snapshot.installed && facts.can_install === true ? { can_install: true } : {}),
     ...(!snapshot.installed && facts.install_note ? { install_note: facts.install_note } : {}),
-    ...(!snapshot.installed && facts.install_failure
+    ...(!snapshot.installed && facts.install_failure !== undefined
       ? { install_failure: facts.install_failure }
       : {}),
     reports_allowance_usage: facts.reports_allowance_usage,
