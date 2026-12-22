@@ -16,7 +16,7 @@ export function activity_roles(scope: 'all' | 'starts') {
       ${scope === 'starts' ? 'AND c.conversation_id IN (SELECT conversation_id FROM starts)' : ''}
   ), ownership AS (
     SELECT *, coalesce(ticket_id, CASE WHEN role='worker' THEN role_ticket END) AS worker,
-      coalesce(history_manager, CASE WHEN current_agent GLOB 'manager_*' THEN substr(current_agent,9) END) AS manager
+      coalesce(history_manager, CASE WHEN current_agent GLOB 'manager_*' AND current_agent<>'${CHIEF_AGENT_KEY}' THEN substr(current_agent,9) END) AS manager
     FROM identities
   ), tracked AS MATERIALIZED (
     SELECT c.conversation_id, c.backend_key, c.worker,

@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from './supervisors.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -49,7 +50,7 @@ export function list_managers(
 ): Record<string, unknown>[] {
   return sql
     .all<{ id: string }>(
-      `SELECT id FROM managers WHERE archived_at IS ${archived ? 'NOT NULL' : 'NULL'}` +
+      `SELECT id FROM ${ORDINARY_MANAGERS} WHERE archived_at IS ${archived ? 'NOT NULL' : 'NULL'}` +
         (project_id === null ? '' : ' AND project_id=?') +
         ` ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id`,
       project_id === null ? [] : [project_id],
@@ -81,7 +82,7 @@ export function list_manager_summaries(
   const matching = clauses.map((clause) => ` AND ${clause}`).join('');
   const count_where = (state: string) =>
     sql.get<{ count: number }>(
-      `SELECT count(*) AS count FROM managers WHERE ${state}${matching}`,
+      `SELECT count(*) AS count FROM ${ORDINARY_MANAGERS} WHERE ${state}${matching}`,
       values,
     )!.count;
   const state = archived
@@ -91,7 +92,7 @@ export function list_manager_summaries(
   const count = count_where(state);
   const rows = sql
     .all<{ id: string }>(
-      `SELECT id FROM managers WHERE ${state}${matching} ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id LIMIT ? OFFSET ?`,
+      `SELECT id FROM ${ORDINARY_MANAGERS} WHERE ${state}${matching} ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id LIMIT ? OFFSET ?`,
       [...values, page.limit, page.offset],
     )
     .map((row) => {
@@ -168,7 +169,9 @@ export function manager_workspace_document(sql: ReadSql, id: string) {
     recap: string;
     recap_updated_at: number | null;
     recap_requested_at: number | null;
-  }>('SELECT goal,recap,recap_updated_at,recap_requested_at FROM managers WHERE id=?', [id]);
+  }>(`SELECT goal,recap,recap_updated_at,recap_requested_at FROM ${ORDINARY_MANAGERS} WHERE id=?`, [
+    id,
+  ]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
   const previous = previous_manager_id(sql, id);
   return {

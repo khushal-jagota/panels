@@ -216,9 +216,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   const ticket = create(db);
   const manager = db.write((tx) => {
     tx.run('DELETE FROM machine_backend_snapshots');
-    tx.run(
-      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
-    );
+    tx.run("UPDATE managers SET manager_model='',manager_reasoning_effort=NULL WHERE id='chief'");
     tx.run(
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
       [ticket.id],
@@ -270,7 +268,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
     const [table, column] = {
       ticket: ['tickets', 'employee_launch_model'],
       manager: ['managers', 'manager_model'],
-      chief: ['chief_settings', 'employee_launch_model'],
+      chief: ['managers', 'manager_model'],
     }[recipient.kind]!;
     const rows = db.read((sql) => sql.all<{ m: string }>(`SELECT ${column} m FROM ${table}`));
     expect(rows).toContainEqual({ m: recipient.kind === 'ticket' ? 'late' : 'new' });

@@ -110,8 +110,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
      FROM notification_apns_deliveries d JOIN notification_apns_devices s USING(device_id)
      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=?
        AND ((d.subject_kind='ticket' AND EXISTS (SELECT 1 FROM tickets WHERE id=d.subject_id))
-         OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id))
-         OR (d.subject_kind='agent' AND EXISTS (SELECT 1 FROM agents WHERE agent_key=d.subject_id)))
+         OR (d.subject_kind='manager' AND EXISTS (SELECT 1 FROM managers WHERE id=d.subject_id)))
        AND ${TASK_ALERT_IS_CURRENT}
      ORDER BY d.next_attempt_at,d.device_id LIMIT ?`,
       [now, APNS_BATCH_SIZE],
