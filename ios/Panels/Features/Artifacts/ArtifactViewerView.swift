@@ -81,27 +81,14 @@ struct ArtifactViewerView: View {
         .navigationTitle(pageName)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isPage)
-        .toolbar {
-            // The toolbar menu's own items are built later and would keep a stale Forward.
-            let canGoForward = browser.canGoForward
-            if isPage {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { back() } label: { Image(systemName: "chevron.backward") }
-                        .accessibilityLabel("Back")
-                }
-            }
-            ToolbarItem(placement: .principal) {
-                PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                ArtifactMenu(isPage: isPage, canGoForward: canGoForward, canRefresh: !isLoading,
-                             canShare: (document != nil || htmlURL != nil) && !isPreparingShare,
-                             forward: { browser.goForward() }, refresh: { reloadPreview() },
-                             openInSafari: { UIApplication.shared.open(pageURL) },
-                             copyLink: { UIPasteboard.general.url = pageURL; Haptics.play(.success) },
-                             share: { Task { await share() } })
-                    .equatable()
-            }
+        .background {
+            ArtifactBar(isPage: isPage, pageName: pageName, canGoForward: browser.canGoForward, canRefresh: !isLoading,
+                        canShare: (document != nil || htmlURL != nil) && !isPreparingShare,
+                        back: { back() }, forward: { browser.goForward() }, refresh: { reloadPreview() },
+                        openInSafari: { UIApplication.shared.open(pageURL) },
+                        copyLink: { UIPasteboard.general.url = pageURL; Haptics.play(.success) },
+                        share: { Task { await share() } })
+                .equatable()
         }
         .alert("Couldn’t share artifact", isPresented: Binding(
             get: { shareError != nil }, set: { if !$0 { shareError = nil } }
@@ -303,13 +290,14 @@ struct ArtifactViewerView: View {
     }
 }
 
-/// The file's "…" menu. Each live change from the home runs the viewer again, and a menu that
-/// redraws while it is open can lose a tap. So it redraws only when an item turns on or off.
-private struct ArtifactMenu: View, Equatable {
+/// It compares only what it shows, so an open menu stays until an item changes.
+private struct ArtifactBar: View, Equatable {
     let isPage: Bool
+    let pageName: String
     let canGoForward: Bool
     let canRefresh: Bool
     let canShare: Bool
+    let back: () -> Void
     let forward: () -> Void
     let refresh: () -> Void
     let openInSafari: () -> Void
@@ -317,18 +305,30 @@ private struct ArtifactMenu: View, Equatable {
     let share: () -> Void
 
     nonisolated static func == (old: Self, new: Self) -> Bool {
-        old.isPage == new.isPage && old.canGoForward == new.canGoForward
+        old.isPage == new.isPage && old.pageName == new.pageName && old.canGoForward == new.canGoForward
             && old.canRefresh == new.canRefresh && old.canShare == new.canShare
     }
 
     var body: some View {
-        Menu {
-            if isPage { Button("Forward", systemImage: "chevron.forward", action: forward).disabled(!canGoForward) }
-            Button("Refresh", systemImage: "arrow.clockwise", action: refresh).disabled(!canRefresh)
-            Button("Open in Safari", systemImage: "safari", action: openInSafari)
-            Button("Copy link", systemImage: "link", action: copyLink)
-            Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-        } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
+        Color.clear.toolbar {
+            if isPage {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: back) { Image(systemName: "chevron.backward") }.accessibilityLabel("Back")
+                }
+            }
+            ToolbarItem(placement: .principal) {
+                PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if isPage { Button("Forward", systemImage: "chevron.forward", action: forward).disabled(!canGoForward) }
+                    Button("Refresh", systemImage: "arrow.clockwise", action: refresh).disabled(!canRefresh)
+                    Button("Open in Safari", systemImage: "safari", action: openInSafari)
+                    Button("Copy link", systemImage: "link", action: copyLink)
+                    Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
+                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
+            }
+        }
     }
 }
 
