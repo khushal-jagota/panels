@@ -1,8 +1,8 @@
 /** Before publication, the home's real Mac preparation must accept the exact signed ZIP. */
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { FileUpdateAttemptStore } from '../updates/attempts.ts';
 import { parse_release } from '../updates/codec.ts';
@@ -20,12 +20,14 @@ export async function check_published_mac(publication_root: string): Promise<str
   const root = await mkdtemp(join(tmpdir(), 'panels-published-mac-'));
   const children = new ChildProcesses();
   const controller = new AbortController();
+  const machine_id = randomUUID();
   try {
     const service = new MachineUpdateService({
       root,
+      machine_id,
       machines: () => [
         {
-          machine_id: ORIGINAL_MAC_MACHINE_ID,
+          machine_id,
           is_home: false,
           name: 'Published Mac package check',
           platform: 'darwin',

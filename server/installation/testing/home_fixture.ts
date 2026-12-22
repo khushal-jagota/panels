@@ -44,7 +44,6 @@ export async function home_install_fixture() {
     archive: join(base, 'archive'),
     archive_sha256: 'a'.repeat(64),
     revision: 'b'.repeat(40),
-    update_token: 'gho_fixtureUpdateToken0123456789',
   } satisfies HomeInstallSubmission;
   const unit = join(account, '.config/systemd/user/com.panels.test.service');
   const events: string[] = [];
@@ -93,8 +92,9 @@ export async function home_install_fixture() {
     },
     async initialize_database(app, path) {
       assert.equal(app, join(request.root, 'app'));
-      assert.equal(path, join(request.root, 'data/planner.db'));
+      assert.equal(dirname(path), join(request.root, 'data'));
       assert(existsSync(dirname(path)));
+      writeFileSync(path, 'new database');
       events.push('initialize');
     },
     async prepare_machine() {},

@@ -7,6 +7,9 @@ import {
   PromptDeliveryUncertainEventPayload,
   PromptDiscardedEventPayload,
 } from '../conversation/events.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { unread_move_note_ticket } from '../tickets/data/index.ts';
+import { FIRST_MESSAGE_PREFIX } from '../message_delivery/data/moved_messages.ts';
 import { read_active_operations, set_phase, write_operation } from './operations.ts';
 
 export function observe_move_delivery(
@@ -15,6 +18,12 @@ export function observe_move_delivery(
   payloads: readonly ConversationEventPayload[],
   now_ms: number,
 ): void {
+  // Each accepted prompt goes to a Worker that runs, and its first one has the note of the move.
+  if (payloads.some((payload) => payload instanceof PromptEventPayload)) {
+    const ticket_id = unread_move_note_ticket(tx, conversation_id);
+    if (ticket_id !== null)
+      apply(tx, 'move_note_read', ticket_id, { now: Math.floor(now_ms / 1000) });
+  }
   const outcome = payloads.find(
     (payload) =>
       (payload instanceof PromptEventPayload ||
@@ -22,7 +31,7 @@ export function observe_move_delivery(
         payload instanceof PromptDeliveryUncertainEventPayload ||
         payload instanceof PromptDiscardedEventPayload) &&
       payload.sender_label === 'machine move' &&
-      payload.sender_message_id?.startsWith('work-move:'),
+      payload.sender_message_id?.startsWith(FIRST_MESSAGE_PREFIX),
   );
   if (!outcome) return;
   const error =
@@ -46,6 +55,7 @@ export function observe_move_delivery(
       machine_id: operation.machine_id,
       moved: true,
       error,
+      ...(item.note === undefined ? {} : { note: item.note }),
     };
     set_phase(operation, index, error === null ? 'complete' : 'failed', now_ms);
     if (operation.items.every((item) => item.result !== null)) operation.finished_at_ms = now_ms;

@@ -1,3 +1,4 @@
+import { base64DecodedByteCount } from "../encoding";
 import type { SentMessagePiece } from "./wire";
 
 const MEDIA_TYPE_BY_EXTENSION = new Map<string, string>([
@@ -69,10 +70,4 @@ export function restoredPendingFiles(
     })),
     nextId: firstId + filePieces.length
   };
-}
-
-export function base64DecodedByteCount(data: string): number {
-  if (data === "") return 0;
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return Math.floor(data.length / 4) * 3 - padding;
 }

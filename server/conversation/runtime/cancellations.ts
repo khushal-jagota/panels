@@ -1,8 +1,12 @@
-import { read_held_prompts } from '../record/held_prompts.ts';
 import { SystemNoticeEventPayload } from '../events.ts';
-import { randomUUID } from 'node:crypto';
 import type { BackendChild, CancellationResult, TurnToken } from '../backends/contracts.ts';
-import { record_cancellation, finish_cancellation } from '../cancellations.ts';
+import {
+  finish_cancellation,
+  last_stop,
+  record_cancellation,
+  write_cancellation as write_cancellation_row,
+  write_cancellation_outcome,
+} from '../cancellations.ts';
 import type {
   CancellationAttempt,
   CancellationOrigin,
@@ -10,20 +14,11 @@ import type {
   CancellationOutcome,
 } from '../cancellations.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import { drop_note, no_machine_fetched } from '../../message_delivery/data/messages.ts';
+import { PromptDeliveryRefusalReason as R } from '../contracts.ts';
+import type { ReservedTurn } from './contracts.ts';
+import { refused_row } from './messages.ts';
 import { own_settlement, type ConversationState } from './state.ts';
-
-const local_children = new WeakMap<BackendChild, { child_id: string }>();
-
-function child_reference(child: BackendChild | null) {
-  if (child === null) return null;
-  if (child.reference) return child.reference;
-  let reference = local_children.get(child);
-  if (!reference) {
-    reference = { child_id: randomUUID() };
-    local_children.set(child, reference);
-  }
-  return reference;
-}
 
 export function begin_cancellation(
   host: SqliteProcessConversationSystem,
@@ -32,8 +27,53 @@ export function begin_cancellation(
   child: BackendChild | null,
   operation: CancellationOperation,
   origin: CancellationOrigin,
+  saved?: CancellationAttempt,
 ): Promise<CancellationAttempt> {
-  return host.persist(state, () => write_cancellation(host, turn, child, operation, origin));
+  return host.persist(state, () => write_cancellation(host, turn, child, operation, origin, saved));
+}
+/**
+ * A Stop before the agent answered its prompt. While no machine fetched that prompt, this one write
+ * also refuses its messages, so no restart and no new machine process sends them later. The mailbox
+ * then takes the prompt back, and its delivery ends itself.
+ */
+export async function save_early_stop(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  starting: ReservedTurn,
+  origin: CancellationOrigin,
+): Promise<{ readonly attempt: CancellationAttempt; readonly unfetched: boolean } | null> {
+  return state.lock.run(async () => {
+    // The answer came first, so the turn runs and this Stop is an ordinary one.
+    if (state.reserved_turn !== starting) return null;
+    const { conversation_id } = state.record;
+    const messages = starting.messages.filter((message) => !message.dispatch_note);
+    const { value, written } = await host.persist(state, () =>
+      host.options.store.transact_events(conversation_id, (tx) => {
+        const now = Math.floor(host.unix_time_now() * 1000);
+        const attempt = write_cancellation_row(tx, starting.token, null, 'cancel', origin, now);
+        const unfetched = no_machine_fetched(
+          tx,
+          conversation_id,
+          messages,
+          starting.prompt_write_attempted,
+        );
+        if (unfetched) {
+          write_cancellation_outcome(tx, attempt, 'succeeded', now);
+          drop_note(tx, conversation_id);
+        }
+        return {
+          value: { attempt, unfetched },
+          payloads: unfetched
+            ? messages.map((message) =>
+                refused_row(message, starting.mode, R.stopped_before_delivery),
+              )
+            : [],
+        };
+      }),
+    );
+    host.note_written(state, written);
+    return value;
+  });
 }
 
 function write_cancellation(
@@ -42,14 +82,16 @@ function write_cancellation(
   child: BackendChild | null,
   operation: CancellationOperation,
   origin: CancellationOrigin,
+  saved?: CancellationAttempt,
 ): CancellationAttempt {
   return record_cancellation(
     host.options.store.start_admission_database,
     turn,
-    child_reference(child),
+    child?.reference ?? null,
     operation,
     origin,
     Math.floor(host.unix_time_now() * 1000),
+    saved,
   );
 }
 
@@ -58,13 +100,12 @@ export function begin_cleanup_cancellation(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   child: BackendChild,
-  operation: 'stop' | 'detach',
   origin: CancellationOrigin,
 ): CancellationAttempt | undefined {
   const turn = state.running_turn?.token ?? state.reserved_turn?.token;
   if (turn === undefined) return;
   try {
-    return write_cancellation(host, turn, child, operation, origin);
+    return write_cancellation(host, turn, child, 'stop', origin);
   } catch (error) {
     console.error(
       `Could not record cancellation for conversation ${state.record.conversation_id}`,
@@ -145,11 +186,9 @@ export function await_cancellation_result(
             );
             if (state.child === child) {
               state.child_is_quarantined = true;
-              // Remote retirement takes the conversation lock itself. Local retirement can
-              // take longer than Stop, so neither cleanup runs on the Stop caller.
+              // Retirement takes the conversation lock itself, so it runs outside the Stop caller.
               void own_settlement(state, host.retire_child_for_rebind(state, child))
                 .then((retired) => {
-                  if (retired && !child.stop_outside_lock) host.schedule_drain(state);
                   if (!retired) console.warn('Retirement unconfirmed. Prompts remain held.', id);
                 })
                 .catch((error) =>
@@ -185,30 +224,10 @@ export async function stop_notice(
 export function restore_cancellation(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  restore_queue = false,
 ): void {
   const id = state.record.conversation_id;
-  const previous = host.options.store.start_admission_database.read((sql) =>
-    sql.get<{
-      id: string;
-      turn_number: number;
-      child_id: string;
-      executor_incarnation: string | null;
-      outcome: CancellationOutcome | null;
-    }>(
-      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,c.outcome
-      FROM conversation_turn_cancellations c JOIN conversation_lifecycle_facts f
-      ON f.conversation_id=c.conversation_id AND f.provider_identity=c.id AND f.operation='cancel'
-      WHERE c.conversation_id=? AND c.operation='cancel' AND NOT EXISTS (
-        SELECT 1 FROM conversation_lifecycle_facts p WHERE p.conversation_id=c.conversation_id
-        AND p.operation='prompt' AND p.status='started' AND p.turn_number>c.turn_number)
-      ORDER BY c.turn_number DESC LIMIT 1`,
-      [id],
-    ),
-  );
+  const previous = host.options.store.start_admission_database.read((sql) => last_stop(sql, id));
   if (!previous) return;
-  if (restore_queue)
-    state.held_prompts.push(...read_held_prompts(host.options.store.start_admission_database, id));
   if (previous.outcome === 'succeeded') return;
   if (previous.outcome === 'failed') {
     state.stop_hold = 'publication_failed';
@@ -240,4 +259,25 @@ export function restore_cancellation(
     { id: previous.id, command },
     child.observe_cancellation(command),
   );
+}
+
+const SAVED_SESSION_MISSING_NOTICE =
+  'The saved session of this conversation is missing. Queued messages stay queued and are not sent. ' +
+  'New conversation discards the queue. Before you use it, copy the words that you need.';
+
+/** One notice tells why the messages wait. Another try or a restart does not write it again. */
+export async function tell_missing_session_once(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+): Promise<void> {
+  const id = state.record.conversation_id;
+  const told = host.options.store.start_admission_database.read((sql) =>
+    sql.get(
+      `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='system_notice'
+      AND json_extract(payload,'$.notice_text')=? AND sequence>COALESCE((
+        SELECT MAX(sequence) FROM conversation_events WHERE conversation_id=? AND kind='prompt'),0)`,
+      [id, SAVED_SESSION_MISSING_NOTICE, id],
+    ),
+  );
+  if (told === undefined) await stop_notice(host, state, SAVED_SESSION_MISSING_NOTICE);
 }

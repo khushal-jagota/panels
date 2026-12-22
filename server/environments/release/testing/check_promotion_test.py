@@ -24,7 +24,7 @@ class PromotionTest(unittest.TestCase):
         results = {job: {"result": "success"} for job in ["linux", "linux-executor", "mac", "inventory"]}
         results["mac"]["outputs"] = {"signature_result": "skipped"}
         for job in ["linux-upgrade", "mac-upgrade", "mac-join", "first-install",
-                    "machine-compatibility", "server-suite", "web-suite"]:
+                    *check_promotion.COMPATIBILITY, "server-suite", "web-suite"]:
             results[job] = {"result": "skipped"}
         check_promotion.gate([], results)
         with self.assertRaises(ValueError):
@@ -40,6 +40,14 @@ class PromotionTest(unittest.TestCase):
         for job, status in [("web-suite", "success"), ("linux", "skipped")]:
             with self.subTest(job=job), self.assertRaises(ValueError):
                 check_promotion.gate(selected, {**results, job: {"result": status}})
+        halves = list(check_promotion.COMPATIBILITY)
+        both = [*selected, "machine-compatibility"]
+        green = {**results, **{half: {"result": "success"} for half in halves}}
+        check_promotion.gate(both, green)
+        for half in halves:
+            for status in ["failure", "skipped", "cancelled"]:
+                with self.subTest(half=half, status=status), self.assertRaises(ValueError):
+                    check_promotion.gate(both, {**green, half: {"result": status}})
 
     def prove(self, conclusion="success", tree="tree", attempt=2, expired=False, number=9,
               candidate_tree="tree", missing_package=False, replace_app=False, changed_digest=False,

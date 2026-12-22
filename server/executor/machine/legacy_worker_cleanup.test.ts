@@ -128,11 +128,9 @@ test('an unreadable exact identity leaves an attempted error receipt and only an
   });
   await migrate_once(f.run, f.dependencies);
   expect(f.dependencies.platform.snapshot).toHaveBeenCalledOnce();
-  expect(await legacy_notice(f.run, { ...f.dependencies, async *read_commands() {} })).toContain(
-    '11, 12, 21',
-  );
+  expect(await legacy_notice(f.run, f.dependencies)).toContain('11, 12, 21');
   f.dependencies.inspect_legacy.mockResolvedValue(false);
-  expect(await legacy_notice(f.run, { ...f.dependencies, async *read_commands() {} })).toBeNull();
+  expect(await legacy_notice(f.run, f.dependencies)).toBeNull();
 });
 
 test('the legacy inspector distinguishes a reused PID from unreadable ps birth output', async () => {

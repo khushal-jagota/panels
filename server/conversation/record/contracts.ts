@@ -1,11 +1,6 @@
-import type { CancellationOrigin } from '../cancellations.ts';
+import type { MessageContent } from '../message_content.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
-import type {
-  LocalChildCustodyInspection,
-  RecordedSourceSettlement,
-} from '../local_child_custody_contracts.ts';
-import type { CapturedTurn } from '../deploy_interruptions/contracts.ts';
 /** The durable record boundary used by the conversation core. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -15,7 +10,6 @@ import type {
   ConversationAccess,
   NativeMessageAdmission,
   NativeMessageOperation,
-  PromptDeliveryMode,
   WorkspacePathPolicy,
   PromptDispatchDecision,
   DeploymentRecoveryReference,
@@ -23,6 +17,7 @@ import type {
 import { BackendSpawnFailed } from '../backends/contracts.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import type {
+  PromptDeliveryRefusedEventPayload,
   AutomaticCompactionResult,
   ConversationEventKind,
   ConversationEventPayload,
@@ -31,7 +26,6 @@ import type {
   ModelChangedEventPayload,
   PromptDiscardedEventPayload,
 } from '../events.ts';
-import type { MessageContent } from '../message_content.ts';
 import { bind_conversation_origin } from '../logic/conversation_start_resolution.ts';
 import type { RecordingSettlementOptions } from './settlement.ts';
 import type { LifecycleFact, LifecycleTransition } from './lifecycle.ts';
@@ -119,19 +113,8 @@ export interface OpenRunTurn {
   readonly executor_process_current: boolean;
   /** An unresolved native prompt must remain intent after a home restart. */
   readonly prompt_admission_pending?: boolean;
-}
-export interface UndeliveredTurnPrompt {
-  readonly turn_number: number;
-  readonly content: MessageContent;
-  readonly sender_content: MessageContent;
-  readonly sender_label: string;
-  readonly sender_message_count: number;
-  readonly mode: PromptDeliveryMode;
-  /** The change as the executor wire names it. `selection_change_from_wire` reads it. */
-  readonly model_change: string | null;
-  readonly reasoning_effort_change: string | null;
-  readonly reasoning_effort_is_set: boolean;
-  readonly automatic_compaction: boolean;
+  /** The machine process ended before it took the prompt, so this turn never started. */
+  readonly prompt_never_taken?: boolean;
 }
 /** Mutable runtime value reconstructed by the retained-turn pure rule. */
 export interface RunningTurn {
@@ -204,7 +187,7 @@ export interface RecordParticipants {
     turn_number: number,
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
     sender_message_ids: readonly (string | null)[],
-  ) => string | null;
+  ) => MessageContent | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
   readonly settle_delivery?: (
@@ -259,15 +242,12 @@ export interface RecordParticipants {
     tx: TransactionSql,
     now: number,
     context?: {
-      readonly blocked: readonly CapturedTurn[];
-      readonly proven: readonly CapturedTurn[];
       readonly open_runs: ReadonlyMap<string, OpenRunTurn>;
     },
   ) => void;
 }
 export interface ConversationStoreOptions extends RecordParticipants {
   readonly integer_now?: () => number;
-  readonly local_child_custody?: LocalChildCustodyInspection;
 }
 export interface DeliveredPromptOptions {
   readonly prompt: PromptEventPayload;
@@ -278,6 +258,7 @@ export interface DeliveredPromptOptions {
   readonly composed_content_delivered?: boolean;
   readonly recording_receipt?: NativeMessageOperation | null;
   readonly extra_recording_receipts?: readonly NativeMessageOperation[];
+  readonly told_stages?: ToldStages;
 }
 export interface AcceptedRecordEvent<T> {
   readonly result: T;
@@ -289,39 +270,34 @@ export type RecordCommitParticipant<T> = (
   take: () => T,
 ) => AcceptedRecordEvent<T>;
 
-export interface WorkerStepMemoryNote {
-  readonly after_sender_message_id: string;
+/** The stages of a Ticket as a message told them to its Worker. */
+export interface ToldStages {
+  readonly ticket_id: string;
+  readonly told: string;
+}
+/** Text from Panels that goes to a Worker with another message. */
+export interface WorkerNote {
+  /** The message that it follows. Null puts it after the last one. */
+  readonly after_sender_message_id: string | null;
   readonly sender_message_id: string;
   readonly text: string;
+  readonly told_stages: ToldStages;
 }
 
 export interface PromptAdmission {
   readonly decisions: readonly PromptDispatchDecision[];
-  readonly interruption_notice: string | null;
+  readonly interruption_notice: MessageContent | null;
 }
 
 /** One append owner, synchronous source effects, and publication after successful return. */
 export interface ConversationRecordStore {
-  readonly blocked_local_conversations: Set<string>;
-  has_recorded_source(conversation_id: string): Promise<boolean>;
-  recorded_source_retirement_proven(conversation_id: string): Promise<boolean>;
-  recorded_source_block_reason(conversation_id: string): Promise<string>;
-  retire_idle_recorded_source(
-    conversation_id: string,
-    options?: { inspect_only?: boolean; deadline?: number },
-  ): Promise<boolean>;
-  settle_recorded_source(
-    conversation_id: string,
-    options?: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin },
-  ): Promise<RecordedSourceSettlement | null>;
-  settled_recorded_turn(conversation_id: string): TurnToken | null;
-  prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void>;
   readonly start_admission_database: AdmissionDatabase;
   automatic_start_request(identity: string, conversation_id: string): StartRequest;
   worker_step_memory_note(
     conversation_id: string,
     sender_message_ids: readonly string[],
-  ): WorkerStepMemoryNote | null;
+  ): WorkerNote | null;
+  stage_change_note(conversation_id: string): WorkerNote | null;
   bind_interruption_delivery(
     conversation_id: string,
     turn_number: number,
@@ -362,6 +338,10 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean;
   withdrew_for_edit(conversation_id: string, edit_request: string): boolean;
   answer_operation_outcome(
     conversation_id: string,
@@ -375,8 +355,6 @@ export interface ConversationRecordStore {
   ): StoredConversationEvent | null;
   conversations_with_waiting_permission_asks(): readonly string[];
   dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
-  latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
-  owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   has_delivered_prompt(conversation_id: string): boolean;
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number;
   reserve_turn(conversation_id: string, requests?: readonly StartRequest[]): number;
@@ -384,6 +362,8 @@ export interface ConversationRecordStore {
   /** Requests of any turn that wait for an answer or for its delivery. */
   open_requests(conversation_id: string): readonly LifecycleFact[];
   has_request(conversation_id: string, identity: string): boolean;
+  /** Planned, and nothing is known to have started. */
+  is_at_intent(conversation_id: string, kind: LifecycleFact['kind'], identity: string): boolean;
   append_events(
     conversation_id: string,
     payloads: readonly ConversationEventPayload[],

@@ -4,18 +4,93 @@ import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
  * Reuse the synthetic Ticket database and Fastify injection, with no listener or provider.
  */
 import { seed_machine_lease } from './fixture.ts';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { advance, create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
-import { loadConfig } from '../core/config.ts';
+import { loadConfig, type Config } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { OWNER, CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
+import { render_service } from '../environments/linux_executor/units.ts';
+import { mac_installation_paths } from '../executor/machine/platform.ts';
+import { server_address_command } from './address_command.ts';
+import { request_control } from '../lifecycle/control.ts';
 
-test('join command refuses invalid admission before issuance and registers after the grant commits', async () => {
+vi.mock('../lifecycle/control.ts', () => ({ request_control: vi.fn(async () => ({})) }));
+
+/* A wrong write here stops the home from starting again under its supervisor, or trusts the
+   wrong login. The config file and the supervisor's socket are fictional; nothing restarts. */
+async function check_home_address_write(app: FastifyInstance, config: Config): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), 'home-address-'));
+  const config_path = join(folder, 'config.yaml');
+  writeFileSync(config_path, JSON.stringify({ port: 8790, update_repository: 'example/home' }));
+  vi.stubEnv('PLAN_CONFIG_PATH', config_path);
+  vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
+  const restart = vi.mocked(request_control);
+  restart.mockClear();
+  const send = (payload: Record<string, unknown>, headers = {}) =>
+    app.inject({ method: 'POST', url: '/machines/home-address', payload, headers });
+  const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+  for (const payload of [
+    {},
+    { ...settings, extra: 1 },
+    { ...settings, login: 'mira @example.com' },
+    { ...settings, origin: 'http://mira-air.tail3f9c2.ts.net' },
+    { ...settings, origin: 'https://mira-air.tail3f9c2.ts.net/path' },
+    { ...settings, origin: 'https://panels.example.com' },
+  ])
+    expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+  // An artifact is a page too, at this home's own origin, in the app or in a browser.
+  for (const headers of [
+    { origin: 'http://127.0.0.1:8790' },
+    { origin: 'panels://app' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'same-origin' },
+  ])
+    expect((await send(settings, headers)).json().error.code, JSON.stringify(headers)).toBe(
+      'agent_forbidden',
+    );
+  expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+    port: 8790,
+    update_repository: 'example/home',
+  });
+  expect(restart).not.toHaveBeenCalled();
+
+  const reply = await send(settings, { 'sec-fetch-site': 'none' });
+  expect(reply.statusCode).toBe(200);
+  expect(reply.json()).toEqual({ restarting: true });
+  expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
+    port: 8790,
+    update_repository: 'example/home',
+    trusted_ingress_provider: 'tailscale',
+    trusted_ingress_allowed_login: settings.login,
+    trusted_ingress_canonical_origin: settings.origin,
+  });
+  // The new file loads, so the home starts again with it.
+  expect(loadConfig(config_path, {}).trusted_ingress_allowed_login).toBe(settings.login);
+  expect(restart).toHaveBeenCalledExactlyOnceWith(join(folder, 'control.sock'), {
+    version: 1,
+    operation: 'restart',
+  });
+
+  // A home that already trusts a login keeps it.
+  config.trusted_ingress_provider = 'tailscale';
+  expect((await send({ ...settings, login: 'other@example.com' })).statusCode).toBe(400);
+  expect(JSON.parse(readFileSync(config_path, 'utf8')).trusted_ingress_allowed_login).toBe(
+    settings.login,
+  );
+  expect(restart).toHaveBeenCalledOnce();
+}
+
+test('a home takes its address from the Mac app, and gives a join command only after valid admission', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
@@ -23,7 +98,6 @@ test('join command refuses invalid admission before issuance and registers after
   });
   const home = 'https://panels.example';
   const revision = 'a'.repeat(40);
-  config.trusted_ingress_canonical_origin = home;
   config.app_sha = revision;
   let principal: Principal = OWNER;
   const app = Fastify();
@@ -65,6 +139,11 @@ test('join command refuses invalid admission before issuance and registers after
   const request = (payload: Record<string, unknown> = { name: 'Build Mac' }) =>
     app.inject({ method: 'POST', url: '/machines/join-command', payload });
   try {
+    // Without an address, the home gives no join command. The Mac app sets one.
+    expect((await request()).statusCode).toBe(400);
+    await check_home_address_write(app, config);
+    config.trusted_ingress_provider = null;
+    config.trusted_ingress_canonical_origin = home;
     principal = { kind: 'manager', id: 'm' };
     const forbidden = await request();
     expect(forbidden.statusCode).toBe(400);
@@ -98,6 +177,7 @@ test('join command refuses invalid admission before issuance and registers after
     expect(ensure).toHaveBeenCalledExactlyOnceWith(result.machine_id);
     expect(count()).toBe(before + 1);
   } finally {
+    vi.unstubAllEnvs();
     await app.close();
   }
 });
@@ -180,7 +260,50 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     )!;
     expect(mac.available).toBe(false);
     expect(mac.waiting_tickets).toBe(1);
+    // This home has no address for other machines.
+    expect(mac.server_address_command).toBeNull();
   } finally {
     await app.close();
+  }
+});
+
+// Risk: the start file of the machine code changes its form, and the copied line then names no
+// program. So a shell runs the line against the file that the installer writes.
+test('the line for a new home address finds the machine code from its start file', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'address command '));
+  try {
+    const run = (platform: string) =>
+      execFileSync('/bin/sh', ['-c', server_address_command(platform, 'https://new.example')], {
+        env: { HOME: home, PATH: process.env.PATH },
+        encoding: 'utf8',
+      });
+    const program = (path: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    };
+    const runtime = join(home, 'releases/one');
+    program(join(runtime, 'bin/panels'));
+    const units = join(home, '.config/systemd/user');
+    mkdirSync(units, { recursive: true });
+    writeFileSync(
+      join(units, LINUX_EXECUTOR_SERVICE_NAME),
+      render_service(
+        {
+          installation: join(home, 'installation'),
+          data: join(home, 'data'),
+          executor_id: ORIGINAL_MAC_MACHINE_ID,
+          server_url: 'https://old.example',
+          revision: 'a'.repeat(40),
+          home,
+          node_executable: process.execPath,
+        },
+        runtime,
+      ),
+    );
+    program(mac_installation_paths(home).console);
+    for (const platform of ['linux', 'darwin'])
+      expect(run(platform)).toBe('executor server-address --url https://new.example\n');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });

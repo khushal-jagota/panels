@@ -86,6 +86,10 @@ function play(node: Element, pseudoElement: string, current: Track): number {
       channel.end += shift;
     }
   }, () => {});
+  // A hidden window draws nothing, so no move ends there by itself.
+  setTimeout(() => {
+    if (typeof document !== "undefined" && document.hidden && current.animation === animation) rest(node, pseudoElement, current);
+  }, duration);
   animation.finished.then(() => {
     if (current.animation !== animation) return;
     rest(node, pseudoElement, current);

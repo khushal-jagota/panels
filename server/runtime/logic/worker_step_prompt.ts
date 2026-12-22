@@ -2,17 +2,45 @@
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
+import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
+import {
+  change_instructions,
+  filing_instructions,
+} from '../../tickets/logic/proposal_parts/filing.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
   return ticket.workflow.fields.some((field) => field.id === 'brief')
     ? 'panels ticket show brief'
     : 'panels ticket show workflow';
 }
-export const READ_SEND_BACK =
-  'Read the current send-back reason with panels ticket show --send-back.';
+export const READ_LAST_DECISION =
+  'Read the note of the last decision with panels ticket show --decision.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
+/** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
+export function new_stage_request(ticket: Ticket): string {
+  const [supervisor, recipient] =
+    ticket.manager_kind === 'manager'
+      ? ['your Manager', `--manager ${ticket.manager_id}`]
+      : ['The Boss', '--chief'];
+  return (
+    'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
+    `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
+    'tell the User, and do not run `panels ticket propose` before the answer, or the Ticket passes the place for it. ' +
+    'Any other work that the User asks for, for example “also run the slow tests before you finish”, is part of your current stage: do it.'
+  );
+}
+/** How to file a stage that takes parts. After Send back, Panels still has the last text. */
+function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
+  const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
+  if (!stage?.structure) return null;
+  const structure = stage.structure as ProposalStructure;
+  return [
+    ...(has_last_text ? [change_instructions(structure, stage.gating_field!)] : []),
+    filing_instructions(structure),
+  ].join('\n\n');
+}
 export interface WorkerStepInput {
   name: string;
   text: string;
@@ -35,7 +63,9 @@ export function compose_worker_step_prompt(
     resume_reason?: string | null;
     /** The stage before this one was a command stage, and this is its last run. */
     previous_command_run?: { run_record: string; checkout_changed: boolean } | null;
-    read_send_back?: boolean;
+    last_decision_has_note?: boolean;
+    /** Panels has the text that a Send back returned. */
+    has_last_text?: boolean;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -50,11 +80,11 @@ export function compose_worker_step_prompt(
         'proposal until the discussion has enough shared understanding. ' +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
-          : 'Panels accepts the proposal automatically after the discussion. ')
+          : 'Regular Staff accepts the proposal automatically after the discussion. ')
       : `take the next step and propose the '${field}' field. ` +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
-          : 'Panels accepts the proposal automatically. ')) +
+          : 'Regular Staff accepts the proposal automatically. ')) +
     "Do the work that this Stage's instructions ask for before you propose. " +
     'Do not repeat an external action that is already complete. ' +
     `Stage owner: ${owner_label}.`;
@@ -69,7 +99,7 @@ export function compose_worker_step_prompt(
     ];
   if (before?.ownership_mode === 'command' && options.previous_command_run)
     instruction =
-      `The Stage before this one, '${before.label}', was a command that Panels ran. ` +
+      `The Stage before this one, '${before.label}', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/${options.previous_command_run.run_record}/ ` +
       `and its accepted output is the '${before.gating_field}' field. ` +
       (options.previous_command_run.checkout_changed
@@ -85,9 +115,10 @@ export function compose_worker_step_prompt(
   if (ticket.workflow.specialist_skill)
     instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
   instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
-  if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
+  if (options.last_decision_has_note) instruction += ` ${READ_LAST_DECISION}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
+  const help = proposal_help(ticket, options.has_last_text ?? false);
   return new WorkerStepPrompt({
     inputs: [
       {
@@ -96,6 +127,7 @@ export function compose_worker_step_prompt(
         quoted: false,
       },
       ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
+      ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],
   });
 }
@@ -103,26 +135,29 @@ function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }
 
-export function worker_step_memory_loss_prompt(ticket: Ticket): string {
+export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+  const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
     `Re-read your Ticket with ${first_read(ticket)}, read the full result and reload panels and panels-worker. ` +
     (ticket.workflow.specialist_skill
       ? `Reload ${ticket.workflow.specialist_skill} in full. `
       : '') +
-    `Follow this Ticket’s workflow guide, then continue this step. ${READ_SEND_BACK}` +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
-    '\n[/Ticket workflow guidance]' +
+    '\n[/Ticket workflow guidance]\n\n' +
+    new_stage_request(ticket) +
+    (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
       : '')
   );
 }
 
-export function mid_step_memory_loss_prompt(ticket: Ticket): string {
+export function mid_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket)
+    worker_step_memory_loss_prompt(ticket, has_last_text)
   );
 }

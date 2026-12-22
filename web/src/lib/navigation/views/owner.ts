@@ -1,3 +1,4 @@
+import { utf8ByteLength } from "../../encoding";
 import { VIEW_PROJECTION_VERSION } from "../contracts";
 import type {ViewRequest,ViewSnapshot,ViewFrame,ViewWindowRequest,ViewOwner,CurrentAuthority} from '../contracts';
 import type {NavigationPublication} from '../publication';
@@ -40,7 +41,7 @@ export function windowIdentity(window:ViewWindowRequest):string {
 export function defaultViewRequest(locale='en-US'):ViewRequest {
   return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
     viewWindow('rail_parents',null,{limit:60}),
-    viewWindow('rail_tickets',{kind:'chief',id:'chief'}),
+    viewWindow('active_tickets',null,{limit:0}),
     viewWindow('unread',null,{limit:20}),
   ]};
 }
@@ -251,20 +252,16 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
     base.windows=[...windows.values()];
-    // Keep parent and sidebar windows independent of the selected page, so a rescope keeps the
-    // same rail rows.
+    // A page change must not alter these windows, or cards leave the sidebar.
     const parents=base.windows.filter(window=>window.section==='rail_parents'||window.section==='settled');
-    const sidebar=base.windows.filter(window=>window.section==='rail_tickets');
     const page=base.windows.filter(window=>window.section==='children'||window.section==='unread');
     const priority=(a:ViewWindowRequest,b:ViewWindowRequest)=>
       Number(windowIdentity(b)===priorityWindow)-Number(windowIdentity(a)===priorityWindow);
-    const remaining=VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET);
-    const sidebarRows=allocateRows(sidebar,Math.ceil(remaining/2));
-    allocateRows(page.sort(priority),remaining-sidebarRows);
+    allocateRows(page.sort(priority),VIEW_ROW_BUDGET-allocateRows(parents,VIEW_ROW_BUDGET));
     if(priorityWindow)base.windows.sort(priority);
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;
     const next={...base,scope_generation:request.scope_generation+1};
-    if(new TextEncoder().encode(JSON.stringify(next)).byteLength>128*1024)throw new Error('Navigation view request is too large');
+    if(utf8ByteLength(JSON.stringify(next))>128*1024)throw new Error('Navigation view request is too large');
     request=next;
     if(started&&!demandScheduled){demandScheduled=true;queueMicrotask(()=>{demandScheduled=false;if(!disposed)void replaceScope().catch(()=>undefined);});}
   }

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer as http_server } from 'node:http';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import {
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -24,8 +25,14 @@ import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
+import { UNFINISHED_FILE } from './unfinished.ts';
+import { begin_home_setup } from '../home_setup/data.ts';
 import { crash_restart_jobs, home_install_fixture as fixture } from './testing/home_fixture.ts';
-import type { HomeInstallDependencies, HomeServicePlan } from './contracts.ts';
+import type {
+  HomeInstallDependencies,
+  HomeInstallSubmission,
+  HomeServicePlan,
+} from './contracts.ts';
 import { HomeCleanupUnsettled } from './contracts.ts';
 import { write_home_job } from '../environments/updates/darwin/jobs.ts';
 import {
@@ -34,9 +41,21 @@ import {
 } from '../environments/updates/darwin/service.ts';
 import { create_darwin_home_service } from './darwin.ts';
 import { create_linux_home_service } from './linux.ts';
+import { HOME_CLEANUP_TIMEOUT_SECONDS } from './configuration.ts';
+import { home_service_names, home_start_files } from './service_definition.ts';
 import { initialize_candidate_home_database } from './database.ts';
 import { require_application_schema } from '../core/database/admission.ts';
 import { createReadAccess } from '../core/database/index.ts';
+
+/**
+ * Each time the installer forces the disk, the test sees what a power loss would leave. The real
+ * flush covers the whole disk of this machine, so the hosted first install runs it instead.
+ */
+const disk = vi.hoisted(() => ({ forced: (): void => {} }));
+vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../executor/machine/platform.ts')>()),
+  sync_volume: () => disk.forced(),
+}));
 
 // File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
@@ -193,6 +212,20 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       mkdirSync(dirname(file.path), { recursive: true });
       writeFileSync(file.path, file.content, { mode: file.mode });
     }
+    const start_files = home_start_files({
+      system: 'darwin',
+      account_home: f.account,
+      root,
+      service: label,
+    }).filter((file) => !file.update_job && !file.path.endsWith('.machine.plist'));
+    assert.deepEqual(
+      start_files.map((file) => file.path).sort(),
+      [...plan.links, ...plan.files.filter((file) => file.format === 'plist-json')]
+        .map((file) => file.path)
+        .sort(),
+    );
+    for (const { path, inside_home } of start_files)
+      assert.equal(inside_home, path.startsWith(root + '/'));
     const domain = `gui/${f.deps.uid}`,
       watchdog = label + '.stall-watchdog',
       maintenance = label + '.maintenance';
@@ -571,9 +604,40 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       'com.panels.test.stall-watchdog.service',
       'com.panels.test.stall-watchdog.timer',
     ]);
+    // The list that a clean start reads names every file here, and only an update adds more.
+    const start_files = home_start_files({
+      system: 'linux',
+      account_home: f.account,
+      root,
+      service: f.request.service,
+    }).filter((file) => !file.update_job);
+    assert.deepEqual(
+      start_files.map((file) => file.path).sort(),
+      Object.keys(units)
+        .map((name) => join(unit_directory, name))
+        .sort(),
+    );
+    assert(start_files.every((file) => !file.inside_home));
+    // The first installer check runs before the download, with its own copy of the names.
+    const bootstrap = readFileSync(
+      new URL('../../scripts/panels_install.py', import.meta.url),
+      'utf8',
+    );
+    const suffixes = (name: string) =>
+      [...new RegExp(`^${name} = \\(([^)]*)\\)`, 'm').exec(bootstrap)![1]!.matchAll(/"([^"]*)"/g)]
+        .map((match) => f.request.service + match[1])
+        .sort();
+    assert.deepEqual(suffixes('HOME_UNITS'), Object.keys(units).sort());
+    assert.deepEqual(suffixes('HOME_LAUNCH_AGENTS'), home_service_names(f.request.service).sort());
+    const machine_unit = units['com.panels.test.machine.service']!;
+    assert.match(units['com.panels.test.service']!, /^OOMScoreAdjust=-500$/m);
+    assert(!Object.values(units).some((unit) => unit.includes('PrivateTmp')));
+    // systemd reads one dollar sign as the start of a variable, and two as a plain dollar sign.
+    assert(machine_unit.includes('exec \\"$$@\\""'));
+    for (const unit of [units['com.panels.test.service']!, machine_unit])
+      assert.match(unit, /^Restart=always\nRestartSec=5\nTimeoutStopSec=90$/m);
     for (const timer of ['backup', 'maintenance', 'stall-watchdog'])
       assert(commands.includes(`systemctl --user enable --now com.panels.test.${timer}.timer`));
-    assert.match(units['com.panels.test.service']!, /^Restart=always$/m);
     assert.match(units['com.panels.test.service']!, /^Delegate=yes$/m);
     const panels = JSON.stringify(join(root, 'app/bin/panels'));
     assert(
@@ -588,7 +652,6 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
-      assert(!content.includes(f.request.update_token), name);
       if (name === 'com.panels.test.machine.service') {
         assert(!content.includes('PLAN_UPDATE_TOKEN_FILE'));
         assert(content.includes(`PLAN_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
@@ -601,8 +664,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
-    assert.equal(readFileSync(token_file, 'utf8'), f.request.update_token + '\n');
-    assert.equal(statSync(token_file).mode & 0o777, 0o600);
+    assert(!existsSync(token_file));
     assert.equal(statSync(dirname(token_file)).mode & 0o777, 0o700);
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
@@ -620,32 +682,46 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
   }
 });
 
-test('a test home preserves the account command on success and first-machine rollback', async () => {
+test('a refused first machine rolls back the whole new home, and a test home never touches the account command', async () => {
   // Normal install coverage refuses a shared command. It does not prove the explicit
   // opt-out leaves that command outside successful installation and failed cleanup.
-  for (const machine_failure of [false, true]) {
+  for (const [own_command, machine_failure] of [
+    [false, false],
+    [false, true],
+    [true, true],
+  ] as const) {
     const f = await fixture();
     try {
       const command = join(f.account, '.local/bin/panels');
-      mkdirSync(dirname(command), { recursive: true });
-      writeFileSync(command, 'existing live command\n', { mode: 0o755 });
-      const before = statSync(command);
+      if (!own_command) {
+        mkdirSync(dirname(command), { recursive: true });
+        writeFileSync(command, 'existing live command\n', { mode: 0o755 });
+      }
+      const before = own_command ? null : statSync(command);
       const install = install_home(
-        { ...f.request, skip_command_link: true },
+        { ...f.request, skip_command_link: !own_command },
         {
           ...f.deps,
           healthy: async () => true,
           machine_healthy: async () => {
-            if (machine_failure) throw new Error('test machine refused');
+            assert(existsSync(command));
+            if (machine_failure) throw new Error('first machine refused');
           },
         },
       );
       if (machine_failure) {
-        await assert.rejects(install, /test machine refused/);
+        await assert.rejects(install, /first machine refused/);
+        assert.deepEqual(f.events, ['initialize', 'start', 'machine', 'stop']);
         assert(!existsSync(f.request.root));
+        assert(!existsSync(f.unit));
       } else {
         assert.equal(await install, `http://127.0.0.1:${f.request.port}`);
         assert(existsSync(f.request.root));
+      }
+      assert.equal(readFileSync(f.foreign, 'utf8'), 'existing account data');
+      if (!before) {
+        assert(!existsSync(command));
+        continue;
       }
       assert.equal(readFileSync(command, 'utf8'), 'existing live command\n');
       const after = statSync(command);
@@ -658,24 +734,147 @@ test('a test home preserves the account command on success and first-machine rol
   }
 });
 
-test('a refused first-machine connection rolls back the complete new installation', async () => {
+test('setup after a power loss removes only an untouched unfinished folder that carries its mark', async () => {
   const f = await fixture();
+  const request: HomeInstallSubmission = { ...f.request, root: join(f.base, 'home') };
+  const command = join(f.account, '.local/bin/panels'),
+    start_file = join(f.account, 'home.plist');
+  const deps: HomeInstallDependencies = {
+    ...f.deps,
+    service: async () => ({ ...f.service, files: [], async start_home() {} }),
+    initialize_database: async (_app, path) => {
+      writeFileSync(path, 'new database');
+      begin_home_setup(path);
+    },
+    healthy: async () => true,
+    prepare_machine: async (_app, runtime) => mkdirSync(runtime),
+  };
+  const again = { ...request, remove_unfinished: true };
+  const mac: HomeInstallDependencies = { ...deps, system: 'darwin', architecture: 'arm64' };
+  const start_files = (system: 'linux' | 'darwin') =>
+    home_start_files({
+      system,
+      account_home: f.account,
+      root: request.root,
+      service: request.service,
+    });
+  const write = (path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'start file');
+  };
+  const listed = (root: string) => readdirSync(root, { recursive: true }).map(String).sort();
   try {
+    // The power goes during the longest step, so no rollback runs: keep a copy of what is on disk.
+    const lost = join(f.base, 'lost');
     await assert.rejects(
-      install_home(f.request, {
-        ...f.deps,
-        healthy: async () => true,
-        machine_healthy: async () => {
-          throw new Error('first machine refused');
+      install_home(request, {
+        ...deps,
+        prepare_machine: async () => {
+          assert(!existsSync(command) && !existsSync(start_file), 'nothing outside the folder yet');
+          cpSync(request.root, lost, { recursive: true, verbatimSymlinks: true });
+          throw new Error('power lost');
         },
       }),
-      /first machine refused/,
+      /power lost/,
     );
-    assert.deepEqual(f.events, ['initialize', 'start', 'machine', 'stop']);
-    assert(!existsSync(f.request.root));
-    assert(!existsSync(f.unit));
-    assert(!existsSync(join(f.account, '.local/bin/panels')));
-    assert.equal(readFileSync(f.foreign, 'utf8'), 'existing account data');
+    assert(!existsSync(request.root));
+    const restore = () => {
+      rmSync(request.root, { recursive: true, force: true });
+      cpSync(lost, request.root, { recursive: true, verbatimSymlinks: true });
+      const mark = join(request.root, UNFINISHED_FILE);
+      // The installer that wrote the mark is gone.
+      const record = JSON.parse(readFileSync(mark, 'utf8'));
+      assert.equal(record.installer_pid, process.pid);
+      writeFileSync(mark, JSON.stringify({ ...record, installer_pid: 2 ** 30 }));
+    };
+    const refused = async (
+      change: (root: string) => void,
+      message: RegExp,
+      submitted: HomeInstallSubmission = again,
+      host = deps,
+    ) => {
+      restore();
+      change(request.root);
+      const before = listed(request.root);
+      await assert.rejects(install_home(submitted, host), message);
+      assert.deepEqual(listed(request.root), before);
+    };
+    const file = (path: string) => (root: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), 'work');
+    };
+    await refused(() => {}, /already exists/, request);
+    // A home installed before the mark existed, and a mark that names another folder.
+    await refused((root) => rmSync(join(root, UNFINISHED_FILE)), /already exists/);
+    await refused((root) => {
+      const mark = join(root, UNFINISHED_FILE);
+      const record = JSON.parse(readFileSync(mark, 'utf8'));
+      writeFileSync(mark, JSON.stringify({ ...record, root: '/elsewhere' }));
+    }, /already exists/);
+    await refused((root) => {
+      const mark = join(root, UNFINISHED_FILE);
+      const record = JSON.parse(readFileSync(mark, 'utf8'));
+      writeFileSync(mark, JSON.stringify({ ...record, installer_pid: process.pid }));
+    }, /last setup is still running/);
+    for (const path of [
+      'data/planner.db', // a changed database: a message to The Boss, a joined machine
+      'data/planner.db-wal',
+      'data/secrets/sign-in',
+      'data/files/upload.png',
+      'workspaces/project/file',
+      'machine/data/conversation',
+      'agents/another.plist',
+      'notes.txt',
+    ])
+      await refused(file(path), /unfinished setup holds work, so the app did not remove it/);
+    await refused((root) => {
+      rmSync(join(root, 'data/planner.db'));
+      mkdirSync(join(root, 'data/planner.db'));
+    }, /unfinished setup holds work/);
+    // Any start file outside the folder names a home that can have started.
+    for (const host of [deps, mac])
+      for (const { path, inside_home } of start_files(host.system)) {
+        if (inside_home) continue;
+        write(path);
+        await refused(() => {}, /has a start file/, again, host);
+        rmSync(path);
+      }
+    // A link in place of the folder is not followed.
+    restore();
+    const elsewhere = join(f.base, 'elsewhere');
+    renameSync(request.root, elsewhere);
+    symlinkSync(elsewhere, request.root);
+    await assert.rejects(install_home(again, deps), /already exists/);
+    assert(existsSync(join(elsewhere, 'app/sealed')));
+    rmSync(request.root);
+
+    restore();
+    // The job files inside the folder start nothing, and they go away with it.
+    for (const { path, inside_home, update_job } of start_files('darwin'))
+      if (inside_home && !update_job) write(path);
+    const on_disk: unknown[] = [];
+    disk.forced = () =>
+      on_disk.push({
+        mark: existsSync(join(request.root, UNFINISHED_FILE)),
+        machine: existsSync(join(request.root, 'machine/runtime')),
+        starts: readdirSync(f.account).includes('home.plist'), // the link has no target here
+      });
+    assert.equal(await install_home(again, mac), `http://127.0.0.1:${request.port}`);
+    disk.forced = () => {};
+    assert(!existsSync(join(request.root, 'agents')));
+    assert.deepEqual(on_disk, [
+      { mark: true, machine: true, starts: false },
+      { mark: false, machine: true, starts: true },
+    ]);
+    assert(!existsSync(join(request.root, UNFINISHED_FILE)), 'a complete home has no mark');
+    assert(existsSync(command));
+    assert.equal(readFileSync(join(request.root, 'data/planner.db'), 'utf8'), 'new database');
+    assert.equal(
+      readFileSync(f.foreign, 'utf8'),
+      'existing account data',
+      'a link inside is not followed',
+    );
+    await assert.rejects(install_home(again, { ...deps }), /already exists/);
   } finally {
     await f.close();
   }
@@ -688,7 +887,9 @@ test('an expired cleanup observer retains descriptor custody through the actual 
   const timeout = vi
     .spyOn(AbortSignal, 'timeout')
     .mockImplementation((milliseconds) =>
-      milliseconds === 120000 ? cleanup_abort.signal : original_timeout(milliseconds),
+      milliseconds === HOME_CLEANUP_TIMEOUT_SECONDS * 1000
+        ? cleanup_abort.signal
+        : original_timeout(milliseconds),
     );
   const admitted = Promise.withResolvers<void>(),
     hold = Promise.withResolvers<void>();

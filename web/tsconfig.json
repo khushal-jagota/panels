@@ -35,7 +35,8 @@
     "src/**/*.d.ts",
     "src/**/*.ts",
     "src/**/*.svelte",
-    "src/**/*.tsx"
+    "src/**/*.tsx",
+    "site/**/*.ts"
   ],
   "exclude": [
     "dist",

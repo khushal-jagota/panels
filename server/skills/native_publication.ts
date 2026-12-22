@@ -241,10 +241,3 @@ export function prepare_native_skill_publication(
     },
   };
 }
-export function publish_native_backend_skills(
-  home: string,
-  source_directory: string,
-  options: NativePublicationOptions,
-): string {
-  return prepare_native_skill_publication(home, source_directory, options).publish();
-}

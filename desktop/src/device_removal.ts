@@ -2,7 +2,9 @@
 import { net, session } from 'electron';
 import { desktopIdentityHeaders, forgetDesktopIdentity } from './client_identity';
 import { forgetConnectionLog } from './connection_log';
+import { forgetHomeSharing } from './home_sharing_mac';
 import { forgetLastSession } from './last_session';
+import { forgetNotifications } from './notifications';
 import { forgetServerAddress } from './server_address';
 import { savedHomeRemovedThisMac } from './removal_check';
 
@@ -15,16 +17,20 @@ export function homeRemovedThisMac(address: string): Promise<boolean> {
 
 /**
  * Forget the home's address, this installation's id, and then all that the app keeps for the
- * home: the screens' saved data, drafts and outbox, the last screen and the connection log.
+ * home: the opened files, the screens' saved data, drafts and outbox, the last screen and the
+ * connection log.
  * The screens close before their storage is cleared, because an open page can write its data back.
  * The last session goes first too, so after a quit part way the next connection clears the rest.
  */
 export async function eraseThisMac(leaveScreens: () => Promise<void>): Promise<void> {
   forgetServerAddress();
   forgetLastSession();
+  forgetHomeSharing();
   forgetDesktopIdentity();
   await leaveScreens();
   forgetLastSession();
   forgetConnectionLog();
+  forgetNotifications();
+  await session.defaultSession.clearCache();
   await session.defaultSession.clearStorageData();
 }

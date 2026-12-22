@@ -9,11 +9,8 @@ import { AUTOMATIC_COMPACTION_AFTER_SECONDS } from '../conversation/runtime/conf
 import { setup } from './conversation_core_fixture.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 /** Internal ordering risks that HTTP request lists cannot pause at their exact boundary. */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, test, vi } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { expect, test, vi } from 'vitest';
+import { create } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import { TestClock } from '../core/clock.ts';
 import {
@@ -22,8 +19,6 @@ import {
 } from '../runtime/conversation_start.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { create_manager } from '../managers/data.ts';
-import { ConversationStore } from '../conversation/record/data/store.ts';
-import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import {
   ConversationRoleMaterials,
@@ -38,7 +33,6 @@ import {
 import {
   AgentMessageCompleted,
   AgentMessageDelta,
-  BackendSpawnFailed,
   TokenUsageReported,
   TurnEnded,
   ToolCallStarted,
@@ -49,9 +43,7 @@ import { AgentMessageEventPayload } from '../conversation/events.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { Deferred } from '../core/deferred.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
-import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
-import type { ConversationStoreOptions } from '../conversation/record/contracts.ts';
-import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
+import { ScriptedMachine } from '../conversation/testing/scripted_machine.ts';
 import { ConversationRecord } from '../conversation/record/contracts.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
@@ -546,7 +538,7 @@ test('publication failure after receipt commit does not append or deliver twice'
   ).toHaveLength(2);
   expect(await f.core.is_running('core')).toBe(true);
   expect(f.core.conversations.get('core')!.reserved_turn).toBeNull();
-  expect(f.core.conversations.get('core')!.sender_messages_being_delivered.size).toBe(0);
+  expect(f.core.conversations.get('core')!.sends_running.size).toBe(0);
   expect(console.error).toHaveBeenCalledWith(
     'conversation core could not drain held prompts',
     secondary,
@@ -612,7 +604,7 @@ test('a dequeued sender writes once and late events cannot end its turn', async 
 // or that two queued automatic messages share one permit when the core dequeues them.
 test('automatic capacity waits for exact agent activity and queued messages share a permit', async () => {
   let now = 0;
-  const f = setup({ core: { monotonic_now: () => now } });
+  const f = setup({ core: { monotonic_now: () => now }, binds_session_cursor: true });
   try {
     await f.start();
     const offer = async (id: string) =>
@@ -660,7 +652,7 @@ test('automatic capacity waits for exact agent activity and queued messages shar
     await child.flush_events();
     expect(f.core.start_admission.snapshots()).toEqual([]);
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
-    // A model rebind replaces the child without surrendering the new turn's permit.
+    // A model rebind gives the queued message to a fresh child.
     now = 2;
     expect(await offer('rebind')).toBe(true);
     expect(await f.send('rebind', 'rebind')).toBeInstanceOf(PromptDeliveryQueued);
@@ -670,12 +662,7 @@ test('automatic capacity waits for exact agent activity and queued messages shar
     await child.finish();
     await f.core.wait_until_quiescent();
     expect(f.children).toHaveLength(2);
-    expect(f.core.start_admission.snapshots()).toMatchObject([
-      { request: { identity: 'rebind' }, state: 'active', turn: { turn_number: 3 } },
-    ]);
-    await f.children[1].emit(new AgentMessageDelta({ text_delta: 'replacement accepted' }));
-    await f.children[1].flush_events();
-    expect(f.core.start_admission.snapshots()).toEqual([]);
+    expect((await f.children[1].inspect()).delivered_text).toEqual(['rebind']);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -729,7 +716,7 @@ test('a failed admission save releases preparation before any provider starts', 
       expect(injected).toHaveBeenCalledOnce();
       expect(state.phase).toBe('idle');
       expect(state.reserved_turn).toBeNull();
-      expect(state.sender_messages_being_delivered.size).toBe(0);
+      expect(state.sends_running.size).toBe(0);
       expect((await f.core.held_prompts('core')).map((held) => held.sender_message_id)).toEqual([
         identity,
       ]);
@@ -746,11 +733,7 @@ test('a failed admission save releases preparation before any provider starts', 
   }
 });
 
-// A too-old CLI is refused before the launch record, so no custody needs proving afterwards.
-test('a saved session must pass the CLI floor and continuity check before launch', async () => {
-  const custody = () =>
-    f.database.read((sql) => sql.all('SELECT state FROM conversation_child_custody'));
-  const observed: unknown[] = [];
+test('a saved session must pass its continuity check before launch', async () => {
   const start = vi.fn();
   const checking = new Deferred<void>();
   const release = new Deferred<void>();
@@ -759,43 +742,27 @@ test('a saved session must pass the CLI floor and continuity check before launch
     await release.promise;
     throw new Error('The saved account changed.');
   });
-  let compatible = false;
   const factory: BackendChildFactory = () =>
     ({
-      stop_outside_lock: false,
-      async confirm_cli_compatible() {
-        if (compatible) return;
-        observed.push(custody());
-        throw new BackendSpawnFailed('Update Codex to at least 0.148.0.');
-      },
       check_resume,
       start,
+      async write_prompt() {},
       async stop() {},
+      async detach() {},
     }) as unknown as BackendChild;
   const f = setup({
     core: {
-      backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+      backend_registry: registry_of_factories(
+        for_every_built_in_backend(() => new ScriptedMachine().factory(factory)),
+      ),
     },
   });
   try {
     await f.start();
     const state = f.core.conversations.get('core')!;
     state.record = new ConversationRecord({ ...state.record, vendor_session_cursor: 'saved' });
-    const before = custody();
-    expect(before).not.toContainEqual({ state: 'launch_pending' });
-    expect(await f.send()).toEqual(
-      new PromptDeliveryRefused({
-        refusal_reason: PromptDeliveryRefusalReason.backend_did_not_start,
-      }),
-    );
-    expect(observed).toEqual([before]);
-    expect(custody()).toEqual(before);
-    expect(start).not.toHaveBeenCalled();
-    expect(check_resume).not.toHaveBeenCalled();
-
-    // After the CLI update, a message arrives during the check. A failed
-    // check must prevent the ordinary refusal drain from sending it.
-    compatible = true;
+    // A message arrives during the check. A failed check must prevent the
+    // ordinary refusal drain from sending it.
     const sending = f.send('retry', 'retry');
     await checking.promise;
     expect(await f.send('later', 'second')).toBeInstanceOf(PromptDeliveryQueued);
@@ -824,7 +791,9 @@ test('a saved session must pass the CLI floor and continuity check before launch
 async function refused_resume(factory: BackendChildFactory, sends = 1) {
   const f = setup({
     core: {
-      backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+      backend_registry: registry_of_factories(
+        for_every_built_in_backend(() => new ScriptedMachine().factory(factory)),
+      ),
     },
   });
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -835,9 +804,17 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       ...state.record,
       vendor_session_cursor: 'lost-session',
     });
+    // The home waits for the session load only for a driver that asks for it.
+    Object.assign(
+      f.core.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions,
+      { requiresVerifiedResume: true },
+    );
     const fates = [];
-    for (let index = 0; index < sends; index += 1)
+    for (let index = 0; index < sends; index += 1) {
       fates.push(await f.send('one', `sender-${index}`));
+      // The failed agent retires in the background before a retry.
+      await f.core.wait_until_quiescent();
+    }
     return {
       fates,
       errored: f.database.read(
@@ -912,8 +889,7 @@ function failing_claude(): BackendChildFactory {
       }),
     },
   );
-  // The CLI floor check would run the synthetic executable.
-  return (values) => Object.assign(claude(values), { confirm_cli_compatible: undefined });
+  return claude;
 }
 function failing_codex(standard_error: string): BackendChildFactory {
   const client: CodexClient = {
@@ -996,7 +972,7 @@ function written_prompts(child: ScriptedChild) {
 }
 
 test('a restart plan retires the child and writes once on a fresh one', async () => {
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   try {
     await f.start();
     const first = stub_selection_plan(f, { type: 'apply_on_next_turn' });

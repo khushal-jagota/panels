@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { createVoiceCapture, VOICE_LEVEL_HISTORY, type VoiceCaptureDeps, type VoiceRecorderLike, type VoiceTranscriptionResult } from "../src/lib/conversation/voiceCapture";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createVoiceCapture, joinSpokenWords, postVoiceTranscription, voiceFailureText, VOICE_LEVEL_HISTORY, type VoiceCaptureDeps, type VoiceRecorderLike, type VoiceTranscriptionResult } from "../src/lib/conversation/voiceCapture";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -14,16 +14,23 @@ function fixture() {
   const stopTrack = vi.fn();
   const stopTicker = vi.fn();
   const releaseWakeLock = vi.fn();
-  const recorder: VoiceRecorderLike = {
-    mimeType: "audio/webm", start: vi.fn(), ondataavailable: null, onstop: null,
-    stop: () => {
-      recorder.ondataavailable?.({ data: new Blob(["recorded words"], { type: "audio/webm" }) });
-      recorder.onstop?.();
-    }
+  const recorders: VoiceRecorderLike[] = [];
+  /** What the browser does when a recorder ends, asked or not. */
+  const endRecorder = (recorder: VoiceRecorderLike, words = "recorded words") => {
+    recorder.ondataavailable?.({ data: new Blob([words], { type: "audio/webm" }) });
+    recorder.onstop?.();
+  };
+  const makeRecorder = () => {
+    const recorder: VoiceRecorderLike = {
+      mimeType: "audio/webm", start: vi.fn(), ondataavailable: null, onstop: null, onerror: null,
+      stop: vi.fn(() => endRecorder(recorder))
+    };
+    recorders.push(recorder);
+    return recorder;
   };
   const getStream = vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] }));
   const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: transcript }, {
-    getStream, makeRecorder: () => recorder, now: () => 1000,
+    getStream, makeRecorder, now: () => 1000,
     startTicker: () => stopTicker, acquireWakeLock: () => releaseWakeLock,
     transcribe: (body, signal) => {
       const answer = deferred<VoiceTranscriptionResult>();
@@ -36,7 +43,7 @@ function fixture() {
     capture.stopRecording();
     await vi.waitFor(() => expect(uploads).toHaveLength(1));
   };
-  return { capture, getStream, uploads, transcript, stopTrack, stopTicker, releaseWakeLock, finishRecording };
+  return { capture, getStream, recorders, endRecorder, uploads, transcript, stopTrack, stopTicker, releaseWakeLock, finishRecording };
 }
 
 describe("voice capture refusal and abandonment", () => {
@@ -58,6 +65,7 @@ describe("voice capture refusal and abandonment", () => {
     await f.finishRecording();
     f.uploads[0].answer.reject(new Error("Transcription refused"));
     await vi.waitFor(() => expect(f.capture.state().phase).toBe("failed"));
+    expect(f.capture.state()).toMatchObject({ reason: "Transcription refused", canRetry: true });
     expect(f.transcript).not.toHaveBeenCalled();
     f.capture.retry();
     await vi.waitFor(() => expect(f.uploads).toHaveLength(2));
@@ -72,21 +80,143 @@ describe("voice capture refusal and abandonment", () => {
     expect(f.releaseWakeLock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["cancel", "dispose"] as const)("%s rejects a late transcript without poisoning the next recording", async (action) => {
+  it("cancel rejects a late transcript without poisoning the next recording", async () => {
     const f = fixture();
     await f.finishRecording();
-    f.capture[action]();
+    f.capture.cancel();
     expect(f.uploads[0].signal.aborted).toBe(true);
     expect(f.capture.state()).toEqual({ phase: "idle" });
     f.uploads[0].answer.resolve({ transcript: "Must not enter the draft" });
     await Promise.resolve();
     expect(f.transcript).not.toHaveBeenCalled();
-    if (action === "cancel") {
-      await f.capture.startRecording();
-      expect(f.capture.state().phase).toBe("recording");
-      f.capture.cancel();
+    await f.capture.startRecording();
+    expect(f.capture.state().phase).toBe("recording");
+    f.capture.cancel();
+  });
+});
+
+describe("a recording that its message box does not end", () => {
+  it("cancel or leave before the permission arrives stops the microphone when it does", async () => {
+    for (const action of ["cancel", "leave"] as const) {
+      const f = fixture();
+      const permission = deferred<Awaited<ReturnType<typeof f.getStream>>>();
+      f.getStream.mockReturnValueOnce(permission.promise);
+      const started = f.capture.startRecording();
+      f.capture[action]();
+      permission.resolve({ getTracks: () => [{ stop: f.stopTrack }] });
+      await started;
+      expect(f.stopTrack, action).toHaveBeenCalledTimes(1);
+      expect(f.recorders).toEqual([]);
+      expect(f.capture.state()).toEqual({ phase: "idle" });
     }
   });
+
+  it("transcribes the words so far when the recorder ends by itself", async () => {
+    const f = fixture();
+    await f.capture.startRecording();
+    f.endRecorder(f.recorders[0]);
+    expect(f.capture.state().phase).toBe("transcribing");
+    await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
+    f.uploads[0].answer.resolve({ transcript: "Words before the headset left" });
+    await vi.waitFor(() => expect(f.transcript).toHaveBeenCalledExactlyOnceWith("Words before the headset left"));
+    expect(f.stopTrack).toHaveBeenCalledTimes(1);
+    expect(f.stopTicker).toHaveBeenCalledTimes(1);
+    expect(f.releaseWakeLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the recording when the recorder gives an error or is asked to stop, and never says that it stopped", async () => {
+    const f = fixture();
+    await f.capture.startRecording();
+    vi.useFakeTimers();
+    try {
+      f.recorders[0].onerror?.();
+      expect(f.stopTrack).toHaveBeenCalledTimes(1);
+      f.recorders[0].ondataavailable?.({ data: new Blob(["words before the error"], { type: "audio/webm" }) });
+      vi.runAllTimers();
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
+    expect(atob(f.uploads[0].body.audio)).toBe("words before the error");
+
+    const silent = fixture();
+    await silent.capture.startRecording();
+    silent.recorders[0].stop = vi.fn();
+    vi.useFakeTimers();
+    try {
+      silent.capture.leave();
+      vi.runAllTimers();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(silent.stopTrack).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(silent.uploads).toHaveLength(1));
+  });
+
+  it("keeps the late end of a cancelled recording away from the next one", async () => {
+    const f = fixture();
+    await f.capture.startRecording();
+    f.recorders[0].stop = vi.fn();
+    f.capture.cancel();
+    const nextTrack = vi.fn();
+    f.getStream.mockResolvedValueOnce({ getTracks: () => [{ stop: nextTrack }] });
+    await f.capture.startRecording();
+    f.endRecorder(f.recorders[0], "cancelled words");
+    expect(nextTrack).not.toHaveBeenCalled();
+    expect(f.capture.state().phase).toBe("recording");
+    f.capture.stopRecording();
+    await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
+    expect(atob(f.uploads[0].body.audio)).toBe("recorded words");
+  });
+});
+
+describe("why a transcription failed", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the server's reason, and offers Retry only when it can help", async () => {
+    const failure = async (answer: Response) => {
+      vi.stubGlobal("fetch", vi.fn(async () => answer));
+      const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
+        getStream: async () => ({ getTracks: () => [] }),
+        makeRecorder: () => {
+          const recorder: VoiceRecorderLike = { start: vi.fn(), stop: () => recorder.onstop?.(), ondataavailable: null, onstop: null, onerror: null };
+          return recorder;
+        },
+        startTicker: () => () => {}, acquireWakeLock: () => () => {},
+        transcribe: postVoiceTranscription
+      });
+      await capture.startRecording();
+      capture.stopRecording();
+      await vi.waitFor(() => expect(capture.state().phase).toBe("failed"));
+      const state = capture.state();
+      if (state.phase !== "failed") throw new Error("The transcription did not fail.");
+      return { text: voiceFailureText(state), canRetry: state.canRetry };
+    };
+    expect(await failure(Response.json({ detail: "voice transcription needs PLAN_GROQ_API_KEY, which is not set" }, { status: 501 }))).toEqual({
+      text: "Transcription failed. Voice transcription needs PLAN_GROQ_API_KEY, which is not set.", canRetry: false
+    });
+    expect(await failure(Response.json({ detail: "a voice clip is too large" }, { status: 422 }))).toEqual({
+      text: "Transcription failed. A voice clip is too large.", canRetry: false
+    });
+    expect(await failure(Response.json({ detail: "The transcription took too long. Try again." }, { status: 504 }))).toEqual({
+      text: "Transcription failed. The transcription took too long. Try again. The recording is kept.", canRetry: true
+    });
+    expect(await failure(Response.json({ error: { code: "executor_offline", message: "The home is busy." } }, { status: 503 }))).toEqual({
+      text: "Transcription failed. The home is busy. The recording is kept.", canRetry: true
+    });
+    // What Chromium gives when the time limit ends an answer part-way.
+    const cutOff = Object.assign(new Response(null), { text: () => Promise.reject(new DOMException("The user aborted a request.", "AbortError")) });
+    expect(await failure(cutOff)).toEqual({
+      text: "Transcription failed. The server did not answer in time. The recording is kept.", canRetry: true
+    });
+  });
+});
+
+it("joins spoken words to a draft with one space, and keeps a closed code block closed", () => {
+  expect(joinSpokenWords("Typed words. \n", "Spoken words.")).toBe("Typed words. Spoken words.");
+  expect(joinSpokenWords("  ", "Spoken words.")).toBe("Spoken words.");
+  expect(joinSpokenWords("Look:\n```ts\nrun();\n```", "Then stop.")).toBe("Look:\n```ts\nrun();\n```\nThen stop.");
+  expect(joinSpokenWords("```\nrun();", "stop();")).toBe("```\nrun(); stop();");
 });
 
 describe("voice level bars", () => {
@@ -94,7 +224,7 @@ describe("voice level bars", () => {
     let tick: () => void = () => {};
     const close = vi.fn();
     const loudness = [0.2, 0.8];
-    const recorder: VoiceRecorderLike = { start: vi.fn(), stop: vi.fn(), ondataavailable: null, onstop: null };
+    const recorder: VoiceRecorderLike = { start: vi.fn(), stop: vi.fn(), ondataavailable: null, onstop: null, onerror: null };
     const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
       getStream: async () => ({ getTracks: () => [] }),
       makeRecorder: () => recorder,

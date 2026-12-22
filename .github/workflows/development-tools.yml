@@ -41,6 +41,8 @@ jobs:
         run: |
           scripts/dev npm --prefix web run check
           scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
+      - name: Check that the website has the characters and packages of the app
+        run: node web/site/build.mjs --check
       - name: Check web test ceiling
         if: github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest web "$RUNNER_TEMP/web-vitest.json"

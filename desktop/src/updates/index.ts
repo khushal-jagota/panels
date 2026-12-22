@@ -10,10 +10,13 @@ import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
 import { DesktopReleaseSource, prepareNativeInstall } from './package';
 
+export const SETUP_RUNNING = 'Setup is still running. Try the update again when it ends.';
+
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
   confirmationOpen: () => boolean,
+  setupRunning: () => boolean,
 ): ShellUpdates {
   const source = new DesktopReleaseSource();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -38,7 +41,7 @@ export function startShellUpdates(
   }, NO_WINDOW_DELAY_MS);
 
   // An open check blocks background installs but does not mean a Mac release is available.
-  function busy(): boolean { return confirmationOpen() || runActive(); }
+  function busy(): boolean { return confirmationOpen() || runActive() || setupRunning(); }
 
   function ready(): boolean {
     return !stopped && !quittingForInstall && !installing && !checking && !busy() && !dialogOpen && offered && !!verified && !issue;
@@ -92,6 +95,11 @@ export function startShellUpdates(
   }
 
   async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void, requireMachineResume = false): Promise<boolean> {
+    // A restart would stop setup or sharing part way, also for an update that the person confirmed.
+    if (setupRunning()) {
+      if (confirmedRun) throw new Error(SETUP_RUNNING);
+      return false;
+    }
     if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
@@ -101,6 +109,7 @@ export function startShellUpdates(
       const candidate = await latestVerified(requiredBridge);
       if (!candidate || stopped || (confirmedRun && !runActive())) return false;
       if (requireMachineResume && !candidate.resumesMachines) return false;
+      if (setupRunning()) throw new Error(SETUP_RUNNING);
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       const report = reporter();

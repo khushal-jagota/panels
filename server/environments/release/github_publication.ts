@@ -89,7 +89,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
       (sha256 !== undefined && result.digest !== `sha256:${sha256}`)
     )
       throw new Error('GitHub release asset differs from checked bytes');
-    return id(result.id);
+    return { artifact_id: id(result.id), artifact_size: body.size };
   };
   if (!Array.isArray(audit.artifacts)) throw new Error('Publication audit has no artifacts');
   const artifacts = audit.artifacts.map(record);
@@ -107,7 +107,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     publishing_run: publisher,
     artifact_source: 'github-release',
     expires_at: null,
-    artifact_id: await checked_zip('app.zip', receipt.artifact_id),
+    ...(await checked_zip('app.zip', receipt.artifact_id)),
   };
   for (const [key, name] of [
     ['mac', 'mac.zip'],
@@ -119,7 +119,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     permanent[key] = {
       ...part,
       artifact_source: 'github-release',
-      artifact_id: await checked_zip(name, part.artifact_id),
+      ...(await checked_zip(name, part.artifact_id)),
     };
   }
   for (const name of [

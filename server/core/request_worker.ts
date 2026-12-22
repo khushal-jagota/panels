@@ -2,7 +2,7 @@
 import { Worker, parentPort, type Transferable, type WorkerOptions } from 'node:worker_threads';
 
 type Numbered<Request> = { id: number; request: Request };
-type Reply<Result> = { id: number; result: Result } | { id: number; error: string };
+type Reply<Result> = { id: number; result: Result } | { id: number; error: string; code?: string };
 interface Waiter<Result> {
   resolve(value: Result): void;
   reject(error: Error): void;
@@ -48,7 +48,8 @@ export class RequestWorker<Request, Result> {
     worker.on('message', (reply: Reply<Result>) => {
       const waiter = this.waiting.get(reply.id);
       this.waiting.delete(reply.id);
-      if ('error' in reply) waiter?.reject(new Error(reply.error));
+      if ('error' in reply)
+        waiter?.reject(Object.assign(new Error(reply.error), { code: reply.code }));
       else waiter?.resolve(reply.result);
       if (this.waiting.size === 0) worker.unref();
     });
@@ -75,7 +76,12 @@ export function answer_requests<Request, Result>(
       reply = { id, result };
       transfer = moved(result);
     } catch (error) {
-      reply = { id, error: error instanceof Error ? error.message : String(error) };
+      reply = {
+        id,
+        error: error instanceof Error ? error.message : String(error),
+        // The caller tells a file that cannot be read from a thread that failed.
+        code: (error as NodeJS.ErrnoException).code,
+      };
     }
     parentPort!.postMessage(reply, transfer);
   });

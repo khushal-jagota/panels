@@ -8,7 +8,7 @@ import { MAC_HOME } from '../environments/release/contracts.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { installer_test_mode } from '../environments/updates/installer/configuration.ts';
-import { HOME_HEALTH_TIMEOUT_SECONDS } from './configuration.ts';
+import { HOME_HEALTH_TIMEOUT_SECONDS, MOVED_HOME_HEALTH_TIMEOUT_SECONDS } from './configuration.ts';
 import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
 import { create_darwin_home_service, remove_darwin_home_service } from './darwin.ts';
 import type { HomeInstallDependencies, HomeCommand, HomeMoveDependencies } from './contracts.ts';
@@ -93,19 +93,22 @@ export async function production_home_dependencies(
         started_ms,
       ),
     healthy: (port, revision, signal) =>
-      healthy(
-        `http://127.0.0.1:${port}/api/health`,
-        revision,
-        HOME_HEALTH_TIMEOUT_SECONDS,
-        signal,
-        { ...environment },
-        true,
-      ),
+      wait_for_ready_home(port, revision, HOME_HEALTH_TIMEOUT_SECONDS, signal, environment),
     service: (request, host) =>
       system === 'darwin'
         ? create_darwin_home_service(request, host)
         : create_linux_home_service(request, host),
   };
+}
+function wait_for_ready_home(
+  port: number,
+  revision: string,
+  timeout_seconds: number,
+  signal: AbortSignal,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): Promise<boolean> {
+  const url = `http://127.0.0.1:${port}/api/health`;
+  return healthy(url, revision, timeout_seconds, signal, { ...environment }, true);
 }
 export async function production_move_dependencies(
   execution: ReleaseExecution,
@@ -124,7 +127,8 @@ export async function production_move_dependencies(
     command,
     extract: home.extract,
     admit: home.admit,
-    healthy: home.healthy,
+    healthy: (port, revision, signal) =>
+      wait_for_ready_home(port, revision, MOVED_HOME_HEALTH_TIMEOUT_SECONDS, signal, environment),
     service: (request, host) =>
       system === 'darwin'
         ? create_darwin_home_service(request, host, false)

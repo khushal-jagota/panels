@@ -1,6 +1,7 @@
 # Packaged skills
 
-These files seed a database that holds no skills. Nothing reads them again.
+These files seed a database that holds no skills. Nothing reads them again. The skills of the shipped
+Worker types arrive with those types, in `seed_shipped_worker_types`.
 
 The authority is the `managed_skills` row in the running database. Panels writes
 `data/skills/<name>/SKILL.md` from that row, and each agent home links to the copy. So an

@@ -59,7 +59,7 @@ import {
   point_command_at,
   require_free_port,
 } from './old_servers.ts';
-import { old_command_note } from '../../../server_move/logic/run.ts';
+import { left_out_note, old_command_note } from '../../../server_move/logic/run.ts';
 import type { ServerPlace } from './old_servers.ts';
 import { SERVER_FILE_SHA256_HEADER, ServerMoveRequests } from './requests.ts';
 
@@ -441,8 +441,11 @@ export class MachineServerMove {
         current = {
           ...current,
           installation: { root, service, executor_link: null },
+          ...(complete.left_out === undefined ? {} : { left_out: complete.left_out }),
         };
         record = current;
+        if (current.left_out !== undefined)
+          log(`Server move ${move_id}: ${left_out_note(current.left_out)}`);
         await this.save(work, current);
         const output = await this.options.installer(
           payload,
@@ -605,7 +608,12 @@ export class MachineServerMove {
       if (location.server_id !== instruction.server_id || location.state !== 'active')
         throw new ServerMoveFailure('The new server answers for another server.');
       if (location.move_number === instruction.move_number) {
-        const reply = await held.commit(instruction.move_id, old_command);
+        const reply = await held.commit(
+          instruction.move_id,
+          old_command,
+          record.left_out,
+          instruction.local_settings ?? [],
+        );
         if (reply.server_id !== instruction.server_id || reply.move_number !== next)
           throw new ServerMoveFailure('The new server did not take the next move number.');
       } else if (location.move_number !== next)

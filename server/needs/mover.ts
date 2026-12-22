@@ -43,13 +43,14 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
   tell_a_worker_it_lost_its_memory,
+  user_decision_start,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
 import {
@@ -58,10 +59,12 @@ import {
   type CommandRunTransport,
 } from '../runtime/command_step_start.ts';
 import { unowned_command_runs } from '../command_runs/home.ts';
-import { NOTICE_SUBMISSION_PREFIX, type NoticeRecipient } from './contracts.ts';
+import type { NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
-export const NOTICE_SENDER_LABEL = 'Panels';
+export const NOTICE_SENDER_LABEL = 'Regular Staff';
+/** Each try has a new submission. The recipient keeps one place in the line of starts. */
+const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
 
 export interface MoverOptions {
   database: Database;
@@ -199,7 +202,7 @@ async function send_submission(
         agent_key = item.manager_agent_key;
         resolved = conversation_start.manager_resolve(database, item);
       } else {
-        agent_key = CHIEF_SETTINGS_KEY;
+        agent_key = CHIEF_AGENT_KEY;
         resolved = conversation_start.agent_resolve(database);
       }
       const required_manager_id = recipient.kind === 'manager' ? recipient.id : null;
@@ -240,6 +243,7 @@ async function send_submission(
     throw error;
   }
   const starts = conversation_system.start_admission;
+  const preparation = NOTICE_PREPARATION_PREFIX + recipient_key(submission.recipient);
   let admitted_start = false;
   let offered = false;
   return observe_conversation_operation(
@@ -265,16 +269,18 @@ async function send_submission(
             work_class: route.work_class,
             destination,
           };
-          const running =
+          const program_runs =
             current !== null &&
             (await observe_conversation_operation(
-              () => conversation_system.is_running(current),
+              () => conversation_system.agent_program_runs(current),
               signal,
             ));
           check();
-          if (running) starts.register_queued(request);
-          else if (!starts.try_start(request)) {
+          // It needs no place now. If the program stops before delivery, the message asks for one.
+          if (program_runs) starts.register_queued(request);
+          else if (!starts.try_start({ ...request, identity: preparation })) {
             const offline = !starts.is_reachable(destination);
+            if (offline) starts.finish_unbound(preparation);
             database.write(
               (tx) =>
                 needs.return_submission(
@@ -286,7 +292,7 @@ async function send_submission(
               { changeSignal: 'silent' },
             );
             return offline ? 'not_sent' : 'no_start_place';
-          }
+          } else starts.transfer(preparation, request);
           admitted_start = true;
         }
         const delivered = await route.send(current);
@@ -489,6 +495,19 @@ export class Mover {
           'worker-preparation:',
           new Set(ready.map((id) => `worker-preparation:${id}`)),
         );
+        // Decisions of the User that waited for their machine go in front of this pass.
+        for (const id of ready) {
+          const decision = user_decision_start(sql, tickets_data.read_ticket(sql, id));
+          if (decision?.waited_for_machine)
+            starts.join_line(
+              {
+                identity: `worker-preparation:${id}`,
+                work_class: 'worker',
+                destination: destinations.get(id)!,
+              },
+              decision,
+            );
+        }
         ready.sort(
           (left, right) =>
             starts.priority([`worker-preparation:${left}`])[1] -
@@ -619,8 +638,10 @@ export class Mover {
       remaining_starts -= 1;
     }
     starts?.retain_deferred(
-      NOTICE_SUBMISSION_PREFIX,
-      new Set(submissions.map((submission) => submission.submission_id)),
+      NOTICE_PREPARATION_PREFIX,
+      new Set(
+        submissions.map(({ recipient }) => NOTICE_PREPARATION_PREFIX + recipient_key(recipient)),
+      ),
     );
     for (const submission of submissions) {
       const delivery = this.deliver(submission);

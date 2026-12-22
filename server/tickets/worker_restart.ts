@@ -1,3 +1,4 @@
+import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -54,11 +55,11 @@ export function require_restartable(
     ownership !== 'worker' &&
     ownership !== 'command' &&
     !step_attempts.has_undelivered_notes(sql, ticket_id) &&
-    step_attempts.current_send_back(sql, ticket)?.delivery !== 'unknown'
+    step_attempts.current_decision(sql, ticket)?.delivery !== 'unknown'
   ) {
     throw new PlannerError(
       'validation',
-      'Only a Stage with Staff owned or a command has a step to restart',
+      'Only a Stage with Worker owned or a command has a step to restart',
       {
         ticket_id,
         stage: ticket.stage,
@@ -71,7 +72,7 @@ export function require_restartable(
       'validation',
       ownership === 'command'
         ? `Waiting for ${destination.name}: rerun the command once it is back`
-        : `Waiting for ${destination.name}: restart this Ticket once it is back`,
+        : `Waiting for ${destination.name}: restart this Worker once it is back`,
       {
         ticket_id,
       },
@@ -178,7 +179,7 @@ export async function restart_worker(
           (sql) =>
             step_attempts.has_undelivered_notes(sql, ticket_id) ||
             (ticket.pending_proposal === null &&
-              step_attempts.current_send_back(sql, ticket)?.delivery === 'unknown'),
+              step_attempts.current_decision(sql, ticket)?.delivery === 'unknown'),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
         await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish, {
@@ -231,6 +232,7 @@ export function _unlink_give_back_the_claim_and_write_configuration(
     recover_after_failure?: boolean;
   },
 ): void {
+  end_messages_without_conversation(sql, { kind: 'ticket', id: ticket_id }, 'discarded');
   const ticket = tickets_data.read_ticket(sql, ticket_id);
   if (
     options.recover_after_failure === false &&

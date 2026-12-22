@@ -30,7 +30,7 @@ export type SentMessageFate =
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
   | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
-  | { kind: "uncertain"; heldPromptId?: string };
+  | { kind: "uncertain" };
 
 export type SentMessage = {
   messageId: string;
@@ -292,7 +292,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     }
     case "view": {
       const settledIds = new Set(state.settledIds);
-      const queued = input.held.filter(held => !held.delivery_uncertain);
       const listed = new Set<string>();
       let list = messages.filter(message => !(message.fromServer && message.conversationId === input.conversationId));
       const own = (id: string) => list.findIndex(message => message.messageId === id && !message.fromServer
@@ -309,11 +308,10 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         if (settled(message.fate) || (STEP[fate.kind] < STEP[message.fate.kind] && message.fate.kind !== "held")) return;
         list[index] = { ...mergeStoredFiles(message, server().content), fate, conversationId: input.conversationId };
       };
-      for (const held of input.held) {
+      for (const [index, held] of input.held.entries()) {
         const id = held.sender_message_id ?? `held:${held.held_prompt_id}`;
-        const fate: SentMessageFate = held.delivery_uncertain
-          ? { kind: "uncertain", heldPromptId: held.held_prompt_id }
-          : { kind: "held", heldPromptId: held.held_prompt_id, position: queued.indexOf(held) + 1, count: queued.length, queueReason: held.queue_reason };
+        const fate: SentMessageFate = { kind: "held", heldPromptId: held.held_prompt_id, position: index + 1,
+          count: input.held.length, queueReason: held.queue_reason };
         place(id, fate, () => ({
           messageId: id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(held),
           conversationId: input.conversationId, content: messageContentOf(held), senderLabel: held.sender_label,

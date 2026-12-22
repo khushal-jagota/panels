@@ -8,21 +8,34 @@ import { join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
+import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
   MAX_ARTIFACT_UPLOADS,
   MOVE_FILES_SENT_LIMIT_SECONDS,
+  MOVE_QUESTION_GAP_SECONDS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
+import { CHECKOUT_RECORD } from '../../../ticket_workspaces/filesystem/checkout_record.ts';
 import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
+import { pause, refused, with_attempts } from './attempts.ts';
 import { ExecutorHttpError } from './errors.ts';
+import type { HomeList } from '../../wire.generated.ts';
+import { bring_home } from './home_arrival.ts';
 import type { MachineFileTransport } from './files.ts';
+import {
+  bring_ticket_files,
+  move_arrived,
+  prepare_arrival,
+  save_arrival_notice,
+} from './ticket_file_arrival.ts';
+import type { TicketMove } from './ticket_file_arrival.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
 const ARTIFACTS = ARTIFACTS_DIRECTORY;
@@ -40,6 +53,8 @@ function wire_path(scope: SyncedFileScope, relative_path: string): string {
   return scope === 'ticket' ? relative_path : relative_path.slice(ARTIFACTS.length + 1);
 }
 
+/** The Boss has no synced folder. Its lock is all that an arrival needs here. */
+const CHIEF_OWNER = 'chief';
 export interface ArtifactSyncOptions {
   readonly scope: SyncedFileScope;
   readonly store: Pick<
@@ -47,7 +62,16 @@ export interface ArtifactSyncOptions {
     'home_files' | 'record_home_file' | 'forget_home_file' | 'pending_events'
   >;
   readonly files: Pick<FilesService, 'file_digest'>;
-  readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
+  readonly transfer: Pick<
+    MachineFileTransport,
+    | 'upload_ticket_file'
+    | 'remove_ticket_file'
+    | 'list_ticket_files'
+    | 'download_ticket_file'
+    | 'confirm_ticket_files'
+    | 'list_served_artifacts'
+    | 'confirm_home'
+  >;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
   readonly former_owners_root?: string | null;
@@ -58,10 +82,25 @@ export interface ArtifactSyncOptions {
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
 }
+/** What a machine tells the home about the files of a Ticket whose move waits for them. */
+export interface MoveFilesAnswer {
+  /** Null when the home answered for each file. Otherwise what is in the way. */
+  readonly problem: string | null;
+  /** The files still arrive at the home, so the same question again can succeed. */
+  readonly sending?: boolean;
+  /** The files that the home refused or that never go to it. They stay only on this machine. */
+  readonly refused?: readonly string[];
+}
 /** `path` is null when a whole pass failed, and not one file. */
-interface SyncProblem {
+interface SyncFailure {
   readonly path: string | null;
   readonly detail: string;
+}
+interface SyncProblem extends SyncFailure {
+  /** How often it failed since the present move began to wait. */
+  failures: number;
+  /** Bytes of this owner moved since the last failure. */
+  moving: boolean;
 }
 interface FoundFile {
   readonly relative_path: string;
@@ -77,18 +116,6 @@ function describe(error: unknown): string {
     return `HTTP ${error.status} ${error.code}: ${error.message}`;
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
-/**
- * The home answered that it will never take this request as sent. A home from before the
- * file sync answers 404, and 408, 409 and 429 pass with time, so those retry.
- */
-function refused(error: unknown): boolean {
-  return (
-    error instanceof ExecutorHttpError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![404, 408, 409, 429].includes(error.status)
-  );
-}
 const runs_elsewhere = (error: unknown) =>
   error instanceof ExecutorHttpError && error.code === 'agent_forbidden';
 const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
@@ -101,15 +128,23 @@ export class MachineArtifactSync {
   /** Tickets whose move waits for their files. They get the first slots and the short pause. */
   private readonly moving = new Set<string>();
   private readonly upload_slots = new ArtifactUploadSlots(this.moving);
+  /** The home hashes a Ticket's files for a list, so few lists run at once. */
+  private readonly list_slots = new ArtifactUploadSlots(this.moving);
   /** Ends the pause between two tries of an owner. */
   private readonly pauses = new Map<string, () => void>();
-  /** What stopped the owner's last pass, for the person whose move waits. */
-  private readonly problems = new Map<string, SyncProblem>();
+  /** What fails for an owner, until that file arrives. For the person whose move waits. */
+  private readonly problems = new Map<string, Map<string | null, SyncProblem>>();
+  /** When a waiting move last heard that its files still move. */
+  private readonly sending_at = new Map<string, number>();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
   private readonly passes = new Map<string, Promise<void>>();
   /** File versions that the home refused. They are not hashed or sent again until they change. */
   private readonly refusals = new Map<string, string>();
+  /** What an owner's last pass found and the home did not get. */
+  private readonly refused_files = new Map<string, readonly string[]>();
+  /** A pass and an arrival never work on one owner's folder at the same time. */
+  private readonly folder_locks = new Map<string, FifoLock>();
   private startup: Promise<void> | undefined;
   private closed = false;
   readonly request = (owner_id: string): void => {
@@ -126,11 +161,16 @@ export class MachineArtifactSync {
     this.passes.set(owner_id, pass);
   };
   /**
-   * The one wait before a Ticket moves. Null when the home has answered for each file that the
-   * Ticket's folder holds now. Otherwise it tells the person what is in the way.
+   * The one wait before a Ticket moves. It has no problem when the home has answered for each file
+   * that the Ticket's folder holds now. Otherwise it tells the person what is in the way.
    */
-  async send_before_move(ticket_id: string): Promise<string | null> {
+  async send_before_move(ticket_id: string): Promise<MoveFilesAnswer> {
     this.moving.add(ticket_id);
+    let sending = false;
+    const last = this.sending_at.get(ticket_id);
+    // Only the failures since the move began count. The home asks again at once while files move.
+    if (last === undefined || performance.now() - last > MOVE_QUESTION_GAP_SECONDS * 1000)
+      for (const problem of this.problems.get(ticket_id)?.values() ?? []) problem.failures = 0;
     try {
       this.request(ticket_id);
       this.pauses.get(ticket_id)?.();
@@ -138,16 +178,150 @@ export class MachineArtifactSync {
         this.passes.get(ticket_id) ?? Promise.resolve(),
         MOVE_FILES_SENT_LIMIT_SECONDS * 1000,
       );
-      if (sent.completed && !this.closed) return null;
-      const problem = this.problems.get(ticket_id);
-      if (problem === undefined)
-        return "The machine still sends this Ticket's files. Try the move again later.";
-      return problem.path === null
-        ? `The machine could not send this Ticket's files. Try the move again later. ${problem.detail}`
-        : `The machine could not send "${problem.path}". Try the move again later. If this file fails again, rename or remove it. ${problem.detail}`;
+      if (sent.completed && !this.closed)
+        return { problem: null, refused: this.refused_files.get(ticket_id) ?? [] };
+      const problems = [...(this.problems.get(ticket_id)?.values() ?? [])];
+      // One failure can pass while bytes move. The same failure twice does not.
+      const problem =
+        problems.find(({ failures }) => failures > 1) ??
+        problems.find(({ failures, moving }) => failures === 1 && !moving);
+      if (problem === undefined) {
+        // An upload that stops moving becomes a problem, so the files still move.
+        sending = !this.closed;
+        return {
+          problem: "The machine still sends this Ticket's files. Try the move again later.",
+          sending,
+        };
+      }
+      return {
+        problem:
+          problem.path === null
+            ? `The machine could not send this Ticket's files. Try the move again later. ${problem.detail}`
+            : `The machine could not send "${problem.path}". Try the move again later. If this file fails again, rename or remove it. ${problem.detail}`,
+      };
     } finally {
       this.moving.delete(ticket_id);
+      if (sending) this.sending_at.set(ticket_id, performance.now());
+      else this.sending_at.delete(ticket_id);
     }
+  }
+  /**
+   * The home's files of a Ticket that moved here. Ends when they are in the Ticket's folder and
+   * the home knows it. Until then the home takes no file of this Ticket from this machine.
+   *
+   * Each move brings them once. Another request of the same move waits for the first and changes
+   * nothing. With `served` folders the files are already in place, and only the note is new.
+   */
+  async bring_before_start(
+    ticket_id: string,
+    move: TicketMove,
+    signal: AbortSignal,
+    { served = false } = {},
+  ): Promise<void> {
+    const { transfer, owners_root } = this.options;
+    const folder = join(owners_root, ticket_id);
+    signal = AbortSignal.any([signal, this.cancellation.signal]);
+    await with_attempts(
+      () =>
+        this.with_folder(ticket_id, async () => {
+          signal.throwIfAborted();
+          if (!(await move_arrived(folder, move))) {
+            const arrived = await prepare_arrival(folder, move);
+            if (served) await save_arrival_notice(folder, move.move_note);
+            else await this.bring(ticket_id, folder, move, signal);
+            await arrived();
+          }
+          await transfer.confirm_ticket_files(ticket_id, signal);
+        }),
+      signal,
+      (error) =>
+        this.options.warn(`Ticket files did not arrive ticket=${ticket_id}: ${describe(error)}`),
+    );
+  }
+  /**
+   * The home of a Manager or of The Boss that moved here. Ends when it is in `folder` and the
+   * server knows it. With `served` folders nothing of it is synced, so nothing is recorded.
+   */
+  async bring_home_before_start(
+    owner_id: string,
+    folder: string,
+    list: HomeList,
+    move: TicketMove,
+    signal: AbortSignal,
+    { served = false } = {},
+  ): Promise<void> {
+    const { files, transfer } = this.options;
+    signal = AbortSignal.any([signal, this.cancellation.signal]);
+    await with_attempts(
+      () =>
+        this.with_folder(owner_id, async () => {
+          signal.throwIfAborted();
+          if (!(await move_arrived(folder, move))) {
+            const arrived = await prepare_arrival(folder, move);
+            const { move_note } = move;
+            await bring_home({ owner_id, folder, list, files, transfer, move_note, signal });
+            if (!served && owner_id !== CHIEF_OWNER) await this.record_served(owner_id, signal);
+            await arrived();
+          }
+          await transfer.confirm_home(owner_id, move.move_id, signal);
+        }),
+      signal,
+      (error) => this.options.warn(`Home did not arrive owner=${owner_id}: ${describe(error)}`),
+    );
+  }
+  /** The next pass sends and removes only what differs from the artifacts that the home serves. */
+  private async record_served(manager_id: string, signal: AbortSignal): Promise<void> {
+    const { store, transfer } = this.options;
+    const { files } = await transfer.list_served_artifacts(manager_id, signal);
+    const owner_id = this.options.inventory_owner?.(manager_id) ?? manager_id;
+    for (const row of store.home_files('manager', owner_id))
+      store.forget_home_file('manager', owner_id, row.relative_path);
+    for (const { relative_path, sha256, byte_count } of files)
+      store.record_home_file('manager', {
+        owner_id,
+        relative_path,
+        sha256,
+        byte_count,
+        modified_ns: -1n,
+      });
+  }
+  private async bring(
+    ticket_id: string,
+    folder: string,
+    { move_note }: TicketMove,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { store, transfer, files } = this.options;
+    const held = await bring_ticket_files({
+      ticket_id,
+      folder,
+      files,
+      transfer,
+      move_note,
+      signal,
+    });
+    // The old record describes the files from before the move.
+    for (const row of store.home_files('ticket', ticket_id))
+      store.forget_home_file('ticket', ticket_id, row.relative_path);
+    for (const { relative_path, sha256, byte_count } of held)
+      store.record_home_file('ticket', {
+        owner_id: ticket_id,
+        relative_path,
+        sha256,
+        byte_count,
+        modified_ns: -1n,
+      });
+  }
+  private failed(owner_id: string, failure: SyncFailure): void {
+    let problems = this.problems.get(owner_id);
+    if (!problems) this.problems.set(owner_id, (problems = new Map()));
+    const failures = (problems.get(failure.path)?.failures ?? 0) + 1;
+    problems.set(failure.path, { ...failure, failures, moving: false });
+  }
+  private with_folder<T>(owner_id: string, work: () => Promise<T>): Promise<T> {
+    let lock = this.folder_locks.get(owner_id);
+    if (!lock) this.folder_locks.set(owner_id, (lock = new FifoLock()));
+    return lock.run(work);
   }
   constructor(options: ArtifactSyncOptions) {
     this.options = options;
@@ -184,23 +358,23 @@ export class MachineArtifactSync {
           return;
         }
         this.again.set(owner_id, false);
-        let problem: SyncProblem | undefined;
-        const report = (found: SyncProblem) => {
-          problem = found;
-          this.problems.set(owner_id, found);
+        let failed = false;
+        const report = (failure: SyncFailure) => {
+          failed = true;
+          this.failed(owner_id, failure);
         };
         let complete = false;
         try {
-          complete = await this.pass(owner_id, signal, report);
+          complete = await this.with_folder(owner_id, () => this.pass(owner_id, signal, report));
         } catch (error) {
           if (this.closed) return;
-          if (problem === undefined) report({ path: null, detail: describe(error) });
+          if (!failed) report({ path: null, detail: describe(error) });
           this.options.warn(
             `${this.options.scope} file sync failed ${this.options.scope}=${owner_id} retry_in=${delay}s: ${describe(error)}`,
           );
         }
         // An earlier problem stands until a whole pass ends without one.
-        if (problem === undefined) this.problems.delete(owner_id);
+        if (!failed) this.problems.delete(owner_id);
         if (complete) {
           if (!this.again.get(owner_id)) return;
           delay = OUTBOX_RETRY_INITIAL_SECONDS;
@@ -208,16 +382,7 @@ export class MachineArtifactSync {
         }
         if (this.closed) return;
         if (this.moving.has(owner_id)) delay = OUTBOX_RETRY_INITIAL_SECONDS;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(done, delay * 1000);
-          function done() {
-            clearTimeout(timer);
-            signal.removeEventListener('abort', done);
-            resolve();
-          }
-          this.pauses.set(owner_id, done);
-          signal.addEventListener('abort', done, { once: true });
-        });
+        await pause(delay, signal, (end) => this.pauses.set(owner_id, end));
         this.pauses.delete(owner_id);
         delay = Math.min(delay * 2, OUTBOX_RETRY_MAX_SECONDS);
       }
@@ -226,11 +391,17 @@ export class MachineArtifactSync {
       this.again.delete(owner_id);
     }
   }
-  /** Lists the regular files. `whole` is false when a folder was absent or unreadable. */
-  private async scan(owner_id: string): Promise<{ found: FoundFile[]; whole: boolean }> {
+  /**
+   * Lists the regular files. `whole` is false when a folder was absent or unreadable. `unsent`
+   * names what never goes to the home, for the person who moves the Ticket.
+   */
+  private async scan(
+    owner_id: string,
+  ): Promise<{ found: FoundFile[]; unsent: string[]; whole: boolean }> {
     const root =
       this.options.home_for_owner?.(owner_id) ?? join(this.options.owners_root, owner_id);
     const found: FoundFile[] = [];
+    const unsent: string[] = [];
     let whole = true;
     const folders = [...SYNCED_FOLDERS[this.options.scope]];
     while (folders.length) {
@@ -241,10 +412,12 @@ export class MachineArtifactSync {
       } catch (error) {
         if (!absent(error) && !unreadable(error) && error_code(error) !== undefined) throw error;
         whole = false;
+        if (!absent(error)) unsent.push(folder);
         continue;
       }
       for (const name of names) {
         const relative_path = `${folder}/${name}`;
+        if (relative_path === CHECKOUT_RECORD) continue;
         try {
           const source = contained_path(root, relative_path);
           const info = await lstat(source, { bigint: true });
@@ -256,26 +429,28 @@ export class MachineArtifactSync {
               byte_count: Number(info.size),
               modified_ns: info.mtimeNs,
             });
+          else unsent.push(relative_path);
         } catch (error) {
           // A symlink or an unsafe name never transfers. A vanished entry is seen next pass.
           if (!absent(error) && !unreadable(error) && error_code(error) !== undefined) throw error;
           // An entry that cannot be read is not proof that its file was deleted.
           if (unreadable(error)) whole = false;
+          if (!absent(error)) unsent.push(relative_path);
         }
       }
     }
-    return { found, whole };
+    return { found, unsent, whole };
   }
   /** Returns false when a file changed under the pass, so another pass must follow. */
   private async pass(
     owner_id: string,
     signal: AbortSignal,
-    report: (problem: SyncProblem) => void,
+    report: (failure: SyncFailure) => void,
   ): Promise<boolean> {
     const { scope, store, files, transfer, warn } = this.options;
     const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
     const checked_ns = this.options.now_ns();
-    const { found, whole } = await this.scan(owner_id);
+    const { found, unsent, whole } = await this.scan(owner_id);
     const held = new Map(
       store
         .home_files(scope, inventory_owner)
@@ -291,8 +466,12 @@ export class MachineArtifactSync {
         ),
     );
     let settled = true;
+    const present = new Set(found.map((file) => file.relative_path));
+    // A person can remove a file that fails.
+    for (const path of this.problems.get(owner_id)?.keys() ?? [])
+      if (path !== null && !present.has(path) && !held.has(path))
+        this.problems.get(owner_id)!.delete(path);
     if (whole) {
-      const present = new Set(found.map((file) => file.relative_path));
       for (const [relative_path, row] of held) {
         if (present.has(relative_path)) continue;
         signal.throwIfAborted();
@@ -312,12 +491,14 @@ export class MachineArtifactSync {
             report({ path: relative_path, detail: describe(error) });
             throw error;
           }
+          this.problems.get(owner_id)?.delete(relative_path);
           warn(
             `Home refused removal ${scope}=${owner_id} ${row.relative_path}: ${describe(error)}`,
           );
           continue;
         }
         store.forget_home_file(scope, inventory_owner, row.relative_path);
+        this.problems.get(owner_id)?.delete(relative_path);
       }
     }
     const changed = found.filter((file) => {
@@ -325,6 +506,19 @@ export class MachineArtifactSync {
       if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) return false;
       return this.refusals.get(`${owner_id}/${file.relative_path}`) !== file_version(file);
     });
+    // After a server move, this machine can have sent nothing yet while the home has the files.
+    const at_home = new Map<string, string>();
+    if (scope === 'ticket' && held.size === 0 && changed.length)
+      try {
+        const listed = await this.list_slots.run(owner_id, signal, () =>
+          transfer.list_ticket_files(owner_id, signal),
+        );
+        for (const file of listed.files) at_home.set(file.relative_path, file.sha256);
+      } catch (error) {
+        // The list only saves uploads. Without it, as with an older home, each file goes.
+        signal.throwIfAborted();
+        warn(`No list of the home's files ${scope}=${owner_id}: ${describe(error)}`);
+      }
     const pending = changed.values();
     const upload = async (file: FoundFile) => {
       signal.throwIfAborted();
@@ -333,12 +527,22 @@ export class MachineArtifactSync {
         signal.throwIfAborted();
         const row = held.get(file.relative_path);
         const relative_path = wire_path(scope, file.relative_path);
-        if (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+        if (
+          at_home.get(relative_path) !== sha256 &&
+          (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+        )
           await transfer.upload_ticket_file(
             { scope, owner_id, relative_path, sha256, byte_count },
             file.source,
             signal,
+            () => {
+              const problems = this.problems.get(owner_id);
+              // This pass got as far as its files, so an earlier pass that failed as a whole is over.
+              problems?.delete(null);
+              for (const problem of problems?.values() ?? []) problem.moving = true;
+            },
           );
+        this.problems.get(owner_id)?.delete(file.relative_path);
         store.record_home_file(scope, {
           owner_id: inventory_owner,
           relative_path,
@@ -356,9 +560,10 @@ export class MachineArtifactSync {
         // A refusal or an unreadable file waits for a new version. Other failures retry. A file
         // of work on another machine waits for the next pass, because that work can come back.
         if (runs_elsewhere(error)) return;
-        if (refused(error) || unreadable(error))
+        if (refused(error) || unreadable(error)) {
           this.refusals.set(`${owner_id}/${file.relative_path}`, file_version(file));
-        else {
+          this.problems.get(owner_id)?.delete(file.relative_path);
+        } else {
           settled = false;
           report({ path: file.relative_path, detail: describe(error) });
         }
@@ -377,6 +582,14 @@ export class MachineArtifactSync {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
+    this.refused_files.set(owner_id, [
+      ...found
+        .filter(
+          (file) => this.refusals.get(`${owner_id}/${file.relative_path}`) === file_version(file),
+        )
+        .map((file) => file.relative_path),
+      ...unsent,
+    ]);
     return settled;
   }
   stop(options: StopOptions): Promise<void> {

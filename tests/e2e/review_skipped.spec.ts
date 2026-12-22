@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, REVIEW_FRONT as FRONT, restartServer, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-const FRONT = '[data-deck-item]:not([data-deck-leaving])';
 const CARD = `${FRONT} [data-review-ticket-card]`;
 const TOP_LINE = '[data-stage-top-line]';
 const SHOTS = process.env.REVIEW_SKIPPED_SHOTS;
@@ -53,23 +52,30 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await captureSuccess(page, 'review-skipped-stage-top-line.png');
   await shot('1-skipped-one-band-button');
 
-  await page.reload();
-  await expect(page.locator('[data-review-final-status]')).toContainText('2 new, 1 skipped');
-  await startReviewNew(page);
-  await expect(title()).toHaveText(second);
+  // Risk: a skip waits under a name that ends with the server process, so a restart strands it. Only
+  // a real restart gives the names that a device meets after each update.
+  await page.route('**/api/review-skips', (route) => route.abort());
   await skip();
   const third = await text();
   expect([first, second]).not.toContain(third);
+  await page.goto('about:blank');
+  await page.unroute('**/api/review-skips');
+  await restartServer(server);
+  await page.goto(`${server.base}/#/review`);
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(2);
+  await startReviewNew(page);
+  await expect(title()).toHaveText(third);
   await page.keyboard.press('s');
-  await expect(page.locator('[data-review-return="skipped"]')).toBeVisible();
-  await expect(page.locator('[data-review-final-status]')).toContainText('3 skipped');
-  await expect(page.locator('[data-review-return="new"]')).toHaveCount(0);
+  await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
+  await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveCount(0);
   await expect.poll(() => seamColour(page)).toBe('colour-steel-deep');
   await shot('2-final-only-skipped');
 
   await page.reload();
-  await expect(page.locator('[data-review-return="skipped"]')).toBeVisible();
-  await page.locator('[data-review-return="skipped"]').click();
+  await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
+  await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await expect(title()).toBeVisible();
   await expect(page.locator('[data-review-pass]')).toHaveCount(0);
   await shot('3-skipped-pass');
@@ -90,12 +96,12 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.keyboard.press('s');
   await expect(title()).not.toHaveText(first);
   await page.keyboard.press('s');
-  await expect(page.locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
-  await expect(page.locator('[data-review-return="new"]')).toHaveText('Review new');
-  await expect(page.locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
+  await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveText('Review new');
+  await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
   await expect.poll(() => seamColour(page)).toBe('colour-steel-lit');
   await shot('6-final-both-buttons');
-  await page.locator('[data-review-return="new"]').click();
+  await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);
 
   const other = await context.newPage();
@@ -104,7 +110,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await other.locator('[data-review-card][data-review-loaded="true"]').first().waitFor();
   await settleAnimations(other);
   await other.keyboard.press('s');
-  await expect(other.locator('[data-review-final-status]')).toContainText('3 skipped');
+  await expect(reviewFront(other).locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
@@ -182,7 +188,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md).`);
   const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
-  const final = page.locator('[data-review-final-status]');
+  const final = reviewFront(page).locator('[data-review-final-status]');
 
   // Mark read under the file covers the shown messages, and the unseen one stays new.
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
@@ -211,7 +217,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
   // And it leaves a message that arrived while the card was open new.
-  await page.locator(`${FRONT} [data-review-return="skipped"]`).click();
+  await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
   await skipUnderFile();

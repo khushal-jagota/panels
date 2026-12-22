@@ -1,4 +1,4 @@
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { FailureCode, MeasureSource, RunFailure, SourceRun } from './contracts.ts';
 import * as data from './data.ts';
@@ -35,26 +35,4 @@ export function record_failure(
       [run.id, run.source_id, episode.episode],
     );
   notify_episode(sql, data.read_source(sql, run.source_id), { now });
-}
-export function notice_is_current(
-  sql: ReadSql,
-  row: {
-    measure_source_id: string;
-    source_responsibility_revision: number;
-    source_episode: number;
-  },
-): boolean {
-  const s = sql.get<{ responsibility_revision: number }>(
-    'SELECT responsibility_revision FROM measure_sources WHERE id=?',
-    [row.measure_source_id],
-  );
-  return (
-    s?.responsibility_revision === row.source_responsibility_revision &&
-    Boolean(
-      sql.get(
-        'SELECT 1 FROM measure_source_failure_episodes WHERE source_id=? AND episode=? AND closed_at IS NULL',
-        [row.measure_source_id, row.source_episode],
-      ),
-    )
-  );
 }

@@ -9,7 +9,13 @@ import { runInNewContext } from 'node:vm';
 import { expect, test, vi } from 'vitest';
 import { service_worker_script } from '../notifications/service_worker.ts';
 import { push_intent } from '../stalls/alarms.ts';
-import { build_web_push_request } from '../notifications/web_push.ts';
+import * as webpush from 'web-push';
+import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
+
+vi.mock('web-push', async (original) => ({
+  ...(await original<typeof import('web-push')>()),
+  sendNotification: vi.fn(),
+}));
 
 test('a Web Push alarm decrypts with its subscription keys and keeps its warning in the browser', async () => {
   const receiver = createECDH('prime256v1');
@@ -21,7 +27,7 @@ test('a Web Push alarm decrypts with its subscription keys and keeps its warning
     { alarm_key: 'one', text: 'Task stalled at the café 🔔.', ticket_id: 't_one' },
     { alarm_key: 'two', text: 'Another stopped.', ticket_id: 't_two' },
   ]);
-  const request = build_web_push_request(
+  await new StandardsWebPushAdapter().send(
     {
       subscription_id: 'synthetic-subscription',
       endpoint: 'https://push.invalid/subscription',
@@ -39,6 +45,9 @@ test('a Web Push alarm decrypts with its subscription keys and keeps its warning
     },
     { subject: 'https://comparison.invalid' },
   );
+  // The library builds the same request that `sendNotification` puts on the network.
+  const [subscription, payload_text, options] = vi.mocked(webpush.sendNotification).mock.lastCall!;
+  const request = webpush.generateRequestDetails(subscription, payload_text!, options);
   expect(request.headers['Content-Encoding']).toBe('aes128gcm');
   const body = request.body!;
   const salt = body.subarray(0, 16);

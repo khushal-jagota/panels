@@ -19,7 +19,7 @@ const leaves = (command: CliCommand): CliCommand[] =>
     ? command.commands.flatMap((child) => leaves(child as CliCommand))
     : [command];
 
-test('integer options retain exact decimal values and reject invalid input', () => {
+test('integer options retain exact decimal values, and dash-prefixed operands require a terminator', () => {
   const parsed = parse(
     ['project', 'list', '--offset', '9007199254740993', '--limit', '12'],
     create_commands,
@@ -28,25 +28,25 @@ test('integer options retain exact decimal values and reject invalid input', () 
   expect(() => parse(['project', 'list', '--limit', 'not-a-number'], create_commands)).toThrow();
   expect(parse(['measure', 'list', '--limit', '100'], create_commands).values.limit).toBe(100);
   expect(failure(['measure', 'list', '--limit', '101']).stderr).toContain('between 1 and 100');
-});
 
-// Commander accepts bare negative operands, which would reach an HTTP handler instead of
-// returning usage.
-test('dash-prefixed operands require a terminator without changing option values', () => {
-  const usage_failure = expect.objectContaining({
-    result: expect.objectContaining({ exit_code: 2 }),
-  });
-  expect(() => parse(['ticket', 'show', '-1'], create_commands, {})).toThrow(usage_failure);
-  expect(parse(['ticket', 'show', '--', '-1'], create_commands, {}).values.ticket_id).toBe('-1');
-  expect(
-    parse(['project', 'show', '--json', '--', '--json'], create_commands, {}).values.project_id,
-  ).toBe('--json');
-  expect(parse(['attention', 'summary', '--limit', '-1'], create_commands, {}).values.limit).toBe(
-    -1,
-  );
-  expect(() =>
-    parse(['project', 'set', '--value', '--', '-1', 'summary'], create_commands, {}),
-  ).toThrow(usage_failure);
+  // Commander accepts bare negative operands, which would reach an HTTP handler instead of
+  // returning usage.
+  {
+    const usage_failure = expect.objectContaining({
+      result: expect.objectContaining({ exit_code: 2 }),
+    });
+    expect(() => parse(['ticket', 'show', '-1'], create_commands, {})).toThrow(usage_failure);
+    expect(parse(['ticket', 'show', '--', '-1'], create_commands, {}).values.ticket_id).toBe('-1');
+    expect(
+      parse(['project', 'show', '--json', '--', '--json'], create_commands, {}).values.project_id,
+    ).toBe('--json');
+    expect(parse(['attention', 'summary', '--limit', '-1'], create_commands, {}).values.limit).toBe(
+      -1,
+    );
+    expect(() =>
+      parse(['project', 'set', '--value', '--', '-1', 'summary'], create_commands, {}),
+    ).toThrow(usage_failure);
+  }
 });
 
 // Risk: a removed name answers with a spelling guess (ticket request-help -> request-recap)

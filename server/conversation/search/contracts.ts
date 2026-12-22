@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../../list_reads/configuration.ts';
 import { createHash } from 'node:crypto';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
@@ -92,7 +93,7 @@ export function search_query(raw: Record<string, string | undefined>): SearchQue
     throw new PlannerError('validation', 'since must be earlier than before');
   let limit: number;
   try {
-    limit = integerQuery(raw.limit, 'limit') ?? 30;
+    limit = integerQuery(raw.limit, 'limit') ?? DEFAULT_LIST_LIMIT;
   } catch (error) {
     if (!(error instanceof QueryIntegerError)) throw error;
     limit = NaN;

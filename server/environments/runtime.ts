@@ -4,10 +4,10 @@ import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
 import { executor_platform } from '../machines/executor_credentials.ts';
+import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { with_installer_lock } from './write_admission.ts';
 import { notify_update_failure } from './updates/failure_notice.ts';
 import type { UpdateAttempt } from './updates/contracts.ts';
-import type { Config } from '../core/config.ts';
 import { HOST } from '../core/config.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
@@ -27,10 +27,6 @@ import { load_metrics_config, store_path } from './vps_metrics/configuration.ts'
 import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
 import { create_metrics_routes, machine_event_routes } from './vps_metrics/routes.ts';
-import { create_vps_status_routes } from './vps_status/routes.ts';
-import type { VpsStatusSnapshot } from './vps_status/contracts.ts';
-import type { StatusOptions } from './vps_status/contracts.ts';
-import { create_vps_status_dependencies } from './vps_status/probes.ts';
 import { create_server_move } from '../server_move/composition.ts';
 import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 
@@ -43,7 +39,6 @@ export interface EnvironmentOperations {
   installer: InstallerOperations;
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
   collector: CollectorFactory | null;
-  collect_status(config: Config, options: StatusOptions): Promise<VpsStatusSnapshot>;
   server_packages?(): ServerPackageSource | null;
 }
 export interface ComposedEnvironmentRuntime extends EnvironmentRuntime {
@@ -100,6 +95,8 @@ export async function createEnvironmentRuntime(
   let updates: UpdateService;
   const machine_updates = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
+    // After a failed update, the previous version reads the records of Mac 1 at this place.
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
     machines: () =>
@@ -182,19 +179,14 @@ export async function createEnvironmentRuntime(
     waiting_screens_root: () => updates.ready_screens_root(),
     executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],
     server_move_notice: (machine_id) => move.coordinator.notice(machine_id),
+    exclude_home_moves: (homes_collected) => {
+      move.coordinator.homes_collected = homes_collected;
+      return move.coordinator;
+    },
     areas: [
       { prefix: '/api', routes: create_update_routes(updates) },
       { prefix: '/api', routes: move.owner_routes },
       { prefix: '/api', routes: create_metrics_routes(metrics) },
-      {
-        prefix: '/api',
-        routes: create_vps_status_routes((status_config) =>
-          operations.collect_status(status_config, {
-            application_root: operations.app_root,
-            dependencies: create_vps_status_dependencies(context.one_shot_children),
-          }),
-        ),
-      },
     ],
     stream_close_sink: (record) => metrics.record_stream_close(record),
     before_worker_readiness_poll: () => {

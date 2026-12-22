@@ -17,6 +17,9 @@ export function toggleStageSidebar(): void {
   stageSidebar.hidden = !stageSidebar.hidden;
 }
 
+/** The color of the open package in Settings, which has no Manager of its own. */
+export const stagePackageColour = $state<{ current: string | null }>({ current: null });
+
 type Lifted = { id: number; snippet: Snippet };
 let nextLiftId = 0;
 const topLines = $state<Lifted[]>([]);
@@ -25,6 +28,8 @@ export function liftTopLine(line: Snippet): () => void {
   const id = nextLiftId++;
   // Untracked, so a page that lifts from an effect does not depend on the list.
   untrack(() => topLines.push({ id, snippet: line }));
+  // The new page's own title is in view. StageTopLine finds it only on the next frame.
+  stageTopLineName.titleGone = false;
   return () => untrack(() => {
     const index = topLines.findIndex(entry => entry.id === id);
     if (index >= 0) topLines.splice(index, 1);
