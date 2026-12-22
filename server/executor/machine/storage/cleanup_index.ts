@@ -67,11 +67,7 @@ export class CleanupIndex {
       if (!is_record(command)) throw new Error();
       const child = command.child_command;
       if (child == null) {
-        if (
-          command.command_id !== id ||
-          !Object.keys(command).some((k) => k.endsWith('_request') && command[k] != null)
-        )
-          throw new Error();
+        if (command.command_id !== id) throw new Error();
         return;
       }
       if (!is_record(child)) throw new Error();

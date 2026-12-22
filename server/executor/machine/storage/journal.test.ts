@@ -725,6 +725,15 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
       );
       return source;
     };
+    // A future command without a child must not block every Ticket.
+    insert.run(
+      'future',
+      67,
+      Buffer.from('{"command_id":"future","inventory":{}}'),
+      'finished',
+      null,
+      0,
+    );
     add('legacy');
     const modern = add('modern', 24);
     const refused = add('refused', 24);
