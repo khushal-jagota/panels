@@ -234,7 +234,7 @@ private struct SidebarCardScene: View {
                                      startPoint: .leading, endPoint: .trailing))
                 .mask(LinearGradient(stops: [.init(color: top, location: 0), .init(color: .black, location: 0.25)],
                                      startPoint: .top, endPoint: .bottom))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomTrailing)
                 // The scene hangs a fifth of its spare height below the card, as on the web.
                 .offset(x: shift, y: max(0, (height - proxy.size.height) * 0.2))
         }
