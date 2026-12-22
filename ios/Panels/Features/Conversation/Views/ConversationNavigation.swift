@@ -576,18 +576,19 @@ private struct ConversationControls: View {
     let viewportHeight: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var composerHeight: CGFloat = 0
+    @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
+    /// While the request loads, the box says nothing new.
+    private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
     private var messageLabel: String? {
-        guard let request else { return nil }
-        // While the request loads, the box says nothing new.
-        if isPage, decision?.loaded != true {
-            guard decision?.error != nil else { return nil }
-            if request.kind == "user_input" { return "Message only · Question unavailable" }
+        guard let request, !requestLoads else { return nil }
+        if isPage, request.kind == "user_input", decision?.loaded != true {
+            return "Message only · Question unavailable"
         }
         return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
     }
@@ -643,7 +644,7 @@ private struct ConversationControls: View {
                                   resolved: { Haptics.play(.success) })
         }
         return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
-            placeholder: request == nil || (isPage && decision?.loaded != true) ? nil : "Or write a reply",
+            placeholder: request == nil || requestLoads ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
@@ -663,6 +664,9 @@ private struct ConversationControls: View {
             .scrollDismissesKeyboard(.never)
             .scrollClipDisabled(request == nil)
             .frame(height: min(controlsHeight > 0 ? controlsHeight : viewportHeight, max(1, viewportHeight - 20)))
+            .coordinateSpace(.named("conversation-controls"))
+            // Outside the scroll view, so nothing clips it: just above the box, over the request.
+            .overlay(alignment: .top) { if requestScrolls { commands.offset(y: composerTop) } }
         } else {
             controls
         }
@@ -671,13 +675,6 @@ private struct ConversationControls: View {
     private var controls: some View {
         VStack(spacing: 0) {
             requestForm
-                .overlay {
-                    if commandsCoverRequest {
-                        GeometryReader { space in
-                            commands(covering: space.size.height).frame(maxHeight: .infinity, alignment: .bottom)
-                        }
-                    }
-                }
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
                     ConversationQueueTray(model: model, keyboardUp: keyboardUp,
@@ -688,20 +685,22 @@ private struct ConversationControls: View {
                 composer
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { [requestScrolls] in
+                requestScrolls ? $0.frame(in: .named("conversation-controls")).minY : 0
+            } action: { composerTop = $0 }
         }
-        .overlay(alignment: .top) { if !commandsCoverRequest { commands() } }
+        .overlay(alignment: .top) { if !requestScrolls { commands } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.waitingPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }
 
-    /// At accessibility sizes the controls scroll and clip, so a list above them does not show.
-    /// It covers the request instead, just above the box.
-    private var commandsCoverRequest: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
+    /// At accessibility sizes the request scrolls with the box, and the scroll view clips both.
+    private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
 
-    @ViewBuilder private func commands(covering: CGFloat? = nil) -> some View {
+    @ViewBuilder private var commands: some View {
         if answer == nil, let query = model.commandQuery, let id = model.conversationID {
-            ConversationCommands(model: model, id: id, query: query, covering: covering)
+            ConversationCommands(model: model, id: id, query: query)
                 .id(id)
         }
     }
@@ -732,9 +731,13 @@ private struct ConversationControls: View {
 private struct VisibleConversationRows: View {
     let scroll: ConversationThreadScroll
     let model: ConversationModel
+    let openedRows: ConversationOpenedRows
 
     var body: some View {
-        Color.clear.onChange(of: scroll.visibleRowIDs) { _, ids in model.setVisibleRows(ids) }
+        Color.clear.onChange(of: scroll.visibleRowIDs) { _, ids in
+            model.setVisibleRows(ids)
+            openedRows.trimOutputs(visible: ids)
+        }
     }
 }
 
@@ -824,7 +827,7 @@ struct ConversationThread: View {
     @State private var loadingLineDue = false
     @State private var choosingModel = false
     @State private var scroll = ConversationThreadScroll()
-    @State private var openedRows = ConversationOpenedRows()
+    @State var openedRows = ConversationOpenedRows()
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.pendingRequests
     }
@@ -953,6 +956,7 @@ struct ConversationThread: View {
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
         .environment(\.conversationOpenedRows, openedRows)
+        .environment(\.conversationListRow, entry.id)
     }
 
     private func thread(_ entries: [ThreadEntry]) -> some View {
@@ -982,7 +986,7 @@ struct ConversationThread: View {
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
-            .background { VisibleConversationRows(scroll: scroll, model: model) }
+            .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
@@ -1024,7 +1028,7 @@ struct ConversationThread: View {
                 ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
                                               answerNote: note, readOnly: readOnly, steps: steps,
                                               chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil,
-                                              open: openedRows.isOpen(row.id))
+                                              open: openedRows.isOpen(row))
                         .layoutPriority(1)
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }

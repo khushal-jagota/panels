@@ -4,17 +4,42 @@ import UIKit
 /// What the reader opened in this thread. A row that leaves the screen loses its cell, so the
 /// thread keeps this, and the row comes back as the reader left it.
 @MainActor @Observable final class ConversationOpenedRows {
-    private var rows: Set<String> = []
-    /// Full tool outputs the reader asked for, by the sequence that names each one.
-    var fullOutputs: [Int: String] = [:]
-    func isOpen(_ id: String) -> Binding<Bool> {
-        Binding(get: { self.rows.contains(id) }, set: { if $0 { self.rows.insert(id) } else { self.rows.remove(id) } })
+    /// Rows that the reader changed from how they arrive. A key request arrives open, all others closed.
+    private var changed: Set<String> = []
+    func isOpen(_ row: ConversationRow) -> Binding<Bool> {
+        let id = row.id, arrivesOpen = row.presentation == .credential
+        return Binding(get: { self.changed.contains(id) != arrivesOpen },
+                       set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
     }
-    func clear() { rows = []; fullOutputs = [:] }
+
+    /// Full tool outputs the reader asked for, by the sequence that names each one.
+    private(set) var fullOutputs: [Int: String] = [:]
+    /// The list row that shows each output, oldest output first.
+    @ObservationIgnored private var outputRows: [(sequence: Int, row: String?)] = []
+    func keepOutput(_ text: String, sequence: Int, row: String?) {
+        outputRows.removeAll { $0.sequence == sequence }
+        outputRows.append((sequence, row))
+        fullOutputs[sequence] = text
+    }
+    /// Over the limit, the oldest outputs off screen leave memory. Their rows stay open at the
+    /// shortened output. A row on screen keeps its output, so nothing changes size under the reader.
+    func trimOutputs(visible: Set<String>) {
+        // A page that covers the thread reports no rows, and the reader comes back to these.
+        guard !visible.isEmpty else { return }
+        var bytes = fullOutputs.values.reduce(0) { $0 + $1.utf8.count }
+        for (sequence, row) in outputRows where bytes > ConversationRetention.inlineByteLimit {
+            if let row, visible.contains(row) { continue }
+            bytes -= fullOutputs.removeValue(forKey: sequence)?.utf8.count ?? 0
+            outputRows.removeAll { $0.sequence == sequence }
+        }
+    }
+    func clear() { changed = []; fullOutputs = [:]; outputRows = [] }
 }
 
 extension EnvironmentValues {
     @Entry var conversationOpenedRows: ConversationOpenedRows? = nil
+    /// The list row that holds this view: a step's run, or the row itself.
+    @Entry var conversationListRow: String? = nil
 }
 
 /// The server chooses each row's kind, mode and position. This view gives each one its
@@ -34,6 +59,7 @@ struct ConversationTranscriptRow: View {
     var chooseModel: (() -> Void)? = nil
     @Environment(AppStore.self) private var store
     @Environment(\.conversationOpenedRows) private var openedRows
+    @Environment(\.conversationListRow) private var listRow
     @Binding var open: Bool
     @State private var progress: String?
     @State private var fullDetailError: String?
@@ -53,7 +79,7 @@ struct ConversationTranscriptRow: View {
             case .tool: tool
             case .system: system
             case .credential:
-                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, inThread: true) }
+                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, threadOpen: $open) }
             case .ticket:
                 if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text, model: model) }
             case .message, .narration:
@@ -68,7 +94,7 @@ struct ConversationTranscriptRow: View {
         .font(ConversationTypography.body)
     }
 
-    private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step.id) ?? .constant(false) }
+    private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
     private func copyMessage() {
         UIPasteboard.general.string = row.text
         Haptics.play(.success)
@@ -229,7 +255,7 @@ struct ConversationTranscriptRow: View {
             let text = try await store.client.conversationToolDetail(id, sequence: sequence)
             try Task.checkCancellation()
             guard model.conversationID == id, row.body?.cappedDetailSequence == sequence else { return }
-            if let text { openedRows?.fullOutputs[sequence] = text }
+            if let text { openedRows?.keepOutput(text, sequence: sequence, row: listRow) }
             else { fullDetailError = "This output is no longer available." }
         } catch {
             if !Task.isCancelled, model.conversationID == id { fullDetailError = ServerReadFailure.note(error) ?? "This output did not load." }

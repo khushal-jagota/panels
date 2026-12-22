@@ -18,6 +18,8 @@ import XCTest
     @MainActor @Observable fileprivate final class Rows {
         var rows: [Row] = []
         var animates = false
+        /// The User's sends. Each returns the thread to Latest, as the chat does.
+        var sends = 0
         /// Space under the list, as the composer takes it.
         var composer: CGFloat = 0
         /// Rows opened in place: they grow by 100 points inside the row, as a tapped step does.
@@ -54,6 +56,7 @@ import XCTest
                                        moving: { _ in }, dragStarted: {}, scrolledFromTop: { _ in }, endEditing: {}, drawing: rows.scale) { row in
                     Cell(row: row, rows: rows)
                 }
+                .onChange(of: rows.sends) { scroll.returnToLatest(animated: true) }
                 Color.clear.frame(height: rows.composer)
             }
         }
@@ -329,8 +332,12 @@ import XCTest
 
     // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.
     // Risk: after Send, the thread passes its new place and comes back, or drops before it rises,
-    // when the composer empties a moment after the sent row arrives.
+    // when the composer empties with the sent row or a moment after it.
     func testSendMovesTheThreadUpOnceAndStopsAtItsPlace() async throws {
+        for empties in 0...2 { try await sendMovesTheThreadUpOnce(composerEmptiesAt: empties) }
+    }
+
+    private func sendMovesTheThreadUpOnce(composerEmptiesAt empties: Int) async throws {
         let thread = try await thread(rows("r", 20, height: 70).map { var row = $0; row.gap = 12; return row }, bottomAligned: true)
         thread.rows.composer = 66                         // a composer with two lines of text
         try await settle(thread.view)
@@ -338,16 +345,18 @@ import XCTest
         try await settle(thread.view)
         var tops: [CGFloat] = [thread.top("r19", presented: true)]
         thread.rows.rows.append(Row(id: "sent", height: 64, gap: 12, own: true))   // the two lines, sent
+        thread.rows.sends += 1
+        if empties == 0 { thread.rows.composer = 44 }
         for frame in 0..<45 {
             try await Task.sleep(for: .milliseconds(16))
-            if frame == 2 { thread.rows.composer = 44 }     // the composer empties to one line
+            if frame == empties { thread.rows.composer = 44 }     // the composer empties to one line
             if frame == 12 { thread.rows.rows.append(Row(id: "clock", height: 48, gap: 12)) }
             tops.append(thread.top("r19", presented: true))
         }
         let steps = zip(tops, tops.dropFirst()).map { $1 - $0 }
         let shown = steps.map { Int($0.rounded()) }
-        XCTAssertGreaterThanOrEqual(tops.min()!, tops.last! - 0.5, "The thread does not rise past its place: \(shown)")
-        XCTAssertTrue(steps.allSatisfy { $0 <= 1.5 }, "The thread does not drop before it rises: \(shown)")
+        XCTAssertGreaterThanOrEqual(tops.min()!, tops.last! - 0.5, "Emptied at frame \(empties), the thread does not rise past its place: \(shown)")
+        XCTAssertTrue(steps.allSatisfy { $0 <= 1.5 }, "Emptied at frame \(empties), the thread does not drop before it rises: \(shown)")
         XCTAssertEqual(thread.top("clock") + 48, thread.visibleBottom, accuracy: 0.5)
     }
 
@@ -505,9 +514,9 @@ import XCTest
         return model
     }
 
-    private func mount(_ model: ConversationModel) async throws -> UICollectionView {
+    private func mount(_ model: ConversationModel, openedRows: ConversationOpenedRows = .init()) async throws -> UICollectionView {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
-        return try await mount(ConversationThread(model: model, owner: .chief, scrolledFromTop: .constant(0)).environment(store)).1
+        return try await mount(ConversationThread(model: model, owner: .chief, scrolledFromTop: .constant(0), openedRows: openedRows).environment(store)).1
     }
 
     /// Where the words are drawn on screen, whatever row or cell holds them.
@@ -581,6 +590,58 @@ import XCTest
             // The divider's look: the same distance between two replies as between any two.
             XCTAssertEqual(try textTop("Harbor report 0", in: view) - textTop("Pier report 7", in: view), next - top, accuracy: 0.5)
         }
+    }
+
+    // Item 3. Risk: a row that leaves the screen loses its cell. An opened row then comes back closed,
+    // and a key request that the User closed comes back open.
+    func testARowComesBackFromOffScreenAsTheReaderLeftIt() async throws {
+        let reply = try Self.item(["kind": "row", "key": "reply", "body": ["kind": "inline", "value":
+            ["kind": "command_reply", "reply_text": (0..<8).map { "Lamp \($0)" }.joined(separator: "\n")]]])
+        let key = try Self.item(["kind": "row", "key": "key", "body": ["kind": "inline", "value":
+            ["kind": "credential_request", "request_id": "1", "name": "PIER_KEY", "provider": "Pier", "auth_kind": "bearer", "state": "pending"]]])
+        let model = try Self.chat(try (0..<60).map { try Self.message("m\($0)", "Harbor report \($0)") } + [reply, key], lens: .full)
+        let openedRows = ConversationOpenedRows()
+        let view = try await mount(model, openedRows: openedRows)
+        try await settle(view, frames: 20)
+        let layout = try XCTUnwrap(view.collectionViewLayout as? ConversationThreadListLayout)
+        for id in ["reply", "key"] {
+            let row = try XCTUnwrap(model.rows.first { $0.item?.key == id })
+            func height() -> CGFloat { layout.frame(of: row.id)?.height ?? 0 }
+            func scroll(to anchor: ConversationThreadListLayout.Anchor) async throws {
+                view.delegate?.scrollViewWillBeginDragging?(view)
+                for _ in 0..<2 {   // the second time with the heights that the first one measured
+                    view.contentOffset.y = layout.offset(for: anchor)
+                    try await settle(view, frames: 10)
+                }
+                view.delegate?.scrollViewDidEndDragging?(view, willDecelerate: false)
+                try await settle(view)
+            }
+            try await scroll(to: .row(row.id, 100))
+            let before = height()
+            openedRows.isOpen(row).wrappedValue.toggle()
+            try await settle(view, frames: 30)
+            let changed = height()
+            XCTAssertGreaterThan(abs(changed - before), 40, "\(id) opens or closes")
+            try await scroll(to: .row(model.rows[0].id, 0))
+            XCTAssertFalse(layout.visibleIDs().contains(row.id))
+            try await scroll(to: .row(row.id, 100))
+            XCTAssertTrue(layout.visibleIDs().contains(row.id))
+            XCTAssertEqual(height(), changed, accuracy: 0.5, "\(id) comes back as the reader left it")
+        }
+    }
+
+    // Risk: each long output that the reader opens stays in memory until the chat closes, or one
+    // leaves while its row is on screen and moves the reader.
+    func testOldFullOutputsOffScreenLeaveMemory() {
+        let openedRows = ConversationOpenedRows()
+        let long = String(repeating: "a", count: ConversationRetention.inlineByteLimit / 2 + 1)
+        for (sequence, row) in ["a", "b", "c"].enumerated() { openedRows.keepOutput(long, sequence: sequence, row: row) }
+        openedRows.trimOutputs(visible: [])
+        XCTAssertEqual(openedRows.fullOutputs.keys.sorted(), [0, 1, 2], "A page over the thread drops nothing")
+        openedRows.trimOutputs(visible: ["a", "b"])
+        XCTAssertEqual(openedRows.fullOutputs.keys.sorted(), [0, 1], "A row on screen keeps its output")
+        openedRows.trimOutputs(visible: ["m"])
+        XCTAssertEqual(openedRows.fullOutputs.keys.sorted(), [1], "Within the limit, the newest stays")
     }
 
     // Item 7. Risk: the reply that takes over the timer's bubble starts clear, so the bubble is gone

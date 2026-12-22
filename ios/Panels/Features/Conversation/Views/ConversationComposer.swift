@@ -602,8 +602,6 @@ struct ConversationCommands: View {
     let model: ConversationModel
     let id: String
     let query: String
-    /// The height of the request that the list may cover. Without it, the list stands above the controls.
-    var covering: CGFloat? = nil
     @State private var room: CGFloat = 0
     @Environment(AppStore.self) private var store
     @State private var commands: [ConversationCommand]?
@@ -615,7 +613,7 @@ struct ConversationCommands: View {
         let prefix = "/" + query.lowercased()
         let ordered = matches.filter { $0.displayText.lowercased().hasPrefix(prefix) }
             + matches.filter { !$0.displayText.lowercased().hasPrefix(prefix) }
-        let height = min(max(0, covering ?? room), CGFloat(max(1, min(ordered.count, 5))) * 44)
+        let height = min(max(0, room), CGFloat(max(1, min(ordered.count, 5))) * 44)
         ScrollView {
             VStack(spacing: 0) {
                 if ordered.isEmpty {
@@ -644,7 +642,7 @@ struct ConversationCommands: View {
         .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(PanelsTheme.border))
         .padding(.horizontal, 16)
-        .offset(y: covering == nil ? -height - 4 : -4)
+        .offset(y: -height - 4)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
             let safeTop = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
             room = top - safeTop - 52
