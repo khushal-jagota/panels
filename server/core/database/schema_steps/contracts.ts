@@ -65,6 +65,7 @@ import { ticket_list_index_step } from './ts_20270109_ticket_list_index.ts';
 import { agent_revocation_step } from './ts_20270110_agent_revocation.ts';
 import { structured_proposals_step } from './ts_20270111_structured_proposals.ts';
 import { manager_packages_step } from './ts_20270113_manager_packages.ts';
+import { ticket_text_search_step } from './ts_20270114_ticket_text_search.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -201,6 +202,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   structured_proposals_step,
   command_runs_step,
   manager_packages_step,
+  ticket_text_search_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

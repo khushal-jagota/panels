@@ -87,6 +87,9 @@ export function difference(
       .map(({ kind, id }) => ({ kind, id })),
     ...(rescope || windowDeltas ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
+    ...(compact(previous.content.working_tickets) === compact(content.working_tickets)
+      ? {}
+      : { working_tickets: content.working_tickets }),
   };
 }
 function changedWindows(

@@ -7,16 +7,13 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { routes } from '../files/routes.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
-// The catalog once walked and hashed the whole owner folder on every call, so one large
-// Ticket folder held its file list for seconds. HTTP injection proves the route's cost
-// follows the listed folder, and that the per-folder revision still sees a nested edit.
+// The catalog once walked the whole owner folder on every call, so one large Ticket folder held
+// its file list for seconds.
 test('the file catalog reads one folder, whatever the size of the owner folder', async () => {
   const database = fixture(),
     ticket = create(database),
     db = fixture_path(database);
   const root = join(dirname(db), 'files', 'tickets', ticket.id);
-  // About 24k entries in deep repository-shaped folders. The whole-tree catalog took about
-  // 1.5 s per call on this; the one-folder catalog takes a few milliseconds.
   for (let repo = 0; repo < 4; repo++)
     for (let pkg = 0; pkg < 100; pkg++) {
       const lib = join(root, 'work', `r${repo}`, 'node_modules', `p${pkg}`, 'dist', 'lib');
@@ -31,8 +28,6 @@ test('the file catalog reads one folder, whatever the size of the owner folder',
   writeFileSync(join(root, 'artifacts', 'nested', 'deeper', 'note.md'), '');
   const prefix = `/files/tickets/${ticket.id}/`;
   database.write((sql) =>
-    // Listed files and the page itself are not repeated as links. A file inside the
-    // page and a missing deep file are shown as links.
     [
       'artifacts/plan.html',
       'artifacts/site/index.html',
@@ -96,7 +91,6 @@ test('the file catalog reads one folder, whatever the size of the owner folder',
       expect(turns).toBeLessThan(1000);
       return result;
     };
-    // 20k nested files, plan, one site, one nested note and two extra links.
     const summary = await while_busy(() =>
       app.inject({ url: `/api/artifact-catalog/ticket/${ticket.id}?count=files` }),
     );
@@ -113,8 +107,8 @@ test('the file catalog reads one folder, whatever the size of the owner folder',
     expect(deeper.entries.map((row) => row.path)).toEqual(['artifacts/nested/deeper/note.md']);
     utimesSync(join(root, 'artifacts', 'nested', 'deeper', 'note.md'), 2000, 2000);
     expect((await read('artifacts/nested/deeper')).revision).not.toBe(deeper.revision);
-    // The deep linked file appears: the root rows stay the same, but its link row leaves,
-    // so the root revision must change for a client that pages the root.
+    // A deep linked file's link row leaves the root listing while root rows look the same, so the
+    // root revision must change for paging clients.
     writeFileSync(join(root, 'artifacts', 'nested', 'deeper', 'later.md'), '');
     const after = await read('');
     expect(after.total).toBe(top.total - 1);

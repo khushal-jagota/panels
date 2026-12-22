@@ -1,4 +1,5 @@
 <script lang="ts">
+  /* Khushal chose one list, ordered by the mark that each row shows, with no headings. */
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";

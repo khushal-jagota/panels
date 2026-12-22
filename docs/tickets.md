@@ -91,6 +91,8 @@ The Manager and Boss pages show active Tickets with unfinished blockers under **
 
 The navigation index stores each Ticket's derived status with its other facts, in the same transaction as each write. Ticket and Manager list reads take status from there instead of deriving it again for every Ticket. See [Live screens](live-updates.md).
 
+Ticket search finds any part of a word, in small or capital letters, in the title, recap, stage texts and waiting proposal. A text index holds these. SQLite changes it in the same transaction as the Ticket, so it cannot miss a write. A search under three characters, over 200 characters, or with a line break reads the text of the listed Tickets instead.
+
 Lists and the command line also give each Ticket one need word: what it waits on, and from whom. A paused or completed Ticket never counts as waiting on anyone. See [the command line](cli.md).
 
 A parked proposal remains actionable even if an older attempt is errored. An errored attempt stops automatic progress. Restart the Worker for explicit repair. A restart first kills the Ticket's conversation. After a successful kill, it unlinks the conversation, opens a new attempt, and starts a fresh step. The attempt does not determine whether a restart can proceed. A revision also starts in a fresh conversation. Its undelivered decision notes carry over. The old conversation stays readable with `panels ticket history --previous`. The automatic loop can start the fresh step before the restart does. The restart then reports the new Worker as started, or as still starting. A start can also wait for a free start slot. The restart then says that the Worker has not started yet.

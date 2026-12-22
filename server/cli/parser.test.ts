@@ -19,9 +19,7 @@ const leaves = (command: CliCommand): CliCommand[] =>
     ? command.commands.flatMap((child) => leaves(child as CliCommand))
     : [command];
 
-// The HTTP comparison can return the same empty page after integer rounding.
-// Check actual declarations here to preserve exact large values and numeric validation.
-test('integer options retain exact decimal values and reject invalid input', () => {
+test('integer options retain exact decimal values, and dash-prefixed operands require a terminator', () => {
   const parsed = parse(
     ['project', 'list', '--offset', '9007199254740993', '--limit', '12'],
     create_commands,
@@ -30,29 +28,29 @@ test('integer options retain exact decimal values and reject invalid input', () 
   expect(() => parse(['project', 'list', '--limit', 'not-a-number'], create_commands)).toThrow();
   expect(parse(['measure', 'list', '--limit', '100'], create_commands).values.limit).toBe(100);
   expect(failure(['measure', 'list', '--limit', '101']).stderr).toContain('between 1 and 100');
-});
 
-// Commander accepts bare negative operands, which would reach an HTTP handler
-// instead of returning usage. The HTTP comparisons do not pin this distinction.
-test('dash-prefixed operands require a terminator without changing option values', () => {
-  const usage_failure = expect.objectContaining({
-    result: expect.objectContaining({ exit_code: 2 }),
-  });
-  expect(() => parse(['ticket', 'show', '-1'], create_commands, {})).toThrow(usage_failure);
-  expect(parse(['ticket', 'show', '--', '-1'], create_commands, {}).values.ticket_id).toBe('-1');
-  expect(
-    parse(['project', 'show', '--json', '--', '--json'], create_commands, {}).values.project_id,
-  ).toBe('--json');
-  expect(parse(['attention', 'summary', '--limit', '-1'], create_commands, {}).values.limit).toBe(
-    -1,
-  );
-  expect(() =>
-    parse(['project', 'set', '--value', '--', '-1', 'summary'], create_commands, {}),
-  ).toThrow(usage_failure);
+  // Commander accepts bare negative operands, which would reach an HTTP handler instead of
+  // returning usage.
+  {
+    const usage_failure = expect.objectContaining({
+      result: expect.objectContaining({ exit_code: 2 }),
+    });
+    expect(() => parse(['ticket', 'show', '-1'], create_commands, {})).toThrow(usage_failure);
+    expect(parse(['ticket', 'show', '--', '-1'], create_commands, {}).values.ticket_id).toBe('-1');
+    expect(
+      parse(['project', 'show', '--json', '--', '--json'], create_commands, {}).values.project_id,
+    ).toBe('--json');
+    expect(parse(['attention', 'summary', '--limit', '-1'], create_commands, {}).values.limit).toBe(
+      -1,
+    );
+    expect(() =>
+      parse(['project', 'set', '--value', '--', '-1', 'summary'], create_commands, {}),
+    ).toThrow(usage_failure);
+  }
 });
 
 // Risk: a removed name answers with a spelling guess (ticket request-help -> request-recap)
-// instead of its stated replacement. One loop over the stated table covers every entry.
+// instead of its stated replacement.
 test('every removed name prints its stated replacement and never a spelling guess', () => {
   const root = create_commands({});
   for (const [path, entry] of Object.entries(REMOVED_COMMANDS)) {
@@ -97,8 +95,7 @@ test('usage failures keep recovery, bare groups print help, and help omits false
   expect(parse(['ticket', 'list'], create_commands, {}).values.as_json).toBe(false);
 });
 
-// Risk: a command added without an audience or with a tutorial description. One loop
-// over the whole tree, cheaper than any help comparison.
+// Risk: a command added without an audience or with a tutorial description.
 test('every command has a one-line description and every leaf has an audience', () => {
   const root = create_commands({});
   const all = (command: CliCommand): CliCommand[] => [
@@ -113,8 +110,7 @@ test('every command has a one-line description and every leaf has an audience', 
   for (const leaf of leaves(root)) expect(AUDIENCES, leaf.path.join(' ')).toContain(leaf.audience);
 });
 
-// Risk: an agent's root help shows host commands or omits its own. The card names paths,
-// so a renamed command would also throw here.
+// Risk: an agent's root help shows host commands or omits its own.
 test('root help is the role card for an agent and the full tree without one', () => {
   const worker = parse(['--help'], create_commands, { PLAN_ACTOR: 'worker' }).help;
   for (const path of [

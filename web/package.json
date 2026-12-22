@@ -13,7 +13,7 @@
     "@agentclientprotocol/sdk": "1.2.1",
     "@floating-ui/dom": "1.8.0",
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
-    "@tanstack/svelte-query": "6.1.38",
+    "@tanstack/svelte-query": "6.1.48",
     "chart.js": "^4.5.1",
     "d3-dsv": "3.0.1",
     "motion": "^12.23.24",

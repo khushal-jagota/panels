@@ -1,7 +1,6 @@
 import type { Principal } from "../types";
 import type { SentMessagePiece } from "../conversation/wire";
 
-/** Mirrors planner.tickets.contracts: decision operations own the transition receipt. */
 export type DecisionCommand = {
   decision: "approve" | "send_back";
   field: string;
@@ -10,7 +9,6 @@ export type DecisionCommand = {
   expected_stage_reviewers?: Record<string,Principal|null>;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
-  /** Pictures and files sent with the note, as the conversation composer sends them. */
   attachments?: SentMessagePiece[];
 };
 export type DecisionReceipt = {

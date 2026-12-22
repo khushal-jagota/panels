@@ -18,6 +18,7 @@ import { filed_texts_for_agents } from './data/filed_texts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
+import { quote_search_term } from '../conversation/search/match.ts';
 export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
@@ -231,20 +232,36 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
     clauses.push(`(t.integrity_error_reason IS NOT NULL OR (${settled.join(' AND ')}))`);
   return { where: clauses.join(' AND '), params };
 }
+/** A long search with repeated words costs the text index more than a read of all text. */
+const LONGEST_INDEXED_SEARCH = 200;
+/**
+ * The search in the query language of the text index, or null if all text must be read. The index
+ * finds no text under three characters or across two fields, and its language stops at a NUL.
+ */
+function text_index_match(search: string): string | null {
+  return [...search].length < 3 || search.length > LONGEST_INDEXED_SEARCH || /[\n\0]/.test(search)
+    ? null
+    : quote_search_term(search);
+}
 function summary_records(
   sql: ReadSql,
   search: string | null,
   listed: ListedTickets,
 ): SummaryRecord[] {
-  // Only a text search needs the bodies. The navigation record already carries the recap.
-  const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
+  const match = search ? text_index_match(search) : null;
+  const text = search && match === null ? ',t.recap,t.field_values,t.pending_proposal' : '';
   const { where, params } = listed_where(listed);
+  // A broken Ticket shows other text than it stores, so each list searches it itself.
+  const found =
+    match === null
+      ? ''
+      : ' AND (t.integrity_error_reason IS NOT NULL OR t.id IN (SELECT ticket_id FROM ticket_search_documents WHERE id IN (SELECT rowid/4 FROM ticket_search WHERE ticket_search MATCH ?)))';
   // The index picks and orders the Tickets, then each summary is one lookup. Left to choose, SQLite
   // walks through the long text of every Ticket to its `done_at`, or builds an index of every
   // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
-    params,
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+    match === null ? params : [...params, match],
   );
 }
 /** How many done and backlogged Tickets a live list hides, when no other filter applies. */
@@ -347,14 +364,15 @@ export function list_ticket_summaries_by_flags(
     )
       continue;
     if (filters.search) {
+      // The text index also holds the text of stages that the workflow no longer declares.
       const ticket = data.read_ticket(sql, row.id);
       const text = [
         v.title,
-        row.recap,
+        ticket.recap,
         ...ticket.workflow.fields
           .filter((field) => Object.hasOwn(ticket.field_values, field.id))
           .map((field) => ticket.field_values[field.id]),
-        row.pending_proposal ? (JSON.parse(row.pending_proposal) as { body: string }).body : '',
+        ticket.pending_proposal?.body ?? '',
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
@@ -447,7 +465,8 @@ export function list_ticket_summaries(
     const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
-    if (filters.search) {
+    // The text index already answered a search that it can match.
+    if (filters.search && text_index_match(filters.search) === null) {
       // The stored columns hold the whole text, so no row needs a full Ticket read.
       const text = [
         v.title,

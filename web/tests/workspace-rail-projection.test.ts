@@ -294,7 +294,7 @@ describe('canonical navigation workspace presentation',()=>{
         const view=knowledge.accept({...adapter.getPublication()!,view:{id:'rail',scopeGeneration:0,contentVersion:ids.join(','),orderingGeneration:'fixture',
           windows:[{window_id:'rail_parents',request:{section:'rail_parents',owner:null,group:'all',child_filter:'all',anchor:null,direction:'after',limit:60},
             members,total:3,previous:null,next:null,forward_overlap:null,backward_overlap:null}],
-          counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0}}});
+          counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0},workingTickets:[]}});
         const projected=navigationWorkspacePresentation(view);
         // BoardRoute filters membership before it builds the rail. Dependency order cannot win.
         const parents=new Set(members.map(key=>key.id));

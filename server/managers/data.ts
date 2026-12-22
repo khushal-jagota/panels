@@ -1,6 +1,5 @@
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
-/** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { ID_PREFIXES, newId } from '../core/ids.ts';
@@ -206,9 +205,7 @@ export function update_manager(
   options: {
     edits: Record<string, string | null>;
     clock: Clock;
-    /** This write empties the recap because a fresh one was asked for. */
     recap_requested?: boolean;
-    /** The owner's avatar choice; null clears it, so the stored default shows. */
     avatar?: Avatar | null;
     colour?: ManagerColour | null;
   },
@@ -260,7 +257,6 @@ export function update_manager(
   }
   return read_manager(tx, id).item;
 }
-/** A Manager's Tickets that are not done. Backlogged Tickets count: their work can resume. */
 export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
   return sql
     .all<{ id: string }>(
@@ -296,7 +292,6 @@ export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDelet
     confirmation: createHash('sha256').update(JSON.stringify(agreed)).digest('hex'),
   };
 }
-/** The holder that takes a Manager's Tickets must be The Boss or another Manager in use. */
 function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
   if (to.kind === 'chief') return;
   if (to.id === manager_id)
@@ -379,7 +374,6 @@ export function require_manager_can_delete(
     );
   return item;
 }
-/** Another holder takes this Manager's Tickets, the reviews it held on them, and its sources. */
 export function hand_over_manager_work(
   tx: TransactionSql,
   id: string,
@@ -419,7 +413,6 @@ export function archive_manager_rows(
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
 }
-/** Back to its old sidebar place, active, with the conversation it had. */
 export function restore_manager(
   tx: TransactionSql,
   id: string,
@@ -490,7 +483,6 @@ export function set_manager_settled(
     now,
     id,
   ]);
-  // The parent changes whether its current conversations need an answer, even without a new event.
   if (manager.settled !== options.settled) {
     if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');

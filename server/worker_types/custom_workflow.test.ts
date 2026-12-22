@@ -10,7 +10,7 @@ import { ticket_schema_document } from '../cli/ticket_schema.ts';
 
 const workflow = ticket_schema_document(['create']).create!.example.workflow;
 
-test('the documented workflow round trips, and stale derived values or a Brief that is not first fail', () => {
+test('the documented workflow round trips, and stale values or a Brief out of place fail', () => {
   const parsed = custom_workflow_from_dict(workflow);
   const stage = parsed.stages[1];
   const first = 'Does the export include all rows?';
@@ -95,7 +95,6 @@ test('the documented workflow round trips, and stale derived values or a Brief t
   );
   expect(refusals({ design: { html: '@card.html' } })).toContain('beside your JSON file');
 
-  // A valid stage order alone cannot detect an omitted or misplaced Brief field.
   const { stages, fields, label, guidance } = custom_workflow_from_dict(workflow);
   const check = (order: typeof stages, results: typeof fields) =>
     custom_workflow_from_dict({ label, guidance, stages: order, fields: results });

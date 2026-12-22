@@ -16,8 +16,6 @@
   };
 
   export type ListboxPickerController = {
-    /** `returnFocus` is where focus goes when the panel closes: an element, or null for the
-     *  page. Without it, focus goes back to the trigger. */
     open: (options?: { returnFocus?: HTMLElement | null }) => void;
     readonly expanded: boolean;
     readonly controls: string | undefined;
@@ -64,19 +62,11 @@
     label: string;
     listLabel?: string;
     kind?: "rail" | "compact";
-    /** How the trigger's chevron is drawn. A typed caret is sized by the font rather
-     *  than by its box, so it reads small beside stroked icons. The conversation's
-     *  composer asks for the drawn one; every other caller keeps what it had. */
     chevron?: "typed" | "drawn" | "none";
-    /** The composer's own menus (Steer) draw their check; every other picker keeps its ✓. */
     drawnTick?: boolean;
     hideTrigger?: boolean;
-    /** Open below the trigger when it fits. Otherwise the panel prefers above. Either way it
-     *  takes the other side when its own does not fit (lib/floatingPanel). */
     below?: boolean;
-    /** Which trigger edge the panel lines up with. */
     align?: "left" | "right";
-    /** Optional second entry point for the same picker; keeps one panel and draft. */
     anchor?: HTMLElement | null;
     attributes?: Record<string, string | undefined>;
     triggerAttributes?: Record<string, string | undefined>;
@@ -89,10 +79,8 @@
     panelBusy?: boolean;
     controller?: ListboxPickerController;
     onOpen?: () => void;
-    /** Every close, dismissal or not. A picker with a draft discards it here. */
     onClose?: () => void;
     onChoose: (value: string) => void;
-    /** Optional explanatory preview only; activation still belongs to onChoose. */
     onActiveChange?: (value: string | null) => void;
     triggerContent: Snippet<[boolean]>;
     beforeList?: Snippet;
@@ -182,11 +170,8 @@
     if (focusRemainsInside) trigger?.focus();
   });
 
-  /* A panel that mounts or reflows under a still pointer receives a mouse move at the
-   * pointer's resting place. The browser is reporting geometry there, not a person
-   * choosing a row, and acting on it takes the active option away from the keyboard.
-   * This capture listener runs on the same event, just before the option's own handler,
-   * so the handler can tell the two apart by whether the pointer changed place. */
+  /* Browsers fire mousemove when a panel reflows under a still pointer, so the capture listener
+   * must run first and check whether the pointer moved. */
   $effect(() => {
     function trackPointer(event: MouseEvent): void {
       pointerReallyMoved =
@@ -317,8 +302,8 @@
     if (!(target instanceof HTMLButtonElement) || !target.hasAttribute("data-listbox-picker-action")) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      // A rail action can remove its own button (Models does). Keep focus inside
-      // the surviving list before that removal, so focusout cannot close the picker.
+      // Move focus into the surviving list before a rail action removes its own button, or
+      // focusout closes the picker.
       list?.focus();
       target.click();
       return;
@@ -461,8 +446,6 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* A popover in the top layer, placed by lib/floatingPanel. When the window is short, the
-     panel is capped to the room on its side and its list scrolls inside it. */
   .listbox-picker-panel {
     background: var(--surface-2); border: var(--border-hairline) solid var(--border-color);
     border-radius: var(--radius-lg); overflow: hidden;
@@ -493,9 +476,6 @@
   .listbox-picker-tick:has(svg) { display: grid; place-items: center; width: 14px; min-height: 1em; }
   .listbox-picker-tick svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* In the conversation composer the delivery menu (the one compact list there) is a Surface
-     floating with the float shadow; its rows are quiet buttons, 32 tall pills, labels only,
-     the chosen row marked by a drawn check at its right. */
   :global([data-conversation-composer]) .listbox-picker-panel.compact {
     padding: 6px;
     background: var(--cv-surface);
@@ -522,8 +502,6 @@
   }
   :global([data-conversation-composer]) .compact .listbox-picker-tick { color: var(--cv-ink); width: 16px; }
   :global([data-conversation-composer]) .compact .listbox-picker-tick svg { width: 16px; height: 16px; stroke-width: 1.5; }
-  /* The model picker is only as wide as its content: the rail fits the longest
-     backend name, the list the longest model or effort name, plus row padding. */
   .listbox-picker-panel.rail[data-conversation-picker-panel] {
     grid-template-columns: max-content minmax(0, 1fr);
     width: max-content;
