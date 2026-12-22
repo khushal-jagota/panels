@@ -35,7 +35,12 @@ import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
-import { has_current_filed_text, keep_filed_text, stage_structure } from './filed_texts.ts';
+import {
+  filed_card,
+  has_current_filed_text,
+  keep_filed_text,
+  stage_structure,
+} from './filed_texts.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
@@ -884,6 +889,32 @@ function write_ticket_edit(
   );
   return load_ticket_for_write(tx, t.id);
 }
+/** Keep the new parts of a settled result. Returns their plain text. */
+function edit_filed_text(
+  tx: TransactionSql,
+  t: Ticket,
+  field: string,
+  body: string,
+  e: TicketEdit,
+  now: number,
+): string {
+  const filed = filed_card(tx, t, field);
+  if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
+  if (e.replaced_filed_texts?.[field] !== filed.editable_text)
+    throw new PlannerError('validation', 'the field changed since you read it; read it again', {
+      field,
+    });
+  return keep_filed_text(tx, {
+    ticket_id: t.id,
+    ticket: t,
+    field,
+    structure: filed.card.structure,
+    body,
+    files: null,
+    no_files: 'An edit cannot bring a new file.',
+    edited_at: now,
+  }).plain;
+}
 export function edit_ticket(
   tx: TransactionSql,
   id: string,
@@ -942,16 +973,21 @@ export function edit_ticket(
     changes.recap_stage_changed = 0;
     changes.recap_requested_at = o.recap_requested ? o.now : null;
   }
-  if (e.field_values && Object.keys(e.field_values).length) {
+  const edited = [
+    ...Object.entries(e.field_values ?? {}).map(([field, body]) => ({ field, body, parts: false })),
+    ...Object.entries(e.filed_texts ?? {}).map(([field, body]) => ({ field, body, parts: true })),
+  ];
+  if (edited.length) {
     let d = t;
-    for (const [field, body] of Object.entries(e.field_values)) {
+    for (const { field, body, parts } of edited) {
+      const plain = parts ? edit_filed_text(tx, t, field, body, e, o.now) : null;
       // The result would lose its parts, and with them its card.
-      if (has_current_filed_text(tx, t, field))
+      if (!parts && has_current_filed_text(tx, t, field))
         throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: body,
-        replaced_body: e.replaced_field_values?.[field],
+        new_body: plain ?? body,
+        replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };

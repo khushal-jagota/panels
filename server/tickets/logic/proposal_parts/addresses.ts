@@ -17,3 +17,8 @@ export function filed_reference(local: string): string | null {
   const [folder, stored_id, name, ...rest] = local.split('/');
   return folder === FILED_FOLDER && stored_id && name && !rest.length ? stored_id : null;
 }
+/** Where the HTML of a design opens. */
+export const design_address = (sha256: string) => `/files/stage-designs/${sha256}/card.html`;
+/** Text can name a file as `artifacts/plan.html`. A reader outside the Ticket needs the address. */
+export const open_text_links = (ticket_id: string, text: string) =>
+  text.replace(/\]\((<?)(?=artifacts\/)/g, `]($1/files/tickets/${ticket_id}/`);

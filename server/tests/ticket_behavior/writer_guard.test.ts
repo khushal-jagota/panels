@@ -42,6 +42,8 @@ const DATA_READS = new Set([
   'employee_configuration_editable',
   'employee_launch_configuration',
   'expected_open_attempt',
+  'filed_card',
+  'filed_text_sha256',
   'filed_texts_for_agents',
   'has_current_filed_text',
   'has_undelivered_notes',

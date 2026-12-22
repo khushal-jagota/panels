@@ -11,7 +11,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   stage_review_questions:
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
-  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.`,
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model:
     'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
@@ -46,6 +46,10 @@ const EDIT: Record<TicketEditKey, string> = {
     'Stage result fields to replace: {"FIELD_ID": "text"}. Editing clears the approval.',
   replaced_field_values:
     'Required with field_values: the text each field held when you read it, {"FIELD_ID": "text"}. The edit is refused if a field changed since.',
+  filed_texts:
+    'New text for finished stages whose results have parts, {"FIELD_ID": "text"}. Read the text as editable_text from GET /api/tickets/TICKET/workspace/fields/FIELD_ID. HTML parts are not in it, and stay as they are.',
+  replaced_filed_texts:
+    'Required with filed_texts: the editable_text each field held when you read it, {"FIELD_ID": "text"}.',
   stage_reviewers:
     'Map unfinished stage ids to Reviewer principals or null. Only the named stages change. A pending review cannot be removed.',
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
