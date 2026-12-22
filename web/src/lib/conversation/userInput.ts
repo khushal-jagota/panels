@@ -208,7 +208,6 @@ export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
-/** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
 

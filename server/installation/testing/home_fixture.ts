@@ -1,4 +1,3 @@
-/** The first-install test fixture: a private account, fake services and no real commands. */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -13,7 +12,6 @@ import type {
   HomeServicePlan,
 } from '../contracts.ts';
 
-/** Hold a cleanly exited candidate registered without a PID until rollback boots it out. */
 export const crash_restart_jobs: typeof darwin_home_jobs = (request, ...bindings) => {
   const jobs = darwin_home_jobs(request, ...bindings);
   jobs[request.service]!.KeepAlive = { SuccessfulExit: false };
@@ -80,7 +78,6 @@ export async function home_install_fixture() {
       throw new Error('No real commands in the fixture');
     },
     async extract(_archive, destination) {
-      // The private admission tree shares the nearest destination ancestor.
       assert.equal(dirname(dirname(destination)), base);
       mkdirSync(destination);
       writeFileSync(join(destination, 'sealed'), 'candidate bytes');

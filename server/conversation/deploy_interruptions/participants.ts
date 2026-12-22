@@ -1,4 +1,3 @@
-/** The record keeps one transaction and one epoch rotation for every composition. */
 import type { RecordParticipants } from '../record/contracts.ts';
 import { read_manifests } from './files.ts';
 import {

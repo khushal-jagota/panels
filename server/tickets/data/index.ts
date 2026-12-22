@@ -273,7 +273,6 @@ export function read_ticket_by_conversation_id(sql: ReadSql, id: string): Ticket
     });
   return read_ticket(sql, rows[0]!.id);
 }
-/** An archived Manager supervises nothing new. */
 function require_manager_takes_tickets(sql: ReadSql, manager_id: string): void {
   const archived = sql.get<{ title: string }>(
     'SELECT title FROM managers WHERE id=? AND archived_at IS NOT NULL',
@@ -369,7 +368,6 @@ export interface CreationOptions {
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
 }
-/** The choice a new Ticket saves: what the creator named, completed from its Worker type. */
 export function requested_ticket_launch_configuration(
   worker_type: string | null,
   o: Pick<
@@ -621,7 +619,6 @@ export function _apply_decision(
     ],
   );
   if (d.stage !== t.stage) {
-    // Each entry into a stage is a new attempt. Done ends the step.
     if (d.stage === 'done') step_attempts.end_for_done(tx, t.id, now);
     else step_attempts.open_next_attempt(tx, t.id, now);
   }
@@ -723,7 +720,6 @@ export function file_current_proposal(
   if (updated.stage === t.stage) step_attempts.close_open_attempt(tx, id, o.now);
   return { ticket: load_ticket_for_write(tx, id), parts: filed?.parts ?? null };
 }
-/** Files the proposal and names the Stage it was filed at, which an auto-accept can move past. */
 export function file_proposal_with_stage(
   tx: TransactionSql,
   id: string,
@@ -760,10 +756,8 @@ export interface AcceptOptions {
   now: number;
   next_ceiling?: string | null;
   next_holder?: Principal | null;
-  /** The parked proposal this approval decides. */
   proposal_id: number | bigint;
   message?: string | null;
-  /** The decide operation, which names the decision note. */
   decision_id: string;
 }
 export function accept_proposal(
@@ -828,9 +822,7 @@ export function reject_proposal(
     principal: Principal;
     now: number;
     expected_proposal?: PendingTicketProposal | null;
-    /** The parked proposal this send back decides. */
     proposal_id: number | bigint;
-    /** The decide operation, which names the decision note. */
     decision_id: string;
   },
 ): Ticket {
@@ -856,7 +848,6 @@ export function reject_proposal(
     proposal_id: o.proposal_id,
   });
   _apply_decision(tx, t, d, o.now);
-  // A send back starts a new attempt at the same stage, and its opener carries the note.
   step_attempts.open_next_attempt(tx, id, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
@@ -1012,7 +1003,6 @@ export function edit_ticket(
     title_max_chars: number;
     principal: Principal;
     now: number;
-    /** This write empties the recap because a fresh one was asked for. */
     recap_requested?: boolean;
   },
 ): Ticket {
@@ -1123,7 +1113,6 @@ export function unclassify_ticket(
     throw new PlannerError('validation', 'Ticket has a different Manager');
   return write_ticket_edit(tx, t, o.now, {}, CHIEF_ID);
 }
-/** The choice a Ticket's next conversation starts with. Creation saves one on every Ticket. */
 export function ticket_run_choice(t: EmployeeLaunchConfiguration & { id: string }): RunChoice {
   if (t.employee_launch_model === null)
     throw new PlannerError('validation', 'this Ticket has no saved model', { ticket_id: t.id });
@@ -1471,10 +1460,6 @@ export function ticket_record_sha256(sql: ReadSql, id: string): string {
     .digest('hex');
 }
 /**
- * Start the Ticket's queued Step Attempt when it passes the readiness check. The attempt becomes
- * active and names the opener that will carry it. Returns null when nothing starts.
- */
-/**
  * The Ticket moves to another machine. Its conversation link and any open attempt end there. A
  * failed destination setup can leave no checkout, so the last published work is kept then. The home's
  * files are the true ones until the new machine has them, so it takes none from there before that.
@@ -1666,7 +1651,6 @@ const structural: Record<string, string> = {
     'PlannerError: a Ticket cannot hold its own ceiling (ceiling_holder)',
   'corrupt ticket field state': 'PlannerError: corrupt ticket field state (fields or proposal)',
 };
-/** A saved Ticket that no longer loads. It names the Ticket so a refusal can name it too. */
 export class TicketIntegrityAuditFailure extends Error {
   readonly ticket_id: string;
   constructor(ticket_id: string, cause: unknown) {
@@ -1674,7 +1658,6 @@ export class TicketIntegrityAuditFailure extends Error {
     this.ticket_id = ticket_id;
   }
 }
-/** Refuse when a saved Ticket no longer loads. */
 export function audit_ticket_registry_integrity(sql: ReadSql): void {
   for (const row of sql.all<{ id: string }>('SELECT id FROM tickets ORDER BY id'))
     try {
@@ -1683,7 +1666,6 @@ export function audit_ticket_registry_integrity(sql: ReadSql): void {
       throw new TicketIntegrityAuditFailure(row.id, error);
     }
 }
-/** At startup: each Ticket whose stored integrity error is no longer the one it has now. */
 export function changed_integrity_errors(
   sql: ReadSql,
 ): { ticket_id: string; reason: string | null }[] {

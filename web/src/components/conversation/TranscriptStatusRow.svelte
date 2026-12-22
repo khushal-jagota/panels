@@ -1,14 +1,4 @@
 <script lang="ts">
-  /** A status in the thread, drawn as the conversation's one system line (B3). No card,
-   *  no box, whatever the tone:
-   *
-   *  - a failed turn: the red dot, "This turn failed · <reason>". The line itself opens onto
-   *    the backend's own words, in a card on the well with a copy button, and Choose another
-   *    model stands under it when that is the next step;
-   *  - a turn that stopped or was interrupted: the stop icon, "Stopped after 8m 45s";
-   *  - what became of a message (align "end"): its words under the bubble, and its actions.
-   *
-   *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
@@ -24,7 +14,6 @@
   let { status, focus = false, align = "start", actions: messageActions, ...attributes }: {
     status: TranscriptStatus;
     focus?: boolean;
-    /** A line about a message stands under that message; a line about a turn starts where the thread does. */
     align?: "start" | "end";
     actions?: Snippet;
     [attribute: `data-${string}`]: string | undefined;
@@ -32,7 +21,6 @@
   } = $props();
 
   const busyModel = $derived(focus && /overloaded_error|model (?:was|is) busy/i.test(status.detail ?? ""));
-  // Open from the start when the backend's words are the only explanation there is.
   let detailsOpen = $state(untrack(() => !busyModel && status.detailOpen === true));
   let root = $state<HTMLElement | null>(null);
   const uid = $props.id();
@@ -41,7 +29,6 @@
   let turnFailed = $derived(align === "start" && status.tone === "error");
   let hasActions = $derived(messageActions !== undefined || status.action != null || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
-  // Drawn from the first open on, so closing has something to fold away.
   let detailsDrawn = $state(untrack(() => detailsOpen));
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
@@ -111,7 +98,6 @@
   .c2-status--end { align-self: flex-end; align-items: flex-end; }
   .c2-status:has(.c2-failed) { align-self: stretch; align-items: stretch; }
 
-  /* A failed turn's line opens, as every item does, into one card on the well. */
   .c2-failed {
     position: relative;
     margin: -6px calc(var(--cv-s2) * -1) 0;
@@ -194,7 +180,6 @@
   .c2-failed-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
-  /* The next step stands under the line, in the mark's column. */
   .c2-failed-next { display: flex; padding-inline-start: var(--cv-mark-slot); margin: var(--cv-s2) 0 0; }
   p.c2-failed-next { color: var(--cv-system-ink); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }
   .c2-failed-next button {

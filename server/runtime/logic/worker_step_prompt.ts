@@ -1,4 +1,3 @@
-/** Exact ordered text that Panels supplies for one explicit worker step. */
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
@@ -60,7 +59,6 @@ export function compose_worker_step_prompt(
   ticket: Ticket,
   options: {
     worker_type_definition: WorkflowDefinition;
-    /** The attempt resumes a step whose last turn was cut off, for this reason. */
     resume_reason?: string | null;
     /** The stage before this one was a command stage, and this is its last run. */
     previous_command_run?: { run_record: string; checkout_changed: boolean } | null;

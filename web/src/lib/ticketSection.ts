@@ -15,7 +15,6 @@ export type TicketSection = {
   readonly lifecycle: Lifecycle;
 };
 
-/** Render the loaded Ticket directly. The server decides whether an action is valid. */
 export function ticketSection(detail:TicketDetail | undefined,configuration:WorkflowManifest | undefined):TicketSection | undefined {
   if(!detail || !configuration) return undefined;
   const lifecycle=buildLifecycle(configuration),stage=configuration.stages.find(stage=>stage.id===detail.stage);
@@ -62,7 +61,6 @@ export function ticketSectionFacts(section:TicketSection,state:TicketState,signa
   };
 }
 
-/** The stage marker shows the same group as the heading. */
 export function ticketSectionFieldState(section:TicketSection,{group}:Pick<TicketState,'group'>,field:string):FieldStageVisualState {
   const row=section.record.value;
   return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:stageMarkerStatus(group,row.ticket_status),fieldName:field,

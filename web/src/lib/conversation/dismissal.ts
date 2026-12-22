@@ -15,7 +15,6 @@ export function isPrimaryPressOutsideConversation(event: PointerEvent): boolean 
   return event.target.closest(inside) === null;
 }
 
-/** Reject frames outside the current visible, unclipped part of this surface. */
 function visibleArtifactFrame(frame: HTMLIFrameElement, host: HTMLElement): boolean {
   if (document.visibilityState === "hidden" || !frame.isConnected || !host.contains(frame) || frame.closest("[inert], [data-conversation-pane]")) return false;
   if (!frame.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
@@ -33,7 +32,6 @@ function visibleArtifactFrame(frame: HTMLIFrameElement, host: HTMLElement): bool
   return right > left && bottom > top;
 }
 
-/** One surface owns both outside pointer origins and its explicitly registered artifact. */
 export function createConversationDismissal(dismiss: () => void) {
   let host: HTMLElement | null = null;
   const registrations = new Set<() => void>();

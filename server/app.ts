@@ -39,7 +39,6 @@ export interface Changes {
   subscribe(callback: () => void): () => void;
   emit(): void;
 }
-/** A restricted entry point supplies its own HTTP surface. */
 export interface HttpExposure {
   allows(method: string, route: string): boolean;
   allowsBody(method: string, route: string, body: unknown): boolean;
@@ -49,7 +48,6 @@ export interface HttpExposure {
   maxLiveConnections: number;
   maxLiveSubscriptions: number;
   executorTransport: boolean;
-  /** The sentence a client shows when this surface refuses a route or body. */
   refusalMessage: string;
 }
 export interface AppServices {
@@ -69,7 +67,6 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
-  /** More executor routes that authenticate machines themselves, such as the server move. */
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;

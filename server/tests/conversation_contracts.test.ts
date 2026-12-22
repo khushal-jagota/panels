@@ -19,7 +19,6 @@ describe('conversation contract boundaries outside the comparison host', () => {
     expect(() => require_message_content([])).toThrow(MessageContentEmpty);
   });
   it('preserves sender content through composition and stored message conversion', () => {
-    // The fake composes its own correct role prefix. It cannot produce a broken suffix.
     const image = new MessageImage({ stored_file_id: 'picture', media_type: 'image/png' });
     const sender = [new MessageText({ text: 'exact words' }), image];
     const composed = [new MessageText({ text: 'role\n\nexact words' }), image];

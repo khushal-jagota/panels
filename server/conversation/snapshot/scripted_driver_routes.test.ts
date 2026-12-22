@@ -1,4 +1,3 @@
-/** A driver outside the built-in list reaches the backend routes through the registry alone. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
@@ -75,11 +74,7 @@ function scripted_entry(
   };
 }
 
-// Gap: every other backend route test reaches only the built-in ids and the Codex sign-in, so a
-// route or card list that still names drivers would pass them. This drives a scripted kind,
-// through the cards, the sign-in routes and the driver list the apps draw marks and labels from.
-// It also proves the sign-in error statuses: a refused return address is 422, and a sign-out
-// that cannot reach the account is 503.
+// A route or card list that still names drivers would pass every other backend route test.
 test('a scripted driver gets its card, sign-in routes, driver list entry, icon and allowance window', async () => {
   const calls: string[] = [];
   let session: SignInSession | null = null;

@@ -1,4 +1,3 @@
-/** An explicit move starts a new conversation from the same canonical work record. */
 export type WorkMoveOwner =
   { kind: 'ticket'; id: string } | { kind: 'manager'; id: string } | { kind: 'chief' };
 export interface WorkMoveRequest {
@@ -35,7 +34,6 @@ export interface WorkMoveStatus {
   move_everything_machine_id: string | null;
 }
 
-/** Move operations retain progress independently of the request and screen. */
 export type WorkMovePhase =
   | 'queued'
   | 'stopping'

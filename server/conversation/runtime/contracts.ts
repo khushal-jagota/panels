@@ -7,6 +7,7 @@ import type { Principal } from '../../core/contracts.ts';
 import type {
   DeploymentRecoveryReference,
   NativeMessageOperation,
+  NotificationReplySource,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   PromptQueueReason,
@@ -52,6 +53,7 @@ export interface Message {
   readonly told_stages?: ToldStages;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
+  readonly notification_reply?: NotificationReplySource;
   /** The decisions a Worker step opener carries; carried onto its prompt row. */
   readonly step_decisions?: readonly StepDecision[];
 }

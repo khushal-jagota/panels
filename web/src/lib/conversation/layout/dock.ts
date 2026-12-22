@@ -7,7 +7,6 @@ import { layoutChangesJump } from '../../artifactViewer.svelte';
  *  conversation that held work for the open wakes once, with the final geometry in place. */
 export const DOCK_TRANSITION_END = 'conversation-dock-transition-end';
 
-/** Reserve the dock row, and retain the reader's geometry beneath full conversation. */
 export function conversationDock(host: HTMLElement): { destroy(): void } {
   let pane: HTMLElement | null = null;
   let composer: HTMLElement | null = null;
@@ -43,7 +42,6 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     backgroundPress = null;
     if (!origin || event.button !== 0 || pane?.dataset.conversationState !== 'rest'
       || !allowedBackground(event.target)) return;
-    // Reuse the pane's action, including the mounted composer and focus behavior.
     pane.querySelector<HTMLButtonElement>('[data-conversation-expand]')?.click();
   }
   const set = (name: string, value: number) => {
@@ -103,8 +101,8 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
         }
         state = nextState;
         host.dataset.conversationDockState = nextState ?? 'rest';
-        // The state can change the host's own size (a phone hides its bottom bar while the
-        // owner writes in the open conversation), so the destination is read after it.
+        // The state can change the host's own size, so the dock destination must be read after
+        // the state changes.
         rect = host.getBoundingClientRect();
         bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
         publish();
@@ -206,13 +204,8 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   } };
 }
 
-/** v9 (14): how much of the dock's travel its top edge takes to fade. */
 export const DOCK_EDGE_FADE_SHARE = 0.4;
 
-/** The dock edge's opacity at a point of the dock's travel (`progress` 0..1, on the move
- *  timing). Fading out (opening), it runs over the first DOCK_EDGE_FADE_SHARE of the travel;
- *  fading in (returning to the dock), over the last, so it is fully there exactly when the
- *  dock lands. */
 export function dockEdgeOpacity(fromLine: number, toLine: number, progress: number): number {
   const travelled = Math.min(1, Math.max(0, progress));
   const start = toLine < fromLine ? 0 : 1 - DOCK_EDGE_FADE_SHARE;

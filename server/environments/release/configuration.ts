@@ -1,4 +1,3 @@
-/** Application/archive format values shared by build and admission. */
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 
 const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(

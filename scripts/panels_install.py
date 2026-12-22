@@ -118,7 +118,6 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 listener.bind(("127.0.0.1", args.port))
             except OSError as error:
                 raise ValueError(f"Port {args.port} is busy. Select an unused --port.") from error
-    # Server and Apple Silicon machine releases carry their own Node.
     if args.command == "join" and target == "linux":
         node = shutil.which("node")
         if node is None:

@@ -124,7 +124,6 @@
     onSendHeldPromptAgain,
     onFieldChosen
   }: {
-    /** The current conversation, or none before the first message creates it. */
     conversationId?: string | null;
     draftKey: string;
     uploadDestination?: UploadDestination | null;
@@ -133,14 +132,11 @@
     sentMessages?: SentMessageLedger | null;
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
     preparePlacement?: (messageId: string) => () => void;
-    /** The backend this conversation runs on — or, before there is one, the backend a
-     *  message sent from here would create it on. */
     backendKey?: ConversationBackendKey | null;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
     running?: boolean;
-    /** Only an ask that arrives live in the visible pane earns an entrance. */
     animateAskEntrance?: boolean;
     ask?: {
       askId: string;
@@ -158,17 +154,12 @@
     permissionAvailable?: boolean;
     userInputAvailable?: boolean;
     current?: RunValues;
-    /** What this conversation's own backend offers. */
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
     models?: readonly BackendModel[];
-    /** Every backend this machine reported, each with its own catalog. What the rail
-     *  chooses from before a conversation exists; empty is a caller that has not read
-     *  them, and then there is nothing to switch to. */
     backends?: readonly BackendSnapshot[];
     effortOptions?: readonly string[];
-    /** The typed text shortcuts this conversation offers in the composer. */
     composerCatalog?: readonly ComposerCatalogEntry[];
     /** What a conversation started from here would run on, before there is one: the
      *  owner's own values, resolved by the same code that will create it. They are what
@@ -181,14 +172,11 @@
     supportsSteer?: boolean;
     fateNote?: string | null;
     errorNote?: string | null;
-    /** Why the words in the field were not delivered: one system line under the box. */
     undeliveredReason?: string | null;
     placeholder?: string;
     disabled?: boolean;
     sendAvailable?: boolean;
-    /** False when an empty-state form owns the same start values on this screen. */
     showRunPicker?: boolean;
-    /** The messages waiting for the agent, drawn as a tray on the box's top edge. */
     queue?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -250,7 +238,6 @@
    *  here, so a person who has gone to read the thread is not writing a command and the
    *  menu is not floating over what they went to read. */
   let theCursorIsInTheBox = $state(false);
-  /** Escape, on a catalog token still being written. Forgotten after the cursor leaves. */
   let menuWasDismissed = $state(false);
   let activeCatalogEntryIndex = $state(0);
   let restoredSendContext: ComposerSendContext | null = null;
@@ -297,19 +284,13 @@
   let compositionRevision = 0;
   let destroyed = false;
 
-  // --- speaking instead of typing ----------------------------------------------------------
   const voice = voiceNoteInBox(() => draftKey, {
     get text() { return text; },
     set text(words) { void landSpokenWords(words); }
   });
 
   let takenOver = $derived(ask !== null || userInput !== null);
-  /** The asks that bring their own actions, so the box draws none of its own under them. */
-  // Every ask draws its own answers in its shell's footer, so the box's own foot gives way to it.
   let panelTakesTheBox = $derived(userInput !== null || ask !== null);
-  // v6: no waiting line above an ask: the ask card's own label is the one waiting label.
-  /** The question on screen, when it takes an own answer: the composer is then the one place
-   *  to write it, right under the question, and its send answers. */
   let questionPanel = $state<{ answerWith: (words: string, attached?: UserInputAttachment[]) => boolean; commit: () => void } | null>(null);
   /** v10 (4): asks have no confirm pill: each option row is the action. The free-text well
    *  keeps its own round send. Only a question that takes several answers waits for that
@@ -374,8 +355,6 @@
     cursorAt = words.length;
     recordDraftChange();
   }
-  /** A free-text question uses this draft, including files, as its answer. Other asks keep
-   *  their own actions. */
   let askWaiting = $derived<"answers" | "holds" | null>(
     !panelTakesTheBox
       ? null
@@ -420,7 +399,6 @@
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
   });
-  // --- the catalog token being written ----------------------------------------------------
   let catalogTokenUnderway = $derived(catalogTokenAtMessageStart(text, cursorAt));
   let typedCatalogText = $derived(catalogTokenUnderway?.typedSoFar ?? null);
   let catalogMenuIsOpen = $derived(
@@ -440,7 +418,6 @@
     )
   );
 
-  // A dismissal belongs to the active token. Leaving the token clears it.
   $effect(() => {
     if (typedCatalogText === null) menuWasDismissed = false;
   });
@@ -462,7 +439,6 @@
     return () => document.removeEventListener("mousemove", trackPointer, true);
   });
 
-  // A different list is a different highlight, and it starts at the top.
   $effect(() => {
     matchingCatalogEntries;
     activeCatalogEntryIndex = 0;
@@ -545,7 +521,6 @@
         return;
       }
       if (questionCommitReady) { questionPanel.commit(); return; }
-      // A pending question keeps this send on the answer path.
       return;
     }
     if (!sendAvailable) return;
@@ -591,7 +566,6 @@
     }
   }
 
-  // An immediate refusal can give back its own draft. A later one remains editable on its row.
   $effect(() => {
     const ledger = sentMessages;
     return ledger?.onFateMoved((message, before) => {
@@ -674,7 +648,6 @@
     removeDraftUploads([upload]);
     recordDraftChange();
   }
-  /** A send still in the tab and not on its way, from this composer or Review, which the person can act on. */
   function queuedSend(messageId: string): SentMessage | null {
     const message = sentMessages?.find(messageId);
     return message && !message.fromServer
@@ -789,7 +762,6 @@
     readWhereTheCursorIs();
   }
 
-  /** Replace the active token with the entry's exact insertion text. */
   async function takeTheCatalogEntry(entry: ComposerCatalogEntry): Promise<void> {
     const underway = catalogTokenUnderway;
     if (underway === null) return;
@@ -872,7 +844,6 @@
 
   let editing = false;
 
-  /** Resume only the operation this tab saved for this destination and conversation. */
   export async function editHeld(message?: SentMessage): Promise<void> {
     if (!conversationId || !onDiscardHeldPrompt || editing || saving || takenOver || disabled) return;
     const origin = conversationId;
@@ -995,8 +966,6 @@
       askKey={userInput?.requestId ?? ask?.askId ?? null}
       animateAsk={animateAskEntrance}
     >
-      <!-- A waiting ask is the composer while it waits: the same frame takes the ask's title,
-           body and answers. Questions and permission asks keep a reply line. -->
       {#snippet askPanel()}
         {#if userInput}
           <UserInputQuestionPanel
@@ -1079,7 +1048,6 @@
 </section>
 
 <style>
-  /* --- the stack ----------------------------------------------------------------------------- */
   .c2-composer { display: grid; gap: var(--cv-s2); }
 
   .c2-fate {

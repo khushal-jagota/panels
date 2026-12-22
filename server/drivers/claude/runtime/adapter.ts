@@ -2,7 +2,6 @@ import {
   LAUNCH_TOKEN_ENVIRONMENT_NAME,
   UNIDENTIFIED_LAUNCH_TOKEN,
 } from '../../../agent_identity/contracts.ts';
-/** One selected Claude CLI child, persistent session, and backend event stream. */
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
@@ -135,7 +134,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     task_id: string;
     run_id: string | null;
   } | null = null;
-  // A timer command that Panels refused, until its terminal lifecycle frame.
   private refused_timer_command: { command_uuid: string; settled: Deferred<void> } | null = null;
   private last_ended_turn: TurnInFlight | null = null;
   private reader: Promise<void> | null = null;
@@ -468,7 +466,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (this.agent_turn_activation !== null) await this.agent_turn_activation.promise;
     const refused = this.refused_timer_command;
     if (refused !== null) {
-      // The interrupt's own receipt comes first, then the run's end.
       const settled = await observe_promise(
         refused.settled.promise,
         (CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS + CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS) * 1000,

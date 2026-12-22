@@ -23,10 +23,8 @@ export type SentMessageFate =
   | { kind: "waiting"; paused?: string }
   | { kind: "sending" }
   | { kind: "checking" }
-  /** No answer came. `neverArrived`: home was asked since, and has no record of it. */
   | { kind: "no_answer"; neverArrived?: true }
   | { kind: "accepted" }
-  /** Home holds it for a busy agent. A held prompt id comes from the server's queue. */
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
@@ -41,29 +39,20 @@ export type SentMessage = {
   /** Not sent from this page's composer: brought back after a reload, sent from Review, or
    *  another sender's message the server holds. Such a message does not ask for send placement. */
   restored: boolean;
-  /** Another sender's message, known only from the server's held or pending lists. */
   fromServer?: boolean;
-  /** The lenses that show another sender's message. Own messages always show. */
   shownInLenses?: readonly ConversationLens[];
-  /** The Review composer that sent it, by its draft key. */
   sentFrom?: string;
-  /** The conversation it was sent to, or settled in. Null before one exists. */
   conversationId: string | null;
-  /** The request as it goes out, without its content. Absent for another sender's message. */
   request?: Omit<OwnerSendBody, "content">;
   content: readonly MessagePart[];
   senderLabel: string;
   mode: PromptDeliveryMode;
   sentAtUnixMilliseconds: number;
-  /** A Queue send made while a turn ran. It waits in the tray until the server places it. */
   queueWhilePending?: boolean;
   /** What the person picked, whole, so that a send again from the thread runs on it. */
   runSelection?: RunSelection;
-  /** Input only. Admission moves these handles into their ordered content slots. */
   uploads?: PendingAttachment[];
-  /** The composer state the send came from, so Edit can put it back. */
   composerAttempt?: ComposerSendAttempt;
-  /** When its request last went out. The wait for an answer counts from here. */
   postedAtUnixMilliseconds?: number;
   fate: SentMessageFate;
 };
@@ -73,7 +62,6 @@ export { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KIN
 
 export const NOT_DELIVERED = "The message did not reach the backend.";
 
-/** The note under a message for each fate. Null says nothing: arriving is the normal case. */
 export function sentMessageNote(message: SentMessage): string | null {
   switch (message.fate.kind) {
     case "waiting": return message.fate.paused ?? null;
@@ -88,7 +76,6 @@ export function sentMessageNote(message: SentMessage): string | null {
   }
 }
 
-/** A send the server has not answered yet, and that nothing has yet shown to have failed. */
 export function isSending(message: SentMessage): boolean {
   return message.fate.kind === "sending" && message.request !== undefined;
 }
@@ -112,16 +99,16 @@ export function queuePosition(message: SentMessage): number {
   return message.fate.kind === "held" && message.fate.position > 0 ? message.fate.position : Number.MAX_SAFE_INTEGER;
 }
 
-/** A send still in the destination's one line, from any screen: not gone yet, or gone without an
- *  answer and not yet known to home. A later send waits behind it, so none overtakes another.
- *  A message that failed for good, or that waits for the person, has stepped out of the line. */
+/**
+ * A send not gone, or unanswered and unknown to home, holds the line so no later send overtakes
+ * it.
+ */
 export function holdsTheLine(message: SentMessage): boolean {
   if (message.fromServer || !message.request) return false;
   const fate = message.fate;
   return (fate.kind === "waiting" && !fate.paused) || fate.kind === "sending" || fate.kind === "checking" || (fate.kind === "no_answer" && !fate.neverArrived);
 }
 
-/** A message the record will answer for, so a conversation holding one reads the record again. */
 export function isWaitingOnTheRecord(message: SentMessage): boolean {
   return ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind);
 }
@@ -154,7 +141,6 @@ export function cannotGoAgain(message: SentMessage): boolean {
   return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
 }
 
-/** What one answer from the server says, as a fate. Null: the message left on purpose. */
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
   switch (answer.fate) {
     case "accepted": return { kind: "accepted" };
@@ -207,7 +193,6 @@ export type SentMessageInput =
    *  so a message in `refused` stays until home says that the conversation stays. */
   | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; refused?: ReadonlySet<string>; transcript: boolean }
   | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
-  /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
   | { kind: "retry"; messageId: string }
@@ -371,7 +356,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
           mode: held.requested_mode ?? "queue", sentAtUnixMilliseconds: held.sent_at_unix_milliseconds, fate
         }));
       }
-      // A message without its own instant keeps the server's order, after everything before it.
       let latest = Math.max(0, ...list.map(message => message.sentAtUnixMilliseconds));
       for (const pending of input.pending) {
         latest = Math.max(latest, pending.sent_at_unix_milliseconds ?? latest);
@@ -391,7 +375,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       list = list.map(message => !message.fromServer && message.conversationId === input.conversationId
         && message.fate.kind === "held" && !listed.has(message.messageId) && message.fate.heldPromptId !== null
         ? { ...message, fate: { kind: "accepted" } } : message);
-      // A read that says nothing new leaves the ledger as it was, so nothing redraws.
       const before = new Map(messages.map(message => [message.messageId, message]));
       const same = (one: SentMessage, other: SentMessage | undefined) => other !== undefined && (one === other
         || JSON.stringify({ ...one, uploads: undefined, composerAttempt: undefined })
@@ -421,7 +404,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   }
 }
 
-/** When the earliest send still waiting for its answer runs out of time, or null. */
 export function nextSendDeadline(messages: readonly SentMessage[]): number | null {
   const deadlines = messages.filter(message => message.fate.kind === "sending")
     .map(message => (message.postedAtUnixMilliseconds ?? message.sentAtUnixMilliseconds) + SEND_DEADLINE_MILLISECONDS);

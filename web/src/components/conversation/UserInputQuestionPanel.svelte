@@ -216,7 +216,6 @@
     commitReady = question !== undefined && canContinue && !locked && !readingAttachments && answerAvailable;
   });
 
-  /** Goes on with the answers chosen so far (a several-answer question): the composer's send. */
   export function commit(): void { if (locked) return; captureCurrent(); void continueOrSubmit(); }
 
   let canDeclineNow = $derived(!locked && declineReady && answerAvailable);

@@ -1,4 +1,3 @@
-/** An ACP session's news, translated to the backend event vocabulary. */
 import type {
   AvailableCommand,
   ContentBlock,
@@ -78,12 +77,9 @@ export interface AcpTurn {
   /** Tool calls started in this turn and not yet finished. A tool call cannot outlive its turn. */
   readonly open_tool_calls: Set<string>;
   readonly background_candidates: Map<string, string>;
-  /** Resolves with the failure text once the agent has been silent too long. */
   readonly silence: Deferred<string>;
   silence_timer: ReturnType<typeof setTimeout> | null;
-  /** An agent-started turn's clock that ends it once the agent is quiet. */
   quiet_end_timer: ReturnType<typeof setTimeout> | null;
-  /** Silence limits passed, since the agent was last heard, while only an open tool call held the clock. */
   limits_held_by_tool_calls: number;
   readonly outcome_watch: AcpPromptOutcomeWatch | null;
   /** ACP has no prompt response for an unsolicited turn. Only explicit termination settles it. */
@@ -94,7 +90,6 @@ export interface AcpTurn {
    */
   stopping: boolean;
 }
-/** How the ending reporter reads and changes the child's state. */
 export interface AcpEndingFacts {
   standard_error_tail(): string | null;
   wire_ended(): boolean;
@@ -171,7 +166,6 @@ export class AcpEvents {
       this.native_timer_calls.add(id);
       this.scheduled_native_timer = true;
       await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
-      // A new schedule call is the current activity's own tool call.
       return false;
     }
     // agy can repeat a finished call's update. Only the turn that opened the call records it.
@@ -292,8 +286,7 @@ export class AcpEvents {
         break;
       }
       case 'usage_update':
-        // agy reports usage after unsolicited output. Persist the available message pieces
-        // as a checkpoint, without treating usage as evidence that the turn ended.
+        // agy reports usage after unsolicited output; usage is not evidence that the turn ended.
         if (turn.agent_outcome !== null) await this.flush(turn);
         await this.sink.report(
           turn.token,
@@ -411,7 +404,6 @@ export class AcpEvents {
       return null;
     }
   }
-  /** Detach an unconfirmed turn before its connection closes. */
   async abandon_current(): Promise<void> {
     const turn = this.turn;
     if (!turn) return;
@@ -423,7 +415,6 @@ export class AcpEvents {
       this.log(error);
     }
   }
-  /** The written prompt's turn. */
   begin(
     token: TurnToken,
     request: AcpRequest<PromptResponse>,
@@ -521,7 +512,6 @@ export class AcpEvents {
       );
     }, limit);
   }
-  /** The failure text a prompt error carries: the flavor's signed-out text, or the agent's. */
   private failure_text(error: unknown): string {
     return signed_out_text(this.flavor, error) ?? acp_error_text(error);
   }
@@ -552,7 +542,6 @@ export class AcpEvents {
       ending = ConversationTurnEnding.failed;
       error_summary = normalized_failure_summary(this.failure_text(heard.error));
     } else response = heard.response;
-    // An abandoned turn's ending is no longer the core's: it reports nothing more.
     if (this.turn !== turn) return;
     if (response) {
       if (response.stopReason === 'cancelled') ending = ConversationTurnEnding.interrupted;
@@ -657,13 +646,11 @@ export class AcpEvents {
     turn.stopping = true;
     this.settle_asks(turn);
   }
-  /** Stop the clocks of a turn that ends without its reporter, as at shutdown. */
   abandon(turn: AcpTurn): void {
     this.stop_clocks(turn);
     this.settle_asks(turn);
   }
 }
-/** "90 seconds", "1 minute", "15 minutes": a limit as a person reads it. */
 function duration_text(ms: number): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;

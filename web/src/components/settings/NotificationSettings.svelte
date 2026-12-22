@@ -13,9 +13,6 @@
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
 
-  /* Notifications: this device's Web Push subscription, then one switch per notification
-     type of each subject. The server's preferences are the saved values; a press saves at
-     once and the page's read refreshes after it. */
   type DeviceState = "checking" | "desktop" | "unsupported" | "install" | "ready" | "blocked" | "enabled" | "working";
 
   const settings = createQuery(() => queries.notificationSettings());
@@ -162,6 +159,5 @@
 </SettingsPage>
 
 <style>
-  /* While this browser is checked, the description is one quiet line the height of its ink. */
   .notification-checking-line { display:block; width:60%; height:8px; margin:calc((1lh - 8px) / 2) 0; border-radius:var(--radius-sm); background:var(--skeleton-line); }
 </style>

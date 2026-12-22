@@ -100,7 +100,6 @@ describe("manager rail projection", () => {
       for (const row of rows) expect(groups.flatMap((group) => group.cards).find((entry) => entry.id === row.id)).toBe(row);
     }
     expect(rows).toEqual(originals);
-    // Read messages leave the dot: the working row joins the working marks, the quiet row the idle ones.
     const after = stabilizeWorkspaceRail(buildWorkspaceRail(rows.map((row) => ({...row,
       awaiting_reply:false, conversation_signal:row.conversation_signal
         ? {...row.conversation_signal, message_for_owner:false} : undefined }))), before);
@@ -128,7 +127,6 @@ describe("manager rail projection", () => {
     const reentered = stabilizeWorkspaceRail(buildWorkspaceRail([card("a"), card("b"), card("new")]), moved);
     expect(reentered.chiefGroups[0].cards.map((row) => row.id)).toEqual(["b", "new", "a"]);
     expect(reentered.chiefGroups[0].cards[2].awaiting_approval).toBe(false);
-    // Hover defers reassignment and new groups, while the exact conversation stays live.
     const updated = buildWorkspaceRail([], [item("new-parent", { tickets: [
       card("a", {awaiting_approval:true, group:"awaiting_approval", title:"Changed title", conversation_id:"rebound",
         conversation_signal:{working:true,message_for_owner:false}})
@@ -229,7 +227,6 @@ describe("manager rail projection", () => {
   });
 
   it("credits only manager order, matching controls, and no Settled message rows", () => {
-    // A selector host tests acknowledgment refusal without another browser host.
     const rail=buildWorkspaceRail([], [item("older",{settled:true,updated_at:1}),item("newer",{settled:true,updated_at:2})]);
     const title=(text:string,label:string)=>({textContent:text,getAttribute:()=>label,querySelector:()=>null});
     let reopenLabel="Reopen newer",openLabel="Open newer",message=false;
@@ -263,7 +260,7 @@ describe("manager rail projection", () => {
     const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
     expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
     expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
-    expect(workspaceWorkerStage({...ticket, stage_ownership:"paired"}).current).toBe("Working with the User on Review");
+    expect(workspaceWorkerStage({...ticket, stage_ownership:"user"}).current).toBe("Working with the User on Review");
     expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Needs Manager review at Review · Reviewer The Boss", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Needs User review at Review", approval:""});
     expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Needs Manager review at Review · Reviewer Design");
@@ -281,7 +278,6 @@ describe("manager rail projection", () => {
   });
 });
 
-// Shared-publication adoption: these are browser adapters, not a new Signal policy.
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
 import { navigationWorkspacePresentation, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
@@ -326,10 +322,10 @@ describe('canonical navigation workspace presentation',()=>{
   it('carries the workflow limit and holder name into the hover facts',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
-      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'paired',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
+      const source={...sourceTicket,value:{...sourceTicket.value,stage_ownership:'user',ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder:{kind:'manager',id:'item'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'hover');
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
-      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
+      expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'user'});
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
     } finally {adapter.destroy();}
   });
@@ -345,7 +341,6 @@ describe('canonical navigation workspace presentation',()=>{
       const parent=sourceRecords.find(record=>record.kind==='manager')!;
       expect(first.managers[0].recap).toBe(parent.value.recap);
       expect(first.managers[0].updated_at).toBe(11);
-      // A block defers approval while the live turn and unread conversation mark remain visible.
       expect(first.tickets[0]).toMatchObject({blocked:true,assigned:false,awaiting_approval:false,awaiting_agent_approval:false,
         agent_state:'working',awaiting_reply:true,conversation_signal:{working:true,message_for_owner:true}});
       expect(buildWorkspaceRail(first.tickets,first.managers).items[0].groups.flatMap(group=>group.cards.map(row=>row.group))).toEqual(['blocked']);

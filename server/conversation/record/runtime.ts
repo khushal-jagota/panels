@@ -1,4 +1,3 @@
-/** Record-only runtime, initialized after the shared server acquires database ownership. */
 import { dirname, join } from 'node:path';
 import type { Database } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';

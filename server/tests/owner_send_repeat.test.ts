@@ -131,7 +131,17 @@ test('a repeated first message reaches each owner once and the repeat is answere
         method,
         headers: {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(iosBuild === undefined ? {} : { 'x-panels-ios-build': String(iosBuild) }),
+          ...(iosBuild === undefined
+            ? {}
+            : {
+                'x-panels-ios-build': String(iosBuild),
+                'x-panels-client': JSON.stringify({
+                  kind: 'ios',
+                  device_id: 'phone',
+                  version: '1',
+                  build: iosBuild,
+                }),
+              }),
         },
         ...(body === undefined ? {} : { body }),
       });
@@ -589,9 +599,16 @@ test('a repeated first message reaches each owner once and the repeat is answere
       sender_label: 'You',
       mode: 'queue',
       sender_message_id: queued_id,
+      notification_name: 'Wren',
     });
     const lookup = `/conversation/owner-sends/${queued_id}?owner_kind=manager&owner_id=${manager.id}`;
-    const queued = await call('POST', manager_owner.base + '/send', queued_body);
+    // A phone's reply to a notification keeps its mark through the restart.
+    const queued = await call(
+      'POST',
+      manager_owner.base + '/send',
+      queued_body,
+      MINIMUM_SUPPORTED_BUILD,
+    );
     expect(queued).toEqual({
       status: 200,
       body: { conversation_id: target, fate: 'accepted', message_id: queued_id },
@@ -618,9 +635,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>
-        sql.get('SELECT outcome FROM messages WHERE message_id=?', [queued_id]),
+        sql.get(
+          "SELECT outcome,json_extract(payload,'$.notification_reply') AS notification_reply FROM messages WHERE message_id=?",
+          [queued_id],
+        ),
       ),
-    ).toEqual({ outcome: null });
+    ).toEqual({ outcome: null, notification_reply: '{"device_id":"phone","name":"Wren"}' });
     await server.close({ deadline: performance.now() / 1000 + 30 });
     server = undefined;
     server = await start();

@@ -86,7 +86,6 @@ type DeckParams = { deck: Deck };
 
 export function deckItemOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   leaves(node);
-  // Under an artifact the old card is never seen again, only the artifact leaving.
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
   return goUnder(node, node.closest<HTMLElement>("[data-deck-place]")!);

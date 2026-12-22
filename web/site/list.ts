@@ -73,7 +73,7 @@ interface LiveStage { structure?: ProposalStructure; design?: StageDesign; label
 function live_stage(stage: LiveStage): Stage {
   return {
     name: text(stage.label), text: optional_text(stage.instructions), ends: stage.is_terminal === true,
-    paired: stage.ownership_mode === "user" || stage.ownership_mode === "paired",
+    paired: stage.ownership_mode === "user",
     ...(stage.structure ? { proposal: proposalText(stage.structure, stage.design) } : {}),
     questions: (stage.review_questions ?? []).map(text),
   };

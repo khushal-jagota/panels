@@ -104,7 +104,6 @@ export async function canonical_root(
   } catch (error) {
     if (!absent(error)) throw error;
     const ancestor = await existing_ancestor(dirname(path));
-    // Resolve the nearest existing spelling, then append only absent components.
     let original = dirname(path);
     while (true) {
       try {
@@ -414,7 +413,6 @@ async function cleanup(
       signal.reason,
     );
 }
-/** What one installation attempt made, for its cleanup after a failure. */
 export interface InstallationAttempt {
   readonly files: InstallationFiles;
   readonly root_path: string;
@@ -459,7 +457,6 @@ export async function abandon_installation(
   }
   throw error;
 }
-/** A private folder beside the new root receives the release before admission. */
 export async function admission_directory(
   files: InstallationFiles,
   root_path: string,
@@ -468,7 +465,6 @@ export async function admission_directory(
   const temporary_path = await mkdtemp(join(ancestor.path, '.panels-home-admission-'));
   return { ...files.directory(temporary_path), parent: ancestor };
 }
-/** Extract and admit the sealed release into `<temporary>/app`. */
 export async function admit_release(
   request: HomeInstallRequest,
   temporary: DirectoryProof,
@@ -487,7 +483,6 @@ export async function admit_release(
   await deps.admit(app, manifest, deps.execution);
   assert_release_execution(deps.execution);
 }
-/** The server's settings file. Paths are relative to the data folder. */
 export function home_settings(root_path: string, extra: Readonly<Record<string, string>> = {}) {
   return (
     JSON.stringify({

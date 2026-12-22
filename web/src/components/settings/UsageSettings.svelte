@@ -102,7 +102,6 @@
       if (tab === "limits") {
         if (refreshing) return;
         refreshing = true;
-        // The one refresh. The ledger follows each account as its machines answer.
         try {
           await refreshUsageAccounts();
           await limits.refetch();

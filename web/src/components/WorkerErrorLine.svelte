@@ -39,7 +39,6 @@
     }
   }
   const uid = $props.id();
-  // A restart that failed opens the card, so its reason is in view.
   $effect(() => { if (restart.error) open = true; });
 </script>
 

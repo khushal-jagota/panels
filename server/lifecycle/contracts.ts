@@ -84,7 +84,6 @@ export type ShutdownCompletion = (code: 0 | 1) => void;
 export interface ApplicationEntrypoint {
   start(onShutdownComplete?: ShutdownCompletion): Promise<RunningServer>;
 }
-/** The retained advisory lease shared by environment operators and the future supervisor. */
 export interface LifecycleLease {
   close(): void;
 }

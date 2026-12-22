@@ -9,13 +9,11 @@
      the page. A phone shows a back button instead of the place. */
   let { title, parent, head, actions, meta, sub, children }: {
     title: string;
-    /** The list page a detail page belongs to. */
     parent?: { label: string; href: string };
     /** Stands in place of the title row, and the page then has its own title. */
     head?: Snippet;
     actions?: Snippet;
     meta?: Snippet;
-    /** The line under the title, such as Usage's tabs. */
     sub?: Snippet;
     children: Snippet;
   } = $props();

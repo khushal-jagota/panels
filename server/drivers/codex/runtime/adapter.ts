@@ -1,4 +1,3 @@
-/** Codex behind the fixed backend seam: one child, one thread, one native turn. */
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
@@ -419,7 +418,6 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   ): Promise<B.BackendPromptAccepted> {
     // A child that ended while idle cannot take this prompt, so the core replaces it now.
     if (!this.client.is_alive) {
-      // The client keeps only its failure text, so there is no error to pass as the cause.
       const reason = this.client.end_reason ?? 'the codex process ended';
       throw new B.NeedsRebind(
         this.client.ended_by_output_line_limit
@@ -1150,7 +1148,6 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       if (call.senderThreadId !== this.thread_id) return;
       for (const id of call.receiverThreadIds) {
         const state = call.agentsStates[id]?.status;
-        // Only the root's direct agents belong to this conversation.
         if (['spawnAgent', 'resumeAgent', 'sendInput', 'followupTask'].includes(call.tool))
           this.child_threads.add(id);
         if (!this.child_threads.has(id)) continue;
@@ -1171,8 +1168,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           await this.start_background(id, command.command, command.processId);
       } else {
         this.commands.delete(id);
-        // Codex can send "failed" before the terminate reply. The same reader handles both,
-        // so leave that ending for the receipt instead of waiting here and blocking the reply.
+        // Codex can send failed before its terminate reply, and waiting here would block that
+        // reply on the same reader.
         if (command.status === 'failed' && this.background_commands.stopping(id)) return;
         await this.end_background(id, command.status);
       }

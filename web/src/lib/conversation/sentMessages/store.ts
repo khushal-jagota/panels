@@ -71,7 +71,6 @@ let fileStore: DurableStore = {
 };
 const tails = new Map<string, Promise<boolean>>();
 
-/** Replace IndexedDB only inside a test. A real tab always uses its private database. */
 export function setSentMessageFileStoreForTest(store: DurableStore): void {
   fileStore = store;
   tails.clear();
@@ -203,8 +202,6 @@ export function recalled(message: SentMessage): SentMessage {
   return result;
 }
 
-// --- reading a saved message back ------------------------------------------------------------
-
 const MODES: readonly PromptDeliveryMode[] = ["queue", "send_now", "steer"];
 const FATES = ["waiting", "sending", "checking", "no_answer", "accepted", "held", "delivered", "refused", "uncertain"];
 
@@ -261,9 +258,10 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
   };
 }
 
-/** A stored pick, whole, or none. Earlier builds stored it as `picks` or as loose
- *  `picked*` fields. Only a stored backend and model together make a pick; anything less
- *  sends no pick, so the conversation keeps what it runs. */
+/**
+ * Earlier builds stored the saved model pick as `picks` or as loose `picked*` fields, which must
+ * still be read.
+ */
 function storedRunSelection(held: Record<string, unknown>): RunSelection | null {
   const picks = (held.picks ?? {}) as Record<string, unknown>;
   const stored = (held.runSelection ?? {
@@ -298,9 +296,6 @@ export function sentMessagePieceFrom(value: unknown): SentMessagePiece | null {
   return { piece: "image", data: piece.data, media_type: piece.media_type, ...(piece.file_name === undefined ? {} : { file_name: piece.file_name }) };
 }
 
-// --- Review draft attachments ----------------------------------------------------------------
-
-/** Keep a Review draft's attachments for the tab. Files go to IndexedDB, as sends do. */
 export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]): Promise<boolean> {
   const sessionKey = DRAFT_PREFIX + key;
   const next = (tails.get(sessionKey) ?? Promise.resolve(true)).then(async () => {

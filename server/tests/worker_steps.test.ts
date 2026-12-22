@@ -59,7 +59,6 @@ import { AutomaticStartAdmission } from '../conversation/start_admission/index.t
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import * as readiness from '../runtime/worker_step_readiness.ts';
 afterEach(() => vi.restoreAllMocks());
-// Ordinary-step cases start after the initial approval instruction reached its Worker.
 function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof create_ticket> {
   const ticket = create_ticket(...args);
   args[0].write((sql) =>
@@ -67,7 +66,6 @@ function create(...args: Parameters<typeof create_ticket>): ReturnType<typeof cr
   );
   return ticket;
 }
-/** The mover that starts this fixture's steps. */
 function mover(
   db: ReturnType<typeof fixture>,
   system: InMemoryConversationSystem,
@@ -164,7 +162,6 @@ test('restart releases the current errored claim generation after kill', async (
   });
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result).toMatchObject({ step_queued: true, step_waits_for: null });
-  // The mover starts the fresh step.
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
   const restarted = read(db, ticket.id);
   expect(restarted.step_attempt?.state).toBe('active');
@@ -172,8 +169,8 @@ test('restart releases the current errored claim generation after kill', async (
   expect(restarted.conversation_id).not.toBe(claimed.conversation_id);
 });
 
-// Gap: successful restart races do not prove that failed cleanup reopens message admission.
-// Reuse the in-memory contract and SQLite fixture to retain the source until cleanup permits retry.
+// A failed restart cleanup must reopen message admission and retain the source until cleanup
+// permits retry.
 test('failed restart admits messages to its retained source and requires cleanup before retry', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
@@ -518,7 +515,6 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   );
   const starts = new AutomaticStartAdmission({ clock: () => 0 });
   Object.assign(system, { start_admission: starts });
-  // The opener is admitted and written, but its outcome is not known.
   const send = system.send.bind(system);
   vi.spyOn(system, 'send').mockImplementationOnce(async (...args) => {
     await send(...args);
@@ -569,8 +565,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
   expect(propose(db, read(db, ticket.id), 'Revised.').pending_proposal?.body).toBe('Revised.');
 });
-// A legacy upgrade can leave the decision operation without its attempt note. A fresh Worker
-// restart can recover the full prompt and attachments from the operation without an automatic replay.
+// A legacy upgrade can leave a decision operation without its attempt note.
 test('an explicit restart recovers an archived send-back with no receipt evidence', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
@@ -622,7 +617,6 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
       expect.objectContaining({ media_type: 'image/png', file_name: 'shot.png' }),
     ]),
   );
-  // The opener records who decided what, and where its words for that decision end.
   const [, sent, sent_options] = vi.mocked(system.send).mock.calls.at(-1)!;
   const [decision] = sent_options.step_decisions!;
   expect(decision).toMatchObject({
@@ -870,7 +864,7 @@ test('the mover starts steps only with Worker readiness, and a commit wakes it',
 });
 
 // Risk: a compaction during the step's turn leaves the Worker without its guide, or tells it
-// twice. The in-memory instrument reports no turns, so the test stamps the attempt's turn itself.
+// twice.
 test('a compaction during the step turn steers one memory notice, once', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);
@@ -900,7 +894,6 @@ test('a compaction during the step turn steers one memory notice, once', async (
     ]),
   });
   expect(loop.send_memory_notices()).toEqual([]);
-  // A backlog and its end do not make the sent notice new again.
   for (const is_backlogged of [true, false])
     db.write((tx) =>
       data.set_ticket_backlog(tx, ticket.id, { is_backlogged, principal: OWNER, now }),
@@ -909,7 +902,7 @@ test('a compaction during the step turn steers one memory notice, once', async (
   await loop.stop({ deadline: performance.now() / 1000 + 1 });
 });
 
-// Gap: normal drain cases cannot prove that a stalled provider permits loop shutdown.
+// A stalled provider must not block loop shutdown.
 test('loop stop aborts its observer immediately and retains raw start ownership past the deadline', async () => {
   const { db, system, options } = setup();
   const ticket = create(db);

@@ -121,7 +121,6 @@ export async function inspect_work_move(
   const checkout = ticket_worktree(root);
   if (!ticket) return NO_CHECKOUT;
   if (!(await entry_stat(checkout))) return cleaned_checkout(root, repository, options);
-  // A non-repository Ticket has an ordinary empty worktree folder.
   if (!(await entry_stat(join(checkout, '.git')))) return NO_CHECKOUT;
   // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
   const path = join(root, OWNERSHIP_FILE);
