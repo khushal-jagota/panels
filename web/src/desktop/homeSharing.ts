@@ -6,7 +6,7 @@ import type { HomeSharingPurpose, PanelsBridge } from "../../../desktop/src/brid
 
 const REOPEN_KEY = "panels:after-home-sharing";
 
-/** Whether this is the Mac app, at bridge version 6 or later, holding a home on this Mac. */
+/** Whether this is the Mac app, at bridge version 7 or later, holding a home on this Mac. */
 export async function canShareHomeHere(): Promise<boolean> {
   const bridge = (globalThis as { panels?: PanelsBridge }).panels;
   if (typeof bridge?.openHomeSharing !== "function") return false;

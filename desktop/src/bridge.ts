@@ -42,6 +42,23 @@ export type HomeSharingResult =
 /** What the person was adding when the workspace sent them to share the home. */
 export type HomeSharingPurpose = 'iphone' | 'computer';
 
+/**
+ * Setting up Regular Staff on this Mac, as the native side reports it.
+ * `found` means a server already answers on this Mac, at `address`: connect to it instead.
+ * `done` means the new home answers at `address`, and the app has opened it.
+ */
+export interface ThisMacSetupView {
+  phase: 'idle' | 'running' | 'found' | 'done' | 'failed';
+  step: 'download' | 'unpack' | 'install' | null;
+  /** Bytes downloaded so far, and the size of the download once it is known. */
+  downloaded: number;
+  size: number | null;
+  /** The installer's latest step, in plain words. */
+  detail: string | null;
+  problem: string | null;
+  address: string | null;
+}
+
 /** The desktop wire shape of server/client_versions/contracts.ts. */
 export interface DesktopClientIdentity {
   kind: 'desktop';
@@ -97,7 +114,7 @@ export interface PanelsBridge {
   openTailscaleApp?(): Promise<void>;
   /**
    * App only, after a click: open setup's sharing steps for a home on this Mac, and say whether
-   * it did. Never for a server elsewhere. Missing in apps before bridge version 6, where the
+   * it did. Never for a server elsewhere. Missing in apps before bridge version 7, where the
    * workspace keeps its "no Tailscale address" message.
    */
   openHomeSharing?(purpose: HomeSharingPurpose): Promise<boolean>;
@@ -105,13 +122,24 @@ export interface PanelsBridge {
   homeSharingPurpose?(): Promise<HomeSharingPurpose | null>;
   /**
    * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
-   * address. A run that stopped part way continues. Bridge version 6.
+   * address. A run that stopped part way continues. Bridge version 7.
    */
   shareThisHome?(): Promise<HomeSharingResult>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
   /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */
   shareLink(link: string): Promise<void>;
+  /**
+   * Setup only: download the newest trusted home release and install it on this Mac, with no
+   * terminal. A second call while setup runs joins that run. When it is done, the app stores the
+   * address and opens the screens. Missing in apps before bridge version 6, where setup shows
+   * the install command instead.
+   */
+  setUpThisMac?(): Promise<ThisMacSetupView>;
+  /** Setup only: the current state of setting up this Mac. Bridge version 6. */
+  thisMacSetup?(): Promise<ThisMacSetupView>;
+  /** Subscribe to each change of the setup state, and return a function that removes the listener. */
+  onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
 }
 
 /** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */
@@ -125,6 +153,9 @@ export interface DesktopWindowState {
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
 export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+
+/** The channel that carries `ThisMacSetupView` from the main process to setup. */
+export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';

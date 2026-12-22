@@ -66,7 +66,7 @@
   It will ask to add a VPN: that is how Tailscale links your devices. Click Allow.
 </p>
 {#if !on}
-  <a class="button button--primary button--main get" href={TAILSCALE_APP_STORE}>Get Tailscale</a>
+  <a class="button button--primary button--main get" href={TAILSCALE_APP_STORE} target="_blank" rel="noreferrer">Get Tailscale</a>
 {/if}
 <div class="wait" class:on role="status">
   {#if on}
@@ -85,22 +85,22 @@
 {/if}
 
 <style>
-  .mark { width: var(--setup-icon-size); height: var(--setup-icon-size); border-radius: var(--setup-icon-radius); background: #1f1f1f; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); color: #fff; display: grid; place-items: center; margin-bottom: var(--space-5); }
+  .mark { width: var(--setup-icon-size); height: var(--setup-icon-size); border-radius: var(--setup-icon-radius); background: var(--button-primary-fill); box-shadow: var(--setup-icon-shadow); color: var(--button-primary-ink); display: grid; place-items: center; margin-bottom: var(--space-5); }
   .mark svg { width: 55%; height: 55%; }
   h1 { font-size: var(--type-page-title); font-weight: var(--weight-page-title); color: var(--tone-strong); margin: 0; letter-spacing: -.01em; line-height: 1.25; }
   .lead { color: var(--tone-secondary); margin: var(--space-2) 0 0; }
   .get { display: inline-flex; align-items: center; justify-content: center; margin-top: var(--space-5); min-width: var(--setup-button-min-width); height: var(--button-main-height); text-decoration: none; }
   .wait { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-2); color: var(--tone-secondary); font-size: var(--type-row); }
   .wait.on { color: var(--tone-strong); }
-  .done { width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--accent-done); color: var(--surface-1); display: grid; place-items: center; flex: none; }
-  .done svg { width: 11px; height: 11px; }
+  .done { width: var(--setup-tick-size); height: var(--setup-tick-size); border-radius: var(--radius-pill); background: var(--accent-done); color: var(--surface-1); display: grid; place-items: center; flex: none; }
+  .done svg { width: var(--setup-tick-glyph-size); height: var(--setup-tick-glyph-size); }
   .spinner { flex: none; width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   .disclose { margin-left: calc(-1 * var(--button-pad-x)); margin-top: var(--space-3); }
   .disclose svg { transition: transform var(--motion-base) var(--motion-ease); }
   .disclose[aria-expanded="true"] svg { transform: rotate(90deg); }
-  .guide { margin: var(--space-2) 0 0; padding: var(--space-4) var(--space-5) var(--space-4) calc(var(--space-5) + 14px); background: var(--surface-recessed); box-shadow: var(--setup-inset-shadow); border-radius: var(--radius-md); color: var(--tone-primary); font-size: var(--type-row); line-height: 1.55; }
+  .guide { margin: var(--space-2) 0 0; padding: var(--space-4) var(--space-5) var(--space-4) calc(var(--space-5) + var(--space-3)); background: var(--surface-recessed); box-shadow: var(--setup-inset-shadow); border-radius: var(--radius-md); color: var(--tone-primary); font-size: var(--type-row); line-height: 1.55; }
   .guide[hidden] { display: none; }
-  .guide li + li { margin-top: 6px; }
+  .guide li + li { margin-top: var(--space-1); }
   .guide li::marker { color: var(--tone-tertiary); }
   @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .disclose svg { transition: none; } }
 </style>

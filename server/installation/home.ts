@@ -546,6 +546,7 @@ export async function install_home(
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
+    deps.report_step?.('Checking the release.');
     const temporary = (attempt.temporary = await admission_directory(files, root_path));
     await admit_release(request, temporary, deps);
     const root = (attempt.root = await files.create_root(root_path));
@@ -570,6 +571,7 @@ export async function install_home(
       await files.file(command_link, home_command_wrapper(root_path), 0o755);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));
+    deps.report_step?.('Preparing the database.');
     await deps.initialize_database(
       join(root_path, 'app'),
       join(root_path, 'data/planner.db'),
@@ -577,6 +579,7 @@ export async function install_home(
       join(root_path, 'machine/data'),
       request.owner_time_zone,
     );
+    deps.report_step?.('Preparing the machine code.');
     await deps.prepare_machine(
       join(root_path, 'app'),
       join(root_path, 'machine/runtime'),
@@ -585,11 +588,13 @@ export async function install_home(
     current_directory(root);
     current_directory(data);
     assert_release_execution(deps.execution);
+    deps.report_step?.('Starting the server.');
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);
     assert_release_execution(deps.execution);
     const machine_started_ms = Date.now();
+    deps.report_step?.('Starting the machine code.');
     await service.start_machine(deps.execution);
     await deps.machine_healthy(request, deps.execution, machine_started_ms);
     await service.start_auxiliaries(deps.execution);
