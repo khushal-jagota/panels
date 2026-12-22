@@ -30,6 +30,7 @@ import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_manager } from '../managers/data.ts';
 import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
+import { open_step_tickets } from '../needs/data.ts';
 import { start_ready_command_step } from '../runtime/command_step_start.ts';
 import {
   issue_launch_token,
@@ -272,6 +273,12 @@ test('a move during a command run stops the run before the proof, and no run sta
     step_attempt: { state: 'queued' },
   });
   expect(send_command_run).not.toHaveBeenCalled();
+  // Risk: a machine that takes no run is asked again without a pause.
+  send_command_run.mockRejectedValueOnce(new Error('No machine took the run.'));
+  expect(await start()).toBe(false);
+  const due = (seconds: number) => database.read((sql) => open_step_tickets(sql, now + seconds));
+  expect(due(4), 'before the wait ends').not.toContain(id);
+  expect(due(5), 'after the wait').toContain(id);
   expect(await start()).toBe(true);
 });
 

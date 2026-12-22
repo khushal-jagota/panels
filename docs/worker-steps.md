@@ -61,7 +61,7 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | started or injected, Paired opener | The attempt waits, so no second automatic opener is sent. |
 | queued, Paired opener | A send-back with guidance stays active until its receipt. Other queued openers move to waiting. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
-| any other refusal, or suppressed | The attempt closes and a new queued one opens, so a later pass can try again. |
+| any other refusal, or suppressed | The attempt closes and a new queued one opens. It [waits](needs.md#the-mover) before the next try. |
 | uncertain | The attempt becomes errored. Regular Staff does not resend a prompt that may have arrived. |
 | dropped because its need ended | Nothing. Done or a send back already ended the step. |
 
