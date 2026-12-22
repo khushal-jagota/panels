@@ -4,6 +4,7 @@ import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
 import { render_new_skill } from '../skills/logic.ts';
 import { definition_from_json, write_definition } from '../worker_types/store.ts';
+import { routes as manager_routes } from '../managers/routes.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
@@ -16,7 +17,10 @@ test('preset saves keep independent model and workflow edits and reject competin
     PLAN_DB_PATH: fixture_path(database),
     PLAN_TEST_MODE: '1',
   });
-  const app = await createApp(config, { database, areas: [{ prefix: '/api', routes }] });
+  const app = await createApp(config, {
+    database,
+    areas: [routes, manager_routes].map((area) => ({ prefix: '/api', routes: area })),
+  });
   try {
     const ticket = create(database, { worker_type: 'research' });
     const url = '/api/worker-types/research';
@@ -65,6 +69,32 @@ test('preset saves keep independent model and workflow edits and reject competin
     ).toBe(200);
     expect((await app.inject({ url })).json().stages[0].review_questions).toEqual([question]);
     expect(read(database, ticket.id).workflow.stages[0]).not.toHaveProperty('review_questions');
+    // Skills and the models of the Chief and new Managers follow the same rule. An agent or a
+    // command sends no `edited_from`, and its save must still work.
+    database.write((tx) =>
+      tx.run('INSERT INTO manager_launch_defaults VALUES (1,?,?,?)', [
+        defaults.employee_backend,
+        defaults.employee_launch_model,
+        defaults.employee_launch_reasoning_effort,
+      ]),
+    );
+    const model = (name: string) => ({ ...defaults, employee_launch_model: name });
+    for (const [method, target, make] of [
+      ['PATCH', '/api/skills/panels-manager', (text: string) => ({ markdown_body: `\n${text}\n` })],
+      ['PATCH', '/api/skills/panels-manager', (text: string) => ({ description: text })],
+      ['PUT', '/api/workers/chief-of-staff/launch-defaults', model],
+      ['PUT', '/api/managers/launch-defaults', model],
+    ] as const) {
+      const send = (payload: object) => app.inject({ method, url: target, payload });
+      expect((await send(make('opened'))).statusCode, target).toBe(200);
+      expect((await send({ ...make('newer'), edited_from: make('opened') })).statusCode).toBe(200);
+      const late = await send({ ...make('late'), edited_from: make('opened') });
+      expect(late.statusCode, target).toBe(409);
+      expect(late.json().error.code).toBe('revision_conflict');
+      // The save from the current version works only if the refused save changed nothing.
+      expect((await send({ ...make('next'), edited_from: make('newer') })).statusCode).toBe(200);
+    }
+
     for (const key of ['/api/workers', '/api/skills']) {
       const body = database.read((sql) =>
         new ChiefResources().capture(sql, {} as FastifyRequest, key)!.read(),

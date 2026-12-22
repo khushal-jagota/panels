@@ -2,6 +2,7 @@ import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_from } from '../core/stale_save.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -202,9 +203,11 @@ export function update_chief_recap_in_transaction(
 export function update_chief_launch_defaults(
   database: Database,
   payload: unknown,
+  edited_from?: unknown,
 ): ManagedChiefSettings {
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
+    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, 'model choice');
     tx.run(
       'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
       [

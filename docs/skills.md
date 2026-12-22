@@ -23,7 +23,9 @@ The server allows only the owner and the Chief to change skills. The owner can e
 
 Before any skill change, the Chief must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the Chief must ask again. The server does not check chat approval.
 
-This rule also covers batches, deletions, supporting files and changes to specialist skills through [Worker presets](worker-types.md). `panels skill apply` saves a batch in one transaction. `panels skill write-file` writes a supporting file inside a skill folder and cannot replace `SKILL.md`.
+Settings sends the text that the editor opened with each save. If that text changed in the meantime, the server refuses the save. Settings keeps the typed text and says why. The description and the instructions are checked separately, so a change to one does not block the other. `panels skill` and `panels worker-type skill` send no earlier text, so they replace what is saved.
+
+The approval rule also covers batches, deletions, supporting files and changes to specialist skills through [Worker presets](worker-types.md). `panels skill apply` saves a batch in one transaction. `panels skill write-file` writes a supporting file inside a skill folder and cannot replace `SKILL.md`.
 
 `panels skill delete` removes a skill's row and its whole folder, and refuses a role skill and any skill that a Worker type uses. Tickets use their saved guide after their specialist skill is deleted. Machine code removes the links of a deleted skill from agent homes when it next starts a Ticket.
 
@@ -43,4 +45,4 @@ Every Worker follows its own Ticket's workflow guide, which it receives at kicko
 - `server/skills/seeds/`: the seed, read by `server/skills/data.ts`.
 - `web/src/components/settings/SettingsSkillSections.svelte`: the editor, on the Settings Agents pages.
 
-_Last verified: 2026-12-13._
+_Last verified: 2026-12-22._
