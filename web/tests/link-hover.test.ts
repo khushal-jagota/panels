@@ -28,7 +28,8 @@ describe("describeLink", () => {
   it("names a Panels screen, and falls back to the id it does not know", () => {
     expect(say("/#/workspace/t_abc12345")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
     expect(say("/#/workspace/manager/si_one")?.what).toBe("Artifact viewer");
-    expect(say("/#/workspace/t_zzz99999")?.what).toBe("t_zzz99999");
+    // A Workspace address opens any id, also one that is no Ticket id today.
+    expect(say("/#/workspace/t_zzz999")?.what).toBe("t_zzz999");
     expect(say("/#/review")?.what).toBe("Review");
   });
 

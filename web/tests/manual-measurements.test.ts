@@ -111,6 +111,9 @@ it('compares manual daily records in both target directions while preserving unk
  const bars = (markup: string) => [...markup.matchAll(/<button[^>]*class="bar-pick"[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
  const dailyBars = bars(render());
  expect(dailyBars).toHaveLength(7);
+ // These tests run in en-US, where the month comes first: a bar names only its day.
+ expect(dailyBars[0]).toContain('aria-label="Oct 22,');
+ expect(dailyBars[0]).toContain('class="bar-date">22</span>');
  expect(dailyBars[0]).toContain('background-color:var(--chart-good)');
  expect(dailyBars[1]).toContain('background-color:var(--chart-good)');
  expect(dailyBars[2]).toContain('background-color:var(--chart-bad)');

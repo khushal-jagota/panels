@@ -292,7 +292,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
             <span className="bar-space"><motion.span className={'bar ' + (value == null ? 'missing' : '')} initial={false}
               style={minimum < 0 ? { position: 'absolute', bottom: (Math.min(0, value ?? 0) - minimum) / span * 100 + '%' } : undefined}
               animate={{ height: value == null || value === 0 ? 2 : Math.abs(value) / span * 100 + '%', backgroundColor: value == null ? 'var(--text-faintest)' : toneColor(value, targets[index]) }} transition={{ duration: reduce ? 0 : motionTokens.duration.standard }} /></span>
-            <span className="bar-date">{dates[index] === today ? 'Today' : calendarDayText(dates[index]).split(' ')[0]}</span>
+            <span className="bar-date">{dates[index] === today ? 'Today' : calendarDayText(dates[index], { day: 'numeric' })}</span>
           </button>)}
         </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection`} aria-hidden="true"
           style={{ left: `${(inspectionIndex + .5) / dates.length * 100}%`, transform: `translateX(-${(inspectionIndex + .5) / dates.length * 100}%)` }}>

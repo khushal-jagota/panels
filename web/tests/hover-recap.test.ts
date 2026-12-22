@@ -28,9 +28,16 @@ describe("a requested recap", () => {
     expect(recapRequestComplete(101, null)).toBe(true);
 
     // Risk: a request with no answer possibly arrived. A second press then sends a second prompt.
-    const lostConnection = () => Promise.reject(new PlannerFetchError("No connection.", "network"));
-    const uncertainDelivery = () => Promise.resolve({ fate: "uncertain" });
-    for (const [id, answer] of [["t_00000001", lostConnection], ["t_00000002", uncertainDelivery]] as const) {
+    const advice = "Check the result before another attempt.";
+    const failed = (...problem: ConstructorParameters<typeof PlannerFetchError>) => () => Promise.reject(new PlannerFetchError(...problem));
+    for (const [id, answer, words] of [
+      ["t_00000001", failed("network error", "network"), `network error. ${advice}`],
+      ["t_00000002", failed(`The server did not answer in time. ${advice}`, "timeout"), `The server did not answer in time. ${advice}`],
+      // The server behind the proxy possibly did the work.
+      ["t_00000003", failed("HTTP 502", "http_error", { status: 502 }), `HTTP 502. ${advice}`],
+      ["t_00000004", failed("HTTP 504", "http_error", { status: 504 }), `HTTP 504. ${advice}`],
+      ["t_00000005", () => Promise.resolve({ fate: "uncertain" }), "delivery uncertain · do not resend"],
+    ] as const) {
       const target = { kind: "ticket", id } as const;
       vi.mocked(mutateJson).mockImplementation(answer as never);
       // The request about another Ticket does not block this one.
@@ -38,9 +45,14 @@ describe("a requested recap", () => {
       expect(await requestRecap(target, 100)).toEqual({ sent: false, note: null });
       for (const html of buttons(target, 100)) {
         expect(button(html)).toContain('aria-disabled="true"');
-        expect(html).toContain(unansweredRecapNote(target, 100)!);
+        expect(html).toContain(words);
       }
       for (const html of buttons(target, 101)) expect(button(html)).not.toContain('aria-disabled="true"');
+
+      // A new request clears the shown recap. The old note must not return beside "Writing a new recap".
+      vi.mocked(mutateJson).mockResolvedValue({ fate: "started" });
+      expect(await requestRecap(target, 101)).toEqual({ sent: true, note: null });
+      expect(unansweredRecapNote(target, null)).toBeNull();
     }
 
     const manager = { kind: "manager", id: "m_00000001" } as const;
@@ -53,6 +65,9 @@ describe("a requested recap", () => {
 
     vi.mocked(mutateJson).mockResolvedValue({ fate: "suppressed", reason: "Staff are paused" });
     expect(await requestRecap(manager, 100)).toEqual({ sent: false, note: "not sent · Staff are paused" });
+    expect(unansweredRecapNote(manager, 100)).toBeNull();
+    vi.mocked(mutateJson).mockImplementation(failed("Ask later.", "conflict", { status: 409 }) as never);
+    expect(await requestRecap(manager, 100)).toEqual({ sent: false, note: "Ask later." });
     expect(unansweredRecapNote(manager, 100)).toBeNull();
   });
 });
