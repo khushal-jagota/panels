@@ -2535,9 +2535,10 @@ import UserNotifications
     func testLateReplyRefusalSurvivesRelaunchWithoutRepeating() async throws {
         let suite = UUID().uuidString
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        var notices = [UNNotificationRequest]()
+        var notices = [UNNotificationRequest](), removed = [String]()
         func controller(_ outbox: Outbox) -> NotificationController {
             NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+                                   removeLocalNotifications: { removed += $0 },
                                    postLocalNotification: { notices.append($0) })
         }
         var outbox = Outbox(store: store)
@@ -2559,6 +2560,19 @@ import UserNotifications
         await controller(outbox).syncReplyAlerts(for: api.baseURL)
         XCTAssertEqual(notices.count, 1)
         XCTAssertEqual(OfflineProtocol.state.writes, [id])
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1)) as? [String: Any]
+        XCTAssertEqual(body?["notification_name"] as? String, "Garden")
+
+        // Home has a push for this one. The phone stays quiet, and Remove clears the push.
+        OfflineProtocol.state.refusalHasPush = true
+        let pushed = try outbox.enqueueNotificationReply(notificationReply, text: "Another reply", notificationID: "push", api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: pushed)?.state, .failed)
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        try outbox.removeFailed(pushed, server: server)
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(removed, ["reply-failed-" + pushed])
     }
 
     func testWaitingStoppedAndVisibleRepliesStayQuiet() async throws {
@@ -3583,6 +3597,7 @@ private final class OfflineState: @unchecked Sendable {
         var replyOutcome = "delivered"
         var pendingReads = 0
         var discardReason: String?
+        var refusalHasPush = false
         var replyGate: DispatchSemaphore?
         var replyStatus = 200
         var messageAnswer: [String: String]?
@@ -3645,6 +3660,7 @@ private final class OfflineState: @unchecked Sendable {
     var replyReads: [String] {
         requests.filter { $0.hasPrefix("GET /api/conversation/owner-sends/") }.map { String($0.split(separator: "/").last!) }
     }
+    var refusalHasPush: Bool { get { value(\.refusalHasPush) } set { store(\.refusalHasPush, newValue) } }
     var replyOutcome: String { get { value(\.replyOutcome) } set { store(\.replyOutcome, newValue) } }
     var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
@@ -3815,8 +3831,9 @@ private final class OfflineState: @unchecked Sendable {
                     values.pendingReads -= 1
                     return Data(#"{"outcome":{"outcome":"pending"}}"#.utf8)
                 }
-                var outcome = ["outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"]
+                var outcome: [String: Any] = ["outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"]
                 outcome["reason"] = values.discardReason
+                if values.refusalHasPush { outcome["refusal_has_push"] = true }
                 return try JSONSerialization.data(withJSONObject: ["outcome": outcome])
             }
             if path.hasSuffix("/view/receipts") {

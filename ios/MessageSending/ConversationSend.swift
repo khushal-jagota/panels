@@ -42,6 +42,8 @@ struct ConversationSend: Codable, Sendable {
     var ownerReadThroughSequence: Int? = nil
     /// A resend names the refused row it sends again, so the view folds that row away.
     var reconcilesSequence: Int? = nil
+    /// The name on the alert that this message answers. Home then tells this iPhone of a late refusal.
+    var notificationName: String? = nil
     struct Piece: Codable, Equatable, Sendable {
         var piece = "text"
         var text: String? = nil
@@ -64,7 +66,7 @@ struct ConversationSend: Codable, Sendable {
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
         case conversationId, content, senderLabel, mode, backendKey, model, reasoningEffort
-        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence
+        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -80,6 +82,7 @@ extension ConversationSend {
         sentAtUnixMilliseconds = try c.decode(Int64.self, forKey: .sentAtUnixMilliseconds)
         ownerReadThroughSequence = try c.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         reconcilesSequence = try c.decodeIfPresent(Int.self, forKey: .reconcilesSequence)
+        notificationName = try c.decodeIfPresent(String.self, forKey: .notificationName)
     }
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -93,6 +96,7 @@ extension ConversationSend {
         try c.encode(sentAtUnixMilliseconds, forKey: .sentAtUnixMilliseconds)
         try c.encodeIfPresent(ownerReadThroughSequence, forKey: .ownerReadThroughSequence)
         try c.encodeIfPresent(reconcilesSequence, forKey: .reconcilesSequence)
+        try c.encodeIfPresent(notificationName, forKey: .notificationName)
     }
 }
 

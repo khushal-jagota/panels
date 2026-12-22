@@ -36,6 +36,8 @@ import SwiftData
     var askID: String?
     var notificationReply: Bool = false
     var replyOutcomeKnown: Bool = false
+    /// Home tells of this refusal with a push, so the phone posts no alert of its own.
+    var refusalHasPush: Bool = false
     var refusedSequence: Int? = nil
     var refusalQuestionTimeouts: Int = 0
     var savedSessionMissing: Bool = false
@@ -125,6 +127,7 @@ final class OutgoingStore {
         let completed: Date?
         let expiresAt: Date?
         let savedSessionMissing: Bool
+        let refusalHasPush: Bool
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -135,6 +138,7 @@ final class OutgoingStore {
             proposalCreatedAt = value.proposalCreatedAt
             created = value.created; completed = value.completed; expiresAt = value.expiresAt
             savedSessionMissing = value.savedSessionMissing
+            refusalHasPush = value.refusalHasPush
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
@@ -688,12 +692,13 @@ final class OutgoingStore {
 
     /// Home accepted a message and refused it later: it fails with the refusal, so Try Again
     /// sends it again. Returns whether it changed.
-    func reopenRefused(server: String, id: String, note: String, now: Date = .now) throws -> Bool {
+    func reopenRefused(server: String, id: String, note: String, hasPush: Bool = false, now: Date = .now) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue,
                   row.state == PendingWork.State.sent.rawValue else { return false }
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
+            row.refusalHasPush = hasPush
             row.expiresAt = Self.expiry(row, state: .failed, completed: now)
             return true
         }

@@ -437,7 +437,7 @@ import UserNotifications
                   let owner = work.owner, let name = work.notificationName,
                   work.state.rawValue == row.state, work.completed == row.completed, posting.insert(row.id).inserted else { continue }
             defer { posting.remove(row.id) }
-            if !turnedOff && !showingConversation(conversation) {
+            if !row.refusalHasPush && !turnedOff && !showingConversation(conversation) {
                 let reply = NotificationReply(serverURL: url, conversationID: conversation, messageID: row.id, owner: owner, name: name)
                 let request = Self.replyAlert(failure, id: row.id, server: url, reply: reply)
                 let identifier = request.identifier
