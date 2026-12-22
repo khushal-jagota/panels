@@ -605,6 +605,26 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     );
     await owner.stop_child(reference, () => {});
     expect(bring.mock.calls.map(([id]) => id)).toEqual([ticket_id, ticket_id]);
+    owner.retire(reference);
+    // Nobody could check the starting branch before the move, and it is gone. A moved Ticket
+    // starts from the default branch, and its Worker hears that after the other words.
+    const elsewhere = start_for('t_c1aned03');
+    bring.mockImplementationOnce(async (id) => {
+      const home = join(paths.ticket_folders, id);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, '.arrival-notice'), 'Nobody could check them.');
+    });
+    const on_default = await owner.start(
+      reference,
+      {
+        ...elsewhere,
+        bring_ticket_files: true,
+        workspace_repository: { ...elsewhere.workspace_repository!, starting_branch: 'gone' },
+      },
+      invoke,
+    );
+    expect(on_default.notice!.text).toMatch(/^Nobody could check them\.\n\nBranch gone is not on/);
+    await owner.stop_child(reference, () => {});
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);
@@ -668,7 +688,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     await children.settled();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);
 
 // Gap: every earlier start carries a Ticket identity. A Chief or Manager start must find its own
 // home, on the server's folders or the machine's, without any Ticket step or Worker setting.

@@ -152,8 +152,8 @@ export class MachineArtifactSync {
   private readonly pauses = new Map<string, () => void>();
   /** What fails for an owner, until that file arrives. For the person whose move waits. */
   private readonly problems = new Map<string, Map<string | null, SyncProblem>>();
-  /** When the last question of a waiting move ended. */
-  private readonly answered_at = new Map<string, number>();
+  /** When a waiting move last heard that its files still move. */
+  private readonly sending_at = new Map<string, number>();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
   private readonly passes = new Map<string, Promise<void>>();
@@ -184,8 +184,9 @@ export class MachineArtifactSync {
    */
   async send_before_move(ticket_id: string): Promise<MoveFilesAnswer> {
     this.moving.add(ticket_id);
-    const last = this.answered_at.get(ticket_id);
-    // A new move does not answer with the failures that an earlier one counted.
+    let sending = false;
+    const last = this.sending_at.get(ticket_id);
+    // Only the failures since the move began count. The home asks again at once while files move.
     if (last === undefined || performance.now() - last > MOVE_QUESTION_GAP_SECONDS * 1000)
       for (const problem of this.problems.get(ticket_id)?.values() ?? []) problem.failures = 0;
     try {
@@ -200,13 +201,16 @@ export class MachineArtifactSync {
       const problems = [...(this.problems.get(ticket_id)?.values() ?? [])];
       // One failure can pass while bytes move. The same failure twice does not.
       const problem =
-        problems.find(({ failures }) => failures > 1) ?? problems.find(({ moving }) => !moving);
-      if (problem === undefined)
+        problems.find(({ failures }) => failures > 1) ??
+        problems.find(({ failures, moving }) => failures === 1 && !moving);
+      if (problem === undefined) {
+        // An upload that stops moving becomes a problem, so the files still move.
+        sending = !this.closed;
         return {
           problem: "The machine still sends this Ticket's files. Try the move again later.",
-          // An upload that stops moving becomes a problem, so the files still move.
-          sending: !this.closed,
+          sending,
         };
+      }
       return {
         problem:
           problem.path === null
@@ -215,7 +219,8 @@ export class MachineArtifactSync {
       };
     } finally {
       this.moving.delete(ticket_id);
-      this.answered_at.set(ticket_id, performance.now());
+      if (sending) this.sending_at.set(ticket_id, performance.now());
+      else this.sending_at.delete(ticket_id);
     }
   }
   /**
@@ -442,12 +447,14 @@ export class MachineArtifactSync {
             report({ path: relative_path, detail: describe(error) });
             throw error;
           }
+          this.problems.get(owner_id)?.delete(relative_path);
           warn(
             `Home refused removal ${scope}=${owner_id} ${row.relative_path}: ${describe(error)}`,
           );
           continue;
         }
         store.forget_home_file(scope, inventory_owner, row.relative_path);
+        this.problems.get(owner_id)?.delete(relative_path);
       }
     }
     const changed = found.filter((file) => {

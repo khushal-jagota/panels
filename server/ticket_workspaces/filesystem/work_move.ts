@@ -3,25 +3,56 @@ import { basename, dirname, join } from 'node:path';
 import { ticket_worktree, workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import type { ProjectRepository, WorkspaceOptions } from '../contracts.ts';
 import type { WorkMoveProof } from '../../work_moves/contracts.ts';
+import { pending_move } from './preparation.ts';
 import { inspect_workspace_safety } from './safety.ts';
 import { CHECKOUT_RECORD, read_checkout_record } from './checkout_record.ts';
 import { admit, entry_stat, git, read_workspace_machine } from './shared.ts';
 
+/** With the 30 seconds for the last files, this stays within the 60 that the home waits. */
+const ORIGIN_CHECK_LIMIT_MS = 20_000;
 const NO_CHECKOUT = { published_branch: null, published_revision: null };
 export interface CheckoutProof extends WorkMoveProof {
   /** What the new Worker must know when its code is not what this machine last had. */
   checkout_note?: string;
 }
 
+/** Null when nobody can reach origin, or when it has no branch yet. */
+async function origin_heads(
+  root: string,
+  repository_url: string,
+  options: WorkspaceOptions,
+): Promise<ReadonlyMap<string, string> | null> {
+  // The home waits for this answer, and a lost network can stay silent.
+  const limit = AbortSignal.timeout(ORIGIN_CHECK_LIMIT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, limit]) : limit;
+  const heads = new Map<string, string>();
+  try {
+    const listed = await git(root, ['ls-remote', '--', repository_url, 'HEAD', 'refs/heads/*'], {
+      ...options,
+      signal,
+    });
+    if (listed.returncode) return null;
+    for (const line of listed.stdout.trim().split('\n')) {
+      const [commit, ref] = line.split('\t');
+      if (commit && ref) heads.set(ref, commit);
+    }
+  } catch {
+    options.signal?.throwIfAborted();
+    return null;
+  }
+  return heads.size ? heads : null;
+}
 /**
- * Cleanup took the checkout and recorded what it held. Origin decides what still counts, so the
- * answer is a commit that a branch on origin holds now, which each machine can fetch.
+ * Cleanup took the checkout and recorded what it held. There is no work to lose here, so a lost
+ * origin does not refuse the move. Without a proof, the home uses the last commit that it knows.
  */
 async function cleaned_checkout(
   root: string,
   repository: ProjectRepository | null,
   options: WorkspaceOptions,
 ): Promise<CheckoutProof> {
+  // An older home does not name the repository, so nothing can be compared.
+  if (!repository?.repository_url) return NO_CHECKOUT;
   const tickets = dirname(root);
   // A folder that only holds the home's files can have the record of another machine.
   const record =
@@ -32,39 +63,44 @@ async function cleaned_checkout(
           machine_id: read_workspace_machine(tickets),
         })
       : null;
-  if (!record) return NO_CHECKOUT;
+  // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
+  if (!record || pending_move(repository, record) !== null) return NO_CHECKOUT;
   const { branch, revision } = record;
-  // An older home does not name the repository.
-  if (!repository?.repository_url)
-    return { published_branch: branch, published_revision: revision };
-  const listed = await git(
-    root,
-    ['ls-remote', '--', repository.repository_url, 'HEAD', 'refs/heads/*'],
-    options,
-  );
-  if (listed.returncode)
-    throw new Error('Cannot check the Ticket branch on origin. Try the move again later.');
-  const heads = new Map<string, string>();
-  for (const line of listed.stdout.trim().split('\n')) {
-    const [commit, ref] = line.split('\t');
-    if (commit && ref) heads.set(ref, commit);
-  }
-  if ([...heads.values()].includes(revision))
-    return { published_branch: branch, published_revision: revision };
+  const heads = await origin_heads(root, repository.repository_url, options);
+  if (heads === null)
+    return {
+      ...NO_CHECKOUT,
+      checkout_note: `The old machine last had branch ${branch} at commit ${revision}. It could not reach origin, so nobody could check them.`,
+    };
   const head = heads.get(`refs/heads/${branch}`);
-  if (head)
+  if (head !== undefined)
     return {
       published_branch: branch,
       published_revision: head,
-      checkout_note: `Branch ${branch} on origin is not at commit ${revision}, where the old machine left it. The checkout starts from the branch on origin, at ${head}.`,
+      ...(head === revision
+        ? {}
+        : {
+            checkout_note: `Branch ${branch} on origin is not at commit ${revision}, where the old machine left it. The checkout starts from the branch on origin, at ${head}.`,
+          }),
     };
+  if ([...heads.values()].includes(revision))
+    return { published_branch: branch, published_revision: revision };
   const starting = repository.starting_branch ?? repository.default_branch ?? null;
-  const start = heads.get(starting === null ? 'HEAD' : `refs/heads/${starting}`);
-  if (!start) throw new Error(`Cannot find ${starting ?? 'the default branch'} on origin.`);
+  const gone = `Branch ${branch}, which the old machine left at commit ${revision}, is not on origin, for example after its merge.`;
+  const from = starting === null ? undefined : heads.get(`refs/heads/${starting}`);
+  if (from !== undefined)
+    return {
+      published_branch: branch,
+      published_revision: from,
+      checkout_note: `${gone} The checkout starts again from ${starting}, at ${from}, under the same branch name.`,
+    };
+  const default_head = heads.get('HEAD');
+  if (default_head === undefined)
+    return { ...NO_CHECKOUT, checkout_note: `${gone} Origin has no default branch.` };
   return {
     published_branch: branch,
-    published_revision: start,
-    checkout_note: `Branch ${branch} is no longer on origin, for example after its merge. The checkout starts again from ${starting ?? 'the default branch'}, at ${start}, under the same branch name.`,
+    published_revision: default_head,
+    checkout_note: `${gone}${starting === null ? '' : ` Branch ${starting} is not there either.`} The checkout starts again from the default branch of origin, at ${default_head}, under the same branch name.`,
   };
 }
 

@@ -19,7 +19,7 @@ import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { ChildReference, StartRun } from '../../wire.generated.ts';
-import { read_arrival_notice } from '../transport/ticket_file_arrival.ts';
+import { add_arrival_notice, read_arrival_notice } from '../transport/ticket_file_arrival.ts';
 import { localize_start } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
@@ -279,6 +279,11 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             on_fresh_copy: (delivered) => {
               fresh_copy_delivered = delivered;
             },
+            on_default_branch: (words) =>
+              add_arrival_notice(
+                ticket_folder(this.options.paths.ticket_folders, ticket_id!),
+                words,
+              ),
             ...(overlap
               ? {
                   defer_clone: (finish) => {

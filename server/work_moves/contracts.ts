@@ -18,8 +18,8 @@ export interface WorkMoveSource extends WorkMoveProof {
   files_unsent?: readonly string[];
   /** The source had no checkout, and the new one is not what the source last had. */
   checkout_note?: string;
-  /** The source had no checkout and knows no branch. This is where the new one starts. */
-  unknown_branch_start?: string;
+  /** The source gave no commit. The new checkout starts from what the home knows. */
+  home_start?: { branch: string; revision: string | null };
 }
 export interface WorkMoveResult {
   owner: WorkMoveOwner;

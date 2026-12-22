@@ -246,12 +246,26 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     new PromptDeliveryRefused({ refusal_reason: 'backend_start_failed' } as never),
   );
   expect(await move()).toMatchObject({ moved: true, error: expect.any(String), note });
-  const { conversation_id } = read(database, ticket.id);
   // The note waits for the first Worker that starts, also when this start fails.
   expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))).toEqual({
     move_note: expect.stringMatching(/no longer on origin.*and 40 more(?!.*private)/),
   });
+  // Nobody read that note. A move away and back keeps it beside the new words, and a home that has
+  // a published commit never says that no branch is known.
+  for (const machine_id of [HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID]) {
+    registry.work_move_source.mockResolvedValueOnce({
+      published_branch: null,
+      published_revision: null,
+      home_start: { branch: 'ticket/known', revision: 'b'.repeat(40) },
+    });
+    expect(await move_work(services, { owner: target, machine_id })).toMatchObject({ moved: true });
+  }
+  const { move_note } = database.read((sql) => awaited_ticket_files(sql, ticket.id))!;
+  expect(move_note).toMatch(/no longer on origin.*and 40 more[^]*branch ticket\/known at commit b/);
+  expect(move_note!.match(/ticket\/known/g)).toHaveLength(1);
+  expect(move_note).not.toContain('knows no branch');
   // Until the files arrive, a second move to the same machine starts the same conversation again.
+  const { conversation_id } = read(database, ticket.id);
   registry.work_move_source.mockClear();
   const send = vi.spyOn(system, 'send');
   send.mockClear();

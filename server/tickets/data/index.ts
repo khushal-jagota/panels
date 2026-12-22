@@ -1325,6 +1325,9 @@ export function move_ticket(
   },
 ): void {
   const ticket = read_ticket(tx, id);
+  // No Worker started since the last move, so nobody read its note.
+  const unread = awaited_ticket_files(tx, id)?.move_note ?? null;
+  const notes = [unread, o.note && unread?.includes(o.note) ? null : o.note].filter(Boolean);
   const published =
     o.proof.published_revision === null && ticket_published(tx, id).published_revision != null
       ? ticket_published(tx, id)
@@ -1336,7 +1339,7 @@ export function move_ticket(
       ticket_locale(tx, o.machine_id),
       published.published_branch,
       published.published_revision,
-      o.note ?? null,
+      notes.join('\n\n') || null,
       o.now,
       id,
     ],

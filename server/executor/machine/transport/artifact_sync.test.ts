@@ -471,11 +471,20 @@ test('an item is queued while an upload still runs, and a failed or refused file
   await vi.waitFor(() => expect(uploading).toBe(true));
   await vi.advanceTimersByTimeAsync(30_000);
   expect(await moving).toMatchObject({ sending: true });
-  // The same file fails again. Bytes that move no longer hide it, and the person reads why.
+  // The same file fails twice in this move. Bytes that move no longer hide it, and the person
+  // reads why.
+  const second = Promise.withResolvers<void>();
+  let again = false;
+  f.transfer.upload_ticket_file = async () => {
+    again = true;
+    await second.promise;
+  };
   slow.reject(new Error('home is full'));
-  await vi.waitFor(() =>
-    expect(f.warnings.some((line) => line.includes('home is full'))).toBe(true),
-  );
+  const failures = () => f.warnings.filter((line) => line.includes('home is full')).length;
+  await vi.waitFor(() => expect(failures()).toBe(1));
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  await vi.advanceTimersByTimeAsync(1_000);
+  await vi.waitFor(() => expect(again).toBe(true));
   const third = Promise.withResolvers<void>();
   uploading = false;
   f.transfer.upload_ticket_file = async (_manifest, _source, _signal, moved) => {
@@ -483,19 +492,62 @@ test('an item is queued while an upload still runs, and a failed or refused file
     uploading = true;
     await third.promise;
   };
+  second.reject(new Error('home is full'));
+  await vi.waitFor(() => expect(failures()).toBe(2));
   const fails_twice = f.sync.send_before_move('ticket');
   await vi.waitFor(() => expect(uploading).toBe(true));
   await vi.advanceTimersByTimeAsync(30_000);
   const answer = await fails_twice;
   expect(answer.problem).toMatch(/could not send "artifacts\/late\.txt".*home is full/);
   expect(answer.sending).toBeUndefined();
+  // The person tries the move again. The file only waits for its turn now, and it failed before
+  // this move.
+  const turn = Promise.withResolvers<void>();
+  uploading = false;
+  f.transfer.upload_ticket_file = async () => {
+    uploading = true;
+    await turn.promise;
+  };
   third.reject(new Error('home is full'));
+  await vi.waitFor(() => expect(failures()).toBe(3));
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.waitFor(() => expect(uploading).toBe(true));
+  const waits = f.sync.send_before_move('ticket');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await waits).toMatchObject({ sending: true });
+  turn.reject(new Error('home is full'));
   f.transfer.upload_ticket_file = scripted;
   // Nothing moves the timers now, so only the new request can end the pause.
   await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
   offline = false;
   expect((await f.sync.send_before_move('ticket')).problem).toBeNull();
   expect(held_paths()).toContain('artifacts/late.txt');
+
+  // A removal fails once and then works. A slow upload after it is not blamed for it.
+  rmSync(join(f.ticket, 'artifacts/late.txt'));
+  f.write('artifacts/after.txt', 'slow');
+  const { remove_ticket_file } = f.transfer;
+  let removals = 0;
+  f.transfer.remove_ticket_file = async (...file) => {
+    if (++removals === 1) throw new Error('home is offline');
+    return remove_ticket_file(...file);
+  };
+  const last = Promise.withResolvers<void>();
+  uploading = false;
+  f.transfer.upload_ticket_file = async () => {
+    uploading = true;
+    await last.promise;
+  };
+  const removed = f.sync.send_before_move('ticket');
+  await vi.waitFor(() => expect(removals).toBe(1));
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(1));
+  await vi.advanceTimersByTimeAsync(1_000);
+  await vi.waitFor(() => expect(uploading).toBe(true));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await removed).toMatchObject({ sending: true });
+  last.resolve();
+  await f.sync.settled();
 });
 
 test('Tickets share upload slots and shutdown does not start queued uploads', async () => {

@@ -47,6 +47,22 @@ export interface WorkMoveServices {
   now: () => number;
   principal: Principal;
 }
+function join_words(...words: (string | undefined)[]): string | undefined {
+  return words.filter(Boolean).join(' ') || undefined;
+}
+/** Where the checkout starts when the old machine gave no commit. */
+function home_start_words({ home_start, checkout_note }: WorkMoveSource): string | undefined {
+  if (home_start === undefined) return undefined;
+  const { branch, revision } = home_start;
+  const words =
+    revision === null
+      ? `The checkout starts from ${branch}.`
+      : `The checkout starts from branch ${branch} at commit ${revision}, which the home recorded at an earlier move.`;
+  if (checkout_note !== undefined) return words;
+  return revision === null
+    ? `The old machine had no checkout of this Ticket and knows no branch of it. ${words}`
+    : `The old machine has no newer work of this Ticket. ${words}`;
+}
 /** What the person and the new Worker must know about a move that worked. */
 function move_note(source: WorkMoveSource, machine: string): string | undefined {
   const refused = source.files_refused ?? [];
@@ -138,31 +154,18 @@ export async function move_work(
           progress('verifying');
           const source = await registry.work_move_source(previous.machine_id, owner);
           const from = database.read((sql) => read_machine(sql, previous.machine_id).name);
+          const start = home_start_words(source);
           note = move_note(source, from);
-          // For the Worker only. A Ticket that no machine started yet is an ordinary case.
-          const unknown =
-            source.unknown_branch_start === undefined
-              ? []
-              : [
-                  `The old machine had no checkout of this Ticket and knows no branch of it. The checkout starts from ${source.unknown_branch_start}.`,
-                ];
+          // A person hears of a start that nobody could check.
+          if (source.checkout_note !== undefined) note = join_words(note, start);
           // The arrival names what the home cannot send.
           const for_worker = move_note({ ...source, files_unsent: [] }, from);
-          const worker_note = [...(for_worker === undefined ? [] : [for_worker]), ...unknown].join(
-            ' ',
-          );
+          // For the Worker only. A Ticket that no machine started yet is an ordinary case.
+          const worker_note = join_words(for_worker, start);
           progress('recording', undefined, undefined, note);
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
-            write_work_destination(
-              tx,
-              owner,
-              previous,
-              machine_id,
-              source,
-              now(),
-              worker_note || undefined,
-            );
+            write_work_destination(tx, owner, previous, machine_id, source, now(), worker_note);
             finish_recipient_lifecycle(tx, lifecycle_target, generation);
           });
         } else if (

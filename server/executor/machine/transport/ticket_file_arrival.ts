@@ -358,6 +358,12 @@ export async function save_arrival_notice(folder: string, text: string | null): 
     console.warn(`The notice about the arrival in ${folder} was not saved`, error);
   }
 }
+/** A failed start can say the same again. */
+export async function add_arrival_notice(folder: string, words: string): Promise<void> {
+  const earlier = (await read_arrival_notice(folder))?.text ?? '';
+  if (!earlier.includes(words))
+    await save_arrival_notice(folder, [earlier, words].filter(Boolean).join('\n\n'));
+}
 /** What a new Worker must hear about the arrival, until `told` says that it did. */
 export async function read_arrival_notice(
   folder: string,

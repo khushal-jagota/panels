@@ -1459,12 +1459,39 @@ test('a move recovers untouched and published work but refuses unpublished work'
     await cleanup_local_workspaces(tickets, ended, 2, options);
   expect([checkout, moved].map((path) => existsSync(path))).toEqual([false, false]);
   const recorded = { ...repository, ...returning };
+  const no_proof = { published_branch: null, published_revision: null };
+  // The Ticket left the other machine after its record, came back, and that start failed. The home
+  // knows newer work, so the old record is silent.
+  expect(await inspect_work_move(target, true, options, recorded)).toEqual(no_proof);
   const cleaned = await inspect_work_move(source, true, options, recorded);
   expect(cleaned).toEqual({ published_branch: current_branch, published_revision: newest });
   await prepare_workspace(target, ticket, { ...repository, ...cleaned }, options);
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(newest);
-  // The branch went after its merge. The next Worker starts from the starting branch, also where
-  // an older checkout of the Ticket still stands, and hears why.
+  // The Ticket's own branch went on, while another branch still holds the recorded commit.
+  await command(project, ['fetch', 'origin', current_branch]);
+  await command(project, ['push', 'origin', 'FETCH_HEAD:refs/heads/also-here']);
+  await command(project, ['switch', '--detach', 'FETCH_HEAD']);
+  await command(project, ['commit', '--allow-empty', '-m', 'newer Ticket work']);
+  await command(project, ['push', 'origin', `HEAD:refs/heads/${current_branch}`]);
+  const newer = await command(project, ['rev-parse', 'HEAD']);
+  expect(await inspect_work_move(source, true, options, recorded)).toEqual({
+    published_branch: current_branch,
+    published_revision: newer,
+    checkout_note: expect.stringMatching(new RegExp(`not at commit ${newest}.*at ${newer}`)),
+  });
+  // A machine that cannot reach origin has no work to lose, so the home decides.
+  const unreachable = { ...recorded, repository_url: join(root, 'no-such-origin.git') };
+  expect(await inspect_work_move(source, true, options, unreachable)).toEqual({
+    ...no_proof,
+    checkout_note: expect.stringMatching(
+      new RegExp(`branch ${current_branch} at commit ${newest}.*nobody could check`),
+    ),
+  });
+  await command(project, ['push', 'origin', '--delete', 'also-here']);
+  await command(project, ['switch', 'main']);
+  // The branch went after an ordinary merge, and cleanup took the checkout of each machine. The
+  // next Worker starts from the starting branch and hears why. After a squash merge, a checkout
+  // that still stands is refused as unpushed work.
   await command(project, ['fetch', 'origin', current_branch]);
   await command(project, [
     'merge',
@@ -1483,7 +1510,7 @@ test('a move recovers untouched and published work but refuses unpublished work'
   expect(merged).toEqual({
     published_branch: current_branch,
     published_revision: main,
-    checkout_note: expect.stringMatching(/no longer on origin.*starts again from main/),
+    checkout_note: expect.stringMatching(/is not on origin.*starts again from main/),
   });
   await prepare_workspace(
     target,
@@ -1492,11 +1519,30 @@ test('a move recovers untouched and published work but refuses unpublished work'
     options,
   );
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(main);
-  // A source that knows no branch stays as before.
-  expect(await inspect_work_move(folder('t_n0branch'), true, options, recorded)).toEqual({
-    published_branch: null,
-    published_revision: null,
+  // The starting branch is gone too. A machine that reaches origin finds the default branch. When
+  // nobody could check, the new machine finds it, also in a later start.
+  const no_start = { ...repository, starting_branch: 'gone-too' };
+  expect(
+    await inspect_work_move(source, true, options, { ...recorded, starting_branch: 'gone-too' }),
+  ).toEqual({
+    published_branch: current_branch,
+    published_revision: main,
+    checkout_note: expect.stringMatching(/gone-too is not there either.*default branch of origin/),
   });
+  const third = join(root, 'third-machine', ticket);
+  await expect(prepare_workspace(third, ticket, no_start, options)).rejects.toThrow('gone-too');
+  const lost = { ...no_start, repository_url: unreachable.repository_url };
+  const after_move = { ...options, after_move: true };
+  await expect(prepare_workspace(third, ticket, lost, after_move)).rejects.toThrow('Cannot clone');
+  const on_default_branch = vi.fn(async (_words: string) => {});
+  const started = await prepare_workspace(third, ticket, no_start, {
+    ...options,
+    on_default_branch,
+  });
+  expect(await command(started, ['rev-parse', 'HEAD'])).toBe(main);
+  expect(on_default_branch.mock.calls).toEqual([[expect.stringContaining('gone-too is not on')]]);
+  // A source that knows no branch stays as before.
+  expect(await inspect_work_move(folder('t_n0branch'), true, options, recorded)).toEqual(no_proof);
   console.info(`Exact move recovery fixture: ${(performance.now() - case_started).toFixed(1)} ms`);
 }, 15_000);
 

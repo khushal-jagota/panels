@@ -175,11 +175,16 @@ export class HomeExecutorRegistry {
       files_unsent,
       ...(source.published_revision === null && repository.repository_url !== null
         ? {
-            unknown_branch_start:
-              repository.published_branch ??
-              repository.starting_branch ??
-              repository.default_branch ??
-              'the default branch',
+            home_start:
+              repository.published_branch != null && repository.published_revision != null
+                ? { branch: repository.published_branch, revision: repository.published_revision }
+                : {
+                    branch:
+                      repository.starting_branch ??
+                      repository.default_branch ??
+                      'the default branch of origin',
+                    revision: null,
+                  },
           }
         : {}),
     };
