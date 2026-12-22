@@ -5,7 +5,7 @@
  * The ports are fakes. Timers run by hand, so nothing waits on real time.
  */
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { BackendSignInSheet, type SheetPorts, type SheetState } from "../src/lib/conversation/backendSignInSheet";
 import { ConversationWireError, type BackendSignIn } from "../src/lib/conversation/wire";
@@ -261,22 +261,37 @@ it("a lost cancel is sent again until it is answered, but not once a newer sheet
 
 // Risk: the home stops waiting at 60 s while the agent still starts. The sheet says "failed",
 // and the sign-in then waits on the machine unseen. A refusal started nothing, so a sign-in that
-// appears after one belongs to another device.
-it("a start that got no answer cancels the sign-in that then appears, and a refused start cancels nothing", async () => {
-  for (const [problem, cancelled] of [
-    [new ConversationWireError("The selected machine did not answer.", 504), ["late"]],
-    [new ConversationWireError("Claude Code did not offer a sign-in link in time.", 503), []]
-  ] as const) {
+// appears after one belongs to another device. So does one that appears while a locked phone
+// holds the timers: the person signed in elsewhere.
+it("a start that got no answer cancels the sign-in it began, and never one that another device began", async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const noAnswer = new ConversationWireError("The selected machine did not answer.", 504);
+  const refused = new ConversationWireError("Claude Code did not offer a sign-in link in time.", 503);
+  for (const [problem, asleep, cancelled] of [[noAnswer, 0, ["late"]], [refused, 0, []], [noAnswer, 71_000, []]] as const) {
     const bench = flaky();
     bench.server = signIn("flaky", { session_id: "earlier", state: "ended" });
     bench.start = async () => { throw problem; };
     const sheet = bench.open();
     await bench.settle();
     expect(sheet.current().steps[0]).toMatchObject({ status: "failed", detail: problem.message });
-    if (cancelled.length) await bench.runTimer();
+    if (problem === noAnswer) await bench.runTimer();
     expect(bench.cancels).toEqual([]);
     bench.server = signIn("flaky", { session_id: "late" });
+    now += asleep;
     while (bench.timers.length) await bench.runTimer();
     expect(bench.cancels).toEqual(cancelled);
   }
+
+  // The first lost start began "late". A second one, lost too, must not take it for another's.
+  const bench = flaky();
+  bench.start = async () => { throw noAnswer; };
+  bench.open();
+  await bench.settle();
+  bench.server = signIn("flaky", { session_id: "late" });
+  bench.open();
+  await bench.settle();
+  while (bench.timers.length) await bench.runTimer();
+  expect(bench.cancels).toEqual(["late"]);
+  clock.mockRestore();
 });

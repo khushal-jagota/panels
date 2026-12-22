@@ -15,6 +15,7 @@
   import Button from "../Button.svelte";
   import BackendSignInBlock from "../conversation/BackendSignInBlock.svelte";
   import { openDialog, closeDialog, POP_AWAY } from "../../lib/motion/presence";
+  import { replacingScreens } from "../../lib/updates/handoff";
   import { signInIsPending } from "../../lib/conversation/backendSignIn";
   import {
     BackendSignInSheet,
@@ -101,6 +102,9 @@
   function pageHides(event: PageTransitionEvent): void {
     if (!event.persisted && !approving) sheet?.pageCloses();
   }
+  // An app update reloads the page and saves the writes it holds first. A cancel sent during the
+  // reload itself is too late for that, so it goes to be saved as the update takes over the page.
+  onDestroy(replacingScreens.subscribe(replacing => { if (replacing && !approving) sheet?.pageCloses(); }));
   // Back in the browser and a change of page remove the sheet without a press on Close.
   onDestroy(() => stop(true));
 
