@@ -414,6 +414,32 @@ export class MachineHttpClient {
     });
     return { ...result, states: result.states.map(workspace_from_wire) };
   }
+  /** Null when the home does not answer about Managers, as before this question existed. */
+  async deleted_manager_ids(
+    manager_ids: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<readonly string[] | null> {
+    const limit = settings.MAX_WORKSPACE_STATES_BYTES;
+    const reply = await this.compressed_json(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path: '/api/executor/workspaces/states',
+        body: encode_bounded(
+          { ticket_ids: [], manager_ids: [...manager_ids] },
+          'WorkspaceStatesRequest',
+          { limit },
+        ),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      limit,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return (
+      decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).deleted_manager_ids ?? null
+    );
+  }
   async register_workspace(
     child: ChildReference,
     workspace: WorkspaceIdentity,

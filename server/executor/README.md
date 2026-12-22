@@ -46,7 +46,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
 | POST | `/api/executor/conversations/:conversation_id/live` | Transient events for the exact current child |
-| POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance |
+| POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance, and which of the given Managers were deleted |
 | POST | `/api/executor/workspaces/register` | Bind physical workspace identity to an exact open child |
 | POST | `/api/executor/workspaces/retire` | Check whether the machine can clean this Ticket workspace |
 | GET | `/api/executor/update` | Real update service's current check |

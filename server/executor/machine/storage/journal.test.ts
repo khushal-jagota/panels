@@ -562,6 +562,49 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
   }
 });
 
+// Risk: a process that no kill can end gets one stop each minute, and the journal keeps every stop
+// as cleanup evidence, so it grows without a limit. Gap: the other compaction tests stop once.
+test('a stop that fails again takes the place of the last one, and a proof stays', async () => {
+  const f = await fixture();
+  const journal = await open_production_journal(f.owner);
+  const stop = decode_json(command, 'MailboxCommand');
+  const attempt = async (id: string, child_id: string, disposition: 'uncertain' | 'succeeded') => {
+    const child = { ...stop.child_command!.child, child_id };
+    const cursor = await journal.poll_cursor();
+    await deliver(
+      journal,
+      {
+        ...stop,
+        command_id: id,
+        command_sequence: cursor + 1,
+        child_command: { ...stop.child_command!, command_id: id, child },
+      },
+      cursor,
+    );
+    const outcome = {
+      command_id: id,
+      child_outcome: { command_id: id, child, disposition, result: {} },
+    };
+    await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
+    await journal.mark_reported([id]);
+  };
+  const db = new BetterSqlite3(f.database, { readonly: true });
+  try {
+    for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
+    await attempt('other', 'other', 'uncertain');
+    await attempt('proof', 'stuck', 'succeeded');
+    const kept = () =>
+      db.prepare('SELECT command_id FROM commands ORDER BY command_sequence').pluck().all();
+    await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
+    expect(await journal.poll_cursor()).toBe(5);
+    expect(
+      (await stopped_sources(read_cleanup_commands(journal))).map((child) => child.child_id),
+    ).toEqual(['stuck']);
+  } finally {
+    db.close();
+  }
+});
+
 test('legacy compaction resumes from its last batch and preserves cleanup evidence', async () => {
   const f = await fixture();
   const db = new BetterSqlite3(f.database);

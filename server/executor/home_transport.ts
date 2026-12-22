@@ -34,6 +34,7 @@ import {
 } from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
+import { deleted_manager_ids } from './data/deleted_managers.ts';
 import { remove_folders_of_deleted_managers } from '../files/lifecycle.ts';
 import { acting_child_owner, current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
@@ -301,6 +302,15 @@ export class HomeExecutor {
                   (!state.is_backlogged || !busy.has(state.ticket_id)),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
+            ...(request.manager_ids
+              ? {
+                  deleted_manager_ids: deleted_manager_ids(
+                    sql,
+                    this.machine_id,
+                    request.manager_ids,
+                  ),
+                }
+              : {}),
           };
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,

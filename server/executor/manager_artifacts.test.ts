@@ -1,7 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,9 +36,12 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { routes as machine_routes } from '../machines/routes.ts';
+import { delete_manager_rows } from '../managers/data.ts';
 import { write_credential } from './credential_file.ts';
 import { verified_version } from './files.ts';
+import { ExecutorPaths } from './machine/configuration.ts';
 import { FilesService } from './machine/files.ts';
+import { DeletedManagerFolders } from './machine/runner/deleted_manager_folders.ts';
 import { MachineFileTransport } from './machine/transport/files.ts';
 import { MachineHttpClient } from './machine/transport/http.ts';
 import { read_bounded } from './machine/transport/sessions.ts';
@@ -319,6 +331,36 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
         transfer.remove_ticket_file(manifest(old_id, 'preserved')),
       ).rejects.toMatchObject({ code: 'agent_forbidden' });
       await assert_bytes(report, 'preserved');
+
+      // The Manager left this machine, and its folder here still has the ID from before the change.
+      const machine_paths = new ExecutorPaths(join(root, 'joined-machine'));
+      const left_folder = join(machine_paths.managers, old_id);
+      const unknown_folder = join(machine_paths.managers, 'm_unknown');
+      for (const folder of [left_folder, unknown_folder]) {
+        await mkdir(join(folder, 'logs'), { recursive: true });
+        await writeFile(join(folder, 'notes.md'), 'notes');
+      }
+      const cleanup = () =>
+        new DeletedManagerFolders({
+          paths: machine_paths,
+          folders_are_served: () => false,
+          client: joined,
+          children: () => [],
+          warn: (message) => {
+            throw new Error(message);
+          },
+        }).cleanup(media.signal);
+      database.write((tx) =>
+        tx.run(
+          "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,closed_at_ms) VALUES(?,'child','report-conversation','manager',?,1,2)",
+          [identity.executor_incarnation, current_id],
+        ),
+      );
+      await cleanup();
+      expect(await readdir(machine_paths.managers)).toEqual(['m_unknown', old_id]);
+      database.write((tx) => delete_manager_rows(tx, current_id, 3));
+      await cleanup();
+      expect(await readdir(machine_paths.managers)).toEqual(['m_unknown']);
       console.info('MANAGER_ARTIFACT_SYNC', {
         platform: process.platform,
         arch: process.arch,

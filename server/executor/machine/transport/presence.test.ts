@@ -36,6 +36,7 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
         },
       },
       workspace_root: root,
+      deleted_manager_folders: { async cleanup() {} },
       runner: {
         async refresh_worker_cleanup() {},
         async cleanup_workspaces(_states: unknown, now: number) {

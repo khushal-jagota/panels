@@ -250,6 +250,38 @@ export function insert_child_command(
     turn_number,
   );
 }
+/**
+ * Try the stop of a process again. The new try takes the place of the ended ones, so a process
+ * that never ends keeps one row. It keeps the time of the first try, so an alarm still sees how
+ * long the process is left.
+ */
+export function repeat_stop(
+  tx: TransactionSql,
+  child: ChildReference,
+  now: number,
+  machine_id = ORIGINAL_MAC_MACHINE_ID,
+): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
+  const ended =
+    "executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
+  const parameters = [child.executor_incarnation, child.child_id];
+  const first = tx.get<{ at: number | null }>(
+    `SELECT MIN(created_at_ms) AS at FROM executor_commands WHERE ${ended}`,
+    parameters,
+  )!.at;
+  tx.run(`DELETE FROM executor_commands WHERE ${ended}`, parameters);
+  return insert_child_command(
+    tx,
+    {
+      command_id: randomUUID(),
+      child,
+      operation: 'stop',
+      turn: null,
+      arguments: { kind: 'stop' },
+    },
+    first ?? now,
+    machine_id,
+  );
+}
 export function insert_model_list_request(
   tx: TransactionSql,
   request: WireValue<'ModelListRequest'>,
@@ -1368,12 +1400,13 @@ export function tracked_waits(
   const waits: TrackedWait[] = [];
   for (const row of sql.all<{
     command_id: string;
+    child_id: string | null;
     operation: string;
     conversation_id: string | null;
     state: string;
     created_at_ms: number;
   }>(
-    "SELECT command_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
     [machine_id],
   )) {
     if (row.state === 'waiting')
@@ -1388,24 +1421,24 @@ export function tracked_waits(
     if (row.operation === 'stop')
       waits.push({
         kind: 'machine_stop_unproven',
-        wait_key: row.command_id,
+        wait_key: row.child_id ?? row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: 'A stop has no proof that the agent stopped',
         started_at_ms: row.created_at_ms,
       });
   }
-  // A stop can be repeated each minute. Its agent stays one wait, named by the first stop that
-  // failed, or each repeat raises a new alarm. SQLite takes the row of the MIN.
-  for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms,MIN(c.command_sequence) FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+  // A stop can be repeated each minute, and each try has a new command ID. So the wait has the
+  // name of the process, or each repeat raises a new alarm.
+  for (const row of sql.all<{ child_id: string; conversation_id: string; created_at_ms: number }>(
+    'SELECT c.child_id,c.conversation_id,MIN(c.created_at_ms) AS created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
       "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping' GROUP BY c.executor_incarnation,c.child_id",
     [machine_id, machine_id],
   ))
     waits.push({
       kind: 'machine_stop_unproven',
-      wait_key: row.command_id,
+      wait_key: row.child_id,
       conversation_id: row.conversation_id,
       machine_id: null,
       detail: 'A stop failed, and the agent may still be running',

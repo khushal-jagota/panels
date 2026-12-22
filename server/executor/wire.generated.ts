@@ -609,10 +609,15 @@ export type WorkspaceState = {
 };
 export type WorkspaceStatesReply = {
   at_vps_ms: number;
+  deleted_manager_ids?: string[];
   simulator_public_key?: string;
   states: WorkspaceState[];
 };
-export type WorkspaceStatesRequest = { simulator_issuer?: string; ticket_ids: string[] };
+export type WorkspaceStatesRequest = {
+  manager_ids?: string[];
+  simulator_issuer?: string;
+  ticket_ids: string[];
+};
 export type WritePrompt = {
   automatic_compaction?: boolean;
   content: MessageContent;

@@ -1278,21 +1278,25 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       f.database
         .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
         .filter((wait) => wait.kind === 'machine_stop_unproven')
-        .map((wait) => wait.wait_key);
-    const first_stop = held_stops[1]!.command_id;
-    await fails(first_stop);
+        .map(({ wait_key, started_at_ms }) => ({ wait_key, started_at_ms }));
+    await fails(held_stops[1]!.command_id);
     await lease_adds_no_stop();
     a_minute_later();
     await lease();
     await vi.waitFor(() => expect(held_stops).toHaveLength(3));
     expect(held_stops[2]!.child).toEqual(child);
 
-    // The User gets one alarm for this agent, not one for each repeat.
+    // The User gets one alarm for this agent, not one for each repeat. It counts from the first
+    // stop, and the tries keep one row.
+    const [alarm] = unproven();
+    expect(stops()).toHaveLength(1);
     await fails(held_stops[2]!.command_id);
-    expect(unproven()).toEqual([first_stop]);
+    expect(unproven()).toEqual([alarm]);
     a_minute_later();
     await lease();
     await vi.waitFor(() => expect(held_stops).toHaveLength(4));
+    expect(stops()).toHaveLength(1);
+    expect(unproven()).toEqual([alarm]);
 
     // The proof of its stop still counts, also now. Then nothing is left to stop.
     expect(gone).not.toHaveBeenCalled();

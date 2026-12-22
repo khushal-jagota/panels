@@ -516,13 +516,7 @@ export class MachineRuns {
         agents_to_stop_again(sql, current.executor_incarnation, now_ms()),
       )) {
         this.continue_work();
-        await this.put({
-          command_id: randomUUID(),
-          child,
-          operation: 'stop',
-          turn: null,
-          arguments: { kind: 'stop' },
-        });
+        await this.mailbox.repeat_stop(child, { signal: this.cancellation.signal });
       }
     }, true);
   }
