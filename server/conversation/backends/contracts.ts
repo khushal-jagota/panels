@@ -68,6 +68,8 @@ export class SavedSessionMissing extends SessionContinuityFailed {
     );
   }
 }
+/** The machine process ended before it took this command, so no agent has the prompt. */
+export class MachineProcessReplaced extends BackendAdapterError {}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
@@ -159,6 +161,8 @@ export class BackendUserInputRequest {
 export class RetainedBackendRun {
   /** Exact existing remote prompt whose native admission lacks a committed receipt. */
   readonly pending_prompt: WireChildCommand | null;
+  /** The machine process ended before it took that prompt. */
+  readonly prompt_never_taken: boolean;
   readonly reference: ChildReference;
   readonly turn: WireTurnToken;
   readonly delivery_uncertain: boolean;
@@ -167,6 +171,7 @@ export class RetainedBackendRun {
   readonly incarnation_current: boolean;
   constructor(values: {
     pending_prompt?: WireChildCommand | null;
+    prompt_never_taken?: boolean;
     reference: ChildReference;
     turn: WireTurnToken;
     delivery_uncertain: boolean;
@@ -175,6 +180,7 @@ export class RetainedBackendRun {
     incarnation_current?: boolean;
   }) {
     this.pending_prompt = values.pending_prompt ?? null;
+    this.prompt_never_taken = values.prompt_never_taken ?? false;
     this.reference = values.reference;
     this.turn = values.turn;
     this.delivery_uncertain = values.delivery_uncertain;

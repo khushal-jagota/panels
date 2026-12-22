@@ -213,6 +213,11 @@ export async function interrupt(
   origin: CancellationOrigin,
   turn_number?: number,
 ): Promise<void> {
+  const starting = state.reserved_turn?.token;
+  // The agent has not answered this prompt yet. Save the Stop now, because it can wait for that
+  // answer, and the machine can be replaced first.
+  if (starting && (turn_number === undefined || starting.turn_number === turn_number))
+    await begin_cancellation(host, state, starting, null, 'cancel', origin);
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;

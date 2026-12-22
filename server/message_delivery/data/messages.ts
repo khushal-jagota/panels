@@ -276,11 +276,17 @@ export function start_sending(
 }
 /** A home that stopped between the start of a delivery and its command gave nothing to a machine. */
 export function return_undispatched_messages(tx: TransactionSql): void {
+  drop_undelivered_notes(tx);
+  tx.run(`UPDATE messages SET state='waiting' WHERE state='sending' AND ${NOT_DISPATCHED}`);
+}
+const NOT_DISPATCHED = `NOT EXISTS (
+  SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
+  WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
+  AND c.operation IN ('write_prompt','steer') AND c.state!='withdrawn')`;
+/** Panels adds a note to a prompt as it goes out. The next prompt gets a new one. */
+export function drop_undelivered_notes(tx: TransactionSql): void {
   tx.run(
-    `UPDATE messages SET state='waiting' WHERE state='sending' AND NOT EXISTS (
-      SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
-      WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
-      AND c.operation IN ('write_prompt','steer'))`,
+    `DELETE FROM messages WHERE state='sending' AND json_extract(payload,'$.dispatch_memory_note') AND ${NOT_DISPATCHED}`,
   );
 }
 
@@ -314,8 +320,11 @@ export function begin_message_attempt(
 ): readonly MessageAttempt[] {
   return database.write((tx) =>
     messages.flatMap((message) => {
-      const row = message_row(tx, conversation_id, message.sender_message_id);
-      if (row === undefined) return [];
+      if (message.sender_message_id === null) return [];
+      const saved = () => message_row(tx, conversation_id, message.sender_message_id);
+      if (saved() === undefined)
+        insert_message(tx, conversation_id, message, conversation_recipient(tx, conversation_id));
+      const row = saved()!;
       const { message_order } = row;
       require_message_target(tx, message_order);
       const attempt_id = randomUUID();
@@ -445,12 +454,6 @@ function carried(
 }
 export const messages_of_command = (database: Database, command_id: string) =>
   carried(database, 'c.command_id=?', [command_id]);
-/** The messages that the prompt of this turn carried. A replay does not link them. */
-export const messages_of_turn = (database: Database, turn: TurnToken) =>
-  carried(database, "c.conversation_id=? AND c.turn_number=? AND c.operation='write_prompt'", [
-    turn.conversation_id,
-    turn.turn_number,
-  ]);
 const STEERS = "c.conversation_id=? AND c.turn_number=? AND c.operation='steer'";
 export const turn_has_steers = (database: Database, turn: TurnToken) =>
   carried(database, STEERS, [turn.conversation_id, turn.turn_number]).length > 0;

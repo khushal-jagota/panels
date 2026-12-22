@@ -612,21 +612,3 @@ export function admit_recovery(
   );
   return null;
 }
-
-export function close_machine_interruption_of_turn(
-  tx: TransactionSql,
-  conversation_id: string,
-  turn_number: number | bigint,
-  outcome: string,
-): void {
-  const rows = tx.all<{ interruption_id: string }>(
-    "SELECT interruption_id FROM deploy_interruptions WHERE source_conversation_id=? AND turn_number=? AND deployment_id LIKE 'mac-process:%' AND recovery_state IN ('awaiting_action','unable_to_resume') ORDER BY rowid",
-    [conversation_id, turn_number],
-  );
-  for (const row of rows) {
-    tx.run(
-      "UPDATE deploy_interruptions SET recovery_state='closed',detail=detail||? WHERE interruption_id=?",
-      [' ' + outcome, row.interruption_id],
-    );
-  }
-}

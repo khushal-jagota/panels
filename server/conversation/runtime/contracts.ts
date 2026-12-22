@@ -47,8 +47,6 @@ export interface Message {
 export interface ReservedTurn {
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
-  /** Only a replay has this. The events of its turn wait until the start is saved. */
-  readonly start_recorded?: Deferred<void>;
   readonly automatic_compaction: boolean;
   automatic_notice: boolean;
   memory_notice_only: boolean;
@@ -138,12 +136,6 @@ export interface ConversationCoreOptions {
     retire_replaced(
       reference: import('../backends/contracts.ts').ChildReference,
       replaced_by: string,
-      undelivered_message?: string,
-    ): void | Promise<void>;
-    close_rewritten(
-      conversation_id: string,
-      turn_number: number,
-      note: string,
     ): void | Promise<void>;
     recover(conversation_id: string): Promise<void>;
   };

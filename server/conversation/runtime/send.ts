@@ -3,6 +3,7 @@ import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   accept_message,
   decode_message,
+  drop_undelivered_notes,
   message_row,
   queue_message,
   settle_message_without_row,
@@ -431,9 +432,14 @@ export function hold_prompt(
   message: Message,
 ): PromptDeliveryQueued {
   host.options.store.start_admission_database.write(
-    (tx) => queue_message(tx, state.record.conversation_id, message),
+    // Each prompt derives its own note, so a note never waits.
+    (tx) =>
+      message.dispatch_memory_note
+        ? drop_undelivered_notes(tx)
+        : queue_message(tx, state.record.conversation_id, message),
     { changeSignal: 'silent' },
   );
+  if (message.dispatch_memory_note) return queued_fate(state, message);
   host.start_admission.queue(message.sender_message_id);
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);

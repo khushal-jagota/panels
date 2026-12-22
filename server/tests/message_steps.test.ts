@@ -405,23 +405,44 @@ async function replace_machine(b: Bench): Promise<void> {
 }
 test('a replaced machine gets a prompt again only if the old one never fetched it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  // The home stops, the machine is replaced, and the home learns of it only at its next start.
-  await bench(async (b) => {
-    await first_turn(b);
-    await b.home.send('never fetched');
-    await until(() => expect(b.home.commands('write_prompt')).toBe(2));
-    await b.home.send('next');
-    b.machine.replace();
-    const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
-    await b.restart('crash', crashed);
-    await b.home.lease();
-    await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'never fetched', 'next']);
-    expect(b.home.chat().filter((row) => row.startsWith('turn '))).toEqual(
-      Array(3).fill('turn completed'),
-    );
-    expect(b.home.status('never fetched')).toBe('delivered');
-  });
+  // The home learns of the new process now, or only at its next start.
+  for (const restart of [false, true])
+    await bench(async (b) => {
+      await first_turn(b);
+      await b.home.send('never fetched');
+      await until(() => expect(b.home.commands('write_prompt')).toBe(2));
+      await b.home.send('next');
+      b.machine.replace();
+      const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+      if (restart) {
+        await b.restart('crash', crashed);
+        await b.home.lease();
+      }
+      // Nobody sees a refusal, because the message still goes out.
+      const prompt = await b.home.take('write_prompt');
+      expect(b.home.chat()).toEqual(['hello delivered', 'turn completed']);
+      expect(b.home.status('never fetched')).toBe('pending');
+      // The home stops again before the new agent answers.
+      await b.restart('crash');
+      await b.home.answer(prompt, PROMPT_ACCEPTED);
+      await b.settle();
+      await b.home.send('last');
+      await b.settle();
+      expect(b.machine.received).toEqual([
+        'hello',
+        expect.stringMatching(/^never fetched.*next$/s),
+        'last',
+      ]);
+      expect(b.home.chat()).toEqual([
+        'hello delivered',
+        'turn completed',
+        'never fetched delivered',
+        'next delivered',
+        'turn completed',
+        'last delivered',
+        'turn completed',
+      ]);
+    });
   for (const restart of [true, false])
     for (const stop of ['none', 'before', 'after'] as const)
       await bench(async (b) => {
@@ -453,5 +474,9 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
           'delivered',
         ]);
         expect(b.home.open_runs(), row).toBe(1);
+        const continued = b.machine.received.some((text) =>
+          text.includes('Inspect the interrupted'),
+        );
+        expect(continued, row).toBe(!restart && stop === 'none');
       });
 }, 60_000);

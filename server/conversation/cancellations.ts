@@ -84,6 +84,16 @@ export function record_cancellation(
   return { id, command };
 }
 
+/** Somebody asked to end this turn, also when nothing confirmed its end. */
+export function turn_was_cancelled(sql: ReadSql, turn: TurnToken): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM conversation_turn_cancellations WHERE conversation_id=? AND turn_number=? AND operation='cancel' LIMIT 1",
+      [turn.conversation_id, turn.turn_number],
+    ) !== undefined
+  );
+}
+
 export function finish_cancellation(
   database: Pick<Database, 'write'>,
   attempt: CancellationAttempt,

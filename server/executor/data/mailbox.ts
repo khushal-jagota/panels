@@ -26,7 +26,6 @@ import type {
   MailboxRow,
   MailboxSettlement,
   MailboxSettlements,
-  PromptWrittenAgain,
   LateSteerAfterRestart,
   WireValue,
 } from '../contracts.ts';
@@ -1329,72 +1328,6 @@ export function start_command(
   return command != null && equivalent(command.child, child) && command.arguments.kind === 'start'
     ? command
     : null;
-}
-export function prompt_withdrawn_at_replacement(
-  sql: ReadSql,
-  child: ChildReference,
-  turn: number,
-): WireValue<'WritePrompt'> | null {
-  const row = sql.get<{ command_json: string }>(
-    'SELECT command_json FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? ' +
-      "AND operation='write_prompt' AND turn_number=? AND state='withdrawn' AND json_extract(outcome_json,'$.child_outcome.result.reason')=? " +
-      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
-    [
-      child.conversation_id,
-      child.executor_incarnation,
-      child.child_id,
-      turn,
-      'executor_process_replaced',
-      child.conversation_id,
-      child.executor_incarnation,
-      child.child_id,
-    ],
-  );
-  const command = row ? decode_json(row.command_json, 'MailboxCommand').child_command : null;
-  return command?.arguments.kind === 'write_prompt' ? command.arguments : null;
-}
-export function prompts_written_again(
-  sql: ReadSql,
-  machine_id: string,
-): readonly PromptWrittenAgain[] {
-  const rows = sql.all<{
-    executor_incarnation: string;
-    child_id: string;
-    conversation_id: string;
-    turn_number: string;
-    command_json: string;
-  }>(
-    'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,c.command_json FROM machine_runs AS r ' +
-      'JOIN machine_presence AS p ON p.machine_id=? AND p.executor_incarnation=r.executor_incarnation ' +
-      "JOIN executor_commands AS c ON c.conversation_id=r.conversation_id AND c.turn_number=r.turn_number AND c.operation='write_prompt' " +
-      "AND c.child_id<>r.child_id AND c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')=? WHERE r.machine_id=? AND r.stop_state='open'",
-    [machine_id, 'executor_process_replaced', machine_id],
-  );
-  const found: PromptWrittenAgain[] = [];
-  for (const row of rows) {
-    const command = decode_json(row.command_json, 'MailboxCommand').child_command;
-    if (command?.arguments.kind !== 'write_prompt') continue;
-    const written = sql.get(
-      "SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='write_prompt' AND turn_number=?",
-      [row.executor_incarnation, row.child_id, counter(row.turn_number)],
-    );
-    const started = sql.get(
-      "SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='start'",
-      [row.executor_incarnation, row.child_id],
-    );
-    found.push([
-      {
-        executor_incarnation: row.executor_incarnation,
-        child_id: row.child_id,
-        conversation_id: row.conversation_id,
-      },
-      counter(row.turn_number),
-      command.arguments,
-      written !== undefined,
-      started !== undefined,
-    ]);
-  }
-  return found;
 }
 export function late_steers_left_by_a_restart(
   sql: ReadSql,

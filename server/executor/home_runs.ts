@@ -17,8 +17,6 @@ import type {
 } from '../conversation/backends/contracts.ts';
 import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
-import type { UndeliveredTurnPrompt } from '../conversation/record/contracts.ts';
-import { close_machine_interruption_of_turn } from '../conversation/deploy_interruptions/data.ts';
 import { admit_remote_integer, admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -70,26 +68,6 @@ const MAILBOX_SETTLEMENTS = new Set<string>([
   CommandSettlementReason.steer_delivery_limit_passed,
   CommandSettlementReason.delivery_withdrawn,
 ]);
-function undelivered(
-  turn: RetainedBackendRun['turn'],
-  prompt: WireValue<'WritePrompt'>,
-): UndeliveredTurnPrompt {
-  return {
-    turn_number: admit_remote_turn(turn).turn_number,
-    content: native_message_content(prompt.content),
-    sender_content: native_message_content(prompt.sender_content),
-    sender_label: prompt.sender_label,
-    sender_message_count: admit_remote_integer(
-      prompt.sender_message_count ?? 1,
-      'Remote sender message count',
-    ),
-    mode: prompt.mode,
-    model_change: prompt.model_change ?? null,
-    reasoning_effort_change: prompt.reasoning_effort_change ?? null,
-    reasoning_effort_is_set: prompt.reasoning_effort_is_set ?? false,
-    automatic_compaction: prompt.automatic_compaction ?? false,
-  };
-}
 export class MachineRuns {
   readonly machine_id: string;
   readonly store: ExecutorStore;
@@ -763,41 +741,7 @@ export class MachineRuns {
       const current = this.presence.current_identity();
       if (current === null) return;
       await this.incarnation_replaced('', current.executor_incarnation);
-      this.continue_work();
-      this.close_rewritten_interruptions();
-      for (const [
-        child,
-        turn_number,
-        prompt,
-        written,
-        started,
-      ] of this.mailbox.prompts_written_again()) {
-        if (!written)
-          void this.own(
-            () =>
-              conversations.resume_undelivered_prompt(
-                child,
-                undelivered({ conversation_id: child.conversation_id, turn_number }, prompt),
-                { start_needed: !started },
-              ),
-            true,
-          );
-      }
     });
-  }
-  private close_rewritten_interruptions(conversation_id: string | null = null): void {
-    this.continue_work();
-    for (const [child, turn_number, _prompt, written] of this.mailbox.prompts_written_again()) {
-      if (written && (conversation_id === null || conversation_id === child.conversation_id))
-        this.database.write((tx) =>
-          close_machine_interruption_of_turn(
-            tx,
-            child.conversation_id,
-            turn_number,
-            'Its message was written again to a fresh agent.',
-          ),
-        );
-    }
   }
   private start_drain(reference: ChildReference, current: string): Drain {
     this.continue_work();
@@ -850,17 +794,7 @@ export class MachineRuns {
   }
   private async retire_replaced(reference: ChildReference, replaced_by: string): Promise<void> {
     const conversations = this.require_conversations();
-    this.close_rewritten_interruptions(reference.conversation_id);
-    const run = this.store.retained_runs().find((run) => same_reference(run.reference, reference));
-    const prompt =
-      run === undefined
-        ? null
-        : this.mailbox.prompt_withdrawn_at_replacement(reference, run.turn.turn_number);
-    await conversations.retire_replaced_remote_child(reference, {
-      replaced_by,
-      undelivered_prompt:
-        prompt === null || run === undefined ? null : undelivered(run.turn, prompt),
-    });
+    await conversations.retire_replaced_remote_child(reference, { replaced_by });
   }
   private async retry(
     step: string,

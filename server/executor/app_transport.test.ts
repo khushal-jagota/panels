@@ -241,7 +241,6 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   const conversations = {
     emit_answer: unexpected,
     retire_replaced_remote_child: unexpected,
-    resume_undelivered_prompt: unexpected,
     await_late_steer: unexpected,
     confirm_remote_child_termination: unexpected,
     confirm_remote_prompt_accepted: unexpected,

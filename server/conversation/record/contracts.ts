@@ -113,19 +113,8 @@ export interface OpenRunTurn {
   readonly executor_process_current: boolean;
   /** An unresolved native prompt must remain intent after a home restart. */
   readonly prompt_admission_pending?: boolean;
-}
-export interface UndeliveredTurnPrompt {
-  readonly turn_number: number;
-  readonly content: MessageContent;
-  readonly sender_content: MessageContent;
-  readonly sender_label: string;
-  readonly sender_message_count: number;
-  readonly mode: PromptDeliveryMode;
-  /** The change as the executor wire names it. `selection_change_from_wire` reads it. */
-  readonly model_change: string | null;
-  readonly reasoning_effort_change: string | null;
-  readonly reasoning_effort_is_set: boolean;
-  readonly automatic_compaction: boolean;
+  /** The machine process ended before it took the prompt, so this turn never started. */
+  readonly prompt_never_taken?: boolean;
 }
 /** Mutable runtime value reconstructed by the retained-turn pure rule. */
 export interface RunningTurn {

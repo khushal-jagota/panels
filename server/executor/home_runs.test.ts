@@ -256,7 +256,6 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
   runs.conversations = {
     emit_answer: core.emit_answer.bind(core),
     retire_replaced_remote_child: unused,
-    resume_undelivered_prompt: unused,
     await_late_steer: unused,
     confirm_remote_child_termination: unused,
     confirm_remote_prompt_accepted: unused,

@@ -1,6 +1,7 @@
 import type { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
+import { CommandSettlementReason } from './contracts.ts';
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
 import { wire_selection_fields } from '../conversation/logic/run_choice.ts';
@@ -69,6 +70,8 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     throw new backend.RemoteCommandUncertain(outcome.command_id);
   if (outcome.disposition !== 'refused') return;
   const result = outcome.result;
+  if (result.reason === CommandSettlementReason.executor_process_replaced)
+    throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
   const error_name = String(
     Object.hasOwn(result, 'error_type') ? result.error_type : 'BackendSpawnFailed',
   );
@@ -255,7 +258,7 @@ export class MachineRemoteChild implements BackendChild {
       if (error instanceof ProtocolRefused) throw new backend.BackendSpawnFailed(error.message);
       throw error;
     }
-    if (!placed) throw new backend.BackendSpawnFailed(REPLACED_MESSAGE);
+    if (!placed) throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
     if (options.require_session_load) await this.observe_session_load(command);
   }
   async observe_session_load(command = this.commands.start_command(this.reference)): Promise<void> {
@@ -297,7 +300,7 @@ export class MachineRemoteChild implements BackendChild {
       if (error instanceof ProtocolRefused) throw new backend.PromptWriteRefused(error.message);
       throw error;
     }
-    if (!placed) throw new backend.PromptWriteRefused(REPLACED_MESSAGE);
+    if (!placed) throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
     return this.observe_prompt(command);
   }
   resume_prompt_admission(turn: TurnToken): Promise<backend.BackendPromptAccepted> {

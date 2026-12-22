@@ -31,7 +31,6 @@ import type {
   StoredConversationEvent,
   RecordCommitParticipant,
   AcceptedRecordEvent,
-  UndeliveredTurnPrompt,
 } from './record/contracts.ts';
 import type { LifecycleFact } from './record/lifecycle.ts';
 import type {
@@ -464,21 +463,13 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   retire_replaced_remote_child(
     reference: ChildReference,
-    options: { replaced_by: string; undelivered_prompt?: UndeliveredTurnPrompt | null },
+    options: { replaced_by: string },
   ): Promise<void> {
     return remote.retire_replaced_remote_child(
       this,
       reference,
       options.replaced_by,
-      options.undelivered_prompt,
     );
-  }
-  resume_undelivered_prompt(
-    reference: ChildReference,
-    prompt: UndeliveredTurnPrompt,
-    options: { start_needed: boolean },
-  ): Promise<void> {
-    return remote.resume_undelivered_prompt(this, reference, prompt, options.start_needed);
   }
   stop_interrupted_remote_child(reference: ChildReference, child: BackendChild): Promise<void> {
     return remote.stop_interrupted_remote_child(this, reference, child);
