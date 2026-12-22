@@ -43,14 +43,14 @@ struct VPSView: View {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 await load()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                do { try await Task.sleep(for: .seconds(VPSPresentation.readSeconds)) } catch { return }
             }
         }
         .task(id: "\(window)|\(store.connectionSession)|\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 if trendsAreOld { await loadTrends() }
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                do { try await Task.sleep(for: .seconds(VPSPresentation.readSeconds)) } catch { return }
             }
         }
         .onChange(of: window) { _, _ in trends = nil; trendError = nil; Haptics.play(.selection) }
@@ -82,7 +82,8 @@ struct VPSView: View {
             ForEach(sample.services) { service in
                 let memory = service.metrics["memory_bytes"]?.value
                 let cpu = VPSPresentation.percent(VPSPresentation.cpuShare(service.metrics["cpu_percent"]?.value, cores: sample.coreCount))
-                workload(service.name, detail: "\(service.state ?? "Unknown") · \(service.processCount) \(service.processCount == 1 ? "process" : "processes") · \(cpu) CPU",
+                let waiting = service.metrics["pressure.cpu.some.avg10"]?.value.map { VPSPresentation.percent($0) } ?? "unavailable"
+                workload(service.name, detail: "\(service.state ?? "Unknown") · \(service.processCount) \(service.processCount == 1 ? "process" : "processes") · \(cpu) CPU · waiting \(waiting)",
                          values: [VPSPresentation.bytes(memory)], share: total > 0 ? (memory ?? 0) / total : 0)
             }
             if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted).listRowBackground(PanelsTheme.raised) }
@@ -137,7 +138,7 @@ struct VPSView: View {
             let result = try await store.client.vpsProcesses()
             try Task.checkCancellation()
             processes = result
-            groups = VPSProcessGroup.all(result.processes, cores: latest?.sample?.coreCount ?? 0, shown: groups.map(\.name))
+            groups = VPSProcessGroup.all(result.processes, cores: latest?.sample?.coreCount ?? 0, shown: groups.prefix(shownGroups).map(\.name), top: shownGroups)
             processError = result.availability == "unavailable" ? result.reason ?? "Processes unavailable" : nil
         } catch { if !Task.isCancelled { processError = Self.note(error) } }
     }

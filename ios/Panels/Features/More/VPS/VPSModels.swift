@@ -84,7 +84,14 @@ extension APIClient {
             var waiting = VPSTrends.signals[...]
             func next() {
                 guard let signal = waiting.popFirst() else { return }
-                group.addTask { (signal, try await vpsHistory(signal, window: window, start: start, end: end)) }
+                group.addTask {
+                    // The home has two readers and refuses a read that waits half a second for one.
+                    do { return (signal, try await vpsHistory(signal, window: window, start: start, end: end)) }
+                    catch {
+                        try await Task.sleep(for: .seconds(1))
+                        return (signal, try await vpsHistory(signal, window: window, start: start, end: end))
+                    }
+                }
             }
             next(); next()
             while let (signal, points) = try await group.next() { series[signal] = points; next() }
@@ -230,25 +237,31 @@ struct VPSProcessGroup: Identifiable, Sendable, Equatable {
     let memory: Double?
     let partial: Bool
 
-    /// The busiest first. A name that already shows keeps its place, so rows do not jump at each sample.
-    static func all(_ processes: [VPSProcess], cores: Int, shown: [String] = []) -> [VPSProcessGroup] {
+    /// The busiest `top` names come first. Among them, a name that already shows keeps its place,
+    /// so rows do not jump at each sample.
+    static func all(_ processes: [VPSProcess], cores: Int, shown: [String] = [], top: Int) -> [VPSProcessGroup] {
         let place = Dictionary(shown.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        return Dictionary(grouping: processes, by: \.name).map { name, members in
+        func busier(_ a: VPSProcessGroup, _ b: VPSProcessGroup) -> Bool {
+            a.cpu ?? -1 != b.cpu ?? -1 ? a.cpu ?? -1 > b.cpu ?? -1 : a.name < b.name
+        }
+        let all = Dictionary(grouping: processes, by: \.name).map { name, members -> VPSProcessGroup in
             func sum(_ key: String) -> (Double?, Bool) {
                 let values = members.compactMap { $0.metrics[key]?.value }
                 return (values.isEmpty ? nil : values.reduce(0, +), values.count < members.count)
             }
             let cpu = sum("cpu_percent"), memory = sum("rss_bytes")
             return .init(name: name, count: members.count, cpu: VPSPresentation.cpuShare(cpu.0, cores: cores), memory: memory.0, partial: cpu.1 || memory.1)
-        }.sorted { a, b in
+        }.sorted(by: busier)
+        return all.prefix(top).sorted { a, b in
             let first = place[a.name] ?? .max, second = place[b.name] ?? .max
-            if first != second { return first < second }
-            return a.cpu ?? -1 != b.cpu ?? -1 ? a.cpu ?? -1 > b.cpu ?? -1 : a.name < b.name
-        }
+            return first != second ? first < second : busier(a, b)
+        } + all.dropFirst(top)
     }
 }
 
 enum VPSPresentation {
+    /// The time between two reads of an open page.
+    static let readSeconds: Double = 15
     static func bytes(_ value: Double?) -> String {
         guard let value, value.isFinite else { return "—" }
         // The web's rule (`byteSizeText`): units of 1,000, rounded down, no decimal from 100 up.
@@ -289,6 +302,6 @@ enum VPSPresentation {
     }
     static func stale(_ latest: VPSLatest, now: Double) -> Bool {
         guard let sample = latest.sample else { return true }
-        return latest.collection.availability == "unavailable" || now - sample.timestamp > latest.collection.cadenceSeconds * 2
+        return latest.collection.availability == "unavailable" || now - sample.timestamp > readSeconds + latest.collection.cadenceSeconds * 2
     }
 }
