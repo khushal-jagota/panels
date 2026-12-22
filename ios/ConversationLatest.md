@@ -129,7 +129,7 @@ The whole multiline SwiftUI accessibility frame is unsuitable: it extends below
 the visible glyphs on this simulator. No assertion is based only on button
 absence or visual inspection.
 
-Run the host checks with `ios/scripts/test-conversation.sh`. Run the native proof:
+Run the host checks with `ios/scripts/test-offline.sh`. Run the native proof:
 
 ```sh
 PANELS_CONVERSATION_OUTPUT=/path/outside/worktree \

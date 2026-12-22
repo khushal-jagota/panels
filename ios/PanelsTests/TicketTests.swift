@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 
 final class TicketTests: XCTestCase {
     private func ticket() throws -> TicketDetail {
+        #if SWIFT_PACKAGE
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "ticket-full", withExtension: "json", subdirectory: "Fixtures"))
+        #else
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json"))
+        #endif
         return try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: url))
     }
 
@@ -94,6 +98,8 @@ final class TicketTests: XCTestCase {
         try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
     }
 
+    // The saved note's state sits in a screen file, so its two tests need the iPhone build.
+    #if os(iOS)
     @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() throws {
         let ticket = try ticket()
         let proposal = try XCTUnwrap(ticket.pendingProposal)
@@ -178,6 +184,7 @@ final class TicketTests: XCTestCase {
         XCTAssertEqual(back.proposalID, revision.proposalID)
         XCTAssertEqual(returned.draftID, state.noteDraftID)
     }
+    #endif
 
     func testWriteFailureRemainsAnErrorAndRefusedRecapIsNotSuccess() async throws {
         let configuration = URLSessionConfiguration.ephemeral

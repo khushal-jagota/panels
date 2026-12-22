@@ -2,6 +2,7 @@
 # Run More models and shared-demand checks on macOS, without a simulator.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+ios/scripts/check-test-files.sh
 build=$(mktemp -d "${TMPDIR:-/tmp}/panels-system-tests.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 touch "$build/.metadata_never_index"
