@@ -929,6 +929,29 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: "after")?.note, "", "An accepted message carries no note")
     }
+    /// Risk: the queue change works, the read after it fails, and the box says that the change failed.
+    func testAQueueChangeThatWorkedShowsNoErrorWhenTheNextReadFails() async throws {
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"queued","text":"Queued"}]}"#
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        let prompt = try XCTUnwrap(model.heldPrompts.first)
+        var succeeded = 0
+        func change() async { await model.changeQueue(prompt, discard: false, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
+
+        await change()
+        XCTAssertEqual(succeeded, 0)
+        XCTAssertNotNil(model.composerError, "A change that did not reach the server says so")
+
+        OfflineProtocol.state.heldChange = #"{"promoted":true,"fate":"injected"}"#
+        OfflineProtocol.state.configuration = "{}"
+        await change()
+        XCTAssertEqual(succeeded, 1)
+        XCTAssertNil(model.composerError, "The change worked")
+        XCTAssertNotNil(model.error, "The read that failed reports as a read")
+    }
+
     /// The phone once showed only its own sent messages, a day old: they waited in the outbox
     /// for late refusals and drew whenever their rows were not on screen. A message whose row
     /// reached the screen once never draws again by itself, even with no saved copy of the chat.
@@ -1640,6 +1663,10 @@ private final class OfflineState: @unchecked Sendable {
         var messageFates: [String: String] = [:]
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
+        /// The answer to a queue change. Nil loses the connection.
+        var heldChange: String?
+        /// What the read of a conversation answers. Nil answers with the Ticket.
+        var configuration: String?
         /// Delivery receipts by sender message ID.
         var viewReceipts: [String: String] = [:]
         /// The source sequence of a receipt's row.
@@ -1679,6 +1706,8 @@ private final class OfflineState: @unchecked Sendable {
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
+    var heldChange: String? { get { value(\.heldChange) } set { store(\.heldChange, newValue) } }
+    var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
     var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
@@ -1821,6 +1850,13 @@ private final class OfflineState: @unchecked Sendable {
                 let input: Any = values.pendingUserInput.map { ["kind": "user_input", "request_id": $0, "row_key": "input", "source_sequence": 2] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["page": ["items": values.viewItems, "older": NSNull()],
                     "status": ["authority": "current", "turn_running": true, "rest": ["plan_progress": [:]], "pending_user_input": input]])
+            }
+            if path.contains("/held-prompts/") {
+                guard let change = values.heldChange else { throw URLError(.networkConnectionLost) }
+                return Data(change.utf8)
+            }
+            if let configuration = values.configuration, path.hasPrefix("/api/conversation/conversations/"), path.split(separator: "/").count == 4 {
+                return Data(configuration.utf8)
             }
             if request.httpMethod != "POST" { return values.ticket }
             let data = requestBody(request)

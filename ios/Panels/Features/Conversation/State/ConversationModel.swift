@@ -1181,18 +1181,18 @@ import UniformTypeIdentifiers
         guard let id = conversationID else { return }
         composerError = nil
         let generation = readerGeneration
-        do {
-            let result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
-            guard generation == readerGeneration, id == conversationID else { return }
-            applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
-            if result.succeeded { succeeded() }
-            await refresh(using: api, transcript: true)
-            let configuration = try await api.conversationConfiguration(owner, id: id)
-            guard generation == readerGeneration, id == conversationID else { return }
-            applyConfiguration(configuration)
-        } catch {
+        let result: ConversationHeldChange
+        do { result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard) }
+        catch {
             if generation == readerGeneration, id == conversationID { composerError = error.localizedDescription }
+            return
         }
+        guard generation == readerGeneration, id == conversationID else { return }
+        applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
+        if result.succeeded { succeeded() }
+        // The change is settled. A read that fails now reports as a read.
+        await refresh(using: api, transcript: true)
+        await readConfiguration(owner, using: api)
     }
     /// As on the desktop, a chat open in front is read through its newest row. Only rows
     /// this reader took from the server count: the saved copy shown while it connects,
