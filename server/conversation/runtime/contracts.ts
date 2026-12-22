@@ -132,6 +132,12 @@ export interface ConversationCoreOptions {
     model: string,
     reasoning_effort: string | null,
   ) => void | Promise<void>;
+  /** The tool cannot use the model any more. The saved choice of the agent follows. */
+  readonly on_model_replaced?: (
+    conversation_id: string,
+    previous_model: string,
+    selection: SelectionChange,
+  ) => void;
   readonly remote_recovery?: {
     retire_replaced(
       reference: import('../backends/contracts.ts').ChildReference,

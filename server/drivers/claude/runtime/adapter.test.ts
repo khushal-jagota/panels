@@ -617,6 +617,19 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
     TurnEnded,
   ]);
   expect(relevant[1]).toMatchObject({ input_tokens: 7, output_tokens: 3 });
+  // Claude's own answer for a model that it cannot use, as version 2.1.354 sends it.
+  await prompt(2, 'low');
+  frame({
+    type: 'assistant',
+    uuid: 'refusal',
+    session_id: null,
+    parent_tool_use_id: null,
+    error: 'model_not_found',
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'No.' }] },
+  });
+  result('refused-result', [prompt_uuids[1]!], { is_error: true, result: 'No.' });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
+  expect(turn_endings.map((ending) => ending.model_not_found)).toEqual([false, true]);
   await child.stop();
 });
 

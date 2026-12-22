@@ -116,6 +116,24 @@ export function update_manager_launch_configuration(
   return read_manager(tx, id).item;
 }
 
+/** The tool cannot use the saved model any more. */
+export function replace_manager_model(
+  tx: TransactionSql,
+  agent_key: string,
+  previous_model: string,
+  next: { readonly model: string; readonly reasoning_effort: string | null },
+  now: number,
+): void {
+  const manager = tx
+    .all<{ id: string }>('SELECT id FROM managers WHERE manager_model=?', [previous_model])
+    .find(({ id }) => manager_agent_key(id) === agent_key);
+  if (manager)
+    tx.run(
+      'UPDATE managers SET manager_model=?,manager_reasoning_effort=?,updated_at=? WHERE id=?',
+      [next.model, next.reasoning_effort, now, manager.id],
+    );
+}
+
 export function read_launch_defaults(sql: ReadSql): ManagerLaunchConfiguration {
   const row = sql.get<ManagerLaunchConfiguration>(
     'SELECT employee_backend, employee_launch_model, employee_launch_reasoning_effort ' +

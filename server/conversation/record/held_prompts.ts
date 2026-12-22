@@ -29,6 +29,23 @@ function held_payload(message: Message): string {
   });
 }
 
+/** Runs before every waiting message, because its model change must reach them too. */
+export function save_model_notice(
+  tx: TransactionSql,
+  conversation_id: string,
+  notice: Message,
+): boolean {
+  if (!hold_task_notice_delivery(tx, conversation_id, notice, false)) return false;
+  tx.run('UPDATE conversation_held_prompts SET position=position+1 WHERE conversation_id=?', [
+    conversation_id,
+  ]);
+  tx.run(
+    'INSERT INTO conversation_held_prompts(held_prompt_id,conversation_id,position,payload) VALUES(?,?,0,?)',
+    [notice.held_prompt_id, conversation_id, held_payload(notice)],
+  );
+  return true;
+}
+
 /** The task ending, held line and recovery journal must commit together. */
 export function save_task_notice(
   tx: TransactionSql,

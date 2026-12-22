@@ -5,6 +5,8 @@ import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
+import type { SelectionChange } from '../logic/run_choice.ts';
+import { MODEL_NOTICE_IDENTITY } from '../record/data/model_notice.ts';
 import { own_settlement } from './state.ts';
 import {
   PromptDeliveryMode,
@@ -269,11 +271,20 @@ export function task_completion_notice(
   );
   if (previous) return { ...previous, content };
   return {
+    ...server_notice(host, state, 'completed-background'),
     content,
+    sender_label: 'Background task completed',
+  };
+}
+function server_notice(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  identity: string,
+): Omit<Message, 'content' | 'sender_label'> {
+  return {
     internal_task_notice: true,
     system_generated: true,
-    sender_label: 'Background task completed',
-    sender_message_id: `completed-background:${state.record.conversation_id}:${randomUUID()}`,
+    sender_message_id: `${identity}:${state.record.conversation_id}:${randomUUID()}`,
     held_prompt_id: `held_${randomUUID().replaceAll('-', '')}`,
     requested_mode: PromptDeliveryMode.queue,
     snapshot_sent_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
@@ -287,6 +298,24 @@ export function task_completion_notice(
     acknowledge_owner_on_failure: true,
     recording_receipt: null,
     delivery_uncertain: false,
+  };
+}
+
+/** The session still holds the messages of the ended turn, so a short prompt continues it. */
+export function model_replaced_notice(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  model_name: string,
+  selection_change: SelectionChange,
+): Message {
+  return {
+    ...server_notice(host, state, MODEL_NOTICE_IDENTITY),
+    content: text_message_content(
+      `Your last model is not available any more, so your last turn ended early. You now run on ${model_name}. ` +
+        'Do what the last messages in this conversation ask.',
+    ),
+    sender_label: 'Panels',
+    selection_change,
   };
 }
 

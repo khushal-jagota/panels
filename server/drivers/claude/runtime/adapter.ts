@@ -733,6 +733,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
           standard_error_tail:
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
+          model_not_found: ending === ConversationTurnEnding.failed && turn.model_not_found,
         }),
       );
     } finally {
@@ -899,8 +900,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       return;
     }
     if (message.type === 'stream_event') await this.events.stream_event(turn, message);
-    else if (message.type === 'assistant') await this.events.assistant_message(turn, message);
-    else if (message.type === 'user') await this.events.user_message(turn, message);
+    else if (message.type === 'assistant') {
+      if (message.error === 'model_not_found' && message.parent_tool_use_id == null)
+        turn.model_not_found = true;
+      await this.events.assistant_message(turn, message);
+    } else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);
     else if (message.type === 'system' && message.subtype === 'permission_denied')
       await this.events.safety_refusal(turn, message);
