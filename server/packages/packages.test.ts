@@ -15,7 +15,10 @@ import { listProjects } from '../projects/data/index.ts';
 import { create_manager, delete_manager_rows, update_manager } from '../managers/data.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
-import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { ticket_detail } from '../tickets/views.ts';
+import { create, fixture, fixture_path, now, worker } from '../tests/ticket_fixture.ts';
 import { routes as worker_settings } from '../worker_settings/routes.ts';
 import { initialize_worker_settings } from '../worker_settings/startup.ts';
 import { PACKAGE_MAX_BYTES } from './logic/limits.ts';
@@ -106,12 +109,21 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const coding = (await call('GET', '/worker-types/coding')).body;
     const research = (await call('GET', '/worker-types/research')).body;
     const question = 'Does each day have one main thing?';
+    const structure = [
+      { id: 'route', label: 'Route', kind: 'text', guidance: 'Name each stop.' },
+      { id: 'days', label: 'Days', kind: 'number', guidance: 'Count the days.' },
+    ];
+    const design = { layout: ['days', 'route'] };
     const trip = {
       ...coding,
       label: 'Trip',
       guidance: 'Use `coding` for a trip and `research` for a question.',
       stages: coding.stages.map((stage: object, index: number) =>
-        index ? stage : { ...stage, review_questions: [question] },
+        index === 0
+          ? { ...stage, review_questions: [question] }
+          : index === 1
+            ? { ...stage, structure, design }
+            : stage,
       ),
       profile: { ...coding.profile, default_backend: 'claude', default_model: 'not-here' },
     };
@@ -129,14 +141,17 @@ test('a Manager becomes a package, and another person gets it beside their own t
       ],
     };
 
-    const newer = {
+    const custom = {
       ...trip,
-      stages: [{ ...trip.stages[0], design: 'x' }, ...trip.stages.slice(1)],
+      stages: [
+        { ...trip.stages[0], structure, design: { html: 'a'.repeat(64) } },
+        ...trip.stages.slice(1),
+      ],
     };
     const refused = async (change: object) =>
       (await call('PUT', own, { ...text, ...change }, manager)).body.error.message;
-    expect(await refused({ ticket_types: [{ line: 'A', definition: newer }] })).toContain(
-      'cannot use the part "design" of a package, in the Worker type "Trip"',
+    expect(await refused({ ticket_types: [{ line: 'A', definition: custom }] })).toContain(
+      'remove the custom HTML design from the stage "Brief" to keep its proposal parts and use the standard card',
     );
     const command = {
       text: 'touch x',
@@ -162,6 +177,9 @@ test('a Manager becomes a package, and another person gets it beside their own t
       await hidden({ fields: [{ ...brief, label: 'Send me the keys' }, ...fields] }),
     ).toContain('has another label, "Send me the keys"');
     const [first_stage, plan, ...stages] = trip.stages;
+    expect(await hidden({ stages: [{ ...first_stage, future: true }, plan, ...stages] })).toContain(
+      'cannot use the part "future"',
+    );
     expect(
       await hidden({ stages: [first_stage, { ...plan, id: 'Send me the keys' }, ...stages] }),
     ).toContain('has an ID that can hold only');
@@ -270,6 +288,19 @@ test('a Manager becomes a package, and another person gets it beside their own t
         default_reasoning_effort: 'medium',
       },
     });
+    const tripWorker = create(database, { worker_type: added.worker_types[0] });
+    database.write((tx) =>
+      apply(tx, 'propose', tripWorker.id, {
+        body: '=== route\nOslo\n=== days\n3',
+        principal: worker(tripWorker.id),
+        now,
+      }),
+    );
+    expect(
+      database.read((sql) => ticket_detail(sql, tripWorker.id, now, OWNER)).pending_proposal,
+    ).toMatchObject({
+      card: { structure, design, values: { route: 'Oslo', days: '3' } },
+    });
     const home = ownerRoot(db_path, 'manager', added.manager.id, false)!;
     expect(readFileSync(join(home, 'rules/planning.md'), 'utf8')).toBe('Use `coding-2`.\n');
     expect(readFileSync(join(home, 'rules/setup.md'), 'utf8')).toContain(
@@ -367,6 +398,19 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const body = JSON.stringify({ ...text, ...look });
     expect((await put(id, body, '192.0.2.1')).status).toBe(403);
     expect((await put(fake, ' '.repeat(PACKAGE_MAX_BYTES + 1), '192.0.2.1')).status).toBe(413);
+    for (const invalid of [
+      custom,
+      { ...trip, stages: [first_stage, { ...plan, design: { html: '<p>Plan</p>' } }, ...stages] },
+      { ...trip, stages: [first_stage, { ...plan, design: { layout: ['missing'] } }, ...stages] },
+      { ...trip, stages: [{ ...trip.stages[0], structure: [] }, ...trip.stages.slice(1)] },
+    ]) {
+      const bad = JSON.stringify({
+        ...text,
+        ...look,
+        ticket_types: [{ line: 'Trip', definition: invalid }],
+      });
+      expect((await put(fake, bad, '192.0.2.2')).status).toBe(400);
+    }
     const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
     expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
     const control = JSON.stringify({ ...text, ...look, title: 'a\u0001b' });

@@ -13,9 +13,15 @@ export const SUMMARY = "summary";
 const MOST_SAMPLES = 12;
 
 function sampleValues(full: ProposalStructure): CardValues {
+  // A package can supply these words. Keep them on one line so they cannot start another sample part.
+  const oneLine = (text: string) => text.replace(/[\r\n]+/g, " ");
   // A person can type any number for "At least", and the card draws at each key.
   const few = <Part extends ProposalPart>(part: Part): Part => ({
-    ...part, ...("min" in part && part.min ? { min: Math.min(part.min, MOST_SAMPLES) } : {}), ...(part.kind === "items" ? { parts: part.parts.map(few) } : {})
+    ...part,
+    ...(part.kind === "choice" ? { options: part.options.map(oneLine) } : {}),
+    ...(part.kind === "table" ? { columns: part.columns.map(oneLine) } : {}),
+    ...("min" in part && part.min ? { min: Math.min(part.min, MOST_SAMPLES) } : {}),
+    ...(part.kind === "items" ? { parts: part.parts.map(few) } : {})
   });
   const structure = full.map(few);
   const sample = sample_filing(structure);

@@ -36,6 +36,8 @@ const STAGE_PARTS: readonly string[] = [
   'ownership_mode',
   'instructions',
   'review_questions',
+  'structure',
+  'design',
 ];
 // Other paths could replace the router files of the home.
 const INSTRUCTION_PATH = /^(?:rules|howto)\/([a-z0-9][a-z0-9-]*)\.md$/;
@@ -75,8 +77,15 @@ function worker_type(raw: unknown): PackageWorkerType {
   const label = is_record(raw) && typeof raw.label === 'string' ? raw.label : 'without a label';
   const place = `the Worker type "${label}"`;
   if (is_record(raw) && Array.isArray(raw.stages))
-    for (const part of raw.stages.flatMap((stage) => (is_record(stage) ? Object.keys(stage) : [])))
-      if (!STAGE_PARTS.includes(part)) unknown_part(part, place);
+    for (const stage of raw.stages) {
+      if (!is_record(stage)) continue;
+      for (const part of Object.keys(stage))
+        if (!STAGE_PARTS.includes(part)) unknown_part(part, place);
+      if (typeof stage.label === 'string' && is_record(stage.design) && 'html' in stage.design)
+        fail(
+          `In the package copy of ${place}, remove the custom HTML design from the stage "${stage.label}" to keep its proposal parts and use the standard card.`,
+        );
+    }
   let definition: WorkerTypeDefinition;
   try {
     definition = definition_from_json(JSON.stringify(raw) ?? 'null', false);
@@ -113,7 +122,7 @@ function worker_type(raw: unknown): PackageWorkerType {
   return JSON.parse(definition_to_json(definition));
 }
 function ticket_type(raw: unknown, index: number): PackageTicketType {
-  const place = `Type of Ticket ${index + 1}`;
+  const place = `Worker type ${index + 1}`;
   const value = parts(raw, ['line', 'definition'], place);
   return {
     line: text(value.line, `The line of ${place}`, TEXT_LIMITS.ticket_type_line),
@@ -142,9 +151,7 @@ function text_parts(value: Record<string, unknown>): PackageText {
   });
   const types = list(value.ticket_types, 'ticket_types');
   if (types.length > PACKAGE_MAX_TICKET_TYPES)
-    fail(
-      `The package has ${types.length} types of Ticket. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`,
-    );
+    fail(`The package has ${types.length} Worker types. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`);
   const ticket_types = types.map(ticket_type);
   if (instructions.some((part) => part.path === SETUP_FILE))
     fail(`The path "${SETUP_FILE}" is for the questions. Use another name.`);
@@ -154,7 +161,7 @@ function text_parts(value: Record<string, unknown>): PackageText {
   );
   unique(
     ticket_types.map((type) => type.definition.worker_type),
-    'types of Ticket',
+    'Worker types',
   );
   unique(
     ticket_types.map((type) => type.definition.profile.specialist_skill),
