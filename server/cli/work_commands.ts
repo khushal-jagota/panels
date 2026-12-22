@@ -20,7 +20,10 @@ import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
 import { senderName } from '../conversation/logic/sender_name.ts';
-import { ticketStatusLabel as ticket_status_label } from '../tickets/logic/status_presentation.ts';
+import {
+  approvalEndsTicket,
+  ticketStatusLabel as ticket_status_label,
+} from '../tickets/logic/status_presentation.ts';
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
@@ -192,6 +195,7 @@ function emit_record(
   names: readonly string[],
   human_header: Body = header,
   review_questions: readonly string[] = [],
+  last_field?: string,
 ): CommandResult {
   let projection: Body;
   const requested = record_parts(inv, names);
@@ -219,6 +223,7 @@ function emit_record(
             : human_header,
       },
       requested ?? [...parts.keys()],
+      last_field,
     ),
   );
 }
@@ -361,6 +366,8 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     positional,
     human,
     reviewing ? questions_for_review(data.workflow, data.stage, data.review_note) : [],
+    data.workflow.stages?.find((s: Body) => approvalEndsTicket(data.workflow.stages, s.id))
+      ?.gating_field,
   );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */

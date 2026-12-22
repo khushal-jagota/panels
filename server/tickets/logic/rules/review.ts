@@ -2,6 +2,7 @@
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { StageReviewers, Ticket } from '../../contracts.ts';
+import { approvalEndsTicket } from '../status_presentation.ts';
 import { advance_target, stage_definition, stage_index } from './stages.ts';
 
 export function eligible_holder(
@@ -16,8 +17,7 @@ export function eligible_holder(
 }
 
 function completion_follows(stage: string, definition: WorkflowDefinition): boolean {
-  const target = advance_target(definition, stage);
-  return target !== null && stage_definition(definition, target).is_terminal;
+  return approvalEndsTicket(definition.stages, stage);
 }
 
 /** Read a requested ceiling: a stage id, or the field that gates it. */
