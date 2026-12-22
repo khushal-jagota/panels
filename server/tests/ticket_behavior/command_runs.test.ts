@@ -12,6 +12,7 @@ import { ChangeSignal } from '../../core/changes/index.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { CommandRunRefused } from '../../command_runs/contracts.ts';
 import type { CommandRunEnded, CommandRunRequest } from '../../command_runs/contracts.ts';
+import type { WireValue } from '../../executor/contracts.ts';
 import { HomeExecutorRegistry } from '../../executor/registry.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
@@ -53,6 +54,7 @@ async function lease(
   machine: NonNullable<ReturnType<HomeExecutorRegistry['get']>>,
   current: typeof identity,
   command_runs: boolean,
+  cleanup_uncertainties: WireValue<'LeaseRequest'>['cleanup_uncertainties'] = [],
 ) {
   await machine.presence.accept_lease({
     identity: current,
@@ -64,7 +66,7 @@ async function lease(
     waiting_conversations_truncated: false,
     working_turns: [],
     admission_stopped: false,
-    cleanup_uncertainties: [],
+    cleanup_uncertainties,
     driver_kinds: ['codex'],
     ...(command_runs ? { command_runs: true } : {}),
   });
@@ -159,6 +161,12 @@ test('a run reaches its machine once, cannot read a key there, and its result re
   const commands = await take(machine);
   expect(commands).toHaveLength(1);
   expect(commands[0]!.command_run_request).toEqual(run_request(ticket.id, 'a_run'));
+  // Its kill cannot be sent. Settings then names the Ticket of the run.
+  const unkilled = { conversation_id: 'command-run-a_run', reason: 'The kill was refused' };
+  await lease(machine, identity, true, [{ ticket_id: '', ...unkilled }]);
+  expect(machine.health_payload().cleanup_uncertainties).toEqual([
+    { ticket_id: ticket.id, ...unkilled },
+  ]);
 
   // Until the core binds its receiver, the machine keeps the result and sends it again later.
   const early = await deliver(machine, result(ticket.id, 'a_run'));
