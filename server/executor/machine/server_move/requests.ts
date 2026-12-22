@@ -3,6 +3,7 @@ import type {
   ServerMoveCommitReply,
   ServerMoveFiles,
   ServerMoveInstruction,
+  ServerMoveLeftOut,
   ServerMoveProbeJob,
   ServerMoveReport,
   ServerMoveReportReply,
@@ -120,9 +121,15 @@ export class ServerMoveRequests {
       throw new ServerMoveFailure('The new server did not accept the test job answer.');
   }
   /** `old_command`: a `panels` command here that goes on to open the old server, or null. */
-  async commit(move_id: string, old_command: string | null): Promise<ServerMoveCommitReply> {
+  async commit(
+    move_id: string,
+    old_command: string | null,
+    left_out: ServerMoveLeftOut | undefined,
+  ): Promise<ServerMoveCommitReply> {
     return parse_commit_reply(
-      await this.json('POST', `${ROUTE}/held/commit`, { body: { move_id, old_command } }),
+      await this.json('POST', `${ROUTE}/held/commit`, {
+        body: { move_id, old_command, left_out },
+      }),
     );
   }
   location(): Promise<unknown> {

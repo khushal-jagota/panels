@@ -37,7 +37,7 @@ import {
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
-import type { StateCopy } from './state_copy.ts';
+import type { StateCopy, StateCopyResult } from './state_copy.ts';
 import {
   MOVE_BLOCKS_UPDATE,
   PAUSE_TOO_LONG,
@@ -48,6 +48,7 @@ import {
   awake_ms,
   instruction_applies,
   instruction_of,
+  left_out_list,
   new_attempt,
   new_server_took_over,
   notice_applies,
@@ -296,13 +297,17 @@ export class ServerMoveCoordinator {
     if (this.complete !== null) return this.complete;
     if (attempt.phase !== 'copying') throw conflict('The move is not copying yet.');
     let manifest: ChecksumManifest;
+    const left_out: string[] = [];
     try {
-      manifest = await server_state_manifest(this.options.state_paths(), { database_copy: null });
+      manifest = await server_state_manifest(this.options.state_paths(), {
+        database_copy: null,
+        leave_out: (path) => left_out.push(path),
+      });
     } catch (error) {
       throw conflict(`The state files could not be listed: ${message(error)}`);
     }
     if (this.is_phase(move_id, 'copying') && this.pausing === null) this.listed = manifest;
-    return { complete: false, manifest };
+    return { complete: false, manifest, ...left_out_list(left_out) };
   }
 
   /** Only listed paths are served. The database name gives the checked copy. */
@@ -340,7 +345,7 @@ export class ServerMoveCoordinator {
     const manifest = { ...complete.manifest };
     if (sha256 === null) delete manifest[path];
     else manifest[path] = sha256;
-    this.complete = { complete: true, manifest };
+    this.complete = { ...complete, manifest };
   }
 
   pause(machine_id: string, move_id: string): Promise<ServerMoveFiles> {
@@ -385,9 +390,9 @@ export class ServerMoveCoordinator {
         () => {},
         () => {},
       );
-      const manifest = await copied;
+      const state = await copied;
       if (!this.is_phase(move_id, 'copying')) throw new Error('the move ended during the pause');
-      const files: ServerMoveFiles = { complete: true, manifest };
+      const files: ServerMoveFiles = { complete: true, ...state };
       this.write(transition(this.current!, 'paused', this.now()));
       this.complete = files;
       return files;
@@ -399,7 +404,7 @@ export class ServerMoveCoordinator {
     }
   }
 
-  private async copy_state(move_id: string, signal: AbortSignal): Promise<ChecksumManifest> {
+  private async copy_state(move_id: string, signal: AbortSignal): Promise<StateCopyResult> {
     await rm(this.copy_directory(move_id), { recursive: true, force: true });
     await mkdir(this.copy_directory(move_id), { recursive: true, mode: 0o700 });
     return this.options.copy_state(

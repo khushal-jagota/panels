@@ -1,9 +1,11 @@
+import { name_list, SHOWN_NAMES } from '../../files/logic/name_list.ts';
 import type { ServerLocation } from '../../server_link/contracts.ts';
 import type {
   ServerMoveAttempt,
   ServerMoveHeldIdentity,
   ServerMoveHeldMarker,
   ServerMoveInstruction,
+  ServerMoveLeftOut,
   ServerMovePhase,
   ServerMovePlatform,
   ServerMoveReport,
@@ -36,6 +38,20 @@ export const MOVE_BLOCKS_UPDATE = 'A server move is running. Update after it end
 /** The person wrote this command, so the move leaves it as it is. */
 export function old_command_note(command: string): string {
   return `The command ${command} on this machine still opens the old server.`;
+}
+
+export function left_out_list(paths: readonly string[]): { left_out?: ServerMoveLeftOut } {
+  return paths.length === 0
+    ? {}
+    : { left_out: { count: paths.length, names: paths.slice(0, SHOWN_NAMES) } };
+}
+export function parse_left_out(value: unknown): ServerMoveLeftOut | undefined {
+  const { count, names } = (value ?? {}) as Partial<Record<keyof ServerMoveLeftOut, unknown>>;
+  if (!Number.isSafeInteger(count) || !Array.isArray(names)) return undefined;
+  return { count: count as number, names: names.map(String).slice(0, SHOWN_NAMES) };
+}
+export function left_out_note({ count, names }: ServerMoveLeftOut): string {
+  return `${count} ${count === 1 ? 'link or special file was' : 'links or special files were'} not copied to the new server. They stay on the old machine: ${name_list(names, count)}.`;
 }
 
 export interface ServerMoveStartFacts {

@@ -1,4 +1,8 @@
-import type { ServerMoveInstruction, ServerMovePackage } from '../../../server_move/contracts.ts';
+import type {
+  ServerMoveInstruction,
+  ServerMoveLeftOut,
+  ServerMovePackage,
+} from '../../../server_move/contracts.ts';
 
 export interface ServerMoveInstallation {
   readonly root: string;
@@ -10,6 +14,7 @@ export interface ServerMoveRunRecord {
   readonly old_address: string;
   readonly installation: ServerMoveInstallation | null;
   readonly checked_at_ms: number | null;
+  readonly left_out?: ServerMoveLeftOut;
   /** The old server answered commit: true. From here the run never removes the new server. */
   readonly committed: boolean;
 }
