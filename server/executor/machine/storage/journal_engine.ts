@@ -1,3 +1,5 @@
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
+import { CleanupIndex } from './cleanup_index.ts';
 import { counter } from '../../logic/counters.ts';
 /** Synchronous journal rules run only in the owned SQLite worker. */
 import { isMainThread } from 'node:worker_threads';
@@ -35,6 +37,7 @@ export interface EncodedJournalRow {
   result?: Buffer;
 }
 export class JournalEngine {
+  private cleanup_index?: CleanupIndex;
   private database: Database | undefined;
   private failed_cleanup: DatabaseCloseHandle | undefined;
   private readonly protocol: JournalProtocol;
@@ -173,6 +176,7 @@ export class JournalEngine {
     recorded_at: number,
   ): { rows: EncodedJournalRow[]; command_count: number; warm_repository: string | undefined } {
     const reply = this.protocol.decode_json(raw, 'MailboxPollReply');
+    const recorded: MailboxCommand[] = [];
     const rows = this.write((tx) => {
       const cursor = tx.get<{ value: number }>(
         'SELECT COALESCE(MAX(command_sequence),0) AS value FROM commands',
@@ -191,6 +195,7 @@ export class JournalEngine {
             "INSERT INTO commands(command_id,command_sequence,executor_incarnation,mailbox_command_json,phase,recorded_at_ms) VALUES(?,?,?,?,'recorded',?)",
             [command.command_id, command.command_sequence, incarnation, encoded, recorded_at],
           );
+          recorded.push(command);
           fresh.push({ command_id: command.command_id, command: encoded });
           continue;
         }
@@ -200,6 +205,7 @@ export class JournalEngine {
         ]);
         if (row.phase === 'finished') {
           const owed = this.policy.command_owes_outputs(command, this.result(row.result_json));
+          if (owed) recorded.push(command);
           tx.run(
             'UPDATE commands SET result_reported=0,outputs_published=CASE WHEN ? THEN 0 ELSE outputs_published END,mailbox_command_json=CASE WHEN ? THEN ? ELSE mailbox_command_json END WHERE command_id=?',
             [
@@ -213,6 +219,8 @@ export class JournalEngine {
       }
       return fresh;
     });
+    if (this.cleanup_index)
+      for (const command of recorded) this.cleanup_index.add(command.command_id, command);
     return { rows, command_count: reply.commands.length, warm_repository: reply.warm_repository };
   }
   result_of(id: string): Buffer | null {
@@ -238,22 +246,28 @@ export class JournalEngine {
       tx.run('UPDATE commands SET outputs_published=1 WHERE command_id=?', [id]);
     });
   }
-  cleanup_evidence(): EncodedJournalRow[] {
-    return this.db().read((sql) =>
-      sql
-        .all<{
-          command_id: string;
-          mailbox_command_json: Buffer | string;
-          result_json: Buffer | string | null;
-        }>(
-          'SELECT command_id,mailbox_command_json,result_json FROM commands WHERE length(mailbox_command_json)>0',
-        )
-        .map((row) => ({
-          command_id: row.command_id,
-          command: Buffer.from(row.mailbox_command_json),
-          ...(row.result_json === null ? {} : { result: Buffer.from(row.result_json) }),
-        })),
-    );
+  cleanup_evidence(query: CleanupQuery = {}): CleanupCommandEvidence {
+    // The first machine refresh builds the index. Keep unreadable rows as evidence and finish the other batches.
+    if (!this.cleanup_index) {
+      const index = new CleanupIndex();
+      let after = 0;
+      for (;;) {
+        const batch = this.db().read((sql) =>
+          sql.all<{ rowid: number; command_id: string; body: Buffer }>(
+            'SELECT rowid, command_id, mailbox_command_json AS body FROM commands WHERE rowid>? AND length(mailbox_command_json)>0 ORDER BY rowid LIMIT 32',
+            [after],
+          ),
+        );
+        if (!batch.length) break;
+        for (const row of batch) {
+          index.add(row.command_id, row.body);
+          after = row.rowid;
+        }
+      }
+      this.cleanup_index = index;
+    }
+    const index = this.cleanup_index;
+    return this.db().read((sql) => index.evidence(sql, query));
   }
   unpublished(): EncodedJournalRow[] {
     const rows = this.db().read((sql) =>

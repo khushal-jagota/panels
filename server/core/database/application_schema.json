@@ -127,7 +127,7 @@
     "CREATE TABLE ticket_artifact_link_dirty(ticket_id TEXT NOT NULL,field_id TEXT NOT NULL,PRIMARY KEY(ticket_id,field_id))",
     "CREATE TABLE ticket_artifact_links(ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,field_id TEXT NOT NULL,ordinal INTEGER NOT NULL,href TEXT NOT NULL,target TEXT NOT NULL,origin TEXT,stem TEXT NOT NULL,parent TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(ticket_id,field_id,ordinal))",
     "CREATE TABLE ticket_blocks (blocking_ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,blocked_ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,PRIMARY KEY(blocking_ticket_id,blocked_ticket_id),CHECK(blocking_ticket_id <> blocked_ticket_id))",
-    "CREATE TABLE ticket_conversations (\n  conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id),\n  ticket_id       TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE\n)",
+    "CREATE TABLE ticket_conversations (\n  conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id),\n  ticket_id       TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE\n, known_stages TEXT CHECK(known_stages IS NULL OR json_valid(known_stages)))",
     "CREATE TABLE ticket_filed_files (\n      ticket_id TEXT NOT NULL, field TEXT NOT NULL, path TEXT NOT NULL,\n      stored_file_id TEXT NOT NULL UNIQUE, media_type TEXT NOT NULL, byte_count INTEGER NOT NULL,\n      PRIMARY KEY(ticket_id,field,path),\n      FOREIGN KEY(ticket_id,field) REFERENCES ticket_filed_texts(ticket_id,field) ON DELETE CASCADE)",
     "CREATE TABLE ticket_filed_html (\n      ticket_id TEXT NOT NULL, field TEXT NOT NULL, path TEXT NOT NULL,\n      sha256 TEXT NOT NULL, byte_count INTEGER NOT NULL, html TEXT NOT NULL,\n      PRIMARY KEY(ticket_id,field,path),\n      FOREIGN KEY(ticket_id,field) REFERENCES ticket_filed_texts(ticket_id,field) ON DELETE CASCADE)",
     "CREATE TABLE ticket_filed_texts (\n      ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,\n      field TEXT NOT NULL, filed_text TEXT NOT NULL, plain_sha256 TEXT NOT NULL,\n      edited_at INTEGER,\n      PRIMARY KEY(ticket_id,field))",
@@ -354,5 +354,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270202_homes_await_machine"
+  "alembicRevision": "ts_20270203_ticket_known_stages"
 }

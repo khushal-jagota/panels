@@ -15,6 +15,18 @@ function expand(path: string, account_home: string): string {
       ? join(account_home, path.slice(2))
       : path;
 }
+/** Whether the provider starts without its home variable. Both paths have their links resolved. */
+export function home_stays_unset(
+  home: DriverHome,
+  system: NodeJS.Platform,
+  configured: string | null,
+  default_path: string,
+): boolean {
+  if (!home.leave_default_unset) return false;
+  if (configured === null) return true;
+  // On a Mac, Claude keeps a separate saved sign-in for a set variable, even for the default path.
+  return system !== 'darwin' && configured === default_path;
+}
 export function home_path(
   home: DriverHome,
   environment: Environment,

@@ -13,7 +13,6 @@ import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configu
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -250,7 +249,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
-        read_commands: read_cleanup_commands(journal),
+        read_commands: (query) => journal.cleanup_evidence(query),
         files: this.files,
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
