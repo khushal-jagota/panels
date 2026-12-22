@@ -255,14 +255,14 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
   }
 });
 test('historical_invalid_holders_remain_editable_and_repairable', () => {
-  for (const repair of ['edit', 'accept']) {
+  for (const repair of ['edit', 'accept', 'done']) {
     const db = fixture(),
       t = park(db, OWNER),
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
     db.write((tx) =>
       tx.run(
-        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?)) WHERE id=?",
-        [JSON.stringify(stranger), JSON.stringify(stranger), t.id],
+        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?),'$.needs_implementation',json(?)) WHERE id=?",
+        [...Array(3).fill(JSON.stringify(stranger)), t.id],
       ),
     );
     const historical = read(db, t.id);
@@ -278,10 +278,18 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       'must be the User or',
     );
     expect(dump(db)).toEqual(before);
+    // An approval that names no Reviewer cannot keep one who can no longer review the Ticket.
+    if (repair === 'edit')
+      expect(() => accept(db, t, 'what_changes', 'needs_implementation', null, 22)).toThrow(
+        '--holder owner or --holder chief',
+      );
     const repaired =
       repair === 'edit'
         ? edit(db, t, { ceiling_holder: OWNER }, OWNER, 23)
-        : accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23);
+        : repair === 'accept'
+          ? accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23)
+          : // Done has no Reviewer, so nobody has to name one.
+            accept(db, t, 'what_changes', 'done', null, 23);
     if (repair === 'edit') expect(repaired.pending_proposal).toEqual(t.pending_proposal);
     else {
       expect(repaired.field_values.what_changes).toBe('Success proposal');
