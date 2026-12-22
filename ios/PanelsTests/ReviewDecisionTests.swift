@@ -560,13 +560,14 @@ import UniformTypeIdentifiers
     }
 
     /// A refused note, and Review over the versions that come after it. The Ticket's proposal
-    /// has the number 1 here, and each later version comes one second later.
+    /// has the number 1 here, and each later version comes one second later. A card without a
+    /// positive proposal number has no version, so the version before the Ticket's gets 1.
     @MainActor private struct RefusedNote {
         let api: APIClient, item: ReviewItem, store: AppStore, session = ReviewSession(), savedWork = ReviewSavedWork()
         var server: String { LocalStore.server(api.baseURL) }
         func proposal(_ version: Int, handoff: Int = 0) -> TicketProposal {
             TicketProposal(field: item.field, body: "Version \(version)", proposedBy: "worker",
-                           createdAt: item.waitingSince + Double(version), proposalID: version * 10 + handoff)
+                           createdAt: item.waitingSince + Double(version), proposalID: max(1, version * 10 + handoff))
         }
         func card(_ version: Int, handoff: Int = 0) -> ReviewItem {
             let made = self.proposal(version, handoff: handoff)
