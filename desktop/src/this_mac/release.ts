@@ -111,19 +111,26 @@ export function trustedMacHomeRelease(release: Json, publication: unknown): MacH
 }
 
 /**
- * The newest permanent trusted home release. GitHub does not list releases strictly by
- * publication time, so read every page and check the most recently published one.
+ * The release choice: of the published `server-` releases with a publication.json, the one
+ * published last. GitHub does not list releases strictly by publication time.
  */
-export async function findMacHomeRelease(read: ReadGitHub): Promise<MacHomeRelease> {
-  const candidates: Json[] = [];
-  for (let page = 1; ; page++) {
-    const releases = await read(`releases?per_page=100&page=${page}`);
-    if (!Array.isArray(releases)) refuse('GitHub answered the release list in an unknown form.');
-    candidates.push(...releases.filter((release): release is Json => publicationAssetId(release) !== null));
-    if (releases.length < 100) break;
-  }
+export function newestPublishedRelease(releases: readonly unknown[]): Json | null {
   const published = (release: Json): number => Date.parse(String(release.published_at ?? release.created_at)) || 0;
-  const newest = candidates.sort((a, b) => published(b) - published(a))[0];
+  return releases
+    .filter((release): release is Json => publicationAssetId(release) !== null)
+    .reduce<Json | null>((newest, release) => (newest && published(newest) >= published(release) ? newest : release), null);
+}
+
+/** The newest permanent trusted home release, from every page of GitHub's release list. */
+export async function findMacHomeRelease(read: ReadGitHub): Promise<MacHomeRelease> {
+  const releases: unknown[] = [];
+  for (let page = 1; ; page++) {
+    const listed = await read(`releases?per_page=100&page=${page}`);
+    if (!Array.isArray(listed)) refuse('GitHub answered the release list in an unknown form.');
+    releases.push(...listed);
+    if (listed.length < 100) break;
+  }
+  const newest = newestPublishedRelease(releases);
   if (!newest) refuse('No Regular Staff release for this Mac exists yet.');
   return trustedMacHomeRelease(
     newest,

@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const { join } = require('node:path');
 
 const { findMacHomeRelease, trustedMacHomeRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/release.js'));
+const { installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
 
 const sha = 'a'.repeat(40);
 const digest = 'b'.repeat(64);
@@ -76,4 +77,12 @@ test('the most recently published server release is the one checked, whatever th
   });
   assert.equal(found.assetId, 42);
   assert.deepEqual(reads, ['releases?per_page=100&page=1', 'releases/assets/7']);
+});
+
+// A folder whose socket path passes 103 bytes failed only after a ten-minute install. It must refuse first.
+test('an install folder too long for the server socket refuses before the download', () => {
+  const fits = '/Users/' + 'a'.repeat(26) + '/Library/Application Support/PanelsHome';
+  assert.equal(Buffer.byteLength(fits + '/data/executor-link/server.sock'), 103);
+  assert.equal(installFolderPathTooLong(fits), null);
+  assert.match(installFolderPathTooLong(fits.replace('/Users/', '/Users/b')), /too long for macOS/);
 });

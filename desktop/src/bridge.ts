@@ -103,11 +103,12 @@ export interface PanelsBridge {
   /**
    * Setup only: download the newest trusted home release and install it on this Mac, with no
    * terminal. A second call while setup runs joins that run. When it is done, the app stores the
-   * address and opens the screens.
+   * address and opens the screens. Missing in apps before bridge version 6, where setup shows
+   * the install command instead.
    */
-  setUpThisMac(): Promise<ThisMacSetupView>;
-  /** Setup only: the current state of setting up this Mac. */
-  thisMacSetup(): Promise<ThisMacSetupView>;
+  setUpThisMac?(): Promise<ThisMacSetupView>;
+  /** Setup only: the current state of setting up this Mac. Bridge version 6. */
+  thisMacSetup?(): Promise<ThisMacSetupView>;
   /** Subscribe to each change of the setup state, and return a function that removes the listener. */
   onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
 }

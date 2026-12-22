@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, lstatSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
@@ -25,6 +25,19 @@ const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
 const LOGIN_SHELL_SECONDS = 10;
+/** macOS holds a Unix socket path in 104 bytes, its end byte included. */
+const SOCKET_PATH_BYTES = 104;
+
+/**
+ * The install folder check: the machine code reaches the server through a socket inside the
+ * folder, and a path that macOS cannot hold fails only at the end of the install, after about
+ * ten minutes. Give it the folder as the installer will resolve it. A refusal in plain words, or null.
+ */
+export function installFolderPathTooLong(root: string): string | null {
+  const socket = join(root, 'data/executor-link/server.sock');
+  if (Buffer.byteLength(socket) < SOCKET_PATH_BYTES) return null;
+  return `The install folder's path is too long for macOS: ${root}. Regular Staff needs a shorter path, such as a macOS account with a shorter name.`;
+}
 
 export interface ThisMacSetupHost {
   /** The local server address, such as http://127.0.0.1:8767. Its port is the home's port. */
@@ -106,6 +119,10 @@ export class ThisMacSetup {
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
       if (present(target.root))
         throw new Error(`Regular Staff is already installed at ${target.root}, but it does not answer at ${address}.`);
+      // The installer resolves the folder's parent, so measure the path it will use.
+      const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
+      const tooLong = installFolderPathTooLong(folder);
+      if (tooLong) throw new Error(tooLong);
       this.set({ step: 'download' });
       const release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
       // Node resolves its entry module. Keep the path in its resolved form, as the script does.

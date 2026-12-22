@@ -32,7 +32,9 @@
   let thisMac = $state<ThisMacSetupView | null>(null);
   let stopWatching: (() => void) | undefined;
   const settingUp = $derived(thisMac?.phase === "running");
-  const setsUpHere = $derived(step === "install" && place === "local");
+  // An app before bridge version 6 cannot set up this Mac, and shows the install command instead.
+  const canSetUpHere = desktopBridge().setUpThisMac !== undefined;
+  const setsUpHere = $derived(step === "install" && place === "local" && canSetUpHere);
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
@@ -42,9 +44,9 @@
 
   onMount(async () => {
     stopWatching = desktopBridge().onThisMacSetup?.(view => thisMac = view);
-    [stored, local, thisMac] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress(), desktopBridge().thisMacSetup()]);
+    [stored, local, thisMac] = await Promise.all([desktopBridge().storedServerAddress(), desktopBridge().localServerAddress(), desktopBridge().thisMacSetup?.() ?? null]);
     // Setup that is still running when this page opens again picks up where it is.
-    if (thisMac.phase === "running") { place = "local"; have = "no"; step = "install"; }
+    if (thisMac?.phase === "running") { place = "local"; have = "no"; step = "install"; }
   });
   onDestroy(() => { clearTimeout(copyTimer); guideObserver?.disconnect(); stopWatching?.(); });
 
@@ -100,7 +102,7 @@
       if (problem) thisMac = { ...thisMac, phase: "idle" };
       return;
     }
-    try { thisMac = await desktopBridge().setUpThisMac(); }
+    try { thisMac = await desktopBridge().setUpThisMac!(); }
     catch (error) { thisMac = { downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }; }
   }
   function back(): void {
@@ -224,7 +226,7 @@
                     {#if value === "yes"}<path d="M12 16a4.5 4.5 0 006.4 0l3.6-3.6a4.5 4.5 0 00-6.4-6.4l-1.2 1.2M16 12a4.5 4.5 0 00-6.4 0L6 15.6a4.5 4.5 0 006.4 6.4l1.2-1.2" />{:else}<path d="M14 4.5v13M8.5 12l5.5 5.5 5.5-5.5M5 23h18" />{/if}
                   </svg>
                   {@render tickMark()}
-                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "The server address is required." : place === "local" ? "This app sets it up for you." : "One command installs the server and machine code."}</span>
+                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "The server address is required." : place === "local" && canSetUpHere ? "This app sets it up for you." : "One command installs the server and machine code."}</span>
                 </button>
               {/each}
             </div>
@@ -249,18 +251,18 @@
               {#if thisMac?.phase === "failed"}<p class="problem" role="alert"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.75v3.75M8 11h.01" /></svg><span>{thisMac.problem}</span></p>{/if}
             {/if}
           {:else if step === "install"}
-            <h1 id="setup-title">Install Regular Staff on the other machine</h1>
-            <p class="hint">Run this command on that machine:</p>
+            <h1 id="setup-title">Install Regular Staff on {place === "local" ? "this Mac" : "the other machine"}</h1>
+            <p class="hint">{place === "local" ? "Run this command in Terminal:" : "Run this command on that machine:"}</p>
             <div class="command"><span>{command}</span><button type="button" class="button button--ghost copy" onclick={copy}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" /><path d="M3 10.5V4a1 1 0 011-1h6.5" /></svg>{copied ? "Copied" : "Copy"}</button></div>
             {#if copyProblem}<p class="problem" role="alert">{copyProblem}</p>{/if}
-            <p class="hint">Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before the next step.</p>
+            <p class="hint">{#if place === "local"}The installer prints the server’s address when it is ready.{:else}Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before the next step.{/if}</p>
             <button type="button" class="button button--ghost disclose" aria-expanded={guideOpen} aria-controls="guide" onclick={() => guideOpen = !guideOpen}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>Installation guide
             </button>
             <div id="guide" class="guide" hidden={!guideOpen} bind:this={guideHost}><MarkdownBlock text={guide} /></div>
           {:else}
             <h1 id="setup-title">Connect to the server</h1>
-            <p class="lead">{#if have === "no"}Use the address from <code>tailscale serve status</code>.{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
+            <p class="lead">{#if have === "no"}{#if place === "local"}Use the address the installer printed.{:else}Use the address from <code>tailscale serve status</code>.{/if}{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
             <form id="address-form" onsubmit={event => { event.preventDefault(); void connect(); }}>
               <label for="address">{place === "local" ? "Local server address" : "Tailscale HTTPS address"}</label>
               <input id="address" bind:this={input} bind:value={address} oninput={() => problem = ""} placeholder={place === "local" ? local : "https://machine.tailnet.ts.net"} spellcheck="false" autocomplete="url" disabled={busy} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? "problem" : undefined} />
