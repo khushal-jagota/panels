@@ -180,7 +180,7 @@
   }
   .cv-ask-stop:last-child { margin-inline-end: 0; }
   .cv-ask-stop-mark { flex: none; width: 16px; height: 16px; fill: currentColor; }
-  .cv-ask-stop:hover:not(:disabled) { background: var(--cv-control-hover); color: var(--cv-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-ask-stop:hover:not(:disabled) { background: var(--cv-control-hover); color: var(--cv-ink); } }
   .cv-ask-stop:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 1px; }
   .cv-ask-stop:disabled { cursor: default; }
 
@@ -201,7 +201,7 @@
     padding: var(--cv-s3) var(--cv-s4);
     border: 0;
     border-radius: var(--cv-r-lg);
-    background: var(--cv-control);
+    background: var(--cv-ask-row);
     box-shadow: inset 0 0 0 1px var(--cv-control-edge);
     color: var(--cv-t1);
     cursor: pointer;
@@ -209,7 +209,8 @@
     text-align: start;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible)) { background: var(--surface-input-hover); box-shadow: inset 0 0 0 1px rgb(188 203 240 / 55%); }
+  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:focus-visible)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global([data-conversation-pane] .cv-ask-row:hover:not(:disabled)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); } }
   :global([data-conversation-pane] .cv-ask-row:focus-visible) { outline: none; }
   :global([data-conversation-pane] .cv-ask-row:disabled) { cursor: default; }
   :global([data-conversation-pane] .cv-ask-key) {

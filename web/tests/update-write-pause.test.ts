@@ -110,6 +110,15 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
     observeUpdateAdmission(status(), false);
     expect(request).toHaveBeenCalledTimes(1);
   }
+
+  // Risk: a decision kept here too has two senders, and a second one with no answer shows as a problem.
+  request.mockClear();
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+  const decision = clientFetch("/api/tickets/sample/decision-operations/one", { method: "POST", body: "{}" });
+  await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
+  observeUpdateAdmission(status(), false);
+  expect((await decision).status).toBe(200);
   expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 

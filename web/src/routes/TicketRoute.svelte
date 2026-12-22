@@ -22,6 +22,7 @@
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import { initialTicketConversationState } from "../lib/conversation/ticketConversationState";
   import {
     type DeliveredMessage,
@@ -36,6 +37,8 @@
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
+  import ReturnedDecision from "../components/ReturnedDecision.svelte";
+  import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
@@ -153,7 +156,7 @@
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   /** Seed the conversation once from the status at the start of this Ticket visit.
    *
    * A live status change is not a new visit. After the seed, only the person's expand,
@@ -165,7 +168,7 @@
     const ownership = canonicalTicket && 'stage_ownership' in canonicalTicket.value ? canonicalTicket.value.stage_ownership : undefined;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
-    conversationState = requestedConversationId ? "opened" : initialTicketConversationState(ownership);
+    conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
   });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
@@ -184,6 +187,11 @@
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
+  /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
+  const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
+  let returnedShown: string | undefined;
+  $effect(() => { returnedShown = section && whole ? returnedHere?.operationId : undefined; });
+  onDestroy(() => { if (returnedShown) forgetReturnedDecisions(({ operationId }) => operationId === returnedShown); });
   let notedProposalKey: string | null = null;
   let proposalBarDetached = $state(false);
   $effect(() => {
@@ -317,7 +325,7 @@
         />
       </div>
     {:else if masthead}
-      <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
+      <div class="ticket-page" data-page-body-waiting={body.waiting} use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
@@ -386,6 +394,7 @@
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
         <div bind:this={sectionElement} class="ticket-col" class:page-arrives={bodyComesLate} data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
+          {#if returnedHere}<div class="returned"><ReturnedDecision decision={returnedHere} /></div>{/if}
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
@@ -492,6 +501,7 @@
   .ticket-title :global(.ed) { font:inherit; color:var(--tone-strong); }
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
+  .returned { margin-top:var(--space-6); }
   .ticket-steps { margin-top:var(--space-6); }
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
 </style>

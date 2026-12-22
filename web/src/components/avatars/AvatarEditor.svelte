@@ -15,6 +15,7 @@
   import { avatarLabel } from "../../lib/avatars/labels";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
+  import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
   import FeltAvatar from "./FeltAvatar.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
@@ -183,7 +184,8 @@
     if (!pop) return;
     pop.showPopover();
     place();
-    if (!motionReduced()) {
+    if (desktopPopovers()) openPopover(pop, "bottom");
+    else if (!motionReduced()) {
       const style = getComputedStyle(document.documentElement);
       pop.animate([{ transform: "translateY(calc(-1 * var(--space-1))) scale(.985)", opacity: 0 }, { transform: "none", opacity: 1 }],
         { duration: parseFloat(style.getPropertyValue("--motion-base")) || 150, easing: style.getPropertyValue("--motion-ease").trim() || "ease-out" });
@@ -213,7 +215,7 @@
   });
 </script>
 
-<div bind:this={pop} class="avatar-editor" popover="manual" role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
+<div bind:this={pop} class="avatar-editor popover-panel" popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
   onscroll={measureEditorHero} data-avatar-editor>
   <div class="avatar-editor-head">
     <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
@@ -302,7 +304,8 @@
   .avatar-editor-tools { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-1); }
   .avatar-editor-tool { appearance:none; display:inline-flex; align-items:center; justify-content:center; flex:none; width:var(--button-main-height); height:var(--button-main-height); padding:0; border:none; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background-color var(--motion-fast), color var(--motion-fast); }
   .avatar-editor-tool svg { width:var(--space-4); height:var(--space-4); display:block; }
-  .avatar-editor-tool:hover, .avatar-editor-tool:focus-visible { background:var(--segment-hover-fill); color:var(--tone-strong); }
+  .avatar-editor-tool:focus-visible { background:var(--segment-hover-fill); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .avatar-editor-tool:hover { background:var(--segment-hover-fill); color:var(--tone-strong); } }
   .avatar-editor-tool[aria-disabled="true"] { color:var(--tone-faint); cursor:default; background:none; }
   .avatar-editor-portrait { display:flex; align-items:center; justify-content:center; height:var(--portrait); margin:0 auto var(--space-2); }
   .avatar-editor-play { display:block; height:100%; aspect-ratio:1/1; padding:0; border:0; border-radius:var(--radius-lg); background:none; touch-action:none; cursor:grab; }
@@ -317,13 +320,14 @@
   .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
   .swatch svg { width:var(--type-page-section); }
-  .swatch:is(:hover, :focus-visible) { background:var(--interaction-hover); }
+  .swatch:focus-visible { background:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .swatch:hover { background:var(--interaction-hover); } }
   @media (prefers-reduced-motion:no-preference) {
     .swatch span { transition:transform var(--motion-fast); }
     .swatch:is(:hover, :focus-visible) span { transform:scale(1.12); }
   }
   .avatar-editor-pick { display:inline-flex; align-items:center; justify-content:center; min-width:0; width:100%; height:var(--thumb); padding:0; border:none; border-radius:var(--radius-md); background:transparent; cursor:pointer; }
-  .avatar-editor-pick:hover { background:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .avatar-editor-pick:hover { background:var(--interaction-hover); } }
   .avatar-editor-pick canvas { width:min(100%, var(--thumb)); height:auto; max-height:100%; aspect-ratio:1; pointer-events:none; }
   .avatar-editor-pick--eyes { height:var(--lids); }
   .avatar-editor-pick--eyes canvas { width:min(100%, var(--lids)); }

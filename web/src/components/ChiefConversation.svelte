@@ -21,6 +21,7 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";
@@ -45,7 +46,7 @@
   let chief = $derived(displayed ? navigation.presentationFor(displayed).chief : null);
   $effect(()=>navigation.owner.setDemand('chief',{selected:{kind:'chief',id:'chief'},selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('chief',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   let conversationId = $state<string | null>(null);
   let selectedPastConversationId = $state<string | null>(null);
   let shownConversationId = $derived(selectedPastConversationId ?? conversationId);

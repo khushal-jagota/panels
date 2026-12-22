@@ -130,7 +130,7 @@
     line-height: 20px;
   }
   .cv-file-download { inline-size: 32px; }
-  .cv-file-preview:hover, .cv-file-download:hover { background: var(--cv-control); color: var(--cv-ink, #ececec); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-file-preview:hover, .cv-file-download:hover { background: var(--cv-control); color: var(--cv-ink, #ececec); } }
   .cv-file-preview:focus-visible, .cv-file-download:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: var(--cv-focus-offset);

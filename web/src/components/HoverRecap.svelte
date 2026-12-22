@@ -60,7 +60,8 @@
   .request { background:none; border:none; color:var(--tone-secondary); padding:0 var(--space-3) var(--space-3); font:inherit; cursor:pointer; }
   .action { position:relative; display:block; width:100%; height:100%; min-height:0; border:0; border-radius:inherit; padding:var(--space-3); color:inherit; background:transparent; font:inherit; line-height:inherit; text-align:left; cursor:pointer; overflow:hidden; transition:background var(--motion-base) var(--motion-ease); }
   .action:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
-  .action:not(.waiting):hover, .action:not(.waiting):focus-visible { background:var(--surface-input-hover); }
+  .action:not(.waiting):focus-visible { background:var(--surface-input-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .action:not(.waiting):hover { background:var(--surface-input-hover); } }
   .content, .static-content { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--recap-lines); line-clamp:var(--recap-lines); overflow:hidden; overflow-wrap:anywhere; transition:opacity var(--motion-base) var(--motion-ease); }
   .static-content { padding:var(--space-3); }
   .held .content { display:block; max-height:100%; overflow:auto; }
