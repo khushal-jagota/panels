@@ -97,7 +97,7 @@ export function environment_lines(environment: Readonly<Record<string, string>>)
 }
 /** The installed unit holds the ports, paths and keys of its own home. They stay as written. */
 export function installed_environment_lines(unit: string): string[] {
-  return [...unit.matchAll(/^(?:Environment|EnvironmentFile)=(?:.*\\\n)*.*$/gm)].map(
+  return [...unit.matchAll(/^[ \t]*(?:Environment|EnvironmentFile)[ \t]*=(?:.*\\\n)*.*$/gm)].map(
     ([line]) => line,
   );
 }
@@ -360,7 +360,7 @@ export interface HomeStartFile {
   /** An update makes the file for its own job. The first installer never does. */
   readonly update_job: boolean;
 }
-/** The unit of the update installer. It leaves when its update settles. */
+/** The unit of the update installer. Its link stays after an update, and the next one uses it again. */
 export function home_update_unit(data_directory: string): string {
   const digest = createHash('sha256').update(data_directory).digest('hex').slice(0, 24);
   return `panels-home-update-${digest}.service`;

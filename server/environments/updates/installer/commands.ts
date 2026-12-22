@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { constants } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { is_os_error } from '../../../core/system_errors.ts';
 import { stop_one_shot_child } from '../../../lifecycle/one_shot_children.ts';
 import { AppValidationError } from '../../release/contracts.ts';
@@ -408,9 +408,15 @@ export function create_installer_effects(
       );
     },
     async correct_services() {
+      const [node, main] = new_app_entry('server/environments/updates/service_files_main.ts');
+      if (!existsSync(main)) {
+        console.error('This release does not write service files. The installed files stay.');
+        return;
+      }
       await run_installer_command(
         [
-          ...new_app_entry('server/environments/updates/service_files_main.ts'),
+          node,
+          main,
           request.current_root,
           request.service_unit,
           request.data_directory,

@@ -526,13 +526,12 @@ it('an update corrects the installed service files, keeps the settings of the VP
       operator_file = join(unit + '.d', 'delegate.conf'),
       other = unit.replace('.service', '.backup.service'),
       main = join(root, 'app/server/environments/updates/service_files_main.ts');
-    symlinkSync(fileURLToPath(new URL('../service_files_main.ts', import.meta.url)), main);
     mkdirSync(join(request.data_directory, 'update-installer-' + request.attempt_id));
     mkdirSync(dirname(operator_file), { recursive: true });
-    // The operator can add keys to the environment of the unit and continue a long line.
+    // The operator can add keys to the environment of the unit, with spaces and on two lines.
     const installed = unit_of(root).replace(
       'ExecStart=',
-      'Environment="PLAN_APNS_KEY_ID=fictional" \\\n  "PLAN_EXTRA=100%%"\nExecStart=',
+      'Environment="PLAN_APNS_KEY_ID=fictional" \\\n  "PLAN_EXTRA=100%%"\n  Environment = PLAN_SPACED=1\nExecStart=',
     );
     const operator = '[Service]\nDelegate=yes\nMemoryHigh=6G\n';
     const foreign = '[Service]\nWorkingDirectory=/another/home\nExecStart=/bin/true\n';
@@ -543,6 +542,10 @@ it('an update corrects the installed service files, keeps the settings of the VP
     ] as const)
       writeFileSync(path, text);
 
+    // A release without this entry, such as a revert, installs and leaves the files alone.
+    await effects.correct_services!();
+    assert.equal(readFileSync(unit, 'utf8'), installed);
+    symlinkSync(fileURLToPath(new URL('../service_files_main.ts', import.meta.url)), main);
     await effects.correct_services!();
     const lines = readFileSync(unit, 'utf8').split('\n');
     const settings = (text: string) =>
@@ -557,8 +560,9 @@ it('an update corrects the installed service files, keeps the settings of the VP
     assert(limit < SERVICE_COMMAND_TIMEOUT_SECONDS);
     assert(lines.includes('Restart=always') && lines.includes('RestartSec=5'));
     assert(lines.includes(`ExecStart="${root}/app/bin/panels-launcher" "serve"`));
-    const environment = (text: string) => text.match(/^Environment=(?:.*\\\n)*.*$/gm);
+    const environment = (text: string) => text.match(/^ *Environment *=(?:.*\\\n)*.*$/gm);
     assert.deepEqual(environment(lines.join('\n')), environment(installed));
+    assert(lines.includes('  Environment = PLAN_SPACED=1'));
     assert.equal(readFileSync(operator_file, 'utf8'), operator);
     assert.equal(readFileSync(other, 'utf8'), foreign);
     // A second pass finds nothing to correct, so it keeps the saved old file.
