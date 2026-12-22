@@ -466,6 +466,49 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270114_ticket_text_search(tx) {
+    // Every older Ticket survives, and a search finds its text in the column that holds
+    // it. A field name is not text of the Ticket.
+    tx.run(`INSERT INTO tickets (id,title,recap,field_values,pending_proposal,employee_backend,stage,ceiling,created_at,updated_at,workflow_json)
+      SELECT value->>0,value->>1,value->>2,value->>3,value->>4,'codex','needs_brief','none',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each(json_array(
+        json_array('yarrow','Quince tree','Quill','{"brief":"Quarry\\nwall","plan":"Quiver"}','{"body":"Quartz"}'),
+        json_array('bracken','Quoin','','{}',NULL)))`);
+    return {
+      read: (sql) => ({
+        tickets: sql.all(
+          "SELECT id,title,recap,field_values,pending_proposal FROM tickets WHERE id IN ('yarrow','bracken') ORDER BY id",
+        ),
+        found: sql
+          .all<{ entry: string }>(
+            `SELECT (SELECT group_concat(d.ticket_id||(s.rowid%4)) FROM ticket_search s
+              JOIN ticket_search_documents d ON d.id=s.rowid/4 WHERE s.body MATCH '"'||value||'"') AS entry
+             FROM json_each('["uince","QUILL","arry","quiver","quartz","quoin","brief"]')`,
+          )
+          .map((row) => row.entry),
+      }),
+      expected: {
+        tickets: [
+          {
+            id: 'bracken',
+            title: 'Quoin',
+            recap: '',
+            field_values: '{}',
+            pending_proposal: null,
+          },
+          {
+            id: 'yarrow',
+            title: 'Quince tree',
+            recap: 'Quill',
+            field_values: '{"brief":"Quarry\\nwall","plan":"Quiver"}',
+            pending_proposal: '{"body":"Quartz"}',
+          },
+        ],
+        found: ['yarrow0', 'yarrow1', 'yarrow2', 'yarrow2', 'yarrow3', 'bracken0', null],
+      },
+    };
+  },
   ts_20270111_structured_proposals(tx) {
     // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
     const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
@@ -492,6 +535,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
         filed: [[], [], [], []],
+      },
+    };
+  },
+  ts_20270120_ticket_files_await_machine(tx) {
+    // A Ticket from before the update keeps its machine, which already holds its files.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,machine_id)
+      VALUES ('alder','Alder','codex','needs_brief','none','{}',1,30,
+      '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}','${HOME_MACHINE_ID}')`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT title,machine_id,updated_at,files_await_machine,move_id,move_note FROM tickets WHERE id='alder'",
+        ),
+      expected: {
+        title: 'Alder',
+        machine_id: HOME_MACHINE_ID,
+        updated_at: 30,
+        files_await_machine: 0,
+        move_id: null,
+        move_note: null,
       },
     };
   },

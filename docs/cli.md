@@ -69,6 +69,8 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 A Manager or The Boss can use `schedule create` with a note or the same JSON as `ticket create`. `schedule list` shows the last result and next run. `schedule show` gives the full definition. `schedule edit` changes future runs. When the workflow changes, supply fresh choices for existing reviews and review questions. `schedule stop` removes the [schedule](managers.md#schedules).
 
+A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. Only the User can publish, so no command does it.
+
 ## One way to pass input
 
 Text comes from stdin, from `--message TEXT`, or from `--body-file FILE`, where `-` also means stdin. The three `set`-style commands take `--value` instead of `--message`, because the text is a field value. JSON objects come from stdin or from `--input-json FILE`. `--json` only selects JSON output. More than one source, or empty text, is an error. A command that needs input never waits on a terminal: it fails and names the three ways to supply it.

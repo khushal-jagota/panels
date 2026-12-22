@@ -1059,7 +1059,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         results
           .map(
             (result) =>
-              `${result.title}: ${result.error ? `${result.moved ? 'Moved, but ' : ''}${result.error}` : result.moved ? 'Moved' : 'Already on this machine'}`,
+              `${result.title}: ${result.error ? `${result.moved ? 'Moved, but ' : ''}${result.error}` : result.moved ? 'Moved' : 'Already on this machine'}${result.note ? `. ${result.note}` : ''}`,
           )
           .join('\n'),
       );

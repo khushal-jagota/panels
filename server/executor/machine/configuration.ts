@@ -39,7 +39,13 @@ export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
 /** The home waits 60 seconds for a move's source check, and the Git check needs the rest. */
 export const MOVE_FILES_SENT_LIMIT_SECONDS = 30;
+/** The home asks again at once while files move. A later question belongs to a new move. */
+export const MOVE_QUESTION_GAP_SECONDS = 10;
 export const MAX_ARTIFACT_UPLOADS = 2;
+/** Tries to bring a moved Ticket's files in one start. The next start tries again. */
+export const TICKET_FILES_MAX_ATTEMPTS = 4;
+/** A moved Ticket's files leave at least this much disk free on the new machine. */
+export const TICKET_FILES_FREE_BYTES = 1024 ** 3;
 // Contact with the home that one bad item can use before later items pass it.
 export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;

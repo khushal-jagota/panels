@@ -41,7 +41,7 @@ import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
-import { MailboxStallSource } from './data/mailbox.ts';
+import { MailboxStallSource, repeat_stop, tracked_waits } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -1321,21 +1321,39 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       f.database
         .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
         .filter((wait) => wait.kind === 'machine_stop_unproven')
-        .map((wait) => wait.wait_key);
-    const first_stop = held_stops[1]!.command_id;
-    await fails(first_stop);
+        .map(({ wait_key, started_at_ms }) => ({ wait_key, started_at_ms }));
+    await fails(held_stops[1]!.command_id);
     await lease_adds_no_stop();
     a_minute_later();
     await lease();
     await vi.waitFor(() => expect(held_stops).toHaveLength(3));
     expect(held_stops[2]!.child).toEqual(child);
 
-    // The User gets one alarm for this agent, not one for each repeat.
+    // The User gets one alarm for this agent, not one for each repeat. It counts from the first
+    // stop, and the tries keep one row.
+    const [alarm] = unproven();
+    expect(stops()).toHaveLength(1);
     await fails(held_stops[2]!.command_id);
-    expect(unproven()).toEqual([first_stop]);
+    expect(unproven()).toEqual([alarm]);
+    // A new try is not late to its machine because the first one is old.
+    f.database.write((tx) => {
+      const tried_at = alarm!.started_at_ms + 600_000;
+      repeat_stop(tx, child, tried_at);
+      expect(tracked_waits(tx, tried_at)).toEqual([
+        expect.objectContaining({ kind: 'machine_command_unfetched', started_at_ms: tried_at }),
+        expect.objectContaining({ kind: 'machine_stop_unproven', ...alarm }),
+      ]);
+      // The machine never saw this one. End it, so the next lease tries again.
+      tx.run("UPDATE executor_commands SET state='finished',finished_at_ms=? WHERE child_id=?", [
+        Date.now(),
+        child.child_id,
+      ]);
+    });
     a_minute_later();
     await lease();
     await vi.waitFor(() => expect(held_stops).toHaveLength(4));
+    expect(stops()).toHaveLength(1);
+    expect(unproven()).toEqual([alarm]);
 
     // The proof of its stop still counts, also now. Then nothing is left to stop.
     expect(gone).not.toHaveBeenCalled();

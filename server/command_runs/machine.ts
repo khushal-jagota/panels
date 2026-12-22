@@ -30,6 +30,12 @@ import type { OwnedProcess } from '../lifecycle/owned_processes.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import type { WorkspaceOptions } from '../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../ticket_workspaces/filesystem.ts';
+import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
+import {
+  add_arrival_notice,
+  requested_move,
+} from '../executor/machine/transport/ticket_file_arrival.ts';
+import type { MachineNativeChildrenOptions } from '../executor/machine/runner/contracts.ts';
 import { git } from '../ticket_workspaces/filesystem/shared.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
 import type { WorkerSupervisionRuntime } from '../worker_supervision/index.ts';
@@ -64,6 +70,8 @@ export interface MachineCommandRunsOptions {
   /** Tells the journal that the run's result is in the outbox. */
   readonly mark_published: (command_id: string) => Promise<void>;
   readonly now_ms: () => number;
+  /** The same step as before a Worker start. */
+  readonly bring_ticket_files?: MachineNativeChildrenOptions['bring_ticket_files'];
 }
 /** Who a `panels` call from a running command is. It is never an agent. */
 export interface CommandRunIdentity {
@@ -424,6 +432,9 @@ export class MachineCommandRuns {
     let ended: CommandRunEnded;
     let sealed: boolean;
     try {
+      // The record and the results go into the Ticket's files, so those must be there first.
+      const move = requested_move(request);
+      if (move !== null) await this.bring_ticket_files(run, move);
       await mkdir(record_folder, { recursive: true });
       if ((await read_record(record_file)) !== null)
         throw new Error('A run record for this attempt already exists.');
@@ -459,6 +470,13 @@ export class MachineCommandRuns {
     }
     await this.publish(run.command_id, ended);
   }
+  private async bring_ticket_files({ request, halt }: LiveRun, move: TicketMove): Promise<void> {
+    if (!this.options.bring_ticket_files)
+      throw new Error("this machine cannot bring the moved Ticket's files");
+    const halted = new AbortController();
+    void halt.promise.then(() => halted.abort());
+    await this.options.bring_ticket_files(request.ticket_id, move, halted.signal);
+  }
   private async run_process(
     run: LiveRun,
     folder: string,
@@ -473,7 +491,13 @@ export class MachineCommandRuns {
         folder,
         request.ticket_id,
         request.workspace_repository ?? { repository_url: null, default_branch: null },
-        { git_execution: this.options.workspace_git, mirror_root: this.options.mirror_root },
+        {
+          git_execution: this.options.workspace_git,
+          mirror_root: this.options.mirror_root,
+          after_move: request.bring_ticket_files === true,
+          // The next Worker hears it.
+          on_default_branch: (words) => add_arrival_notice(folder, words),
+        },
       ),
     );
     const repository = request.workspace_repository?.repository_url != null;

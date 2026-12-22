@@ -12,7 +12,7 @@ export class ArtifactUploadSlots {
     this.first = first;
   }
 
-  async run(owner: string, signal: AbortSignal, upload: () => Promise<void>): Promise<void> {
+  async run<T>(owner: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
     signal.throwIfAborted();
     const turn = Promise.withResolvers<void>();
     const queue = this.waiting.get(owner);
@@ -22,7 +22,7 @@ export class ArtifactUploadSlots {
     await turn.promise;
     try {
       signal.throwIfAborted();
-      await upload();
+      return await work();
     } finally {
       this.active--;
       this.start_next();

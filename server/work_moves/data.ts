@@ -66,6 +66,7 @@ export function write_work_destination(
   machine_id: string,
   proof: WorkMoveProof,
   now: number,
+  note?: string,
 ): void {
   const current = read_work(tx, owner);
   if (
@@ -79,7 +80,7 @@ export function write_work_destination(
   if (current.conversation_id !== null)
     tx.run('DELETE FROM agent_launch_tokens WHERE conversation_id=?', [current.conversation_id]);
   if (owner.kind === 'ticket') {
-    apply(tx, 'move', owner.id, { machine_id, proof, now });
+    apply(tx, 'move', owner.id, { machine_id, proof, now, note });
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES (?,NULL,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=NULL,machine_id=excluded.machine_id',
