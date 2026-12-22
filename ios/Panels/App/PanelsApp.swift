@@ -58,7 +58,9 @@ import SwiftUI
                 }
                 // An erase that a kill interrupted runs again before anything else.
                 .task { if entry.removal == .erasing { await entry.erase() } }
-                .onOpenURL { url in
+                .onOpenURL { delivered in
+                    // WALK COPY ONLY: iOS delivers this scheme to the running app; the text is the connect link.
+                    let url = delivered.scheme == "panels-walk" ? URL(string: "https" + delivered.absoluteString.dropFirst("panels-walk".count))! : delivered
                     // The removed screen takes no link until the person chooses Start again.
                     guard entry.acceptsLinks else { return }
                     if let home = ConnectLink.homeAddress(from: url) { opened(home); return }

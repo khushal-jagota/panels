@@ -183,7 +183,7 @@ enum NativeBuildGate {
     nonisolated static let message = "Update your Regular Staff home"
     private nonisolated static let legacyLevel = 1
     // Every home supports the original level. Raise this only when the app needs a newer contract.
-    private nonisolated static let minimumHomeLevel = 1
+    private nonisolated static let minimumHomeLevel = ProcessInfo.processInfo.arguments.contains("--walk-needs-newer-home") ? 2 : 1 // WALK COPY ONLY
 
     private(set) var requiresUpdate = false
     private let minimum: Int

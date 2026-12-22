@@ -131,7 +131,7 @@ enum ConnectionTestHooks {
               arguments.indices.contains(at + 1), let url = URL(string: arguments[at + 1]) else { return false }
         return url.host == "127.0.0.1"
     }
-    nonisolated static var tunnelUp: Bool? { state.withLock { $0.tunnel } }
+    nonisolated static var tunnelUp: Bool? { ProcessInfo.processInfo.arguments.contains("--walk-tunnel-off") ? false : state.withLock { $0.tunnel } }
     nonisolated static var networkAvailable: Bool? { state.withLock { $0.network } }
 
     /// Posted on the main queue when the faked network changes.

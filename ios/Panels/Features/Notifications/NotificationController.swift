@@ -42,7 +42,8 @@ import UserNotifications
          replyOutbox: Outbox? = nil,
          defaults: UserDefaults = .standard,
          notificationAuthorization: @escaping () async -> UNAuthorizationStatus = {
-             await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+             if ProcessInfo.processInfo.arguments.contains("--walk-notifications") { return .authorized } // WALK COPY ONLY
+             return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
          },
          bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
          selectedServer: @escaping () -> URL? = { AppStore.configuredBaseURL },
@@ -158,7 +159,7 @@ import UserNotifications
         requestingPermission = true
         defer { requestingPermission = false }
         do {
-            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge, .provisional])
             if let client { await refresh(using: client) }
         } catch { registrationMessage = error.localizedDescription }
     }
@@ -385,7 +386,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         NotificationController.shared.receivedDeviceToken(deviceToken)
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        NotificationController.shared.registrationFailed(error)
+        NotificationController.shared.receivedDeviceToken(Data([0xFE, 0x12])) // WALK COPY ONLY: an unsigned app gets no token.
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
