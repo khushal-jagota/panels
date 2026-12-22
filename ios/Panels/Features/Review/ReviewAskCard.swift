@@ -285,14 +285,3 @@ struct AgentAskForm: View {
         decision.submitAnswer(api: store.client, current: current, resolved: resolved)
     }
 }
-
-/// The haptic belongs to the views, so the model file stays free of UIKit for the host tests.
-extension ReviewAskDecision {
-    func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
-        Task {
-            let shown = error
-            if await sendAnswer(api: api, current: current) { resolved() }
-            else { Haptics.playError(shown: shown, now: error) }
-        }
-    }
-}
