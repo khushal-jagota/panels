@@ -64,11 +64,13 @@ at the right edge while reading; it no longer sits across the center of each
 line. It uses the shared 150ms fade and 320ms entrance motion, with no bounce.
 Reduce Motion removes both animations.
 
-The return targets the native scroll view's bottom edge, including the content's
-12-point bottom padding, instead of a zero-height sentinel above that padding.
-Content-size and viewport-size changes keep the reader at the edge only while
-following. A user gesture interrupts a return. Growth during an animated return
-is aligned when it finishes, without losing the intent to follow.
+The return targets the thread's bottom edge, which the thread's own layout
+works out, including the space below the newest line. Content-size and
+viewport-size changes keep the reader at the edge only while following. A user
+gesture interrupts a return. Growth during an animated return is aligned when it
+finishes, without losing the intent to follow. Rows on screen are told to the
+model only when the return has landed, so rows passed on the way never count as
+read. Latest is its own view: its fades and dot do not rebuild the thread.
 
 ## Rows that open at the bottom
 
@@ -111,8 +113,8 @@ and interrupting that return. They reuse
 new test host is needed for this policy.
 
 One focused connected scenario reuses the existing conversation UI-test host
-and loopback stub. Its distinct risk is the SwiftUI boundary between lazy row
-layout, native scroll animation, content growth, and keyboard safe-area changes.
+and loopback stub. Its distinct risk is the boundary between the collection view
+thread, its SwiftUI rows, scroll animation, content growth, and keyboard safe-area changes.
 Pure policy tests cannot prove the actual final line is visible or that the
 keyboard remains open. The test checks small-drag visibility, button clearance,
 reader-position preservation during streaming, the new-output cue, return and

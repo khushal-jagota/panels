@@ -53,7 +53,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedMessageDrafts = [:]; refusedSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
         sendFailure = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -111,7 +111,7 @@ import UniformTypeIdentifiers
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; error = nil; loadingOlder = false
-        outgoing = []; retryAliases = [:]; supersededIDs = []
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
@@ -268,10 +268,14 @@ import UniformTypeIdentifiers
             releaseOversizedBody()
         }
     }
+    /// Latest replaces the reading window with the newest page. Only the read it starts does:
+    /// a read that fails, or a drag into history before it lands, leaves the window as it is.
     func returnToLatest(using service: any ConversationServing) async {
         replaceHistoryOnSnapshot = true
         await refresh(using: service, transcript: true)
     }
+    /// A finger moved the thread: a move to Latest that has not landed is obsolete.
+    func dragStarted() { replaceHistoryOnSnapshot = false }
     private func admitHistoryScope(_ scope: ConversationCursor.Scope, keys: Set<String>) {
         scopeKeys[scope, default: []].formUnion(keys)
         let discarded = historyScopes.admit(scope, keys: keys, visibleKeys: visibleRows,
@@ -435,6 +439,17 @@ import UniformTypeIdentifiers
     /// after it settled, however many messages settle in that time. That is longer than the
     /// outbox keeps a sent message (one day), so an ID never leaves before its message does.
     @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
+    /// Where a receipt said a settled message's row is.
+    @ObservationIgnored private var settledSequences: [String: Int] = [:]
+    /// Where the newest page on screen starts.
+    @ObservationIgnored private var newestPageStart: Int?
+    /// The newest page starts after a settled message's row: more rows came after it than one
+    /// page holds. The row is in the history and will not arrive, so the bubble must not wait
+    /// for it. A later row alone proves nothing: an opened turn can load one before the page does.
+    private func passedWithoutRow(_ id: String) -> Bool {
+        guard let sequence = settledSequences[id], let newestPageStart else { return false }
+        return newestPageStart > sequence
+    }
     static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
     private static let settledKind = "settled-messages"
     private static func readSettled(_ store: LocalStore, server: String, now: Date = .now) -> [String: Date] {
@@ -457,15 +472,9 @@ import UniformTypeIdentifiers
         if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
             try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
-        // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
-        // As in syncOutbox, a send of this phone stops drawing only once it finished. A message
-        // queued on another device has no record here and goes at once.
-        let settled = Set(added)
-        outgoing.removeAll { row in
-            guard settled.contains(row.id) else { return false }
-            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: row.id) else { return true }
-            return fact.state == PendingWork.State.sent.rawValue
-        }
+        // A settled message keeps its bubble until its server row arrives. A receipt can come
+        // before the row, and the bubble then left the thread for a moment. reconcileItems
+        // removes it with the update that brings the row, so the thread never draws neither.
     }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
@@ -474,6 +483,11 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
         let settled = Set(settledMessageIDs.keys)
+        // A sent message leaves once its server row is here. A settled one not on screen, as at
+        // a reopen, leaves too: its row is in the history. One on screen waits for its row.
+        func leaves(_ id: String) -> Bool {
+            received.contains(id) || (settled.contains(id) && (previous[id] == nil || passedWithoutRow(id)))
+        }
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -502,7 +516,7 @@ import UniformTypeIdentifiers
             settle(savedWork.filter { $0.kind == .message && $0.state == .sent && delivered.contains($0.id) }.map(\.id))
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
-                    work.state != .sent || !(received.contains(work.id) || settled.contains(work.id)) else { return nil }
+                    work.state != .sent || !leaves(work.id) else { return nil }
                 return marked(previous[work.id] ?? rendered(work), state: work.state.rawValue, note: work.note)
             }.filter { !supersededIDs.contains($0.id) }
             return
@@ -513,7 +527,7 @@ import UniformTypeIdentifiers
         // A sent message whose prompt row arrived before the outbox loaded settles now.
         settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
-            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !(received.contains(fact.id) || settled.contains(fact.id)) else { return nil }
+            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !leaves(fact.id) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
@@ -598,7 +612,6 @@ import UniformTypeIdentifiers
     var sending = false
     private(set) var sendFailure: String?
     var loadingOlder = false
-    private(set) var olderPageRevision = 0
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
         let id: String
@@ -1145,7 +1158,10 @@ import UniformTypeIdentifiers
                             tailHadSnapshot: tailHadSnapshot, using: service)
             error = nil
             await settleSideReads()
-        } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
+        } catch {
+            replaceHistoryOnSnapshot = false
+            if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) }
+        }
     }
     /// A read that could not reach the server says nothing: the screen keeps what it has
     /// and reads again when the connection returns. With the conversation on screen, no
@@ -1397,6 +1413,7 @@ import UniformTypeIdentifiers
                 }
             }
             if items != scopedItems { items = scopedItems }
+            newestPageStart = snapshot.page.items.first.flatMap { $0.order?.sequence ?? $0.sourceSequence }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
             admitHistoryScope(snapshot.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(snapshot.page.items.map(\.key)))
             retainDisplay(openingAtLatest: !sameWindow || previous.isEmpty)
@@ -1500,8 +1517,9 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         let local = Set(outgoing.map(\.id))
         settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
+        // A settled message leaves with the update that brings its row, or that passes it.
         outgoing.removeAll { message in
-            guard received.contains(message.id) else { return false }
+            guard received.contains(message.id) else { return passedWithoutRow(message.id) }
             // A refusal remains retryable even after its server row arrives.
             let delivered = items.first(where: { $0.senderMessageId == message.id })?.body?.value?.kind == "prompt"
             if delivered {
@@ -1537,6 +1555,10 @@ import UniformTypeIdentifiers
 
     private func applyReceipts(_ receipts: [ConversationReceipt]) {
         settle(receipts.filter { $0.fate == "prompt" }.map(\.senderMessageId))
+        for receipt in receipts where receipt.fate == "prompt" { settledSequences[receipt.senderMessageId] = receipt.sourceSequence }
+        // The page can pass the row before the receipt says where the row is.
+        let received = Set(items.compactMap(\.senderMessageId))
+        outgoing.removeAll { !received.contains($0.id) && passedWithoutRow($0.id) }
         for receipt in receipts {
             switch receipt.fate {
             case "prompt": setNote(receipt.senderMessageId, nil)
@@ -1637,7 +1659,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    func loadOlder(using service: any ConversationServing, beforeInsert: () -> Void = {}) async {
+    func loadOlder(using service: any ConversationServing) async {
         guard !loadingOlder, let id = conversationID, let cursor = older else { return }
         let generation = readerGeneration
         let history = historyGeneration
@@ -1652,14 +1674,12 @@ import UniformTypeIdentifiers
             let earlier = page.items.filter { !keys.contains($0.key) }
             guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
             displayByteSizes.merge(sizes) { _, new in new }
-            if !earlier.isEmpty { beforeInsert() }
             items.insert(contentsOf: earlier, at: 0)
             older = page.older
             pageProjectionVersion = page.projectionVersion ?? cursor.projectionVersion
             currentRemoteKeys.formUnion(page.items.map(\.key))
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
             retainDisplay()
-            if !earlier.isEmpty { olderPageRevision += 1 }
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }
@@ -1713,6 +1733,10 @@ import UniformTypeIdentifiers
             retainDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
     }
+    /// Counts the User's sends that drew a message, accepted or not yet known. Each is a
+    /// deliberate move to the end, as on the web: the thread returns to Latest.
+    private(set) var ownSends = 0
+
     @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
@@ -1736,12 +1760,14 @@ import UniformTypeIdentifiers
                 restoring = true; draft = ""; attachments = []; restoring = false
                 clearedMessageDrafts[id] = (composerRevision, draftKey)
                 syncOutbox()
+                ownSends += 1
                 Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
             } catch { self.error = "Message is still in the composer: \(error.localizedDescription)"; return false }
         }
         let id = UUID().uuidString
         outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
+        ownSends += 1
         outgoingText[id] = text
         outgoingAttachments[id] = attachments
         let originalDraft = draft

@@ -296,65 +296,6 @@ import UniformTypeIdentifiers
         }
     }
 
-    func testFocusMotionCountsOnlyChangedRowsEvenWhenHistoryIsMeasuredWithAReply() {
-        func bubble(_ text: String, _ height: CGFloat) -> FocusThreadFrame.Row {
-            .init(ConversationRow(id: text, text: text, own: false, note: nil), height: height)
-        }
-        var frame = FocusThreadFrame(ids: ["history", "question"], measured: ["question": bubble("When?", 40)])
-        XCTAssertEqual(frame.shift(from: .init()), 0)
-        var prior = frame
-        frame.measured["history"] = bubble("Earlier", 318)
-        frame.measured["question"] = bubble("When?", 49)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-
-        prior = frame
-        frame.measured["history"] = bubble("Earlier", 437)
-        frame.ids.append("answer")
-        frame.measured["answer"] = bubble("Today.", 50)
-        XCTAssertEqual(frame.shift(from: prior), 50)
-
-        prior = frame
-        frame.measured.removeValue(forKey: "history")
-        frame.measured["answer"] = bubble("Today at noon.", 74)
-        XCTAssertEqual(frame.shift(from: prior), 24)
-
-        prior = frame
-        frame.tap = .init(id: "answer", sequence: 1)
-        frame.measured["answer"] = bubble("Today at noon.", 60)
-        frame.measured["question"] = bubble("When?", 90)
-        XCTAssertEqual(frame.shift(from: prior), -14)
-        prior.overflows = true
-        frame.overflows = true
-        XCTAssertEqual(frame.shift(from: prior), 0, "A tap must not shift the whole scrollable thread")
-        prior = frame
-        frame.measured["answer"] = bubble("Today at noon.", 68)
-        XCTAssertEqual(frame.shift(from: prior), 0)
-    }
-
-    func testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives() {
-        var frame = FocusThreadFrame(ids: ["prior"], viewport: 400)
-        var prior = frame
-        frame.ids.append("sent")
-        frame.measured["sent"] = .init(ConversationRow(id: "sent", text: "Hello", own: true, note: nil), height: 48)
-        frame.viewport = 447
-        XCTAssertEqual(frame.shift(from: prior), 1)
-        prior = frame
-        frame.ids.append("clock")
-        frame.measured["clock"] = .init(ConversationRow(id: "clock", text: "", own: false, note: nil), height: 48, gap: 12)
-        XCTAssertEqual(frame.shift(from: prior), 48)
-
-        // A reply before the clock narrows its gap. A send restores it.
-        let clock = ConversationRow(id: "clock", text: "", own: false, note: nil)
-        frame.ids.insert("reply", at: 2)
-        frame.measured["clock"] = .init(clock, height: 39, gap: 3)
-        prior = frame
-        frame.ids.insert("more", at: 3)
-        frame.measured["more"] = .init(ConversationRow(id: "more", text: "More", own: true, note: nil), height: 68)
-        frame.measured["clock"] = .init(clock, height: 48, gap: 12)
-        frame.viewport = 505
-        XCTAssertEqual(frame.shift(from: prior), 19)
-    }
-
     func testLatestRequiresDistanceAndDoesNotFlickerAtThreshold() {
         var policy = ConversationScrollPolicy()
         policy.beginGesture()
@@ -421,25 +362,6 @@ import UniformTypeIdentifiers
         policy.endGesture(distance: 500)
         policy.tap()
         XCTAssertFalse(policy.heldForTap)
-    }
-
-    func testHeldScrollAddsMovesUntilItLandsAndForgetsAClampedTarget() {
-        var held = ConversationHeldScroll()
-        // Two moves before the scroll lands add up from the measured place.
-        XCTAssertEqual(held.hold(moved: 100, measured: 500), 600)
-        XCTAssertEqual(held.hold(moved: 50, measured: 500), 650)
-        held.measure(500) // Content grew, the scroll has not landed yet.
-        XCTAssertEqual(held.target, 650)
-        held.measure(650)
-        XCTAssertNil(held.target)
-        // The list clamped the scroll short of the target: the next move starts from there.
-        _ = held.hold(moved: 300, measured: 650)
-        held.measure(800)
-        XCTAssertNil(held.target)
-        XCTAssertEqual(held.hold(moved: 20, measured: 800), 820)
-        // Rows above shrank near the top: the target stops at the top of the content.
-        held.release()
-        XCTAssertEqual(held.hold(moved: -80, measured: 30), 0)
     }
 
     func testLatestGestureInterruptsReturnAndKeepsReadingPosition() {
@@ -998,6 +920,34 @@ import UniformTypeIdentifiers
         let continued = await model.applyTail(try changes(from: 5), using: service)
         XCTAssertTrue(continued)
     }
+    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
+    /// were reading, so the message lands out of sight. Each send that draws a message is a move
+    /// to the end, as on the web, including one whose delivery is not yet known.
+    func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async {
+        let model = ConversationModel()
+        model.draft = " \n "
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
+        model.draft = "First"
+        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
+        XCTAssertEqual(model.ownSends, 1)
+        model.draft = "Second"
+        let accepted = await model.send(to: .chief, using: ConversationStub(fate: "uncertain"))
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
+    }
+
+    /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
+    /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
+    func testOnlyLastingNotesAreDrawnUnderTheUsersMessage() {
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationDelivery.unconfirmedNote).drawnNote)
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: "Not delivered").drawnNote, "Not delivered")
+        XCTAssertEqual(ConversationRow(id: "m", text: "Hi", own: true, note: ConversationItemPresentation.discardedNote).drawnNote,
+                       ConversationItemPresentation.discardedNote, "A discarded message keeps its note")
+        XCTAssertNil(ConversationRow(id: "m", text: "Hi", own: true, note: nil).drawnNote)
+        XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
+    }
+
     /// Uncertain, and a fate this build does not know, show "Delivery unconfirmed" and never retry.
     func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
         let blankModel = ConversationModel()
@@ -1848,46 +1798,6 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.items.isEmpty)
     }
 
-    func testPageInsertionSeeksAnEvictedRowAndRestoresAgainstTheInsetViewport() {
-        let row = ConversationReadingRow()
-        row.page = .init(id: "Answer 60", screen: 60)
-        let first = row.page!.token
-        var seeks: [String] = []
-        row.seekPage { seeks.append($0) }
-        row.seekPage { seeks.append($0) }
-        XCTAssertEqual(seeks, ["Answer 60"], "The insert can seek before any row reports")
-        XCTAssertNil(row.restoredOffset())
-        row.expirePage(first)
-        XCTAssertNil(row.page, "An evicted row cannot disable normal compensation forever")
-
-        row.page = .init(id: "Answer 49", screen: 60)
-        row.seekPage { seeks.append($0) }
-        row.expirePage(first)
-        row.places["Answer 49"] = .init(top: 5332, onScreen: 44, bottomOnScreen: 142, gap: 32)
-        row.offset = 5288
-        XCTAssertNil(row.restoredOffset())
-        row.offset = 5288 + 12 // contentOffset + contentInsets.top
-        XCTAssertEqual(row.restoredOffset(), 5272)
-        XCTAssertNil(row.page)
-    }
-
-    func testVisibleRowsAfterLongJumpDiscardStaleFramesButWaitForPendingHold() {
-        let row = ConversationReadingRow()
-        row.places["old"] = .init(top: 20, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertNil(row.visibleIDs())
-        row.height = 600
-        XCTAssertEqual(row.visibleIDs(), ["old"])
-        row.offset = 8000
-        XCTAssertEqual(row.visibleIDs(), [])
-        _ = row.held.hold(moved: 200, measured: row.offset)
-        XCTAssertNil(row.visibleIDs())
-        row.places["current"] = .init(top: 8220, onScreen: 20, bottomOnScreen: 80, gap: 0)
-        XCTAssertEqual(row.visibleIDs(), ["current"])
-        row.held.measure(8200)
-        row.offset = 8200
-        XCTAssertEqual(row.visibleIDs(), ["current"])
-    }
-
     func testTrimWaitsForIdleThenRefreshesOnceWithoutLosingTheReadBoundary() async throws {
         let service = ConversationStub(fate: "started")
         let model = ConversationModel()
@@ -1945,7 +1855,6 @@ import UniformTypeIdentifiers
         model.beginTail()
         _ = await model.applyTail(.snapshot(try page(211...310)), using: service)
         XCTAssertEqual(model.items.first?.key, "r11")
-        XCTAssertEqual(model.olderPageRevision, 0, "A trim changed the first key without requesting a page seek")
         XCTAssertEqual(model.items.last?.key, "r310")
         XCTAssertFalse(model.waitingForTrim)
         model.setThreadMoving(true)
@@ -2007,6 +1916,43 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
+    /// F9 of "Find iPhone regressions and faults". Risk: Latest's page change outlives its read.
+    /// A read that failed, or a drag into history before the read landed, left it armed, and a
+    /// later read then replaced the history the reader was in. Latest's own success is above.
+    func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        let records: [[String: Any]] = (1...320).map { index in
+            var row = Self.item("row-\(index)", kind: "agent_message", text: "Words \(index)")
+            row["order"] = ["sequence": index, "slot": 0]
+            return row
+        }
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        model.setVisibleRows(["row-21"])
+        let older = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items
+        await service.setPage(ConversationPage(items: older, older: nil))
+        await model.loadOlder(using: service)
+        XCTAssertEqual(model.items.first?.id, "row-1")
+        XCTAssertTrue(model.hasNewerHistory)
+
+        await service.setSnapshot("not a snapshot")
+        await model.returnToLatest(using: service)
+        await service.setSnapshot(Self.snapshot(records))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.items.first?.id, "row-1", "A read after a failed Latest keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory, "and Latest stays offered")
+
+        await service.holdNextSnapshot()
+        let latest = Task { await model.returnToLatest(using: service) }
+        while !(await service.snapshotHeld) { await Task.yield() }
+        model.dragStarted()
+        await service.releaseSnapshot()
+        await latest.value
+        XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
+        XCTAssertTrue(model.hasNewerHistory)
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub(fate: "started")
@@ -2026,7 +1972,6 @@ import UniformTypeIdentifiers
         let page = ConversationPage(items: try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot(Array(records.prefix(20))).utf8)).page.items, older: nil)
         await service.setPage(page)
         await model.loadOlder(using: service)
-        XCTAssertEqual(model.olderPageRevision, 1)
         XCTAssertEqual(model.items.count, 300)
         XCTAssertTrue(model.items.contains { $0.id == "row-21" })
         XCTAssertEqual(model.items.first?.id, "row-1")
@@ -2177,7 +2122,7 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         let layout = model.threadLayout
         XCTAssertEqual(layout.shown.map(\.id), ["earlier", "latest", "turn"])
-        XCTAssertEqual(layout.textInset(for: try XCTUnwrap(layout.shown.first { $0.id == "latest" })), 3)
+        XCTAssertEqual(layout.gapAbove["latest"], 3)
         XCTAssertEqual(layout.gapAbove["turn"], 16)
 
         var team = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(Self.snapshot(fixture.timeline).utf8)) as? [String: Any])
