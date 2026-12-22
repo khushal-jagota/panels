@@ -48,7 +48,6 @@ export function resolveProject(
   sql: ReadSql,
   project_id: string | null,
   project: string | null,
-  required = false,
 ): Project | null {
   const byId = project_id === null ? null : readProject(sql, project_id);
   let byName: Project | null = null;
@@ -64,7 +63,6 @@ export function resolveProject(
       project,
     });
   const result = byId ?? byName;
-  if (!result && required) throw new PlannerError('validation', 'project is required');
   return result;
 }
 

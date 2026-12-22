@@ -128,8 +128,7 @@ export function createNavigationRegistry(): NavigationRegistry {
         if (
           changed.kind === 'managers' &&
           tx.get(
-            "SELECT 1 FROM managers m JOIN navigation_records r ON r.kind='manager' AND r.id=m.id " +
-              "WHERE m.id=? AND m.project_id IS json_extract(r.value,'$.project_id')",
+            "SELECT 1 FROM managers m JOIN navigation_records r ON r.kind='manager' AND r.id=m.id WHERE m.id=?",
             [changed.id],
           )
         ) {

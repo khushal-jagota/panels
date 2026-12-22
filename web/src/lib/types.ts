@@ -40,8 +40,8 @@ export type ManagerSummary = WorkAttention & {
   ticket_needs?: Record<string, number>;
   id: string;
   title: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -330,8 +330,8 @@ export type BoardManager = {
   settled?: boolean;
   /** Unix seconds, while the Manager is archived. */
   archived_at?: number | null;
-  project_id?: string;
-  project?: string;
+  project_id?: string | null;
+  project?: string | null;
   id: string;
   title: string;
   recap: string;
