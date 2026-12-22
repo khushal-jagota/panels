@@ -311,6 +311,15 @@ struct ViewCounts: Codable, Equatable, Sendable {
     let settled: Int
 }
 
+/// A Ticket that is not Done and whose Worker works now, with the card it belongs to.
+struct ViewWorkingTicket: Codable, Equatable, Sendable {
+    let id: String
+    let parentKind: String
+    let parentId: String
+    let machineId: String
+    let locale: String
+}
+
 struct ViewContinuity: Codable, Equatable, Sendable {
     let scope: String
     let schemaVersion: Int
@@ -334,6 +343,20 @@ struct ViewContent: Codable, Sendable {
     var records: [ViewRecord]
     var windows: [ViewWindow]
     var counts: ViewCounts
+    /// Present on homes that send the working-crew list; nil on older homes, malformed payloads, or saved launch copies.
+    var workingTickets: [ViewWorkingTicket]? = nil
+
+    enum CodingKeys: String, CodingKey { case records, windows, counts, workingTickets }
+    init(records: [ViewRecord], windows: [ViewWindow], counts: ViewCounts, workingTickets: [ViewWorkingTicket]? = nil) {
+        self.records = records; self.windows = windows; self.counts = counts; self.workingTickets = workingTickets
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        records = try c.decode([ViewRecord].self, forKey: .records)
+        windows = try c.decode([ViewWindow].self, forKey: .windows)
+        counts = try c.decode(ViewCounts.self, forKey: .counts)
+        workingTickets = (try? c.decodeIfPresent([ViewWorkingTicket].self, forKey: .workingTickets)) ?? nil
+    }
 }
 
 /// One coherent bounded view: records, window membership and global counts.
@@ -366,6 +389,7 @@ extension ViewSnapshot {
                 attention: ViewAttention(current: nil, durable: value.attention.durable),
                 latestOwnerMessageSequence: value.latestOwnerMessageSequence))
         }
+        snapshot.content.workingTickets = nil
         return ViewSnapshot(wireVersion: wireVersion, projectionVersion: projectionVersion, viewId: viewId,
             scopeGeneration: scopeGeneration, orderingGeneration: orderingGeneration, coverage: coverage,
             contentVersion: contentVersion, mode: "saved", authority: authority, content: snapshot.content)
@@ -386,6 +410,28 @@ struct ViewPatch: Codable, Sendable {
     let evictions: [RecordKey]
     let windows: [ViewWindow]
     let counts: ViewCounts
+    /// The whole new list when it changed, or nil while unchanged, malformed, or on an older home.
+    var workingTickets: [ViewWorkingTicket]? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case viewId, scopeGeneration, orderingGeneration, coverage, previousCoverage, contentVersion, previousContentVersion, authority, upserts, evictions, windows, counts, workingTickets
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        viewId = try c.decode(String.self, forKey: .viewId)
+        scopeGeneration = try c.decode(Int.self, forKey: .scopeGeneration)
+        orderingGeneration = try c.decode(String.self, forKey: .orderingGeneration)
+        coverage = try c.decode(ViewContinuity.self, forKey: .coverage)
+        previousCoverage = try c.decode(ViewContinuity.self, forKey: .previousCoverage)
+        contentVersion = try c.decode(String.self, forKey: .contentVersion)
+        previousContentVersion = try c.decode(String.self, forKey: .previousContentVersion)
+        authority = try c.decode(ViewAuthority.self, forKey: .authority)
+        upserts = try c.decode([ViewRecord].self, forKey: .upserts)
+        evictions = try c.decode([RecordKey].self, forKey: .evictions)
+        windows = try c.decode([ViewWindow].self, forKey: .windows)
+        counts = try c.decode(ViewCounts.self, forKey: .counts)
+        workingTickets = (try? c.decodeIfPresent([ViewWorkingTicket].self, forKey: .workingTickets)) ?? nil
+    }
 }
 
 struct ViewCheckpoint: Codable, Sendable {

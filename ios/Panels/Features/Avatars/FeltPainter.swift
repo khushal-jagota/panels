@@ -231,6 +231,11 @@ final class FeltPainter: @unchecked Sendable {
         let size = Self.pixels(points, scale: scale)
         return cachedImage("\(look.key).\(size).\(points <= 28).\(points > 80).\(role)")
     }
+
+    /// One felt cutout at an exact pixel size for crew figure rendering (84 px dark, 336 px light).
+    func crewCutout(_ look: Look, pixels: Int) throws -> CGImage {
+        try paint(look, points: CGFloat(pixels) / 3.0, size: pixels, role: .mini)
+    }
     private func cachedImage(_ key: String) -> CGImage? { lock.withLock { painted[key] } }
 
     // MARK: User
