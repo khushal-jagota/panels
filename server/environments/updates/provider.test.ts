@@ -12,6 +12,7 @@ import {
   TRUSTED_RELEASE_WORKFLOW,
 } from '../release/source.ts';
 import { parse_release } from './codec.ts';
+import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from './configuration.ts';
 import { validate_release } from './service.ts';
 const roots: string[] = [];
 afterEach(async () => {
@@ -25,7 +26,7 @@ function publication() {
     publication_run_id: 42,
     artifact_id: 21,
     archive_sha256: digest,
-    schema_floor: 'base',
+    schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
     expires_at: null,
     source_run: {
       repository: 'owner/repo',
@@ -144,6 +145,9 @@ test.each([false, true])(
     expect(release?.mac?.artifact_source).toBe('github-release');
     expect(release?.parts?.machines.darwin?.build_id).toBeNull();
     expect(() => parse_release({ ...release, artifact_source: undefined })).toThrow('no expiry');
+    // Risk: installed homes refuse a release record that lost this field.
+    const { schema_floor: _removed, ...without_floor } = release!;
+    expect(() => parse_release(without_floor)).toThrow('missing update field: schema_floor');
     expect(release?.compatibility).toEqual(publication().compatibility);
     validate_release(release!);
     await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);

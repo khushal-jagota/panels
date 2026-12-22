@@ -106,12 +106,6 @@ export function read_worker_management_detail(
     settings: read_worker_settings(sql, registry, worker_type),
   };
 }
-export function read_worker_launch_defaults_for_ticket_creation(
-  registry: WorkerTypeRegistry,
-  worker_type: string,
-): ManagedWorkerLaunchDefaults {
-  return launch_defaults(registry.require(worker_type).worker_profile);
-}
 export function update_worker_launch_defaults(
   database: Database,
   worker_type: string,
