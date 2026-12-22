@@ -28,6 +28,8 @@ import XCTest
         var wraps = false
         /// Another page covers the thread.
         var covered: [Int] = []
+        /// The rows on screen that the model was told about.
+        var reported: Set<String> = []
     }
 
     private struct Cell: View {
@@ -428,7 +430,8 @@ import XCTest
             var body: some View {
                 NavigationStack(path: Bindable(rows).covered) {
                     Harness(rows: rows, scroll: scroll, bottomAligned: false)
-                        .onDisappear { scroll.visibleRowIDs = [] }
+                        .onDisappear { scroll.visibleRowIDs = []; rows.reported = [] }
+                        .onChange(of: scroll.visibleRowIDs) { _, ids in rows.reported = ids }
                         .navigationDestination(for: Int.self) { _ in Color.blue }
                 }
             }
@@ -446,6 +449,7 @@ import XCTest
         model.covered = []
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(scroll.visibleRowIDs, shown)
+        XCTAssertEqual(model.reported, shown, "The page hears of it too")
     }
 
     // MARK: The real chat
@@ -500,7 +504,7 @@ import XCTest
     // measured, and then its whole history fades and slides in. Old fix: 8da73cc15.
     func testALongChatOpensAtRestAtTheNewestLine() async throws {
         let model = try Self.chat(try (0..<40).map { try Self.message("m\($0)", "Harbor report \($0)") }, lens: .focus)
-        let view = try await mount(model)
+        var view = try await mount(model)
         func opensAtRest(_ when: String) async throws {
             var seen = 0, faintest: Float = 1, farthest: CGFloat = 0
             for _ in 0..<40 {
@@ -529,6 +533,14 @@ import XCTest
         try await settle(view, frames: 20)
         model.lens = .focus
         try await opensAtRest("On a change into Focus from the newest line")
+        for lens in [ConversationLens.focus, .full] {
+            let waiting = try Self.message("own", "Harbor report 39", own: true)
+            let late = try Self.chat([waiting], lens: lens)
+            view = try await mount(late)
+            try await settle(view, frames: 20)
+            late.items = try (0..<39).map { try Self.message("m\($0)", "Harbor report \($0)") } + [waiting]
+            try await opensAtRest("\(lens): when the history loads above the User's own message")
+        }
     }
 
     // Item 2. Risk: an earlier page puts the short divider above the former first message, inside
@@ -594,6 +606,12 @@ import XCTest
         XCTAssertEqual(height(.large, .large).tray, 96, "Two rows of 44 points at the usual size")
         let largest = height(.accessibility5, .accessibilityExtraExtraExtraLarge)
         XCTAssertGreaterThanOrEqual(largest.tray, 2 * largest.line + 8)
+        // Item 8. Risk: the row of a delivered message arrives before the next read of the queue,
+        // and the message shows in the tray and in the thread.
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
+            #"{"kind":"row","key":"row-1","sender_message_id":"a","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Check the pier"}]}}}"#.utf8))]
+        XCTAssertEqual(model.rows.count, 1)
+        XCTAssertEqual(height(.large, .large).tray, 52, "Only the message that still waits")
     }
 }
 #endif

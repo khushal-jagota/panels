@@ -890,7 +890,7 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
-                openedRows = ConversationOpenedRows()
+                openedRows.clear()
                 scroll.reset()
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }

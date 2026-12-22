@@ -248,6 +248,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             let opens = !order.contains(where: layout.holdsPlace)
             entries = nextEntries
             let closes = !ids.contains(where: layout.holdsPlace)
+            // History that loads above the first message is not an arrival either, such as above the
+            // User's own message that still waits to go out.
+            let history = ids.first(where: layout.holdsPlace).map { !order.contains($0) } ?? false
             var snapshot: NSDiffableDataSourceSnapshot<Int, String>
             if structural {
                 snapshot = NSDiffableDataSourceSnapshot()
@@ -286,7 +289,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
             owns += 1
             defer { owns -= 1 }
-            if animated && structural && view.window != nil && layout.followsBottom() {
+            if animated && structural && !history && view.window != nil && layout.followsBottom() {
                 arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
                 UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
@@ -327,6 +330,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func scrollToLatest(animated: Bool) {
             guard let view else { return }
             stopReturn()
+            othersMove?.cancel()
+            othersMove = nil
             view.layoutIfNeeded()
             if animated && abs(view.contentOffset.y - layout.offset(for: .bottom)) > 0.5 {
                 // Stop a glide, or a scroll of UIKit's own, where it is.

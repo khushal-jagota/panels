@@ -10,6 +10,7 @@ import UIKit
     func isOpen(_ id: String) -> Binding<Bool> {
         Binding(get: { self.rows.contains(id) }, set: { if $0 { self.rows.insert(id) } else { self.rows.remove(id) } })
     }
+    func clear() { rows = []; fullOutputs = [:] }
 }
 
 extension EnvironmentValues {
