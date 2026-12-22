@@ -1474,10 +1474,17 @@ import UniformTypeIdentifiers
     // This is the only check that the other reasons never show a raw code.
     func testRefusalReasonUsesReadableCopy() {
         XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "this backend cannot take a message during a turn")
-        for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered"] {
+        for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered", "stopped_before_delivery"] {
             XCTAssertNotEqual(ConversationDelivery.refusalText(code), ConversationDelivery.refusalText(nil), code)
         }
         XCTAssertEqual(ConversationDelivery.refusalText("a_later_reason"), "the backend could not receive the message")
+    }
+
+    func testAFailedMessageOffersAnotherModelInTheNewAndTheOldWords() {
+        for note in ["the backend did not start", "the selected model is unavailable", "The backend could not start", "model is unavailable"] {
+            XCTAssertTrue(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · " + note), note)
+        }
+        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: nil, note: "Not delivered · it was stopped before the agent got it"))
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {

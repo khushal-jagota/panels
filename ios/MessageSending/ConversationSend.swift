@@ -104,6 +104,7 @@ struct ConversationDelivery: Decodable, Sendable {
         case "backend_rejected_steer": "the backend did not accept the message during this turn"
         case "command_cannot_join_running_turn": "a command cannot join a turn that is already running"
         case "remote_steer_not_delivered": "the machine did not take this steer in time"
+        case "stopped_before_delivery": "it was stopped before the agent got it"
         case "refused_before_acceptance": "Regular Staff refused this message"
         case "recipient_unavailable": "the recipient no longer exists"
         case "machine_unavailable": "its machine can no longer join"
