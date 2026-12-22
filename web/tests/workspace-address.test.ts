@@ -22,11 +22,11 @@ describe("a bare id that turns out to name a manager", () => {
   it("leaves every address alone that is not a misread manager", () => {
     const cases = [
       // An ordinary Ticket. The publication knows it is not a manager.
-      "#/workspace/t_abc",
+      "#/workspace/t_abc00000",
       // Already a manager address.
       "#/workspace/manager/item_abc",
       // Unambiguous: the trailing id is a Ticket inside a named Item.
-      "#/workspace/manager/item_abc/t_abc",
+      "#/workspace/manager/item_abc/t_abc00000",
       "#/workspace",
       "#/workspace/chief-of-staff"
     ];
@@ -47,23 +47,23 @@ describe("a bare id that turns out to name a manager", () => {
 
 // Retained addresses are decoded at the boundary. Every new address uses Manager names.
 it("decodes old Item links and emits canonical Manager paths and view queries", () => {
-  const old = parseWorkspaceAddress("#/workspace/item/si_existing/t_existing?view=items");
-  expect(old?.selection).toEqual({kind:"ticket",id:"t_existing",openedFromManagerId:"si_existing"});
+  const old = parseWorkspaceAddress("#/workspace/item/si_existing/t_exstng00?view=items");
+  expect(old?.selection).toEqual({kind:"ticket",id:"t_exstng00",openedFromManagerId:"si_existing"});
   expect(old?.view).toBe("managers");
-  expect(workspaceAddress(old!.selection, old!.view)).toBe("#/workspace/manager/si_existing/t_existing");
+  expect(workspaceAddress(old!.selection, old!.view)).toBe("#/workspace/manager/si_existing/t_exstng00");
   expect(workspaceAddress({kind:"none"}, old!.view)).toBe("#/workspace?view=managers");
 });
 
 it("keeps the exact conversation when review opens a historical message", () => {
-  const href = workspaceAddress({kind:"ticket",id:"t_history"}, undefined, null, "old/conversation");
+  const href = workspaceAddress({kind:"ticket",id:"t_hstry000"}, undefined, null, "old/conversation");
   const address = parseWorkspaceAddress(href)!;
-  expect(address.selection).toEqual({kind:"ticket",id:"t_history"});
+  expect(address.selection).toEqual({kind:"ticket",id:"t_hstry000"});
   expect(address.selectedConversationId).toBe("old/conversation");
   expect(workspaceAddress(address.selection,address.view,address.openFile,address.selectedConversationId)).toBe(href);
 });
 
 it("retains a Chief artifact and selected conversation through reload and close", () => {
-  const file = {kind:"ticket-file" as const,ticketId:"t_artifact",path:"artifacts/report.html"};
+  const file = {kind:"ticket-file" as const,ticketId:"t_artfact0",path:"artifacts/report.html"};
   const href = workspaceAddress({kind:"chief"}, "tickets", file, "chief-history");
   const address = parseWorkspaceAddress(href)!;
   expect(address.openFile).toEqual(file);

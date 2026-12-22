@@ -11,6 +11,7 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
@@ -64,7 +65,7 @@ export function layoutChangesJump(): boolean {
 
 function wide(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(min-width: 721px)").matches;
+    && !window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
 }
 
 /** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser

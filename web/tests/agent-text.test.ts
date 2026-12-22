@@ -109,6 +109,14 @@ describe("links in agent text", () => {
     const prepared = prepareAgentText("See [ChartEditor.swift](file:///Users/someone/repo/ChartEditor.swift) and `cat t_aaaaaaaa.log` in /tmp/t_bbbbbbbb/x.");
     expect(prepared).toBe("See `ChartEditor.swift` and `cat t_aaaaaaaa.log` in /tmp/t_bbbbbbbb/x.");
   });
+
+  it("links only what the server can name a Ticket, so ordinary words stay words (#1679)", () => {
+    // The server's IDs are eight characters and never hold the letters i, l or o.
+    const words = "Set `t_position` and t_variable, then t_note, t_schedules, [notes](/tickets/t_politics) and t_k8hwjfv9x.";
+    expect(prepareAgentText(words)).toBe(words);
+    expect(isManagedFile(targetFromHref("/files/tickets/t_politics/artifacts/a.html"))).toBe(false);
+    expect(isManagedFile(targetFromHref("/files/tickets/t_dr3z8y22/artifacts/a.html"))).toBe(true);
+  });
 });
 
 describe("text still arriving", () => {

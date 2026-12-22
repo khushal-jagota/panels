@@ -7,7 +7,7 @@ import { describeLink, getsLinkHover, titleInHtmlHead } from "../src/lib/linkHov
 
 const page = { origin: "https://panels.test" };
 const names = {
-  ticket: (id: string) => (id === "t_abc123" ? "Links hide what they open" : null),
+  ticket: (id: string) => (id === "t_abc12345" ? "Links hide what they open" : null),
   manager: (id: string) => (id === "si_one" ? "Artifact viewer" : null)
 };
 const say = (href: string, desktop = false) => {
@@ -18,17 +18,17 @@ const say = (href: string, desktop = false) => {
 describe("describeLink", () => {
   it("names a Panels file by its kind and its owner, from a raw link or a preview link", () => {
     const expected = { what: "findings.html", detail: "HTML page in Ticket “Links hide what they open”", where: null, address: null };
-    expect(say("/files/tickets/t_abc123/artifacts/findings.html")).toEqual(expected);
-    expect(say("/#/preview?source=ticket&ticket=t_abc123&path=artifacts%2Ffindings.html")).toEqual(expected);
+    expect(say("/files/tickets/t_abc12345/artifacts/findings.html")).toEqual(expected);
+    expect(say("/#/preview?source=ticket&ticket=t_abc12345&path=artifacts%2Ffindings.html")).toEqual(expected);
     expect(say("/files/managers/si_one/plan.md")?.detail).toBe("Markdown document in Manager “Artifact viewer”");
     // A file the viewer cannot show leaves it.
-    expect(say("/files/tickets/t_abc123/artifacts/data.zip")?.where).toBe("Opens the file in the browser");
+    expect(say("/files/tickets/t_abc12345/artifacts/data.zip")?.where).toBe("Opens the file in the browser");
   });
 
   it("names a Panels screen, and falls back to the id it does not know", () => {
-    expect(say("/#/workspace/t_abc123")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
+    expect(say("/#/workspace/t_abc12345")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
     expect(say("/#/workspace/manager/si_one")?.what).toBe("Artifact viewer");
-    expect(say("/#/workspace/t_zzz999")?.what).toBe("t_zzz999");
+    expect(say("/#/workspace/t_zzz99999")?.what).toBe("t_zzz99999");
     expect(say("/#/review")?.what).toBe("Review");
   });
 
