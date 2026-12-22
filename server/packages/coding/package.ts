@@ -76,7 +76,7 @@ These are good first settings. Change them when the work tells you to.
 | \`debugger\` | \`needs_proposed_fix\` | | A wrong cause gives a wrong fix. |
 | \`designer\` | \`needs_wireframe\`, the User | \`needs_design\`, the User | The User chooses the direction, then sees the finished design. |
 | \`explorer\` | \`needs_understanding\`, the User | \`needs_answer\`, the User, then \`needs_proposed_follow_up\` | Research on the wrong question is lost work. |
-| \`planner\` | \`needs_rough_split_into_parts\` | \`needs_question_answers\`, the User, then \`needs_proposed_tickets\` | The next stage creates the Tickets. |
+| \`planner\` | \`needs_rough_split_into_parts\` | \`needs_question_answers\`, the User, then \`needs_proposed_tickets\` | A wrong split makes each Ticket wrong. |
 | \`initiative_reviewer\` | \`needs_review\` | \`needs_feedback\`, the User, then \`needs_followups\` | The User judges the whole result. |
 
 In Consequences the Worker merges the code or creates the next Tickets. For that reason, always review the stage before it.
