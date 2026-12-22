@@ -20,14 +20,14 @@ import XCTest
         XCTAssertEqual(entry.look, portrait)
     }
 
-    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
+    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("test.store")
         let store = LocalStore(url: url)
         try store.put(server: "a", kind: "draft", id: "text", data: Data("Keep my words".utf8))
         try store.outgoing.enqueue(pending("send"), server: "a")
-        for index in 0..<100 { try store.put(server: "a", kind: "cache", id: String(index), data: Data([1])) }
+        for index in 0..<100 { try await store.cacheResponse(server: "a", id: String(index), data: Data([1])) }
         let reopened = LocalStore(url: url)
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
@@ -378,7 +378,7 @@ import XCTest
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         store.saveDraft("Fictional unsent words", server: "a", id: "text")
         try store.outgoing.enqueue(pending("unsent"), server: "a")
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
         let video = directory.appendingPathComponent("videos/clip.mov")
         try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([1]).write(to: video)
@@ -524,15 +524,15 @@ import XCTest
         XCTAssertEqual(store.draft(server: "b", id: "text"), "A new start")
         XCTAssertNoThrow(try store.outgoing.enqueue(pending("new"), server: "b"))
     }
-    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() throws {
+    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         let outbox = Outbox(store: store)
         let changes = OSAllocatedUnfairLock(initialState: 0)
         withObservationTracking { _ = outbox.entries("a") } onChange: { changes.withLock { $0 += 1 } }
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([2]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([2]))
         try store.remove(server: "a", kind: "cache", id: "read")
         XCTAssertEqual(changes.withLock { $0 }, 0)
         try store.outgoing.enqueue(pending("stable", conversation: "c"), server: "a")

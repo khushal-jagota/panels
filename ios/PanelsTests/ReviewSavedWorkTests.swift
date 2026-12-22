@@ -36,7 +36,7 @@ import XCTest
         }
         XCTAssertEqual(reads, 0)
     }
-    func testSnapshotInvalidatesOnlyForChangedOutgoingWorkAndKeepsServersSeparate() throws {
+    func testSnapshotInvalidatesOnlyForChangedOutgoingWorkAndKeepsServersSeparate() async throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
         let outbox = Outbox(store: store)
@@ -65,7 +65,7 @@ import XCTest
         try outbox.save(work, server: "a")
         store.saveDraft("Typed", server: "a", id: "draft")
         try store.remove(server: "a", kind: "draft", id: "draft")
-        try store.put(server: "a", kind: "cache", id: "cache", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "cache", data: Data([1]))
         try store.remove(server: "a", kind: "outbox", id: "absent")
         try outbox.save(work, server: "b")
         XCTAssertEqual(store.outgoingRevision("a"), revision)
