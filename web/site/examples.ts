@@ -33,7 +33,7 @@ export const EXAMPLES: readonly Example[] = [
       { name: "Debugger", line: "Finds out why something is broken, before anyone fixes it.", does: "Finds the cause" },
       { name: "Designer", line: "Shows you a screen before anyone builds it.", does: "Shows it first" },
       { name: "Explorer", line: "Works out a question that nobody can answer yet.", does: "Tests an idea" },
-      { name: "Planner", line: "Splits a large piece of work into Tickets." },
+      { name: "Planner", line: "Splits a large piece of work between Workers." },
       { name: "Initiative reviewer", line: "Checks that the finished parts work as one." },
     ],
   },

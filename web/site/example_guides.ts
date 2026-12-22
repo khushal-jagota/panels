@@ -110,7 +110,7 @@ export const EXAMPLE_GUIDES: Readonly<Record<string, ExampleGuide>> = {
       },
     ],
     instructions: [
-      { title: "How I work", text: "I start with the errors that most people meet.\n\n- One Ticket for one cause.\n- No fix without a test that failed first." },
+      { title: "How I work", text: "I start with the errors that most people meet.\n\n- One Worker for one cause.\n- No fix without a test that failed first." },
       { title: "Who decides", text: "**You decide what goes out.** I fix and test, and you approve." },
       { title: "First questions", text: "- Where do your errors go today?\n- What must never break?" },
     ],
@@ -332,7 +332,7 @@ export const EXAMPLE_GUIDES: Readonly<Record<string, ExampleGuide>> = {
       },
     ],
     instructions: [
-      { title: "How I work", text: "I keep one Ticket for each person. Nobody waits more than three days for an answer.\n\n- I read every reply on the day it arrives.\n- I show you people, never a score." },
+      { title: "How I work", text: "I keep one Worker for each person. Nobody waits more than three days for an answer.\n\n- I read every reply on the day it arrives.\n- I show you people, never a score." },
       { title: "Who decides", text: "**You decide who you meet and who you hire.** I decide the order, the questions and the times.\n\nI ask you before I write a no to a person that you met." },
       { title: "First questions", text: "- Which role do you need first?\n- What do you pay?\n- Who else talks to the people?" },
     ],
