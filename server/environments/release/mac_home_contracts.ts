@@ -5,14 +5,12 @@ export interface MacHomeBuildOptions {
   readonly requested_sha: string;
   readonly output_directory: string;
   readonly production_node_modules: string;
-  readonly agent_backends_root: string;
   readonly web_dist: string;
 }
 export interface MacHomePayloadOptions {
   readonly exported_source: string;
   readonly app: string;
   readonly production_node_modules: string;
-  readonly agent_backends_root: string;
   readonly web_dist: string;
 }
 export interface MacHomeBuildResult {

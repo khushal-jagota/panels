@@ -7,11 +7,11 @@ import { appearance } from "../appearance.svelte";
 import { fillDesign } from "./design";
 import { filedHtml, pictureData } from "./filedHtml";
 import { frameDocument, frameThemeCss } from "./frame";
-import type { CardValues, ImageValue, ProposalCard, ProposalPart } from "./layout";
+import { cardValue, type CardValues, type ImageValue, type ProposalCard, type ProposalPart } from "./layout";
 
 function addresses(parts: readonly ProposalPart[], values: CardValues, kind: "images" | "html"): string[] {
   return parts.flatMap((part) => {
-    const value = values[part.id];
+    const value = cardValue(values, part.id);
     if (value === undefined) return [];
     if (part.kind === "items") return (value as CardValues[]).flatMap((item) => addresses(part.parts, item, kind));
     if (part.kind !== kind) return [];

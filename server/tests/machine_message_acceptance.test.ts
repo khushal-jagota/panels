@@ -40,6 +40,7 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { live_frames } from '../live_updates/testing/client.ts';
+import { SCRIPTED_SESSION_CURSOR } from '../conversation/testing/scripted_child.ts';
 
 const CLI = fileURLToPath(new URL('../cli/main.ts', import.meta.url));
 const PNG =
@@ -284,7 +285,7 @@ beforeAll(async () => {
   server.context.database.write((tx) =>
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      ['chief_of_staff', chief_conversation],
+      ['manager_chief', chief_conversation],
     ),
   );
 }, 90_000);
@@ -509,6 +510,8 @@ test('an owner message to a machine that can never join is refused and names why
     conversation_id,
     outcome: 'refused',
     refusal_reason: 'machine_unavailable',
+    refusal_code: null,
+    conversation_removed: false,
     reason:
       'Old Mac can no longer join: it has no machine credential. Replace its credential and run the join command to use it again.',
   });
@@ -848,7 +851,10 @@ test('active steers prepare verified files before native delivery and preserve o
   });
 }, 90_000);
 
-// A real process exit and the executor's ordered outbox must not deadlock a rebind.
+// A real process exit and the executor's ordered outbox must not deadlock a rebind. A healthy rebind
+// resumes the saved session. One that lost its identifier refuses the message, and must not retire
+// the stopped child a second time, because that throws and records no refusal. The first
+// New conversation after that refusal must start one, not keep the conversation nothing can resume.
 test.each(['SIGTERM', 'SIGKILL'] as const)(
   'a stopped Manager child recovers its conversation after %s',
   async (signal) => {
@@ -915,6 +921,111 @@ test.each(['SIGTERM', 'SIGKILL'] as const)(
     expect(
       events_for(conversation_id, 'later-' + signal).filter((event) => event.kind === 'prompt'),
     ).toHaveLength(1);
+    const started_cursors = async () =>
+      ((await command('state')).real_child_starts as JsonObject[])
+        .filter((start) => start.conversation_id === conversation_id)
+        .map((start) => start.vendor_session_cursor);
+    const cursors = await started_cursors();
+    expect(cursors.length).toBeGreaterThan(1);
+    expect(cursors).toEqual([null, ...cursors.slice(1).map(() => SCRIPTED_SESSION_CURSOR)]);
+    if (signal === 'SIGKILL') {
+      await command('real_child_finish', { conversation_id });
+      await until(
+        () => server!.core.is_running(conversation_id),
+        (running) => !running,
+      );
+      // The saved identifier is gone, as a restarted home that adopted this child would read it.
+      server!.context.database.write((tx) =>
+        tx.run('UPDATE conversations SET vendor_session_cursor=NULL WHERE conversation_id=?', [
+          conversation_id,
+        ]),
+      );
+      const state = server!.core.conversations.get(conversation_id)!;
+      state.record = server!.context.record.store.read_conversation(conversation_id)!;
+      expect(state.record.vendor_session_cursor).toBeNull();
+      await command('real_child_stop', { conversation_id, signal });
+      const retire = vi.spyOn(server!.core, 'retire_child_for_rebind');
+      const discard = vi.spyOn(server!.core, 'discard_child');
+      const id = 'lost-' + signal;
+      try {
+        await http(`/api/managers/${manager.id}/conversation/send`, {
+          method: 'POST',
+          body: JSON.stringify({
+            conversation_id,
+            content: [{ piece: 'text', text: 'lost identifier' }],
+            sender_label: 'You',
+            mode: 'queue',
+            sender_message_id: id,
+          }),
+        });
+        const { outcome } = await until(
+          () =>
+            http(`/api/conversation/owner-sends/${id}?owner_kind=manager&owner_id=${manager.id}`),
+          (value) => value.outcome && value.outcome.outcome !== 'pending',
+        );
+        expect(outcome).toMatchObject({ outcome: 'refused', saved_session_missing: true });
+        await until(
+          () => state.phase,
+          (phase) => phase === 'idle',
+        );
+        expect(retire).toHaveBeenCalledTimes(1);
+        expect(discard).not.toHaveBeenCalled();
+      } finally {
+        retire.mockRestore();
+        discard.mockRestore();
+      }
+      expect(events_for(conversation_id, id).map((event) => event.kind)).toEqual([
+        'prompt_delivery_refused',
+      ]);
+      expect(await pending_ids(conversation_id)).toEqual([]);
+      expect(
+        server!.context.database.read((sql) =>
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', [id]),
+        ),
+      ).toEqual({ state: 'refused' });
+      expect(await started_cursors()).toEqual(cursors);
+      expect([state.child, state.retained_child_reference]).toEqual([null, null]);
+
+      expect(
+        await http(`/api/managers/${manager.id}/conversation/reset`, { method: 'POST' }),
+      ).toEqual({ conversation_id: null });
+      const fresh = 'fresh-' + signal;
+      await http(`/api/managers/${manager.id}/conversation/send`, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: [{ piece: 'text', text: 'fresh start' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: fresh,
+          backend_key: 'codex',
+          model: NATIVE_CODEX_MODEL,
+        }),
+      });
+      const linked = await until(
+        () =>
+          server!.context.database.read(
+            (sql) =>
+              sql.get<{ conversation_id: string | null }>(
+                'SELECT conversation_id FROM agents WHERE agent_key=?',
+                ['manager_' + manager.id],
+              )?.conversation_id ?? '',
+          ),
+        (value) => value !== '',
+      );
+      expect(linked).not.toBe(conversation_id);
+      await until(
+        () => events_for(linked, fresh),
+        (events) => events.some((event) => event.kind === 'prompt'),
+      );
+      expect(
+        server!.context.record.store
+          .read_events_after(linked, 0)
+          .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : [])),
+      ).toEqual([fresh]);
+      expect(events_for(conversation_id, id).map((event) => event.kind)).toEqual([
+        'prompt_delivery_refused',
+      ]);
+    }
     if (signal === 'SIGTERM') {
       await command('real_child_finish', { conversation_id });
       await until(

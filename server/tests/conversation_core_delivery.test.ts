@@ -216,9 +216,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   const ticket = create(db);
   const manager = db.write((tx) => {
     tx.run('DELETE FROM machine_backend_snapshots');
-    tx.run(
-      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
-    );
+    tx.run("UPDATE managers SET manager_model='',manager_reasoning_effort=NULL WHERE id='chief'");
     tx.run(
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
       [ticket.id],
@@ -270,7 +268,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
     const [table, column] = {
       ticket: ['tickets', 'employee_launch_model'],
       manager: ['managers', 'manager_model'],
-      chief: ['chief_settings', 'employee_launch_model'],
+      chief: ['managers', 'manager_model'],
     }[recipient.kind]!;
     const rows = db.read((sql) => sql.all<{ m: string }>(`SELECT ${column} m FROM ${table}`));
     expect(rows).toContainEqual({ m: recipient.kind === 'ticket' ? 'late' : 'new' });
@@ -779,6 +777,8 @@ test('a saved session must pass its continuity check before launch', async () =>
       kind: 'turn_ended',
       ending: 'failed',
       error_summary: expect.stringContaining('The saved account changed.'),
+      // Only a missing saved ID rules out a retry. The account can change back.
+      saved_session_missing: false,
     });
   } finally {
     release.resolve();
@@ -845,6 +845,8 @@ function expect_session_load_refusal(
   expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
+  // A session that did not load can load later, so clients still offer a retry.
+  expect(observed.refusals[0]).toMatchObject({ saved_session_missing: false });
   expect(observed.logged).toHaveLength(1);
   expect(observed.logged[0]).toContain('conversation_id=core');
   expect(observed.logged[0]).toContain('error_class=SessionLoadFailed');

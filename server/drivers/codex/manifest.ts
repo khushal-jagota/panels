@@ -1,10 +1,6 @@
 /** Codex's static facts. */
 import type { DriverManifest } from '../core/manifest.ts';
 
-const MODULES = 'agent_backends/node_modules';
-const DARWIN_VENDOR = `${MODULES}/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin`;
-const LINUX_VENDOR = `${MODULES}/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl`;
-
 export const codex_manifest: DriverManifest = {
   executable: { name: 'codex' },
   home: {
@@ -13,47 +9,7 @@ export const codex_manifest: DriverManifest = {
     isolated_directory_name: 'codex',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
-  install: {
-    npm_packages: ['@openai/codex'],
-    release_files: [`${MODULES}/@openai/codex/package.json`],
-    darwin_path_executable: true,
-    admission_commands: [
-      {
-        systems: ['darwin', 'linux'],
-        runner: 'node',
-        path: `${MODULES}/@openai/codex/bin/codex.js`,
-        arguments: ['--version'],
-      },
-      ...[`${DARWIN_VENDOR}/bin/codex`, `${DARWIN_VENDOR}/codex-path/rg`].map((path) => ({
-        systems: ['darwin'] as const,
-        runner: 'direct' as const,
-        path,
-        arguments: ['--version'],
-      })),
-      {
-        systems: ['darwin'],
-        runner: 'direct',
-        path: `${DARWIN_VENDOR}/bin/codex-code-mode-host`,
-        arguments: ['--help'],
-      },
-      ...[
-        `${LINUX_VENDOR}/bin/codex`,
-        `${LINUX_VENDOR}/codex-resources/bwrap`,
-        `${LINUX_VENDOR}/codex-path/rg`,
-      ].map((path) => ({
-        systems: ['linux'] as const,
-        runner: 'direct' as const,
-        path,
-        arguments: ['--version'],
-      })),
-      {
-        systems: ['linux'],
-        runner: 'direct',
-        path: `${LINUX_VENDOR}/bin/codex-code-mode-host`,
-        arguments: ['--help'],
-      },
-    ],
-  },
+  install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex' },
   read_only_prompt_arguments: [
     'exec',

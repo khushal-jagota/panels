@@ -1,18 +1,13 @@
+import { supervisor_with_id } from '../../../managers/supervisors.ts';
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { StageReviewers, Ticket } from '../../contracts.ts';
 import { approvalEndsTicket } from '../status_presentation.ts';
 import { advance_target, stage_definition, stage_index } from './stages.ts';
 
-export function eligible_holder(
-  p: Principal,
-  manager_kind: string,
-  manager_id: string | null,
-): boolean {
-  return (
-    p.kind === 'owner' ||
-    (manager_kind === 'chief' ? p.kind === 'chief' : p.kind === 'manager' && p.id === manager_id)
-  );
+export function eligible_holder(p: Principal, manager_id: string): boolean {
+  const supervisor = supervisor_with_id(manager_id);
+  return p.kind === 'owner' || (p.kind === supervisor.kind && p.id === supervisor.id);
 }
 
 function completion_follows(stage: string, definition: WorkflowDefinition): boolean {
@@ -54,8 +49,7 @@ export function approval_onward(o: {
   stage: string;
   holder: Principal;
   stage_reviewers: StageReviewers;
-  manager_kind: Ticket['manager_kind'];
-  manager_id: string | null;
+  manager_id: string;
   next_ceiling: string | null;
   next_holder: Principal | null;
   workflow: WorkflowDefinition;
@@ -83,11 +77,11 @@ export function approval_onward(o: {
   if (
     ceiling !== 'done' &&
     o.next_holder === null &&
-    !eligible_holder(ceiling_holder, o.manager_kind, o.manager_id)
+    !eligible_holder(ceiling_holder, o.manager_id)
   )
     throw new PlannerError(
       'validation',
-      `Choose the User or the direct supervisor with --holder owner or --holder ${o.manager_id ?? 'chief'}.`,
+      `Choose the User or the direct supervisor with --holder owner or --holder ${o.manager_id}.`,
     );
   return { ceiling, ceiling_holder };
 }

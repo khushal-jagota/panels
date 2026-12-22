@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { markdownLinkHrefs } from "../../lib/markdownPipeline";
   import { designSource } from "../../lib/proposalCard/designSource";
-  import { cardRows, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
+  import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
   import "./card.css";
   import CardPart from "./CardPart.svelte";
   import { setCardContext } from "./context";
@@ -17,7 +17,7 @@
 
   function linksOf(parts: readonly ProposalPart[], values: CardValues): string[] {
     return parts.flatMap((part) => {
-      const value = values[part.id];
+      const value = cardValue(values, part.id);
       if (value === undefined) return [];
       if (part.kind === "text") return markdownLinkHrefs(value as string);
       if (part.kind === "table") return (value as string[][]).flat().flatMap(markdownLinkHrefs);

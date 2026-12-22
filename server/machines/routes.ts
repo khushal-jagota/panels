@@ -7,7 +7,6 @@ import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
 import { validate_server_address } from '../server_link/logic.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
-import { request_control } from '../lifecycle/control.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { server_address_command } from './address_command.ts';
@@ -20,7 +19,13 @@ import {
   removed_machines_with_work,
 } from './removal.ts';
 import { edit_machine, list_machines } from './data.ts';
-import { home_address_settings, write_home_address } from './home_sharing.ts';
+import {
+  home_address_settings,
+  refuse_page,
+  restart_after,
+  restart_paths,
+  write_home_address,
+} from './home_sharing.ts';
 import { register_machine, replace_credential } from './executor_credentials.ts';
 
 async function machine_views(
@@ -165,23 +170,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   /* The Mac app sets the address of a home on the same Mac, with the login from Tailscale. The
      home keeps the settings in its config file and restarts through its supervisor to use them.
      The answer goes out before the restart. These settings decide who the owner is, so no page
-     can send them: an artifact runs at this server's own origin with the owner's authority.
-     A browser names the page's origin or site on each write, and the app's own call has neither. */
+     can send them: an artifact runs at this server's own origin with the owner's authority. */
   app.post('/machines/home-address', async (request, reply) => {
-    const site = request.headers['sec-fetch-site'];
-    if (request.headers.origin !== undefined || (site !== undefined && site !== 'none'))
-      throw new PlannerError('agent_forbidden', 'A page cannot set the address of this home');
+    refuse_page(request);
     const settings = home_address_settings(request.body);
-    const config_path = process.env.PLAN_CONFIG_PATH;
-    const control_socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
-    if (!config_path || !control_socket)
-      throw new PlannerError('validation', 'This home cannot restart itself to take the settings');
+    const { config_path, control_socket } = restart_paths();
     write_home_address(services.config, config_path, settings, process.env);
-    reply.raw.once('finish', () => {
-      request_control(control_socket, { version: 1, operation: 'restart' }).catch(
-        (error: unknown) => console.warn('home restart after the Tailscale settings failed', error),
-      );
-    });
+    restart_after(reply, control_socket);
     return { restarting: true };
   });
   app.patch<{ Params: { machine_id: string } }>('/machines/:machine_id', async (request) => {

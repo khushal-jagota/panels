@@ -314,6 +314,7 @@ export class MachineCatalog {
     let reason: string | undefined;
     // An app waits for this card. A read that the limit cuts off gives no card, so the home keeps
     // its last good one and marks it. Updates and sign-in read the card without this limit.
+    const deadline_ms = performance.now() + APP_CARD_READ_LIMIT_SECONDS * 1000;
     const time_ended = AbortSignal.timeout(APP_CARD_READ_LIMIT_SECONDS * 1000);
     try {
       signal.throwIfAborted();
@@ -324,6 +325,7 @@ export class MachineCatalog {
           parse_backend_instance_id(request.backend_key),
           {
             refresh: request.refresh,
+            deadline_ms,
             signal: AbortSignal.any([signal, time_ended]),
           },
         );

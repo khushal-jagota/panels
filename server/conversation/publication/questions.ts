@@ -53,11 +53,6 @@ export function open_questions(
     .map(({ claimed: _, ...question }) => question);
 }
 
-/** The question that a screen shows. The next one takes its place when this one closes. */
-export function shown_question(attention: ConversationAttention): OpenQuestion | null {
-  return attention.open_questions.at(-1) ?? null;
-}
-
 /**
  * The newest open question of each kind. The status and the record carry both, because the iPhone
  * app reads a missing kind as proof that its unanswered question of that kind is gone.
@@ -95,6 +90,7 @@ export function read_question(
     return {
       kind: 'user_input',
       request_id: asked.request_id,
+      ...(asked.can_decline ? { can_decline: true } : {}),
       questions: asked.questions.map((item) => ({
         question_id: item.question_id,
         header: item.header,
@@ -105,6 +101,7 @@ export function read_question(
         })),
         multi_select: item.multi_select,
         allow_other: item.allow_other,
+        ...(item.text_only ? { text_only: true } : {}),
       })),
     };
   throw new Error('An open question has no event that asked it');

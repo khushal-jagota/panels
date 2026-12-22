@@ -56,7 +56,12 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
-import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
+import {
+  discarded_row,
+  prompt_row,
+  refused_with_first_message,
+  uncertain_row,
+} from './messages.ts';
 import { await_unread_steers, release_unread_steers } from './interrupted_steers.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
@@ -264,21 +269,23 @@ export async function discard_held_prompt(
     return true;
   });
 }
-/** The messages that go to a next conversation stay, until the write that ends the link. */
+/** A stop for a move leaves the messages that move with their recipient. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.unread_answers.clear();
-  for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
+  if (!state.moving) {
+    state.unread_answers.clear();
+    for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
+  }
   for (const message of state.held_prompts) {
     if (state.moving && moves_with_its_recipient(message)) continue;
-    if (state.keeps_moved_messages && message.moved_from !== undefined) continue;
     host.note_written(
       state,
       await host.persist(state, () =>
         host.options.store.append_events(state.record.conversation_id, [
-          discarded_row({ ...message, recovery_references: [] }),
+          refused_with_first_message(host, state, message) ??
+            discarded_row({ ...message, recovery_references: [] }),
         ]),
       ),
     );
@@ -293,12 +300,15 @@ export async function kill(
   restart?: Parameters<SqliteProcessConversationSystem['confirm_killed_source']>[1],
 ): Promise<void> {
   state.being_killed = true;
-  if (origin.reason === 'work_moved') state.moving = true;
-  state.keeps_moved_messages = origin.reason === 'conversation_start_cleanup';
+  if (origin.reason === 'work_moved') state.moving = state.stop_waits_for_steers = true;
+  state.start_taken_back = origin.reason === 'conversation_start_cleanup';
   let succeeded = false;
   let background_settled = false;
   try {
     await kill_owned(host, state, origin);
+    // An agent names the steers that it did not read. Each wait has a limit.
+    if (state.moving) await Promise.allSettled([...state.unread_answers]);
+    state.stop_waits_for_steers = false;
     if (restart && !host.shutting_down) {
       await host.persist(state, () => {
         host.options.store.release_native_timer_slot(state.record.conversation_id);
@@ -316,6 +326,7 @@ export async function kill(
     }
     succeeded = true;
   } finally {
+    state.stop_waits_for_steers = false;
     try {
       if (!host.shutting_down && !background_settled)
         await host.persist(state, () => {

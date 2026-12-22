@@ -16,8 +16,10 @@ probes together. Without a registry, the cards come from the built-in manifests 
 recording environment with no executables.
 
 `service.ts` keeps cards and per-backend locks. A transient failure can reuse a
-complete list from the same executable and version. A fresh list, removal or
-authentication refusal supersedes that cache on the executor and the server. A status may
+list from the same executable and version. A card that names another account gets none of
+it, whatever its login state, and neither does a login that names no account after one that did, or
+that follows a card without a login. A card that says nothing about its login keeps the list, with
+the login as unknown if the older card had one. A fresh list, removal or authentication refusal supersedes that cache on the executor and the server. A status may
 name a freshness key, which Codex and Claude use for local login metadata, so a kept
 card goes stale when what it read changes on either home or machine reads. On home
 reads, a status that detects upgrades by version tracks the resolved executable's
@@ -34,6 +36,21 @@ card stays, marked as failed, and the next read asks the agent again. With no ca
 home saves an empty one with that mark, and asks again after its usual minute. An update and a sign-in
 read a card without the shared limit: each step has its own.
 
+OpenCode and Antigravity give the reasoning levels of one selected model at a time. If the levels
+need more than half a second, the machine answers with the names, and the card says
+`model_read: "pending"`. The same agent process reads the levels. The home then makes one ordinary
+read, which waits for that process. A second `pending` causes no third read. Both reads share the
+home's limit for the first one. The level read ends 14 seconds after the card read started, so 4
+seconds remain to stop the agent. A newer read, an update or a sign-in check stops it first. An
+update and a sign-in check wait for the whole answer.
+
+`model_read` is optional. Absent means that nothing is missing, or that the machine does not say.
+`levels_missing` means that a model gave no levels in time. `model_refused` means that the agent
+refused to open a model. A refusal also adds a fixed diagnosis, and missing levels do not, because
+the sign-in check reads the diagnoses. An ID that the agent called invalid stays on the machine. Later
+reads of the same agent, version and account leave it out until the agent accepts it. A finished list
+with missing levels stays the kept card, so Refresh is the way to ask for them again.
+
 Production uses the machine catalog on the home and each joined machine.
 The machine watches the executable and package manifest directly for writes.
 Parent watches cover file replacement and switches of intermediate links. File events and
@@ -47,6 +64,11 @@ the `current` link. `BackendSnapshotService.install_backend` takes the backend a
 without a person can call it. The owner check is in the home's route. `environment.ts` uses this
 copy only when the override, PATH, the account's tool folders and the vendor's own place find
 nothing.
+
+`keep_release_copy.ts` makes a copy from the files of an older release, which still carried agents.
+The new machine runtime runs it before it takes over
+(`server/executor/machine/runtime/keep_previous_agents.ts`), with the environment that the previous
+runtime had. So it finds the copy that was in use. An error stops the update.
 
 The machine selects the updater from the current installation. An in-place update
 holds new starts on that installation and its aliases until the last Worker exits

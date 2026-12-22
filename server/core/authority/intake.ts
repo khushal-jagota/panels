@@ -1,3 +1,4 @@
+import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { is_body_read } from '../http/body_reads.ts';
 import { is_record } from '../records.ts';
@@ -29,6 +30,8 @@ export function principal(raw: unknown): Principal {
   const id = value.id.trim();
   if ((kind === 'owner' || kind === 'chief') && id !== kind)
     throw new PlannerError('validation', `${kind} principal id must be ${kind}`, { id: value.id });
+  if (kind === 'manager' && id === CHIEF_ID)
+    throw new PlannerError('validation', 'The Boss is named with kind chief', { id });
   return { kind, id } as Principal;
 }
 export interface AdmissionDependencies {

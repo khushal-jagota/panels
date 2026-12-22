@@ -1,4 +1,11 @@
 // Risk: A wrong precedence puts a Ticket under the wrong heading everywhere at once.
+import {
+  currentStageLabel,
+  USER_PERMISSION,
+  USER_ANSWER,
+  IDLE,
+  ERRORED,
+} from '../../tickets/logic/status_presentation.ts';
 import { expect, test } from 'vitest';
 import { reviewPartIsLive, ticket_presentation } from './logic.ts';
 
@@ -189,7 +196,7 @@ test("a user-owned Stage is the owner's unless an agent holds its proposal, as i
   });
 });
 
-test('the approval flags name who holds a parked proposal, and only while it waits', () => {
+test('Ticket labels distinguish tool permission from a proposal and identify its Reviewer', () => {
   const pick = (value: object) => {
     const { awaiting_approval, awaiting_agent_approval } = ticket_presentation(value, null);
     return [awaiting_approval, awaiting_agent_approval];
@@ -203,6 +210,17 @@ test('the approval flags name who holds a parked proposal, and only while it wai
   expect(
     pick({ integrity_error: {}, ticket_status: 'awaiting_approval', ceiling_holder: owner }),
   ).toEqual([false, false]);
+
+  const request = ticket_presentation(live, asking);
+  expect(request.group).toBe('awaiting_answer');
+  expect(currentStageLabel(request, false, 'permission')).toBe(USER_PERMISSION);
+  expect(currentStageLabel(request, false, 'user_input')).toBe(USER_ANSWER);
+  expect(currentStageLabel(ticket_presentation(live, quiet), false)).toBe(IDLE);
+  expect(currentStageLabel(ticket_presentation(live, failed), false)).toBe(ERRORED);
+  expect(currentStageLabel(ticket_presentation(live, working), false)).toBe('Working');
+  expect(currentStageLabel(ticket_presentation({ ...live, worker_setup: {} }, quiet), false)).toBe(
+    'Setting up',
+  );
 });
 
 // Review message and ask liveness must use the workflow's terminal flag, not a hardcoded "done"

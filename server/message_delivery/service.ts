@@ -37,7 +37,7 @@ import {
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { CHIEF_AGENT_KEY, CHIEF_ID } from '../managers/supervisors.ts';
 import { MessageRecordedToOwner } from './contracts.ts';
 import type { MessageAdmission, MessageDeliveryResult } from './contracts.ts';
 export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
@@ -49,7 +49,7 @@ export function sender_label(ctx: RequestContext, detail?: ReadSql): string {
     if (!detail) return `Worker ${sender.id}`;
     const ticket = read_ticket(detail, sender.id);
     const under =
-      ticket.manager_kind === 'chief'
+      ticket.manager_id === CHIEF_ID
         ? 'The Boss'
         : `Manager "${ticket.manager_title}" (manager ${ticket.manager_id})`;
     return `Worker on "${ticket.title}" (ticket ${sender.id}), under ${under}`;
@@ -293,6 +293,7 @@ async function send_message_owned(
               ...metadata,
               signal: options.chief_admission_signal,
               pick,
+              retain_created_conversation: options.retain_created_conversation ?? false,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),

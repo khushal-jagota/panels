@@ -75,7 +75,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   }
   await bindConversation(server, 'ticket', ticket.id, 'proof-worker');
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
-  await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
+  await bindConversation(server, 'agent', 'manager_chief', 'proof-chief');
   const context = await newContext();
   await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
@@ -513,6 +513,9 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     'Needs User permission',
     { timeout: WAIT_MS },
   );
+  await expect(worker.locator('.rail-mark-name')).toHaveText('Needs User permission');
+  await expect(preview.locator('.doing .current')).toContainText('Needs User permission at');
+  await captureSuccess(page, join(evidence, 'permission-sidebar.png'));
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
   const heading = group.getByRole('button', { name: /Needs User answer/ });
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
@@ -525,6 +528,7 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);
+  await expect(page.locator('[data-worker-live-card] .rail-mark-name')).toHaveText('Needs User permission');
   const line = pane.locator('[data-conversation-rest-line]');
   if (await line.isVisible()) await expect(line).toHaveText('Needs User permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);

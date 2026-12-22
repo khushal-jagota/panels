@@ -127,6 +127,8 @@ function fakeSteps(overrides = {}) {
     remember: (value) => { calls.push(value ? 'remember' : 'forget'); pending = value; },
     setHome: async () => { calls.push('setHome'); restarted = true; return { kind: 'taken' }; },
     loopbackOwner: async () => { calls.push('owner?'); return restarted ? 'refused' : 'owner'; },
+    homeAddress: async () => plan.origin,
+    takeName: async () => ({ kind: 'taken' }),
     serve: async () => { calls.push('serve'); return null; },
     ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
     switchTo: async (origin) => { calls.push(`switch ${origin}`); },

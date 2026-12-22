@@ -40,9 +40,14 @@ export function formatReading(block: ChartBlock, value: number): string {
 /** A reading as its author wrote it, unless the chart names a number of decimals. */
 export function formatWrittenReading(block: ChartBlock, value: number): string {
   if (block.format?.decimals !== undefined || !Number.isFinite(value)) return formatReading(block, value);
+  return `${block.format?.prefix ?? ''}${writtenFormat.format(writtenNumber(value))}${readingSuffix(block)}`;
+}
+
+export const writtenFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
+
+export function writtenNumber(value: number): number {
   // Fifteen digits drop the binary remainder of a stacked total, such as 0.1 + 0.2.
-  const written = Number.isInteger(value) ? value : Number(value.toPrecision(15));
-  return `${block.format?.prefix ?? ''}${written.toLocaleString('en-US', { maximumFractionDigits: 20 })}${readingSuffix(block)}`;
+  return Number.isInteger(value) ? value : Number(value.toPrecision(15));
 }
 
 export function formatTrimmedReading(block: ChartBlock, value: number): string {

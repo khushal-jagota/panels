@@ -1,12 +1,13 @@
 import { copyToClipboard } from "../clipboard";
 import { linkLabels } from "../markdownLinks";
-import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
+import { USER_REVIEW, USER_ANSWER, USER_PERMISSION, TURN_FAILED } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { TranscriptRow } from './transcript';
 import { messageContentText } from './wire';
-import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
+import type { ConversationViewStatus } from './view/contracts';
+import { shown_question, type ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 /** Only the newest addressed reply supplies the preview, including attachment-only replies. */
 export function latestUnreadReply(rows: readonly TranscriptRow[], readThrough: number): string | null {
@@ -111,7 +112,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
   if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
-  if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
+  if (facts.failure === 'turn_failed') return { state: 'failed', text: TURN_FAILED, mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
@@ -122,13 +123,19 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
 
 /** Which ask the running turn waits on, as the conversation's status names it. */
 export type AskWaitingFor = 'approval' | 'answer' | null;
-export function askWaitingFor(status: { pending_permission: unknown; pending_user_input: unknown } | null | undefined): AskWaitingFor {
-  return status?.pending_permission ? 'approval' : status?.pending_user_input ? 'answer' : null;
+export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_permission' | 'pending_user_input'> | null | undefined): AskWaitingFor {
+  if (!status) return null;
+  // The view gives the newest of each kind. Restore the publication's event order.
+  const open = [status.pending_permission, status.pending_user_input]
+    .filter(question => question !== null)
+    .sort((a, b) => a.source_sequence - b.source_sequence);
+  const question = shown_question(open);
+  return question === null ? null : question.kind === 'permission' ? 'approval' : 'answer';
 }
 
 /** The words for a conversation waiting on the person, the same words its ask card leads with. */
 export function waitingWords(kind: AskWaitingFor): string {
-  return kind === 'approval' ? 'Needs User permission'
+  return kind === 'approval' ? USER_PERMISSION
     : kind === 'answer' ? USER_ANSWER
     : 'Needs User input';
 }
@@ -156,9 +163,11 @@ export function dockStatusFrom(facts: {
   setupClock?: string | null;
 }): DockStatus {
   if (facts.offline) return { kind: 'offline', clock: null };
-  const { state, text } = conversationState({ ...facts.conversation, waitingOnPage: null });
-  if ((state === 'failed' || state === 'undelivered') && facts.conversation.activity === 'background')
-    return { kind: 'working', clock: facts.turnClock, failure: text };
+  // The turn or message shows its failure. It must not hide a live clock or setup.
+  const activity = { ...facts.conversation, waitingOnPage: null };
+  const { state, text } = conversationState({ ...activity, failure: null });
+  if (state === 'working' && activity.failure)
+    return { kind: 'working', clock: facts.turnClock, failure: conversationState(activity).text };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
   if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
   if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };

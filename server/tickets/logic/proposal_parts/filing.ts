@@ -100,7 +100,7 @@ function read_parts(
   find: FindReference,
   heading: '===' | '---' = '===',
 ): { values: PartValues; problems: PartProblem[] } {
-  const values: Record<string, PartValue> = {};
+  const values: Record<string, PartValue> = Object.create(null);
   const problems: PartProblem[] = [];
   for (const part of parts) {
     const bodies = (blocks.get(part.id) ?? []).filter(Boolean);

@@ -8,6 +8,7 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
+import { AnswerFate } from '../../../conversation/contracts.ts';
 import { prefix_message_content_text } from '../../../conversation/message_content.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
@@ -167,29 +168,44 @@ async function invoke(
         command,
         dependencies.asks.take(child.reference, args.ask_id),
       );
-    case 'answer_user_input':
+    case 'answer_user_input': {
       check_answer(dependencies, child, args.answer);
       invoking();
-      await child.native.answer_user_input(
-        args.request_id,
-        args.answers.map(
-          (answer) =>
-            new UserInputAnswer({
-              ...answer,
-              attachments: native_content(
-                answer.attachments ?? [],
-              ) as UserInputAnswer['attachments'],
-            }),
-        ),
-      );
+      // A tagged decline performs the native decline, never a dispatch of the empty answer
+      // container as a real answer. Both paths return their application fate.
+      const fate =
+        args.user_input_action === 'decline'
+          ? await child.native.decline_user_input(args.request_id)
+          : await child.native.answer_user_input(
+              args.request_id,
+              args.answers.map(
+                (answer) =>
+                  new UserInputAnswer({
+                    ...answer,
+                    attachments: native_content(
+                      answer.attachments ?? [],
+                    ) as UserInputAnswer['attachments'],
+                  }),
+              ),
+            );
+      // The ask stays, and the outcome says refused: an answer the agent did not take is never
+      // reported as a success.
+      if (fate === AnswerFate.refused)
+        throw new MachineChildAdmissionRefused('the agent did not take this answer');
       return answer_application(
         dependencies,
         command,
         dependencies.asks.take(child.reference, args.request_id),
       );
+    }
     default:
       throw new ExecutorValidationError('unsupported child command');
   }
+}
+
+/** The prompt that follows a failed start is refused for the same cause. */
+function start_refusal_code({ result }: CommandOutcome): JsonObject {
+  return typeof result.refusal_code === 'string' ? { refusal_code: result.refusal_code } : {};
 }
 
 export async function dispatch_command(
@@ -240,6 +256,9 @@ export async function dispatch_command(
           failed && same_reference(failed.child, command.child)
             ? outcome_detail(failed, 'unknown')
             : 'this machine has no agent for this conversation',
+        ...(failed && same_reference(failed.child, command.child)
+          ? start_refusal_code(failed)
+          : {}),
       });
     }
     if (!same_reference(child.reference, command.child))
@@ -247,7 +266,10 @@ export async function dispatch_command(
     // The start failed, and its process does not take the kill yet. This is no proof of a stop.
     const failed = start_failed.get(command.child.child_id);
     if (failed && same_reference(failed.child, command.child))
-      return outcome(command, 'refused', { error_message: outcome_detail(failed, 'unknown') });
+      return outcome(command, 'refused', {
+        error_message: outcome_detail(failed, 'unknown'),
+        ...start_refusal_code(failed),
+      });
     // A stale steer must reach the driver and refuse, so the prior turn's ending can settle.
     const waits_for_activation = command.arguments.kind !== 'steer';
     for (;;) {

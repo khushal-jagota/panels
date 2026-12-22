@@ -6,7 +6,7 @@ import {
   numeric_kind,
   numeric_value,
 } from '../../../core/http/numeric_json.ts';
-import { StringDecoder } from 'node:string_decoder';
+import { OUTPUT_LINE_LIMIT_REASON } from '../../../conversation/backends/safe_failures.ts';
 import {
   BackendCliIncompatible,
   confirm_reported_cli_version,
@@ -35,6 +35,7 @@ import {
 import {
   CodexAppServerError,
   CodexChildWouldNotStart,
+  CodexOutputLineLimitExceeded,
   CodexRequestRejected,
   CodexWireFailed,
 } from './errors.ts';
@@ -91,10 +92,14 @@ export class CodexAppServerClient {
   private cli_check: AbortController | null = null;
   private readonly pending = new Map<number, Pending>();
   private wire_broken = false;
+  private wire_failure_reason: string | null = null;
+  private wire_failure_is_line_limit = false;
   private stopping = false;
   private incarnation = 0;
   private stop_task: Promise<void> | null = null;
   private stop_options: StopOptions | undefined;
+  private cleanup_task: Promise<void> | null = null;
+  private cleanup_incarnation = -1;
   private readonly cleanup_settlements = new Set<Promise<void>>();
   private watcher: Promise<void> | null = null;
   private readonly watcher_settlements = new Set<Promise<boolean>>();
@@ -122,6 +127,9 @@ export class CodexAppServerClient {
   }
   get end_reason(): string | null {
     return this.end_reason_value;
+  }
+  get ended_by_output_line_limit(): boolean {
+    return this.wire_failure_is_line_limit;
   }
   get is_alive(): boolean {
     const child = this.process?.child;
@@ -156,9 +164,10 @@ export class CodexAppServerClient {
   }
   private async replace_dead_child(options: CodexClientStart, incarnation: number): Promise<void> {
     const previous = this.process;
+    const previous_incarnation = incarnation - 1;
     if (previous !== null || this.supervisor !== null || this.scratch !== null) {
       this.break_wire('the codex process ended');
-      await this.cleanup(previous, this.supervisor, this.scratch);
+      await this.cleanup_once(previous, this.supervisor, this.scratch, previous_incarnation);
       if (this.process === previous) this.process = null;
     }
     if (this.incarnation !== incarnation || this.stopping)
@@ -233,6 +242,10 @@ export class CodexAppServerClient {
       this.dispatch = Promise.resolve();
       this.writes = Promise.resolve();
       this.wire_broken = false;
+      this.wire_failure_reason = null;
+      this.wire_failure_is_line_limit = false;
+      this.cleanup_task = null;
+      this.cleanup_incarnation = -1;
       this.stderr.length = 0;
       this.stderr_bytes = 0;
       this.stderr_ever = 0;
@@ -241,7 +254,7 @@ export class CodexAppServerClient {
     } catch (error) {
       if (supervisor && (owned === null || owned.child.pid === undefined))
         await supervisor.cancel_unspawned();
-      await this.cleanup(owned, supervisor, scratch, this.stop_options);
+      await this.cleanup_once(owned, supervisor, scratch, incarnation, this.stop_options);
       if (this.process === owned) this.process = null;
       throw new CodexChildWouldNotStart(error_text(error), { cause: error });
     }
@@ -249,6 +262,24 @@ export class CodexAppServerClient {
   async local_child_identity(): Promise<LocalChildIdentity | null> {
     if (!this.process?.child.pid || !this.supervisor) return null;
     return this.supervisor.identity();
+  }
+  private cleanup_once(
+    owned: OwnedProcess | null,
+    supervisor: WorkerSupervisor | null,
+    scratch: WorkerScratch | null,
+    incarnation: number,
+    options?: StopOptions,
+  ): Promise<void> {
+    if (this.cleanup_task !== null && this.cleanup_incarnation === incarnation)
+      return this.cleanup_task;
+    const task = this.cleanup(owned, supervisor, scratch, options);
+    this.cleanup_task = task;
+    this.cleanup_incarnation = incarnation;
+    void task.catch(() => {
+      // Allow a later stop to retry when supervised cleanup remained unproven.
+      if (this.cleanup_task === task) this.cleanup_task = null;
+    });
+    return task;
   }
   private async cleanup(
     owned: OwnedProcess | null,
@@ -312,35 +343,50 @@ export class CodexAppServerClient {
   ): void {
     const current = () =>
       this.process === owned && this.incarnation === incarnation && !this.stopping;
-    const decoder = new StringDecoder('utf8');
-    let fragments: string[] = [];
+    const wire_abort = Promise.withResolvers<void>();
+    let fragments: Buffer[] = [];
     let line_bytes = 0;
-    const read = (text: string) => {
-      if (!current()) return;
+    let overflowed = false;
+    // Count raw UTF-8 bytes before decoding so split characters and newlines honor the 50 MiB cap.
+    owned.child.stdout.on('data', (chunk: Buffer) => {
+      if (!current() || overflowed) return;
       let start = 0;
-      while (start < text.length) {
-        const newline = text.indexOf('\n', start);
-        const fragment = text.slice(start, newline < 0 ? text.length : newline);
-        line_bytes += Buffer.byteLength(fragment);
-        if (line_bytes > CHILD_OUTPUT_LINE_LIMIT_BYTES) {
-          this.warn('a line could not be read');
+      while (start < chunk.length) {
+        const newline = chunk.indexOf(10, start);
+        const end = newline < 0 ? chunk.length : newline;
+        const slice = chunk.subarray(start, end);
+        if (line_bytes + slice.length > CHILD_OUTPUT_LINE_LIMIT_BYTES) {
+          overflowed = true;
           fragments = [];
           line_bytes = 0;
-          owned.child.stdout.destroy();
+          this.on_stdout_line_limit_exceeded(owned, incarnation, wire_abort.resolve);
           return;
         }
-        fragments.push(fragment);
+        if (slice.length > 0) {
+          fragments.push(slice);
+          line_bytes += slice.length;
+        }
         if (newline < 0) return;
-        this.route_line(fragments.join(''), owned, incarnation);
+        const line =
+          fragments.length === 0
+            ? ''
+            : fragments.length === 1
+              ? fragments[0]!.toString('utf8')
+              : Buffer.concat(fragments, line_bytes).toString('utf8');
         fragments = [];
         line_bytes = 0;
+        this.route_line(line, owned, incarnation);
         start = newline + 1;
       }
-    };
-    owned.child.stdout.on('data', (chunk: Buffer) => read(decoder.write(chunk)));
+    });
     owned.child.stdout.once('end', () => {
-      read(decoder.end());
-      if (current() && fragments.length) this.route_line(fragments.join(''), owned, incarnation);
+      if (current() && !overflowed && line_bytes > 0) {
+        const line =
+          fragments.length === 1
+            ? fragments[0]!.toString('utf8')
+            : Buffer.concat(fragments, line_bytes).toString('utf8');
+        this.route_line(line, owned, incarnation);
+      }
       fragments = [];
       line_bytes = 0;
     });
@@ -378,9 +424,15 @@ export class CodexAppServerClient {
     owned.child.stdin.on('error', (error) => {
       if (current()) this.break_wire(error_text(error));
     });
-    const completion = this.watch(owned, incarnation, supervisor, scratch).catch((error) => {
+    const completion = this.watch(
+      owned,
+      incarnation,
+      supervisor,
+      scratch,
+      wire_abort.promise,
+    ).catch((error) => {
       if (current()) {
-        this.end_reason_value = error_text(error);
+        this.end_reason_value ??= error_text(error);
         this.break_wire(this.end_reason_value);
       }
       return false;
@@ -393,37 +445,61 @@ export class CodexAppServerClient {
     });
     void this.watcher.catch((error) => {
       if (!current()) return;
-      this.end_reason_value = error_text(error);
+      this.end_reason_value ??= error_text(error);
       this.break_wire(this.end_reason_value);
     });
+  }
+  private on_stdout_line_limit_exceeded(
+    owned: OwnedProcess,
+    incarnation: number,
+    abort_watcher: () => void,
+  ): void {
+    if (this.process !== owned || this.incarnation !== incarnation || this.stopping) return;
+    this.warn('a line exceeded the 50 MiB limit');
+    this.wire_failure_is_line_limit = true;
+    this.end_reason_value ??= OUTPUT_LINE_LIMIT_REASON;
+    this.break_wire(OUTPUT_LINE_LIMIT_REASON, { line_limit: true });
+    owned.child.stdout.destroy();
+    abort_watcher();
   }
   private async watch(
     owned: OwnedProcess,
     incarnation: number,
     supervisor: WorkerSupervisor | null,
     scratch: WorkerScratch | null,
+    wire_aborted: Promise<void>,
   ): Promise<boolean> {
     const current = () =>
       this.process === owned && this.incarnation === incarnation && !this.stopping;
-    await owned.exited;
-    const stdout_done = owned.child.stdout.readableEnded
-      ? Promise.resolve()
-      : new Promise<void>((resolve) => owned.child.stdout.once('end', resolve));
-    const stderr_done = owned.child.stderr.readableEnded
-      ? Promise.resolve()
-      : new Promise<void>((resolve) => owned.child.stderr.once('end', resolve));
-    await observe_promise(Promise.all([stdout_done, stderr_done]), PIPE_DRAIN_SECONDS * 1000);
+    const trigger = await Promise.race([
+      owned.exited.then(() => 'exited' as const),
+      wire_aborted.then(() => 'aborted' as const),
+    ]);
+    if (trigger === 'exited') {
+      const stdout_done = owned.child.stdout.readableEnded
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => owned.child.stdout.once('end', resolve));
+      const stderr_done = owned.child.stderr.readableEnded
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => owned.child.stderr.once('end', resolve));
+      // An overflow destroys stdout, so its 'end' never arrives.
+      await observe_promise(
+        Promise.race([Promise.all([stdout_done, stderr_done]), wire_aborted]),
+        PIPE_DRAIN_SECONDS * 1000,
+      );
+    }
     let end_reason: string | null = null;
     try {
-      await this.cleanup(owned, supervisor, scratch, this.stop_options);
+      await this.cleanup_once(owned, supervisor, scratch, incarnation, this.stop_options);
     } catch (error) {
       end_reason = `Worker cleanup remains unproven: ${error_text(error)}`;
     }
     if (!current()) return false;
     await observe_promise(this.dispatch, PIPE_DRAIN_SECONDS * 1000);
     if (!current()) return false;
-    this.end_reason_value = end_reason;
-    this.break_wire(end_reason ?? 'the codex process ended');
+    // Preserve an earlier fixed failure such as stdout line overflow through exit and cleanup.
+    if (end_reason !== null) this.end_reason_value ??= end_reason;
+    this.break_wire(this.end_reason_value ?? 'the codex process ended');
     return true;
   }
   stop(options?: StopOptions): Promise<void> {
@@ -450,6 +526,7 @@ export class CodexAppServerClient {
       await Promise.allSettled([...this.watcher_settlements, ...this.cleanup_settlements]);
   }
   private async stop_owned(options?: StopOptions): Promise<void> {
+    const owned_incarnation = this.incarnation;
     this.stopping = true;
     this.incarnation += 1;
     this.break_wire('this child is being shut down');
@@ -461,7 +538,7 @@ export class CodexAppServerClient {
       } catch {}
     }
     const owned = this.process;
-    await this.cleanup(owned, this.supervisor, this.scratch, options);
+    await this.cleanup_once(owned, this.supervisor, this.scratch, owned_incarnation, options);
     // A core can call stop from its child-ended callback, so this stop must not await that
     // callback.
     if (this.process === owned) this.process = null;
@@ -549,12 +626,15 @@ export class CodexAppServerClient {
     });
     void promise.catch(() => {});
     const answer: Pending = { request_id, promise, resolve, reject };
-    this.pending.set(request_id, answer);
     try {
       await this.write(
         { id: request_id, method, ...(params === undefined ? {} : { params }) },
         options.signal,
-        options.on_write_attempt,
+        () => {
+          // Register only once stdin.write is attempted so queued unsent requests stay unwritten.
+          this.pending.set(request_id, answer);
+          options.on_write_attempt?.();
+        },
       );
     } catch (error) {
       this.pending.delete(request_id);
@@ -686,7 +766,15 @@ export class CodexAppServerClient {
             this.wire_broken ||
             child.stdin.destroyed
           ) {
-            reject(new CodexWireFailed("this child's wire is not usable"));
+            const reason =
+              this.process === owned && this.incarnation === incarnation
+                ? (this.wire_failure_reason ?? "this child's wire is not usable")
+                : "this child's wire is not usable";
+            reject(
+              this.process === owned && this.incarnation === incarnation
+                ? this.wire_error(reason, false)
+                : new CodexWireFailed(reason, { request_may_have_been_written: false }),
+            );
             return;
           }
           const aborted = () => {
@@ -798,13 +886,19 @@ export class CodexAppServerClient {
       if (!(error instanceof CodexAppServerError)) throw error;
     }
   }
-  private break_wire(why: string): void {
+  private wire_error(why: string, request_may_have_been_written: boolean): CodexWireFailed {
+    return this.wire_failure_is_line_limit
+      ? new CodexOutputLineLimitExceeded({ request_may_have_been_written })
+      : new CodexWireFailed(why, { request_may_have_been_written });
+  }
+  private break_wire(why: string, options: { line_limit?: boolean } = {}): void {
+    if (options.line_limit) this.wire_failure_is_line_limit = true;
+    const reason = this.wire_failure_reason ?? why;
+    this.wire_failure_reason ??= why;
     this.wire_broken = true;
-    for (const reject of this.active_writes)
-      reject(new CodexWireFailed(why, { request_may_have_been_written: true }));
+    for (const reject of this.active_writes) reject(this.wire_error(reason, true));
     this.active_writes.clear();
-    for (const pending of this.pending.values())
-      pending.reject(new CodexWireFailed(why, { request_may_have_been_written: true }));
+    for (const pending of this.pending.values()) pending.reject(this.wire_error(reason, true));
     this.pending.clear();
   }
   private warn(detail: string): void {

@@ -1,3 +1,4 @@
+import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { is_record as record } from '../../core/records.ts';
 
@@ -30,6 +31,8 @@ export function parse_principal(
     throw new PlannerError('validation', `${raw.kind} principal id must be ${singleton}`, {
       [field]: raw,
     });
+  if (raw.kind === 'manager' && raw.id === CHIEF_ID)
+    throw new PlannerError('validation', 'The Boss is named with kind chief', { [field]: raw });
   return { kind: raw.kind, id: raw.id } as Principal;
 }
 export function parse_manager(raw: unknown): Principal {

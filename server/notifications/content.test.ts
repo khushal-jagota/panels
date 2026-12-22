@@ -94,29 +94,22 @@ test('APNs payload retains its original reply category and omits both fields wit
 });
 
 // The notification pass no longer scans for orphans, so a deleted Manager must take its rows.
-test('deleting a Manager deletes its own and its agent notification rows', () => {
+test('deleting a Manager deletes its notification rows', () => {
   const db = fixture();
   const id = manager(db, 'Doomed manager');
   db.write((sql) => {
-    for (const [kind, subject] of [
+    sql.run(
+      "INSERT INTO notification_attention_edges(subject_kind,subject_id,notification_type,generation,occurred_at) VALUES (?,?,'awaiting_reply',1,?)",
+      ['manager', id, now],
+    );
+    sql.run(
+      "INSERT INTO notification_attention_state(subject_kind,subject_id,notification_type,active,generation) VALUES (?,?,'awaiting_reply',1,1)",
       ['manager', id],
-      ['agent', `manager_${id}`],
-    ]) {
-      sql.run(
-        "INSERT INTO notification_attention_edges(subject_kind,subject_id,notification_type,generation,occurred_at) VALUES (?,?,'awaiting_reply',1,?)",
-        [kind, subject, now],
-      );
-      sql.run(
-        "INSERT INTO notification_attention_state(subject_kind,subject_id,notification_type,active,generation) VALUES (?,?,'awaiting_reply',1,1)",
-        [kind, subject],
-      );
-    }
+    );
     delete_manager_rows(sql, id, now);
   });
   for (const table of ['notification_attention_edges', 'notification_attention_state'])
-    expect(
-      db.read((sql) =>
-        sql.all(`SELECT 1 FROM ${table} WHERE subject_id IN (?,?)`, [id, `manager_${id}`]),
-      ),
-    ).toEqual([]);
+    expect(db.read((sql) => sql.all(`SELECT 1 FROM ${table} WHERE subject_id=?`, [id]))).toEqual(
+      [],
+    );
 });

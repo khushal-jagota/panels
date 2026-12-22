@@ -12,9 +12,9 @@
   import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
-  import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { agentNotInstalledStatus, isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
-  import { homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
+  import { homeHasTheSend, isSending, cannotGoAgain, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
   import { refusalOffersResend } from '../../lib/conversation/transcript';
   import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
@@ -78,7 +78,7 @@
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
-  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason));
+  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing));
   const localFailed = $derived(!row && local?.fate.kind === 'refused');
   const incomplete = $derived(local?.content.some(piece => piece.transfer && piece.transfer.phase !== "ready"));
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (
@@ -92,6 +92,7 @@
     if (upload) return upload.failed ? {tone: "error", title: upload.note, detail: null} : null;
     if (row || !local) return null;
     // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
+    if (local.fate.kind === 'refused' && local.fate.code) return agentNotInstalledStatus(local.fate.reason, local.fate.code);
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
     const note = sentMessageNote(local);
     if (note === null) return null;
@@ -157,7 +158,7 @@
   const primary = $derived.by((): { attributes: Record<`data-${string}`, string | undefined>; title: string; run: () => Promise<void> } | null => {
     if (offersResend && !resent && !edited) return { attributes: { 'data-conversation-resend-refused': row?.key }, title: resendFailed ? "It did not go out. Try again." : "Send this message again", run: resendRefused };
     if (uploadFailed) return { attributes: { 'data-conversation-upload-retry': '' }, title: "Send this message again", run: () => recoverUpload('retry') };
-    if (!upload && localFailed && !edited && !incomplete && onSendAgain) return { attributes: { 'data-conversation-held-send-again': local?.messageId }, title: "Send this message again", run: resend };
+    if (!upload && localFailed && !(local && cannotGoAgain(local)) && !edited && !incomplete && onSendAgain) return { attributes: { 'data-conversation-held-send-again': local?.messageId }, title: "Send this message again", run: resend };
     return null;
   });
   async function copyError(): Promise<void> {
@@ -175,7 +176,7 @@
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
-    else if (localFailed && (machineOffline || edited)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
+    else if (localFailed && (machineOffline || edited || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
     return list;
   });
 </script>

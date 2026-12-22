@@ -148,7 +148,7 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
     filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
   });
   for (const path of BUILT_IN_MANIFESTS.flatMap(
-    ({ manifest }) => manifest.install?.darwin_executor_pruned_paths ?? [],
+    ({ manifest }) => manifest.install?.pruned_paths ?? [],
   ))
     await rm(join(runtime, path), { recursive: true, force: true });
   await mkdir(join(runtime, 'node/bin'), { recursive: true });

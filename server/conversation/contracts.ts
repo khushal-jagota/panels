@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../message_delivery/data/moved_messages.ts';
 import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
@@ -33,6 +34,11 @@ export const WorkspacePathPolicy = {
 export type WorkspacePathPolicy = (typeof WorkspacePathPolicy)[keyof typeof WorkspacePathPolicy];
 export const AnswerFate = { applied: 'applied', saved: 'saved', refused: 'refused' } as const;
 export type AnswerFate = (typeof AnswerFate)[keyof typeof AnswerFate];
+/** Which kind of settlement a user-input answer envelope carries. An ordinary answer is
+ * `answer` (the default when the tag is absent, so older rows read as answers). A `decline`
+ * is the explicit refusal of the whole request; it is never inferred from empty content. */
+export const UserInputAction = { answer: 'answer', decline: 'decline' } as const;
+export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
 export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
 export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
 /** What a send does if its sender names no choice. */
@@ -60,6 +66,7 @@ export const PromptDeliveryRefusalReason = {
   model_resolution_failed: 'model_resolution_failed',
   session_did_not_load: 'session_did_not_load',
   write_to_backend_failed: 'write_to_backend_failed',
+  attachment_not_supported: 'attachment_not_supported',
   no_running_turn_to_steer_into: 'no_running_turn_to_steer_into',
   backend_cannot_steer: 'backend_cannot_steer',
   command_cannot_join_running_turn: 'command_cannot_join_running_turn',
@@ -223,6 +230,16 @@ export class PromptDeliveryQueued {
 export class PromptDeliveryInjected {
   declare private readonly _PromptDeliveryInjected: void;
 }
+/** Names a refusal that the person can correct, where its reason does not say how. */
+export const RefusalCode = {
+  /** The machine has another agent. */
+  agent_not_installed: 'agent_not_installed',
+  no_agent_installed: 'no_agent_installed',
+} as const;
+export type RefusalCode = (typeof RefusalCode)[keyof typeof RefusalCode];
+export function refusal_code(value: unknown): RefusalCode | null {
+  return Object.values(RefusalCode).find((code) => code === value) ?? null;
+}
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
   constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {
@@ -344,6 +361,8 @@ export interface SendOptions {
   recording_receipt?: NativeMessageOperation | null;
   /** The decisions a Worker step opener carries; its prompt row records them. */
   step_decisions?: readonly StepDecision[];
+  /** What this first message of a move quotes. */
+  quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;

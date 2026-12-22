@@ -84,7 +84,7 @@ export async function prove_mac_home(
     if (!isDeepStrictEqual(extracted, result.manifest))
       throw new Error('Mac home extraction differs from its build');
     await validate();
-    await prove_built_runtime(sealed, result.manifest, execution.child_processes);
+    const agents = await prove_built_runtime(sealed, result.manifest, execution.child_processes);
     await validate();
     await unchanged_archive();
     await writeFile(
@@ -96,6 +96,7 @@ export async function prove_mac_home(
           archive_sha256: result.archive_sha256,
           manifest: result.manifest,
           seconds: (performance.now() - began) / 1000,
+          agents,
         },
         null,
         2,

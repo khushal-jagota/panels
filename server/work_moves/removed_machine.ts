@@ -11,7 +11,7 @@ import {
 } from '../message_delivery/data/lifecycles.ts';
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
-import { supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
+import { ORDINARY_MANAGERS, supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
 import { read_work, unfinished_work, write_work_destination } from './data.ts';
 import { read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof } from './contracts.ts';
@@ -21,7 +21,7 @@ const ORIGIN_LIMIT_MS = 20_000;
 /** Open Tickets, every Manager that was not deleted, also an archived one, and The Boss. */
 export function work_on_machine(sql: ReadSql, machine_id: string): WorkMoveOwner[] {
   const managers = sql
-    .all<{ id: string }>('SELECT id FROM managers ORDER BY id')
+    .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} ORDER BY id`)
     .map(({ id }) => ({ kind: 'manager' as const, id }));
   return [...unfinished_work(sql).filter(({ kind }) => kind !== 'manager'), ...managers].filter(
     (owner) =>

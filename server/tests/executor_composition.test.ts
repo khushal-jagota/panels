@@ -53,7 +53,6 @@ function retained_fixture() {
     root = dirname(path);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
     accept_lease_in_transaction(
       tx,
@@ -598,7 +597,7 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
     store.create_conversation(chief, ORIGINAL_MAC_MACHINE_ID);
     store.create_conversation(generic, ORIGINAL_MAC_MACHINE_ID);
     database.write((tx) => {
-      tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('chief_of_staff',?)", [
+      tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?)", [
         chief.conversation_id,
       ]);
       accept_lease_in_transaction(
@@ -635,7 +634,7 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
       });
     expect(remote).toHaveBeenCalledTimes(2);
     database.write((tx) =>
-      tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='chief_of_staff'"),
+      tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='manager_chief'"),
     );
     database.read((sql) => {
       expect(agent_machine_id(sql, { kind: 'chief' })).toBe(ORIGINAL_MAC_MACHINE_ID);

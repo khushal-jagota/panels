@@ -86,6 +86,7 @@ export interface ValidWorkspaceTicket extends TicketState, Partial<ReviewChoices
   stage: string;
   ticket_status: string;
   worker_error_reason?: string;
+  worker_error_detail?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;

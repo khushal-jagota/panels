@@ -9,13 +9,6 @@ interface EveryDriverList {
   readonly name: string;
   covers(driver: AnyAgentDriver): true | string;
 }
-const agent_backend_packages = Object.keys(
-  (
-    JSON.parse(
-      readFileSync(new URL('../../../agent_backends/package.json', import.meta.url), 'utf8'),
-    ) as { dependencies: Record<string, string> }
-  ).dependencies,
-);
 const seed_checks = (
   JSON.parse(
     readFileSync(new URL('../../core/database/application_schema.json', import.meta.url), 'utf8'),
@@ -34,18 +27,7 @@ const seed_checks = (
     return statement.slice(match.index, end + 1);
   }),
 );
-const missing = (items: readonly string[], present: (item: string) => boolean): true | string => {
-  const absent = items.filter((item) => !present(item));
-  return absent.length ? `missing ${absent.join(', ')}` : true;
-};
 const EVERY_DRIVER_LISTS: readonly EveryDriverList[] = [
-  {
-    name: 'agent_backends/package.json installs the driver packages',
-    covers: (driver) =>
-      missing(driver.manifest.install?.npm_packages ?? [], (name) =>
-        agent_backend_packages.includes(name),
-      ),
-  },
   {
     name: 'application_schema.json names the driver kind in no CHECK',
     covers: (driver) => {

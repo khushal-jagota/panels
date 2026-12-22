@@ -4,6 +4,7 @@ import {
   needs_a_first_prompt,
   stopped_before_its_first_prompt,
   take_waiting_messages,
+  unfinished_messages,
 } from '../message_delivery/data/moved_messages.ts';
 import {
   supervisor_agent_key,
@@ -26,7 +27,9 @@ import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
+import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
+import { is_command_stage } from '../runtime/command_step_start.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -139,10 +142,10 @@ async function stop_command_run(
     await pause(100);
   }
 }
-/** The new agent starts from the record, not from the old conversation. */
-function first_message(database: Database, owner: WorkMoveOwner): string {
+/** The new agent starts from the record, and from what the old one had not finished. */
+function first_message(database: Database, owner: WorkMoveOwner) {
   const record = database.read((sql) => read_work(sql, owner).record);
-  return (
+  const words =
     'Your work moved to this machine. This is a fresh conversation. ' +
     'Recover your context from the following canonical record and read your Regular Staff skill layers. ' +
     (owner.kind === 'ticket'
@@ -151,14 +154,42 @@ function first_message(database: Database, owner: WorkMoveOwner): string {
         ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
         : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
     '\n\nCanonical record:\n' +
-    JSON.stringify(record)
+    JSON.stringify(record);
+  const files = conversations.conversation_message_files(database);
+  const unfinished = database.read((sql) =>
+    unfinished_messages(
+      sql,
+      owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner)),
+    ),
   );
+  return {
+    async content(into: string): Promise<MessageContent> {
+      for (const { conversation_id, content } of unfinished)
+        await files.copy(
+          conversation_id,
+          into,
+          content.flatMap((piece) => ('stored_file_id' in piece ? [piece.stored_file_id] : [])),
+        );
+      return [
+        ...text_message_content(words),
+        ...quote_messages(unfinished, {
+          before:
+            'The old agent worked on this when the move stopped it. A part can be done already. Check that before you act on it.',
+          after: 'End of the messages that the old agent had not finished.',
+        }),
+      ];
+    },
+    options: {
+      sender_label: 'machine move',
+      sender_message_id: `${FIRST_MESSAGE_PREFIX}${conversations.new_conversation_id()}`,
+      mode: 'queue' as const,
+      quoted_messages: unfinished.map(({ conversation_id, message_id }) => ({
+        conversation_id,
+        message_id,
+      })),
+    },
+  };
 }
-const move_message = () => ({
-  sender_label: 'machine move',
-  sender_message_id: `${FIRST_MESSAGE_PREFIX}${conversations.new_conversation_id()}`,
-  mode: 'queue' as const,
-});
 export async function move_work(
   services: WorkMoveServices,
   request: WorkMoveRequest,
@@ -253,6 +284,9 @@ export async function move_work(
           const keep_messages = (tx: TransactionSql) => {
             if (from_conversation !== null) keep_waiting_messages(tx, from_conversation, recipient);
           };
+          const runs_a_command =
+            owner.kind === 'ticket' &&
+            database.read((sql) => is_command_stage(read_ticket(sql, owner.id)));
           const generation = database.write((tx) => {
             const next = begin_recipient_lifecycle(tx, recipient);
             keep_messages(tx);
@@ -267,16 +301,18 @@ export async function move_work(
               reason: 'work_moved',
               principal: services.principal,
             });
-            // The stop returned what no agent had.
-            database.write(keep_messages);
           }
           if (owner.kind === 'ticket')
             await stop_command_run(database, owner.id, previous.machine_id, now);
-          else {
-            // The stop is proven, so the stored block ends here. A move that fails later, or a server
-            // that stops, leaves the agent on its machine with its home, ready for a message.
+          // The stop is proven, so the stored block ends here. A move that fails later, or a server
+          // that stops, leaves the agent on its machine, ready for a message. A command stage keeps
+          // the block: without it, the stopped command starts again there by itself.
+          if (!runs_a_command) {
             release_agent = hold_agents_that_stop([{ ...recipient, conversation_id: null }]);
-            database.write((tx) => finish_recipient_lifecycle(tx, recipient, generation));
+            database.write((tx) => {
+              keep_messages(tx);
+              finish_recipient_lifecycle(tx, recipient, generation);
+            });
             stays_on = database.read((sql) => read_machine(sql, previous.machine_id).name);
           }
           progress('verifying');
@@ -307,7 +343,7 @@ export async function move_work(
               worker_note,
               finished?.home,
             );
-            if (owner.kind === 'ticket') finish_recipient_lifecycle(tx, recipient, generation);
+            if (runs_a_command) finish_recipient_lifecycle(tx, recipient, generation);
           });
           stays_on = undefined;
           release_agent();
@@ -323,7 +359,7 @@ export async function move_work(
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
         progress('recovering');
-        const prompt = first_message(database, owner);
+        const first = first_message(database, owner);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
           const conversation_id =
@@ -340,8 +376,8 @@ export async function move_work(
           progress('recovering', conversation_id);
           const fate = await system.send(
             conversation_id,
-            text_message_content(prompt),
-            move_message(),
+            await first.content(conversation_id),
+            first.options,
           );
           if (fate instanceof PromptDeliveryQueued) progress('queued', conversation_id, true);
           if (fate instanceof PromptDeliveryRefused)
@@ -363,12 +399,12 @@ export async function move_work(
             system,
             database,
             supervisor_agent_key(owner),
-            text_message_content(prompt),
+            first.content,
             values,
             {
               conversation_id: null,
               created_conversation_id,
-              ...move_message(),
+              ...first.options,
               required_manager_id: owner.kind === 'manager' ? owner.id : null,
               retain_created_conversation: true,
             },
@@ -392,17 +428,16 @@ export async function move_work(
       },
     );
   } catch (error) {
+    const reason = error instanceof Error ? error.message : 'The move failed.';
     return {
       owner,
       title,
       machine_id,
       moved,
-      error: [
-        error instanceof Error ? error.message : 'The move failed.',
-        ...(stays_on === undefined
-          ? []
-          : [`The agent stopped and stays on ${stays_on}. Send it a message to start it again.`]),
-      ].join(' '),
+      error:
+        stays_on === undefined
+          ? reason
+          : `${reason.replace(/[^.!?]$/, '$&.')} The agent stopped and stays on ${stays_on}. Send it a message to start it again.`,
       // The files stayed behind, also when the new Worker did not start.
       ...(moved && note !== undefined ? { note } : {}),
     };
@@ -416,11 +451,9 @@ export async function move_work(
         stays_on !== undefined &&
         database.read((sql) => stopped_before_its_first_prompt(sql, conversation_id))
       )
-        await system
-          .send(
-            conversation_id,
-            text_message_content(first_message(database, owner)),
-            move_message(),
+        await Promise.resolve(first_message(database, owner))
+          .then(async ({ content, options }) =>
+            system.send(conversation_id, await content(conversation_id), options),
           )
           .catch((error: unknown) => console.error('A stopped agent did not start again', error));
     }

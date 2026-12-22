@@ -64,6 +64,7 @@ export interface StepAttempt {
   stage: string;
   state: Exclude<StepAttemptState, 'closed'>;
   error_reason: string | null;
+  error_detail?: string | null;
 }
 export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_approval' | 'errored';
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
@@ -110,8 +111,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   starting_branch: string | null;
   project_id: string | null;
   project_name: string | null;
-  manager_id: string | null;
-  manager_kind: string;
+  /** A row in `managers`: The Boss or a Manager. */
+  manager_id: string;
   manager_title: string | null;
   recap: string;
   recap_updated_at: number | null;

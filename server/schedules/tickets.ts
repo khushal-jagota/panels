@@ -80,10 +80,9 @@ export function save_ticket(
     delete input.project;
     input.project_id = context.project_id;
   }
-  const supervisor =
-    m === null
-      ? 'The Boss'
-      : sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [m])!.title;
+  const supervisor = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [
+    m,
+  ])!.title;
   const machine = sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
     context.machine_id,
   ])!.name;

@@ -13,7 +13,7 @@ A new title can have up to four words. An existing longer title stays valid unti
 - **Child Tickets**: the Tickets assigned to it.
 - **Artifacts** and **its own conversation**, on the ordinary [conversation system](conversations.md).
 - **A launch setup**: the backend, model, and reasoning its conversation uses.
-- **An avatar** combines a colour, a felt character and a pair of eyes. The owner and Chief can change all three together. The server stores each Manager’s defaults at creation. It chooses the least used character and eyes. It assigns the first of 12 colours that no active Manager or Chief uses. The server treats Violet choices and defaults as Purple. If all colours are in use, it chooses the least shared one. Managers can share a colour. Changes to a Project or another Manager leave these defaults alone. Reset restores them. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` and `colour` sets or clears the choices. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing. The iPhone app paints the same artwork, still, in `ios/Panels/Features/Avatars/`: in the sidebar, the Settled list, the page titles and the Ticket top line. Its editor is a sheet. It has no hover card, and its Review names no owner, so neither shows an avatar.
+- **An avatar** combines a colour, a felt character and a pair of eyes. The owner and Chief can change all three together. The server stores each Manager’s defaults at creation. It chooses the least used character and eyes. It assigns the first of the 14 colours, in picker order, that no active Manager or Chief uses. Four colours are retired: the server treats Violet and Magenta as Purple, Rose as Pink, and Azure as Blue, in choices and defaults. If all colours are in use, it chooses the least shared one. Managers can share a colour. Changes to a Project or another Manager leave these defaults alone. Reset restores them. The avatar leads the Manager's name in the sidebar, its hover card, its page title and the top line of its Tickets and Review cards. The title avatar opens the editor, whose draft shows everywhere until Done saves it or Cancel restores the saved one. `GET /api/avatars` reads every avatar and its colour, and `PATCH /api/managers/<id>` with `avatar` and `colour` sets or clears the choices. An avatar edit leaves the Manager's `updated_at` alone. The web app draws and moves avatars in `web/src/lib/avatars/`: `felt.ts` paints a pose, and `motion.ts` alone owns the timing. The iPhone app paints the same artwork, still, in `ios/Panels/Features/Avatars/`: in the sidebar, the Settled list, the page titles and the Ticket top line. Its editor is a sheet. It has no hover card, and its Review names no owner, so neither shows an avatar.
 
 The sidebar follows one saved Manager order across web, desktop, and iPhone. The owner or Chief can move a Manager with `panels manager order <MANAGER_ID> --before <MANAGER_ID>` or `--after <MANAGER_ID>`. New Managers go last. A settled Manager retains its place for reactivation. Chief stays above Managers, and the Settled list keeps its recent-first order.
 
@@ -27,7 +27,7 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 ## Chief
 
-Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its default avatar is a steel Centurion. The Chief can use steel, gold or any Manager colour. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
+Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. The Boss is one fixed row in the `managers` table, with the ID `chief`. Its page, recap, avatar, model settings and Tickets are stored as those of a Manager. It has no goal and no project, and no list of Managers shows it. Nobody can settle, archive or delete it, and the database refuses that too. Its authority does not come from this row. It comes from [who the caller is](authority.md). Its default avatar is a steel Centurion. The Chief chooses from the same 14 colours as a Manager. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
 
 The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. [Its whole home folder](executor.md#the-home-of-a-moved-manager-or-chief) goes with it. The private session of its backend stays on the old machine.
 
@@ -52,7 +52,7 @@ A package is a ready Manager for one kind of work: its name, look, goal and inst
 
 The list service at `packages.regularstaff.com` holds the packages of other people. An author needs no account. The official packages also ship in each release, so a home can add them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a package from the list, its Manager cannot publish it again.
 
-Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A package cannot hold a character that nobody can see. Add on that page installs only the text that the page showed. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
+Settings → Packages shows the official packages first, then the search and all others. The page of a package holds all its text, so a person can read it before Add. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A package cannot hold a character that nobody can see. Add on that page installs only the text that the page showed. For a stage with proposal parts, Proposal shows a read-only sample card. Open Worker instructions to see the exact filing instructions and all part and layout labels. The public website shows the same text. Add checks the package again after it renames a type. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
 
 ## Schedules
 
@@ -150,12 +150,12 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 ## Code
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
-- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and the way back from both.
+- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
-- `server/worker_settings/`: Chief's own settings.
+- `server/worker_settings/`: the settings routes of the Chief.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
 _Last verified: 2026-12-22._

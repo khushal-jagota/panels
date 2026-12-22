@@ -3,7 +3,14 @@ import { readdir } from 'node:fs/promises';
 import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
 import { is_record } from '../../core/records.ts';
 /** Production machine I/O stays outside card and route policy. */
-import { FIRST_INSTALL, managed_root, install_bundled, original_installation } from './bundled.ts';
+import {
+  FIRST_INSTALL,
+  RELEASE_COPY,
+  install_bundled,
+  is_release_copy,
+  managed_root,
+  original_installation,
+} from './bundled.ts';
 import { private_npm, remove_dead_npm_runs } from './npm_tool.ts';
 import { spawnSync } from 'node:child_process';
 import type { AccountInstall } from '../../drivers/core/account_install.ts';
@@ -31,7 +38,7 @@ function require_production_io(): void {
     throw new Error('Production backend I/O is unavailable in tests. Inject recording adapters.');
   }
 }
-const expand = (value: string, environment: Readonly<NodeJS.ProcessEnv> = process.env) => {
+export const expand = (value: string, environment: Readonly<NodeJS.ProcessEnv> = process.env) => {
   const home = environment.HOME ?? homedir();
   return value === '~' ? home : value.startsWith('~/') ? join(home, value.slice(2)) : value;
 };
@@ -51,7 +58,11 @@ export function executable_override(
       : (app_root === '' ? '' : app_root.replace(/\/$/, '') + '/') +
         executable.ignored_override_path;
   const expanded = expand_path(override);
-  return expanded === ignored ? undefined : expanded;
+  // The name alone means the program that a lookup finds.
+  if (expanded === ignored || expanded === executable.name) return undefined;
+  // Releases carried agents before. A setting that names a copy which left with its release means
+  // the copy that the update kept in the account.
+  return is_release_copy(expanded) && !file(expanded) ? undefined : expanded;
 }
 /** The built-in driver whose executable has that name. */
 function built_in_of(name: string) {
@@ -141,8 +152,12 @@ function is_right_program(
   right_programs.set(key, right);
   return right;
 }
-/** The engine's copy, for a machine where nothing else has the command. */
-function account_copy(name: string, environment: Readonly<NodeJS.ProcessEnv>): string | null {
+/** The engine's copy, if it came from one of these origins. */
+function account_copy(
+  name: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
+  origins: readonly string[],
+): string | null {
   const current = join(
     managed_root(join(environment.HOME ?? homedir(), '.local'), name),
     'current',
@@ -151,18 +166,26 @@ function account_copy(name: string, environment: Readonly<NodeJS.ProcessEnv>): s
     const prefix = realpathSync(current);
     // A copy made in place of the person's own tool goes when that tool goes. One made in place
     // of a release's copy stays: the release can stop carrying it.
-    const origin = readFileSync(join(prefix, 'source'), 'utf8');
-    if (origin !== FIRST_INSTALL && origin !== 'bundled') return null;
+    if (!origins.includes(readFileSync(join(prefix, 'source'), 'utf8'))) return null;
     const path = join(prefix, 'bin', name);
     return executable_file(path) ? path : null;
   } catch {
     return null;
   }
 }
+/** Whether the account has a copy that a lookup finds without the tool that it replaced. */
+export function has_account_copy(
+  name: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
+  origins: readonly string[] = [FIRST_INSTALL, RELEASE_COPY],
+): boolean {
+  return account_copy(name, environment, origins) !== null;
+}
 /**
- * The command on PATH. When PATH misses it, the owner's own Node tool folders (see
+ * The command on PATH. When PATH misses it, the copy kept from a release that carried the agent:
+ * that release's folder was last on PATH. Then the owner's own Node tool folders (see
  * `cli_locations.ts`), then the one place the vendor's installer uses, and in both only a file
- * the running account owns. The engine's own copy comes last, so it never wins over another.
+ * the running account owns. The engine's own install comes last, so it never wins over another.
  */
 export function backend_executable_path(
   name: string,
@@ -176,6 +199,8 @@ export function backend_executable_path(
     return selected_executable(name, isAbsolute(path) ? path : resolve(path), environment);
   }
   if (name.includes('/')) return null;
+  const kept = account_copy(name, environment, [RELEASE_COPY]);
+  if (kept !== null) return kept;
   const uid = process.geteuid?.();
   const home = environment.HOME ?? homedir();
   const vendor_path = built_in_of(name)?.manifest.account_install?.vendor_path;
@@ -189,7 +214,19 @@ export function backend_executable_path(
       is_right_program(name, path, environment)
     )
       return selected_executable(name, path, environment);
-  return account_copy(name, environment);
+  return account_copy(name, environment, [FIRST_INSTALL]);
+}
+/** The program in use: the one that the person's own setting names, or else the one that is found. */
+export function executable_in_use(
+  executable: DriverManifest['executable'],
+  environment: Readonly<NodeJS.ProcessEnv>,
+): string | null {
+  const override = executable_override(executable, environment, (path) =>
+    expand(path, environment),
+  );
+  return override === undefined
+    ? backend_executable_path(executable.name, environment)
+    : selected_executable(executable.name, override, environment);
 }
 export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironment {
   private readonly commands: BackendCommands;

@@ -22,7 +22,7 @@ export function first_message(source: Package): string {
     `The User added you from the package "${source.title}". You are new here, and you speak first.`,
     `Your goal:\n\n${source.goal}`,
     'Your instructions are in this home. Read every file in `rules/` now. Read a file in `howto/` when the work needs it.',
-    ...(types.length ? [`These types of Ticket came with you:\n\n${types.join('\n')}`] : []),
+    ...(types.length ? [`These Worker types came with you:\n\n${types.join('\n')}`] : []),
     source.questions.length
       ? `Then send the User one short message with \`panels send-message --owner\`. Say in two or three sentences how you work. Then ask the questions in \`${SETUP_FILE}\`. That file says what to do with the answers.`
       : 'Then send the User one short message with `panels send-message --owner`. Say in two or three sentences how you work, and ask what to start with.',

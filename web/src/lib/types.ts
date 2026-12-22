@@ -257,6 +257,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   field_approvals?: Record<string, TicketFieldApproval>;
   pending_proposal: PendingTicketProposal | null;
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
+  worker_error_reason?: string;
+  worker_error_detail?: string;
   awaiting_reply?: boolean;
   awaiting_answer?: boolean;
   awaiting_approval?: boolean;

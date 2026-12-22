@@ -67,6 +67,7 @@ import { ticket_files_await_machine_step } from './ts_20270120_ticket_files_awai
 import { ticket_own_project_step } from './ts_20270201_ticket_own_project.ts';
 import { ticket_known_stages_step } from './ts_20270203_ticket_known_stages.ts';
 import { proposal_messages_step } from './ts_20270204_proposal_messages.ts';
+import { chief_manager_step } from './ts_20270206_chief_manager.ts';
 import { worker_type_names_step } from './ts_20270204_worker_type_names.ts';
 import { structured_proposals_step } from './ts_20270111_structured_proposals.ts';
 import { manager_packages_step } from './ts_20270113_manager_packages.ts';
@@ -220,6 +221,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   proposal_messages_step,
   messages_step,
   worker_type_names_step,
+  chief_manager_step,
   machine_removal_step,
 ]);
 

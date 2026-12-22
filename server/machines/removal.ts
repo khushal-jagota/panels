@@ -47,13 +47,11 @@ export function machine_joined(sql: ReadSql, machine_id: string): boolean {
 function named_kept_work(sql: ReadSql, { items, count }: KeptWork) {
   const kept = items.map(({ owner_id, path, reason }): KeptWorkView => {
     const title =
-      owner_id === supervisor_id({ kind: 'chief' })
-        ? read_work(sql, { kind: 'chief' }).title
-        : (sql.get<{ title: string }>(
-            'SELECT title FROM tickets WHERE id=? UNION ALL SELECT title FROM managers WHERE id=?',
-            [owner_id, owner_id],
-          )?.title ??
-          (owner_id || 'Regular Staff'));
+      sql.get<{ title: string }>(
+        'SELECT title FROM tickets WHERE id=? UNION ALL SELECT title FROM managers WHERE id=?',
+        [owner_id, owner_id],
+      )?.title ??
+      (owner_id || 'Regular Staff');
     return { title, path, reason };
   });
   return { kept, count };

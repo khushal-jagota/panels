@@ -1,13 +1,19 @@
 import {
+  AgentNotInstalled,
   BackendPromptRejected,
   BackendInitializationTimeout,
   SessionLoadFailed,
   SessionContinuityFailed,
 } from '../../../../conversation/backends/contracts.ts';
+import { read_safe_backend_failure } from '../../../../conversation/backends/safe_failures.ts';
 
 /** Only return fixed text. Provider exceptions can quote the prompt, environment or a file. */
 export function failure_reason(error: unknown): string {
+  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const safe = read_safe_backend_failure(text);
+  if (safe !== null) return safe.sentence;
   if (error instanceof BackendInitializationTimeout) return 'Backend initialization timed out';
+  if (error instanceof AgentNotInstalled) return 'Agent not installed on this machine';
   if (error instanceof SessionContinuityFailed) return 'Session continuity check failed';
   if (error instanceof SessionLoadFailed) return 'Session load failed. Cause unknown';
   if (error instanceof BackendPromptRejected) return 'Backend rejected the prompt';
@@ -32,6 +38,5 @@ export function failure_reason(error: unknown): string {
     [/^child_gone$/i, 'Agent no longer active'],
     [/no_longer_active/i, 'Turn no longer active'],
   ];
-  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   return known.find(([pattern]) => pattern.test(text))?.[1] ?? 'Cause unknown';
 }

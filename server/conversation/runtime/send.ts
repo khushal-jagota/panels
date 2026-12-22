@@ -186,6 +186,7 @@ async function send_owned(
       system_generated: options.sender == null,
       reconciles_sequence: options.reconciles_sequence ?? null,
       ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
+      ...(options.quoted_messages?.length ? { quoted_messages: options.quoted_messages } : {}),
     };
   });
   if ('fate' in accepted) {

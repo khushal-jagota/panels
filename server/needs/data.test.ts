@@ -273,8 +273,7 @@ test('a recipient that fails waits longer each time and hears soon after the cau
   const enable = (enabled: boolean) =>
     db.write((tx) => {
       for (const row of tx.all<{ backend: BackendInstanceId; model: string }>(
-        'SELECT employee_backend AS backend,employee_launch_model AS model FROM chief_settings ' +
-          'UNION SELECT manager_backend,manager_model FROM managers WHERE id=?',
+        "SELECT DISTINCT manager_backend AS backend,manager_model AS model FROM managers WHERE id IN ('chief',?)",
         [failing!.id],
       ))
         write_model_enablement(tx, row.backend, row.model, enabled);

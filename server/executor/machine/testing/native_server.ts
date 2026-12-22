@@ -11,6 +11,7 @@ import { startServer } from '../../../core/start.ts';
 import type { ConversationCompositionContext } from '../../../core/start.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { bootstrap_application } from '../../../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../../../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../../../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../../registry.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
@@ -72,6 +73,7 @@ export async function start_native_server(
   if (reopen_credential === undefined) {
     const initial = createDatabaseFromSeed(path, seed, (tx) => {
       bootstrap_application(tx, Math.floor(Date.now() / 1000));
+      seed_shipped_worker_types(tx);
       seed_original_mac_rows(tx);
     });
     initial.close();
@@ -138,6 +140,13 @@ export async function start_native_server(
     registry,
     endpoint,
     credential,
+    machines_named(name: string) {
+      return context.database
+        .read((sql) =>
+          sql.all<{ machine_id: string }>('SELECT machine_id FROM machines WHERE name=?', [name]),
+        )
+        .map((row) => row.machine_id);
+    },
     diagnostics() {
       return {
         health: endpoint.health_payload(),
@@ -179,6 +188,7 @@ export async function start_native_server(
     async create_turn(
       backend: 'claude' | 'codex',
       content: MessageContent = text_message_content('[CASE:plain]'),
+      machine_id = ORIGINAL_MAC_MACHINE_ID,
     ) {
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
       const model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL;
@@ -189,7 +199,7 @@ export async function start_native_server(
           now: context.clock.nowUnix(),
           title_max_chars: 200,
           worker_type: 'coding',
-          machine_id: ORIGINAL_MAC_MACHINE_ID,
+          machine_id,
           employee_backend: backend,
           employee_launch_model: model,
           employee_launch_reasoning_effort: null,

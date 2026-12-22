@@ -1,13 +1,15 @@
+import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { PlannerError, legacyActor } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import type { ReadSql as AuthoritySql } from '../database/index.ts';
 import { standsAbove, type Target } from './logic.ts';
 export type { AuthoritySql, Target };
 
+/** The ordinary Manager of this Ticket. Null for The Boss, who stands above every Ticket anyway. */
 export function supervisor(sql: AuthoritySql, id: string): string | null {
   return (
     sql.get<{ manager_id: string }>(
-      "SELECT manager_id FROM tickets WHERE id=? AND manager_kind='manager'",
+      `SELECT manager_id FROM tickets WHERE id=? AND manager_id<>'${CHIEF_ID}'`,
       [id],
     )?.manager_id ?? null
   );

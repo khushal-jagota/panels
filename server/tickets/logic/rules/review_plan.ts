@@ -65,13 +65,13 @@ export function check_expected_reviews(plan: StageReviewers, expected?: StageRev
     );
 }
 
-export function edit_reviews(t: Ticket, edit: TicketEdit, kind: string, manager: string | null) {
+export function edit_reviews(t: Ticket, edit: TicketEdit, manager: string) {
   check_expected_reviews(t.stage_reviewers, edit.expected_stage_reviewers);
-  const moved = manager !== t.manager_id || kind !== t.manager_kind;
+  const moved = manager !== t.manager_id;
   let plan = { ...t.stage_reviewers };
   if (moved)
     for (const [stage, p] of Object.entries(plan)) {
-      if (p && !eligible_holder(p, kind, manager)) plan[stage] = edit.ceiling_holder ?? OWNER;
+      if (p && !eligible_holder(p, manager)) plan[stage] = edit.ceiling_holder ?? OWNER;
     }
   if (edit.stage_reviewers) {
     if (edit.ceiling !== undefined || edit.ceiling_holder)

@@ -51,7 +51,7 @@
 <div bind:this={page}>
   <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading packages…">
     {#if official.length}
-      <SettingsSection title="By Panels" first rows={false}>{@render cards(official)}</SettingsSection>
+      <SettingsSection title="By Regular Staff" first rows={false}>{@render cards(official)}</SettingsSection>
     {/if}
     {#if read.data?.list_error && !others.length}
       <SettingsSection title="More packages"><SettingsReadFailure title="Could not read the packages." error={new Error(read.data.list_error)} disabled={read.isFetching} onRetry={() => void read.refetch()} /></SettingsSection>

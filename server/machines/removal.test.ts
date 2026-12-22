@@ -152,6 +152,11 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]);
     for (const id of Object.values(agents))
       tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [`manager_${id}`, machine_id]);
+    // The Boss works there too. He has a row in `managers`, and he must go along one time.
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES('manager_chief','conv_boss',?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id='conv_boss',machine_id=excluded.machine_id",
+      [machine_id],
+    );
     write_awaited_home(tx, agents.waits, { move_id: 'move', list, note: 'It waits here.' });
   });
   const old = (
@@ -242,6 +247,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     tx.run("UPDATE agents SET conversation_id='conv_site' WHERE agent_key=?", [
       `manager_${agents.lost}`,
     ]);
+    save_message(tx, 'Seven', 'conv_boss', { kind: 'chief', id: 'chief' }, OWNER, 'waiting');
     save_message(tx, 'Six', 'conv_site', lost_manager, OWNER, 'waiting');
     for (const [conversation_id, reason] of [
       [old, 'work_moved'],
@@ -269,6 +275,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     available: false,
     work: [
       { id: ticket.id, home: null },
+      { kind: 'chief', id: 'chief', home: 'machine' },
       { title: 'Billing', home: 'server' },
       { title: 'Website', home: 'machine' },
       { kind: 'schedule', title: 'Water' },
@@ -282,7 +289,8 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   // A failure after the write must not hold the work back.
   vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
   const operation = await s.removals.gone(machine_id, HOME_MACHINE_ID);
-  expect(operation!.items).toHaveLength(3);
+  expect(operation!.items).toHaveLength(4);
+  expect(operation!.items.filter(({ owner }) => owner.kind === 'chief')).toHaveLength(1);
   expect(s.listed()).not.toContain('Studio Mac');
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
@@ -340,18 +348,23 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       .map(({ text }) => text)
       .join(),
   ).toContain('This is a fresh conversation');
-  const site = database.read((sql) =>
-    sql.get<{ id: string }>('SELECT conversation_id AS id FROM agents WHERE agent_key=?', [
-      `manager_${agents.lost}`,
-    ]),
-  )!.id;
+  const conversation_of = (id: string) =>
+    database.read((sql) =>
+      sql.get<{ id: string }>('SELECT conversation_id AS id FROM agents WHERE agent_key=?', [
+        `manager_${id}`,
+      ]),
+    )!.id;
+  const site = conversation_of(agents.lost);
+  const boss = conversation_of('chief');
   expect(site).not.toBe('conv_site');
+  expect(boss).not.toBe('conv_boss');
   expect(messages()).toEqual([
     { text: 'One', place: fresh, held: null },
     { text: 'Two', place: old, held: null },
     { text: 'Three', place: fresh, held: null },
     { text: 'Four', place: old, held: null },
     { text: 'Five', place: fresh, held: null },
+    { text: 'Seven', place: boss, held: null },
     { text: 'Six', place: site, held: 1 },
   ]);
   expect(database.read(read_active_operations)).toEqual([]);

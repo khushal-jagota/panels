@@ -1,5 +1,6 @@
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
+import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -31,6 +32,7 @@ export function record_attention(
   active: boolean,
   now: number,
   gate = true,
+  conversation?: ConversationAttention,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -53,7 +55,11 @@ export function record_attention(
         notification_type,
         generation,
         now,
-        optional_edge_context_json(sql, subject_kind, subject_id, notification_type),
+        notification_type === 'awaiting_answer' &&
+        conversation &&
+        shown_question(conversation.open_questions)?.kind === 'permission'
+          ? JSON.stringify({ permission: true })
+          : optional_edge_context_json(sql, subject_kind, subject_id, notification_type),
       ],
     );
   }
@@ -71,7 +77,7 @@ export function record_attention(
  */
 export function forget_notification_subject(
   sql: TransactionSql,
-  subject_kind: 'ticket' | 'manager' | 'agent',
+  subject_kind: 'ticket' | 'manager',
   subject_id: string,
 ): void {
   for (const table of [
@@ -159,7 +165,7 @@ export function capture_ticket_attention(
       ? current_attention(sql, [row.conversation_id]).get(row.conversation_id)
       : undefined);
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
-    record_attention(sql, 'ticket', id, kind, active, now);
+    record_attention(sql, 'ticket', id, kind, active, now, true, conversation);
 }
 export function agent_attention_flags(
   sql: ReadSql,
@@ -191,13 +197,10 @@ export function capture_conversation_attention(
     [conversation_id],
   ))
     capture_ticket_attention(sql, row.id, now, attention);
-  for (const row of sql.all<{ agent_key: string; subject_kind: string; subject_id: string }>(
-    `SELECT a.agent_key, CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
-       COALESCE(i.id,a.agent_key) subject_id FROM agents a
-     LEFT JOIN managers i ON a.agent_key='manager_' || i.id
-     WHERE a.conversation_id=? AND (a.agent_key=? OR i.id IS NOT NULL)
-     ORDER BY subject_kind,subject_id`,
-    [conversation_id, CHIEF_AGENT_KEY],
+  for (const row of sql.all<{ agent_key: string; manager_id: string }>(
+    `SELECT a.agent_key,i.id manager_id FROM agents a
+     JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
+    [conversation_id],
   )) {
     for (const [kind, active] of agent_attention_flags(
       sql,
@@ -205,7 +208,7 @@ export function capture_conversation_attention(
       conversation_id,
       attention,
     ))
-      record_attention(sql, row.subject_kind, row.subject_id, kind, active, now);
+      record_attention(sql, 'manager', row.manager_id, kind, active, now, true, attention);
   }
 }
 export function reconcile_attention(
@@ -216,6 +219,7 @@ export function reconcile_attention(
     notification_type: string;
     active: boolean;
     occurred_at: number;
+    conversation?: ConversationAttention;
   }[],
 ): void {
   for (const row of desired)
@@ -226,5 +230,7 @@ export function reconcile_attention(
       row.notification_type,
       row.active,
       row.occurred_at,
+      true,
+      row.conversation,
     );
 }

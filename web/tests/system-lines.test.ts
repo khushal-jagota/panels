@@ -5,7 +5,7 @@ import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
-import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { promptOutcomeStatus, turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
 import { ThreadController } from "../src/components/conversation/viewport/threadController.svelte";
@@ -63,6 +63,11 @@ describe("a turn's status line", () => {
     // The real next step stands under the line.
     expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
     expect(html).not.toMatch(/callout|cv-button/);
+    // A missing saved session names the one step that works, in words, and no retry or model.
+    const missing = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "The saved session identifier is missing.", null, true)! } }).body;
+    expect(missing).toContain("The saved session is missing");
+    expect(missing).toMatch(/data-conversation-status-new-conversation[^>]*>If this is the active conversation, use Edit.*without this history\./);
+    expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
     const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
     expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
@@ -102,6 +107,16 @@ describe("a message's system lines", () => {
     const line = html.slice(html.indexOf('class="c2-undelivered'));
     expect(line).toContain('role="alert"');
     expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
+    // A missing agent has its name and the next step in the line. Another model helps only where
+    // the machine has another agent.
+    const missing = (refusalCode: "agent_not_installed" | "no_agent_installed") => {
+      const row = { ...base, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusalCode,
+        sentence: "Codex is not installed on this machine. Install it in Settings, Backends." };
+      expect(draw(row)).toMatch(/ · <\/span>Codex is not installed on this machine\. Install it in Settings, Backends<\/span>/);
+      return promptOutcomeStatus(row).action;
+    };
+    expect(missing("agent_not_installed")).toBe("choose-model");
+    expect(missing("no_agent_installed")).toBeNull();
     // The backend's words are behind Copy error, not a Details disclosure.
     expect(html).not.toContain("data-conversation-status-details");
     expect(line).toContain('aria-haspopup="menu"');

@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../../message_delivery/data/moved_messages.ts';
 import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AutomaticStartAdmission } from '../start_admission/index.ts';
@@ -9,6 +10,7 @@ import type {
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   PromptQueueReason,
+  RefusalCode,
 } from '../contracts.ts';
 import type { BackendEventSink, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
@@ -45,6 +47,8 @@ export interface Message {
   readonly moved_from?: string;
   /** It waited behind a Stop that nobody confirmed. Only a person sends it. */
   readonly stop_unconfirmed?: true;
+  /** What the first message of a move quotes, until an agent finished a turn that had it. */
+  readonly quoted_messages?: readonly QuotedMessage[];
   readonly told_stages?: ToldStages;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
@@ -69,6 +73,7 @@ export interface DeliveryAttempt {
   readonly saved_session_missing?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
+  readonly refusal_code?: RefusalCode;
   readonly record_refusal: boolean;
   readonly suppression_reason: string | null;
   readonly composed_content_delivered: boolean;

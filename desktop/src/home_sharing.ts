@@ -46,7 +46,8 @@ export const TAILSCALE_DNS_SETTINGS = 'https://login.tailscale.com/admin/dns';
 /**
  * Read the plan from `tailscale status --json` and `tailscale serve status --json`.
  * `target` is the loopback address that Serve must forward to. A problem says what the person
- * must change. Serve already sending port 443 of this Mac to the same home counts as ready.
+ * must change. Serve already sending port 443 of this Mac to the same home counts as ready, also
+ * under this Mac's old name: that entry stays beside the new one and harms nothing.
  * A reading that failed is never an empty one.
  */
 export function sharingPlan(status: unknown, serve: ServeReading, target: string): SharingPlan | HomeSharingResult {
@@ -60,7 +61,9 @@ export function sharingPlan(status: unknown, serve: ServeReading, target: string
     return { kind: 'problem', problem: 'The app could not read what Tailscale shares on this Mac. Try again.' };
   const shared = serve.config as ServeStatus;
   const foreground = Object.values(shared.Foreground ?? {}).some((session) => session && usesHttps(session));
-  if (foreground || (usesHttps(shared) && !servesOnly(shared, host, target)))
+  const names = Object.keys(shared.Web ?? {}).filter((address) => address.endsWith(':443')).map((address) => address.slice(0, -4));
+  const onlyThisHome = names.length > 0 && names.every((name) => servesOnly(shared, name, target));
+  if (foreground || (usesHttps(shared) && !onlyThisHome))
     return { kind: 'problem', problem: 'Tailscale already uses this Mac’s address for something else. Turn that off, then try again.' };
   return mac;
 }
@@ -80,16 +83,9 @@ export function thisMacInTailscale(status: unknown): SharingPlan | HomeSharingRe
   return { login, origin: `https://${host}` };
 }
 
-/**
- * The home trusts only the login and the address of its plan. Under another account or Mac name
- * it would never answer as the owner, so name what must come back. Null when both still hold.
- */
-function changedSince(plan: SharingPlan, now: SharingPlan): string | null {
-  if (now.login !== plan.login)
-    return `Sharing started with the Tailscale account ${plan.login}. Sign in to Tailscale with that account, then try again.`;
-  if (now.origin !== plan.origin)
-    return `Sharing started when this Mac was ${new URL(plan.origin).host} in Tailscale. Give this Mac that name again, then try again.`;
-  return null;
+/** The home trusts only one login. Under another account it would never answer as the owner. */
+function otherAccount(login: string): HomeSharingResult {
+  return { kind: 'problem', changed: true, problem: `Sharing started with the Tailscale account ${login}. Sign in to Tailscale with that account, then try again.` };
 }
 
 /** The home's address as Serve gets it and as it is compared. Serve can write `localhost` as `127.0.0.1`. */
@@ -103,9 +99,20 @@ function usesHttps(serve: ServeStatus): boolean {
 
 /** Whether Serve sends this Mac's HTTPS address to the home and nothing else, and only inside the tailnet. */
 function servesOnly(serve: ServeStatus, host: string, target: string): boolean {
-  if (serve.AllowFunnel?.[`${host}:443`]) return false;
+  const served = onlyTarget(serve, host);
+  return served !== null && serveTarget(served) === serveTarget(target);
+}
+
+function onlyTarget(serve: ServeStatus, host: string): string | null {
+  if (serve.AllowFunnel?.[`${host}:443`]) return null;
   const handlers = Object.entries(serve.Web?.[`${host}:443`]?.Handlers ?? {});
-  return handlers.length === 1 && handlers[0]![0] === '/' && serveTarget(String(handlers[0]![1]?.Proxy)) === serveTarget(target);
+  return handlers.length === 1 && handlers[0]![0] === '/' ? String(handlers[0]![1]?.Proxy) : null;
+}
+
+/** Where Serve on this Mac sends all of an address, or null. Tailscale keeps the entry of an old name. */
+export function servedFrom(serve: ServeReading, origin: string): string | null {
+  const config = serve?.config;
+  return typeof config === 'object' && config !== null ? onlyTarget(config, new URL(origin).host) : null;
 }
 
 /** What the sequence needs from the Mac, Tailscale and the home. Tests supply their own. */
@@ -129,6 +136,13 @@ export interface SharingSteps {
    * it trusts only Tailscale, or null when it does not answer.
    */
   loopbackOwner(): Promise<'owner' | 'refused' | null>;
+  /** The address that the home has now, or null when it does not answer. */
+  homeAddress(): Promise<string | null>;
+  /**
+   * Ask the home to take this Mac's new name, or to confirm the one it has. It reads Tailscale
+   * itself. `account`: it trusts another login than Tailscale on this Mac has now.
+   */
+  takeName(origin: string): Promise<{ kind: 'taken' | 'unknown' } | { kind: 'refused'; problem: string } | { kind: 'account'; login: string }>;
   /** Run `tailscale serve` for the home. Null on success, or what Tailscale printed. */
   serve(): Promise<string | null>;
   /** Whether this same home answers at its Tailscale address and knows this caller as the owner. */
@@ -159,6 +173,9 @@ async function until(steps: SharingSteps, limit: number, check: () => Promise<bo
 /**
  * Run the sequence, or continue one that stopped after the home changed. `asked` is false when
  * setup continues by itself: then a home that never changed is not shared without the person.
+ *
+ * A kept plan with an address that the home does not have is a new name of this Mac that the person
+ * accepted. The home takes it here, before Serve shares it.
  */
 export async function shareHome(steps: SharingSteps, asked = true): Promise<HomeSharingResult> {
   const kept = steps.pending();
@@ -188,22 +205,48 @@ export async function shareHome(steps: SharingSteps, asked = true): Promise<Home
   if (!await until(steps, RESTART_WAIT_MS, async () => (owner = await steps.loopbackOwner()) === 'refused'))
     return owner === 'owner'
       ? { kind: 'problem', problem: 'Regular Staff did not confirm the change. Try again.' }
-      : { kind: 'problem', changed: true, problem: 'Regular Staff did not come back after its restart. Check that it is running, then try again.' };
+      : NOT_BACK;
   if (!steps.inUse()) return LEFT_HOME;
   const status = await steps.status();
   const mac = thisMacInTailscale(status);
-  const changed = 'kind' in mac ? null : changedSince(plan, mac);
-  if (changed) return { kind: 'problem', changed: true, problem: changed };
+  if (!('kind' in mac) && mac.login !== plan.login) return otherAccount(plan.login);
+  const held = await steps.homeAddress();
+  if (!held) return NOT_BACK;
+  if (!('kind' in mac) && mac.origin !== held && mac.origin !== plan.origin)
+    return { kind: 'renamed', changed: true, rename: { home: steps.home, from: held, to: mac.origin } };
   const now = sharingPlan(status, await steps.serveStatus(), steps.home);
   if ('kind' in now) return now.kind === 'problem' || now.kind === 'https-off' ? { ...now, changed: true } : now;
+  // The old name can be back, so from here only `now` counts, not the plan.
+  if (kept) {
+    const answer = await steps.takeName(now.origin);
+    if (answer.kind === 'account') {
+      // The plan had the account of Tailscale now. The next try must look for the home's own.
+      steps.remember({ ...plan, login: answer.login });
+      return otherAccount(answer.login);
+    }
+    if (now.origin !== held) {
+      if (answer.kind === 'refused') return oldNameWorks(held, now.origin, answer.problem);
+      if (!await until(steps, RESTART_WAIT_MS, async () => await steps.homeAddress() === now.origin))
+        return oldNameWorks(held, now.origin, 'Regular Staff did not take the new name.');
+    }
+  }
   const printed = await steps.serve();
   if (printed !== null) return { kind: 'problem', changed: true, problem: `Tailscale could not start sharing: ${printed}` };
-  if (!await until(steps, ADDRESS_WAIT_MS, () => steps.ownerAnswersAt(plan.origin)))
-    return { kind: 'problem', changed: true, problem: `Regular Staff does not answer at ${plan.origin} yet. Try again in a minute.` };
+  if (!await until(steps, ADDRESS_WAIT_MS, () => steps.ownerAnswersAt(now.origin)))
+    return { kind: 'problem', changed: true, problem: `Regular Staff does not answer at ${now.origin} yet. Try again in a minute.` };
   if (!steps.inUse()) return LEFT_HOME;
-  await steps.switchTo(plan.origin);
+  await steps.switchTo(now.origin);
   steps.remember(null);
-  return { kind: 'shared', address: plan.origin };
+  return { kind: 'shared', address: now.origin };
 }
 
+/** The home has its old address, so the old name always brings it back. */
+function oldNameWorks(old: string, now: string, problem: string): HomeSharingResult {
+  const [before, after] = [new URL(old).host, new URL(now).host];
+  const short = before.split('.')[0]!;
+  const name = short === after.split('.')[0] ? before : short;
+  return { kind: 'problem', changed: true, problem: `${problem} Try again. If that does not help, give this Mac its old name, ${name}, again in Tailscale, then try again.` };
+}
+
+const NOT_BACK: HomeSharingResult = { kind: 'problem', changed: true, problem: 'Regular Staff did not come back after its restart. Check that it is running, then try again.' };
 const LEFT_HOME: HomeSharingResult = { kind: 'problem', problem: 'The app now uses a different server, so sharing stopped.' };

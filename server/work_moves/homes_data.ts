@@ -9,7 +9,6 @@ import {
   supervisor_of_agent_key,
   supervisor_with_id,
 } from '../managers/supervisors.ts';
-import { read_chief_settings } from '../worker_settings/service.ts';
 
 export interface AwaitedHome {
   readonly move_id: string;
@@ -45,15 +44,6 @@ export function owners_with_awaited_home(sql: ReadSql): string[] {
 export function homes_that_move(sql: ReadSql, collected: readonly string[]): string | null {
   const homes = (owner_ids: readonly string[]) =>
     owner_ids.flatMap((owner_id) => {
-      const owner = supervisor_with_id(owner_id);
-      if (owner.kind === 'chief')
-        return [
-          {
-            name: read_chief_settings(sql).label,
-            machine_id: agent_machine_id(sql, owner),
-            archived: false,
-          },
-        ];
       const manager = sql.get<{ title: string; archived_at: number | null }>(
         'SELECT title,archived_at FROM managers WHERE id=?',
         [owner_id],
@@ -63,7 +53,7 @@ export function homes_that_move(sql: ReadSql, collected: readonly string[]): str
       return [
         {
           name: manager.title,
-          machine_id: agent_machine_id(sql, owner),
+          machine_id: agent_machine_id(sql, supervisor_with_id(owner_id)),
           archived: manager.archived_at !== null,
         },
       ];

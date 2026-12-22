@@ -1,6 +1,6 @@
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { supervisor_with_id } from '../managers/supervisors.ts';
 import { createHash, randomBytes } from 'node:crypto';
-import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import type { AgentIdentity } from './contracts.ts';
@@ -21,18 +21,11 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
     conversation_id,
   ]);
   if (ticket) return { kind: 'ticket', id: ticket.id };
-  if (
-    sql.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
-      CHIEF_AGENT_KEY,
-      conversation_id,
-    ])
-  )
-    return CHIEF;
-  const manager = sql.get<{ id: string }>(
+  const supervisor = sql.get<{ id: string }>(
     "SELECT managers.id FROM managers JOIN agents ON agents.agent_key='manager_' || managers.id WHERE agents.conversation_id=?",
     [conversation_id],
   );
-  return manager ? { kind: 'manager', id: manager.id } : null;
+  return supervisor ? supervisor_with_id(supervisor.id) : null;
 }
 /**
  * Whether the Ticket or the Manager that this conversation was made for is deleted. The answer

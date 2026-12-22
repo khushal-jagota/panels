@@ -49,6 +49,7 @@ import {
 import { open_executor_link, type ExecutorLinkListener } from '../core/http/executor_link.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
+import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -242,6 +243,7 @@ const initial = createDatabaseFromSeed(
   ) as ApplicationSchemaSeed,
   (tx) => {
     bootstrap_application(tx, Math.floor(Date.now() / 1000));
+    seed_shipped_worker_types(tx);
     if (macRoot) seed_original_mac_rows(tx);
   },
 );
@@ -322,7 +324,7 @@ async function startHome() {
       "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('private-chief','codex','/','full',0)",
     );
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
     );
   });
   target = home.address;

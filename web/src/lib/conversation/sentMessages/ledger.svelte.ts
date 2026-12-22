@@ -15,7 +15,7 @@ import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../attachmentUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
 import { importLegacySentMessages } from "./legacy";
-import { holdsTheLine, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
+import { holdsTheLine, isKnownFromItsRowOnly, isWaitingOnTheRecord, nextSendDeadline, reduceSentMessages, refusedByHome, cannotGoAgain, type SentMessage, type SentMessageFate, type SentMessageInput,
   type SentMessageState } from "./fate";
 import { recallSentMessages, saveSentMessages } from "./store";
 
@@ -65,13 +65,15 @@ export class SentMessageLedger {
   #transports: SentMessageTransport[] = [];
   #answered = new Set<Answered>();
   #fateMoved = new Set<FateMoved>();
-  #checking = new Set<string>();
+  #checking = new Map<string, Promise<boolean>>();
   #posting = new Set<string>();
   #pumping = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
   #nextAsk: ReturnType<typeof setTimeout> | undefined;
   /** How often home was asked by the timer since every message had its answer. */
   #asks = 0;
+  /** A conversation of this destination that no page reads, so no row answers for its messages. */
+  #unread: string | null = null;
   /** Messages being added whose saved copy is not confirmed yet. Nothing sends them. */
   #saving = 0;
   #uploadAdapter: AttachmentUploadAdapter;
@@ -214,11 +216,15 @@ export class SentMessageLedger {
     if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
     const body: OwnerSendBody = { ...message.request, content: requestContent(message) };
     this.#posting.add(messageId);
+    let fate: SentMessageFate | null;
     try {
-      return await this.#post(messageId, message, body, transport);
+      fate = await this.#post(messageId, message, body, transport);
     } finally {
       this.#posting.delete(messageId);
     }
+    // Its conversation can be gone, and then no chat would show it.
+    if (fate?.kind === "refused" && !fate.local && body.conversation_id !== null) void this.check([messageId]);
+    return fate;
   }
 
   async #post(messageId: string, message: SentMessage, body: OwnerSendBody, transport: SentMessageTransport): Promise<SentMessageFate | null> {
@@ -361,24 +367,58 @@ export class SentMessageLedger {
     if (!owner) return false;
     await this.load();
     const asking = this.#state.messages.filter(message => !message.fromServer && message.request
-      && !this.#checking.has(message.messageId) && !this.#posting.has(message.messageId)
-      && (ids ? ids.includes(message.messageId) : ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind)));
-    const checked = await Promise.all(asking.map(async message => {
-      this.#checking.add(message.messageId);
+      && !this.#posting.has(message.messageId)
+      && (ids ? ids.includes(message.messageId)
+        : !this.#checking.has(message.messageId) && (isWaitingOnTheRecord(message) || isKnownFromItsRowOnly(message))));
+    const checked = await Promise.all(asking.map(message => this.#ask(owner, message.messageId)));
+    return (!ids || ids.length === asking.length) && checked.every(Boolean);
+  }
+
+  /** One read at a time for one message. A read already on its way may have left home before the
+   *  fact that raised this question, so it is waited for and never taken as the answer. */
+  #ask(owner: SendOwner, messageId: string): Promise<boolean> {
+    const earlier = this.#checking.get(messageId);
+    const read: Promise<boolean> = (async () => {
+      await earlier;
+      const refusedBefore = this.#refusedByHome(messageId);
       try {
-        const outcome = await readOwnerSend(owner, message.messageId);
+        const outcome = await readOwnerSend(owner, messageId);
         // A request that went out again while home was asked answers for itself.
-        if (this.#posting.has(message.messageId)) return false;
-        await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
+        if (this.#posting.has(messageId)) return false;
+        // The refusal came while this read was on its way, so "pending" is the older news.
+        if (outcome?.outcome === "pending" && !refusedBefore && this.#refusedByHome(messageId)) return false;
+        await this.apply({ kind: "owner_send", messageId, outcome });
         return true;
       } catch {
         // Unreachable: the next wait, connection or retry asks again.
         return false;
-      } finally {
-        this.#checking.delete(message.messageId);
       }
-    }));
-    return (!ids || ids.length === asking.length) && checked.every(Boolean);
+    })().finally(() => { if (this.#checking.get(messageId) === read) this.#checking.delete(messageId); });
+    this.#checking.set(messageId, read);
+    return read;
+  }
+
+  #refusedByHome(messageId: string): boolean {
+    const message = this.find(messageId);
+    return message !== undefined && refusedByHome(message);
+  }
+
+  /** Ask home about a message before it goes again, and hand it back as home left it. Null: home
+   *  did not answer, the message left, or its refusal rules out Try again. */
+  async checkBeforeSendingAgain(messageId: string): Promise<SentMessage | null> {
+    if (!await this.check([messageId])) return null;
+    const message = this.find(messageId);
+    return message && !cannotGoAgain(message) ? message : null;
+  }
+
+  /** Take the record's receipts. One that settles this tab's message as refused does not say why,
+   *  so home is asked about that message. Nothing waits for the read. */
+  async takeReceipts(receipts: Extract<SentMessageInput, { kind: "receipts" }>["receipts"]): Promise<void> {
+    const unexplained = receipts.filter(receipt => receipt.fate === "prompt_refused").map(receipt => receipt.sender_message_id)
+      .filter(id => { const message = this.find(id); return message && !message.fromServer && !refusedByHome(message); });
+    await this.apply({ kind: "receipts", receipts });
+    const refused = unexplained.filter(id => { const message = this.find(id); return message && refusedByHome(message) && !cannotGoAgain(message); });
+    if (refused.length) void this.check(refused);
   }
 
   /** Messages in one conversation that no row has answered for yet. */
@@ -396,11 +436,20 @@ export class SentMessageLedger {
       Math.max(0, at - Date.now()));
   }
 
-  /** Ask home again, after a wait, about messages whose arrival is unknown, until it answers.
-   *  This only asks. It never sends the message again. */
+  /** Name the conversation whose messages only home can answer for, or null when a page reads it. */
+  followUnread(conversationId: string | null): void {
+    if (this.#unread === conversationId) return;
+    this.#unread = conversationId;
+    this.#scheduleAsk();
+  }
+
+  /** Ask home again, after a wait, about messages that only home can answer for, until it
+   *  answers. This only asks. It never sends the message again. */
   #scheduleAsk(): void {
     const unknown = () => this.#state.messages.filter(message => !message.fromServer && message.request
-      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)))
+      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
+        || isKnownFromItsRowOnly(message)
+        || (this.#unread !== null && message.conversationId === this.#unread && isWaitingOnTheRecord(message))))
       .map(message => message.messageId);
     if (!this.owner || unknown().length === 0) {
       clearTimeout(this.#nextAsk);

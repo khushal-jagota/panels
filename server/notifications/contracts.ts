@@ -1,3 +1,4 @@
+import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
@@ -22,7 +23,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   },
   {
     id: 'awaiting_answer',
-    label: 'Needs User answer',
+    label: USER_ANSWER,
     description: 'A question needs a User answer.',
     default_enabled: true,
   },
@@ -72,7 +73,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
     ],
   },
   {
-    key: 'chief_of_staff',
+    key: 'chief',
     label: 'The Boss',
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],
@@ -110,6 +111,7 @@ export interface AttentionEdge {
   subject_label: string;
   occurred_at: number;
   message?: NotificationMessage | null;
+  permission?: boolean;
   stage_label?: string | null;
 }
 export interface NotificationReply {

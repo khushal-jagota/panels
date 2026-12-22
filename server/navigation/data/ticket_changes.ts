@@ -1,3 +1,4 @@
+import { supervisor_with_id } from '../../managers/supervisors.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
 import type { TicketImage } from '../../tickets/data/images.ts';
@@ -6,7 +7,8 @@ function mark(tx: TransactionSql, kind: string, id: string): void {
   tx.run('INSERT OR IGNORE INTO navigation_dirty(kind,id) VALUES(?,?)', [kind, id]);
 }
 function parent_totals(image: TicketImage): string {
-  return image.manager_id === null ? 'chief:chief' : 'manager:' + image.manager_id;
+  const { kind, id } = supervisor_with_id(image.manager_id);
+  return kind + ':' + id;
 }
 
 export function observe_ticket_navigation(tx: TransactionSql, change: TicketChange): void {

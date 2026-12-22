@@ -54,7 +54,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -64,6 +64,7 @@
   import {
     answerPermissionAsk,
     answerUserInput,
+    declineUserInput,
     advanceOwnerRead,
     discardHeldPrompt,
     interruptConversation,
@@ -224,8 +225,8 @@
   let visibleFateNote = $derived(fateNote);
   let errorNote = $state<string | null>(null);
   let askNote = $state<string | null>(null);
-  let askNoteSaved = $state(false);
-  const currentAskNote = $derived(askNoteSaved ? executorAnswerSentence("saved", destinationName) : askNote);
+  let askNoteSaved = $state<"answer" | "decline" | null>(null);
+  const currentAskNote = $derived(askNoteSaved ? executorAnswerSentence("saved", destinationName, askNoteSaved === "decline") : askNote);
   let askNoteKey = $state<string | null>(null);
   /** The asks that the server took an answer for. A card stays until the tail says that
    *  its ask is over, and a second press in that moment must not send a second answer. */
@@ -284,7 +285,7 @@
     if(askStatus?.pending_user_input===null)return null;
     const row=liveUserInputFrom(visibleRows);if(row!==null)return row;
     const pending=view?.pending_user_input;
-    return pending&&pending.request_id===askStatus?.pending_user_input?.request_id ? {requestId:pending.request_id,questions:pending.questions}:null;
+    return pending&&pending.request_id===askStatus?.pending_user_input?.request_id ? {requestId:pending.request_id,canDecline:pending.can_decline===true,questions:pending.questions}:null;
   });
   // An ask that is over can come again under the same id, so its answer is forgotten.
   $effect(() => { if (ask === null) answeredPermissionAsk = null; });
@@ -293,7 +294,7 @@
     askStatus?.pending_permission?.request_id === ask?.askId));
   let userInputAvailable = $derived(executorAnswerAvailable(view,"user_input",userInput?.requestId,locale,
     askStatus?.pending_user_input?.request_id === userInput?.requestId));
-  let executorAnswers = $derived(rows.filter(row => (row.kind === "permission_ask" || row.kind === "user_input") && row.answerFate).flatMap(row => { const sentence = executorAnswerSentence((row as {answerFate:"saved"|"applied"|"unconfirmed"}).answerFate, destinationName); return sentence === null ? [] : [{answerId:row.key,sentence}]; }));
+  let executorAnswers = $derived(rows.filter(row => (row.kind === "permission_ask" || row.kind === "user_input") && row.answerFate).flatMap(row => { const sentence = executorAnswerSentence((row as {answerFate:"saved"|"applied"|"unconfirmed"}).answerFate, destinationName, row.kind === "user_input" && row.state === "declined"); return sentence === null ? [] : [{answerId:row.key,sentence}]; }));
   const permissionCustomNote = $derived(askNoteKey === `permission:${ask?.askId}` ? currentAskNote : null);
   const userInputCustomNote = $derived(askNoteKey === `user_input:${userInput?.requestId}` ? currentAskNote : null);
   const permissionAvailabilityUnknown = $derived(permissionCustomNote === null && remote && !permissionAvailable);
@@ -452,14 +453,19 @@
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && isMessageOutcomeRowKind(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
+  const refusedRowIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
+    .flatMap(item => item.kind === "row" && item.row_kind === "prompt_refused" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    return openedId !== null ? message.conversationId === openedId
-      : !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
+    // Its row is on screen, so its copy waits here only for an answer from home.
+    if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || hasNoConversation(message))) return false;
+    if (!readOnly && hasNoConversation(message)) return true;
+    if (openedId !== null) return message.conversationId === openedId;
+    return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
   // The ledger hears what the record says: the server's held and pending lists on each read
   // of the view, and which rows the transcript has drawn.
@@ -474,12 +480,17 @@
   });
   $effect(() => {
     const id = openedId;
-    const drawn = admittedMessageIds;
     const local = reader;
     const target = ledger;
+    const drawn = admittedMessageIds;
+    const refused = target.owner ? refusedRowIds : undefined;
     if (id === null || local === null || local.id !== id) return;
     const transcript = local.transcript;
-    untrack(() => void target.apply({ kind: "rows", conversationId: id, drawn, transcript }));
+    untrack(() => {
+      void target.apply({ kind: "rows", conversationId: id, drawn, refused, transcript });
+      const asking = target.messages.filter(message => drawn.has(message.messageId) && isKnownFromItsRowOnly(message));
+      if (asking.length) void target.check(asking.map(message => message.messageId));
+    });
   });
   // Messages the ledger sends by itself go out the way this page sends.
   $effect(() => ledger.useTransport(sendMessage));
@@ -488,7 +499,11 @@
     if (id === null) return;
     // The live queue revision covers sends to an open conversation.
     // A first message made the conversation. It stays on screen until the page opens it.
-    if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
+    if (openedId === null && conversationId === null && message.request?.conversation_id === null) {
+      awaitingConversation = id;
+      // Home can remove that conversation before the page opens it.
+      ledger.followUnread(id);
+    }
   }));
 
   // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
@@ -552,6 +567,7 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
+      untrack(() => ledger.followUnread(openedId));
       selectConversation(null);
       opening = false;
       view = null;
@@ -566,6 +582,7 @@
     closeStream();
     selectConversation(id);
     awaitingConversation = null;
+    ledger.followUnread(null);
     // Reading back what this tab saved is part of opening. App recovery must not start
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
     opening = true;
@@ -604,7 +621,7 @@
         throw error;
       });
       if (!receipts || reader !== local) return;
-      await target.apply({ kind: "receipts", receipts: receipts.receipts });
+      await target.takeReceipts(receipts.receipts);
     }
   }
   /** The conversation whose open failed at its tail. The reader keeps retrying on its own, and
@@ -803,11 +820,12 @@
     // A second press while the first waits for Panels or is still going would send the words twice.
     await pressOnce(`send-again:${messageId}`, async () => { try {
       await reachPanels(NOT_SENT_UNREACHABLE);
-      if (!await target.check([messageId])) return;
-      const message = target.find(messageId);
+      // A refusal that rules out Try again stops here.
+      const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {
-        const pinned = message.request?.conversation_id ?? null;
+        // A message without a conversation goes to the chat that is open now.
+        const pinned = message.conversationId === null ? currentDestination() : message.request?.conversation_id ?? null;
         if ((pinned !== null && pinned !== currentDestination()) || startingDestination !== currentDestination()) {
           errorNote = "This message belongs to an earlier conversation.";
           return;
@@ -894,7 +912,7 @@
     if (answeredPermissionAsk === askId) return;
     askNoteKey = `permission:${askId}`;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
     busy = true;
     try {
       const pressedIn = openedId;
@@ -902,7 +920,7 @@
       // An answer that waited goes only to the ask it was pressed on.
       if (openedId !== pressedIn || ask?.askId !== askId) return;
       const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
-      askNoteSaved = fate === "saved";
+      askNoteSaved = fate === "saved" ? "answer" : null;
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that answer. Cancelling the turn always works.";
@@ -921,7 +939,7 @@
     if (answeredUserInput === requestId) return false;
     askNoteKey = `user_input:${requestId}`;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
     busy = true;
     try {
       const pressedIn = openedId;
@@ -929,10 +947,40 @@
       // Answers that waited go only to the question they were given for.
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await answerUserInput(pressedIn, requestId, answers);
-      askNoteSaved = fate === "saved";
+      askNoteSaved = fate === "saved" ? "answer" : null;
       askNote = fate !== "refused"
         ? null
         : "The backend did not take those answers. Try again or stop the turn.";
+      if (fate !== "refused") answeredUserInput = requestId;
+      void refreshView();
+      return fate !== "refused";
+    } catch (error) {
+      askNote = sentenceFor(error);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Decline the whole question. Distinct from stopping the turn: the turn runs on and the
+   *  backend hears a decline. Offered only when the request says the backend can take one. */
+  async function submitUserInputDecline(): Promise<boolean> {
+    const requestId = userInput?.requestId;
+    if (readOnly || busy || !userInputAvailable || requestId === undefined || openedId === null) return false;
+    if (answeredUserInput === requestId) return false;
+    askNoteKey = `user_input:${requestId}`;
+    askNote = null;
+    askNoteSaved = null;
+    busy = true;
+    try {
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
+      const { fate } = await declineUserInput(pressedIn, requestId);
+      askNoteSaved = fate === "saved" ? "decline" : null;
+      askNote = fate !== "refused"
+        ? null
+        : "The backend did not take that decline. Try again or stop the turn.";
       if (fate !== "refused") answeredUserInput = requestId;
       void refreshView();
       return fate !== "refused";
@@ -971,7 +1019,7 @@
     fateNote = null;
     errorNote = null;
     askNote = null;
-    askNoteSaved = false;
+    askNoteSaved = null;
   }
 
   /** Read the record again, and tell whatever is waiting on it what the record said.
@@ -1107,6 +1155,7 @@
   onStop={() => void stop()}
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}
+  onDeclineUserInput={submitUserInputDecline}
   onCancelTurn={() => void stop()}
   onDiscardHeldPrompt={discard}
   onPromoteHeldPrompt={(heldPromptId, mode) => promote(heldPromptId, mode)}

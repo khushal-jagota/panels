@@ -1,5 +1,12 @@
 /** One card probe for every driver: its recipe, executable rule, identity and catalog readers. */
-import type { BackendIdentity, CatalogReader, CommandOutcome } from './contracts.ts';
+import {
+  model_read_facts,
+  type BackendIdentity,
+  type BackendUpdateAdvisory,
+  type CatalogAnswer,
+  type CatalogReader,
+  type CommandOutcome,
+} from './contracts.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendSnapshotDraft, StatusProbeContext } from '../../drivers/core/status.ts';
 import { parse_version } from './logic/versions.ts';
@@ -65,6 +72,7 @@ export async function probe_card(
     version,
     refresh: context.refresh,
     signal: context.signal,
+    deadline_ms: context.deadline_ms,
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
@@ -80,33 +88,46 @@ export async function probe_card(
         `Regular Staff could not read who \`${recipe.executable_name}\` is signed in as.`,
     );
   diagnoses.push(...catalog.diagnoses);
-  const advisory = context.discover_update_advisory
-    ? await update_advisory(
+  let advisory: BackendUpdateAdvisory | null = null;
+  if (context.discover_update_advisory)
+    try {
+      advisory = await update_advisory(
         recipe,
         executable_path,
         version,
         environment,
         parts.manifest.account_install,
-      )
-    : null;
-  const models = catalog.models.map((model) => {
-    const resolved = model.resolved_model_id || model.model_id;
-    return {
-      ...model,
-      resolved_model_id: resolved,
-    };
-  });
+      );
+    } catch (error) {
+      // No card comes back, so nobody else can stop the agent that still reads the levels.
+      const later = catalog[model_read_facts]?.later;
+      later?.stop();
+      await later?.finished.catch(() => {});
+      throw error;
+    }
   return {
     installed: true,
     executable_path,
     version,
     identity,
-    available_models: models,
+    update_advisory: advisory,
+    diagnoses,
+    ...catalog_models(catalog),
+  };
+}
+/** The model part of a card. */
+export function catalog_models(catalog: CatalogAnswer) {
+  const facts = catalog[model_read_facts];
+  return {
+    available_models: catalog.models.map((model) => ({
+      ...model,
+      resolved_model_id: model.resolved_model_id || model.model_id,
+    })),
     reasoning_effort_options: catalog.reasoning_effort_options,
     default_model_id: catalog.default_model_id,
     default_reasoning_effort: catalog.default_reasoning_effort,
-    update_advisory: advisory,
-    diagnoses,
     models_complete: catalog.complete,
+    ...(catalog.model_read ? { model_read: catalog.model_read } : {}),
+    ...(facts ? { [model_read_facts]: facts } : {}),
   };
 }

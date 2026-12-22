@@ -18,6 +18,9 @@ const all = (decisions: readonly SavedDecision[]) =>
 
 export const waitingLine = (decisions: readonly SavedDecision[]) =>
   `${all(decisions)} ${decisions.length === 1 ? "goes" : "go"} when you're back.`;
+/** The server moved, and this page never sends them. The new address does not have them. */
+export const leftBehindLine = (decisions: readonly SavedDecision[]) =>
+  `${all(decisions)} ${decisions.length === 1 ? "was" : "were"} not sent. Decide again there.`;
 export const sendingLine = (decisions: readonly SavedDecision[]) =>
   `Sending ${decisions.length === 1 ? `your ${noun(decisions[0])}` : all(decisions)}…`;
 export const wentThroughLine = (decisions: readonly SavedDecision[]) => `${all(decisions)} went through.`;

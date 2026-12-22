@@ -1,4 +1,4 @@
-import type { AvatarCharacter, AvatarEyes, ManagerColour } from "../../server/managers/logic/avatar";
+import type { AvatarCharacter, AvatarEyes, AvatarColour } from "../../server/managers/logic/avatar";
 
 export interface ExampleWorker { name: string; line: string; does?: string; }
 export interface Example {
@@ -6,7 +6,7 @@ export interface Example {
   title: string;
   line: string;
   avatar: { character: AvatarCharacter; eyes: AvatarEyes };
-  colour: ManagerColour;
+  colour: AvatarColour;
   how_it_works: string;
   responsible_for: string;
   coming_soon: boolean;
@@ -90,7 +90,7 @@ export const EXAMPLES: readonly Example[] = [
     title: "Support",
     line: "Answers customers while you sleep.",
     avatar: { character: "headphones", eyes: "joy" },
-    colour: "colour-9",
+    colour: "colour-13",
     how_it_works: "Drafts an answer to each message, and tells you when many people have the same problem.",
     responsible_for: "Every open message, and the time that people wait.",
     coming_soon: true,
@@ -106,7 +106,7 @@ export const EXAMPLES: readonly Example[] = [
     title: "Research",
     line: "Finds out what is true, with sources.",
     avatar: { character: "diver", eyes: "round" },
-    colour: "colour-11",
+    colour: "colour-5",
     how_it_works: "Turns a question into a plan, reads the sources and compares what they say.",
     responsible_for: "The sources, and what it could not find.",
     coming_soon: true,
@@ -122,7 +122,7 @@ export const EXAMPLES: readonly Example[] = [
     title: "Newsletter",
     line: "Gets each issue written and sent.",
     avatar: { character: "press", eyes: "joy" },
-    colour: "colour-10",
+    colour: "colour-1",
     how_it_works: "Keeps ten ideas ready, turns the best one into a draft and checks every link.",
     responsible_for: "The ideas, the drafts and the dates.",
     coming_soon: true,

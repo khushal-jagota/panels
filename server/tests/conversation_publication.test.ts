@@ -126,6 +126,8 @@ function setup() {
 test('runtime, asks, background work, unread, and a failure share committed facts', () => {
   const f = setup();
   f.saved((tx) => {
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
+    set_preference(tx, 'chief', 'awaiting_answer', true, 0);
     tx.run(`INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`);
     tx.run(
       `INSERT INTO conversation_events VALUES('c',2,'user_input_requested','{"request_id":"question"}',6)`,
@@ -154,6 +156,12 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     field_mutation(f.runtime, 'turn', question),
   ]);
   expect(f.attention().awaiting_answer).toBe(true);
+  // A later question must not rename an alert already raised for a permission.
+  const alerts: Parameters<typeof queue_deliveries>[2] = [];
+  f.saved((tx) => queue_deliveries(tx, 0, alerts));
+  expect(alerts.map(({ intent }) => intent)).toMatchObject([
+    { title: 'Regular Staff', body: 'The Boss needs User permission.' },
+  ]);
   f.producer.save_attempt(
     'c',
     () =>
@@ -198,7 +206,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const card = (state: string) =>
     JSON.stringify({ kind: 'credential_request', request_id: 'r-1', state });
   f.saved((tx) => {
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
     tx.run("INSERT INTO credential_requests VALUES('r-1','c','chief','chief','{}',?,0,0)", [
       card('pending'),
     ]);
@@ -206,7 +214,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
       JSON.stringify({ request: JSON.parse(card('pending')) }),
     ]);
     tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='c'");
-    set_preference(tx, 'chief_of_staff', 'awaiting_answer', true, 0);
+    set_preference(tx, 'chief', 'awaiting_answer', true, 0);
   });
   expect(f.attention()).toEqual({
     activity: 'idle',
@@ -232,6 +240,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const allowed: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, allowed));
   expect(allowed.map(({ edge }) => edge.notification_type)).toEqual(['awaiting_answer']);
+  expect(allowed[0]!.intent.body).toBe('The Boss needs User answer.');
   const current = () => f.database.read((sql) => delivery_is_current(sql, allowed[0]!.edge, 1));
   f.saved((tx) => {
     reconcile_attention(tx);
@@ -271,7 +280,7 @@ test('neither a write with an open question nor a start walks the history of a c
     answering_request_ids: new Set<string>(),
   };
   f.saved((tx) =>
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')"),
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')"),
   );
   f.producer.save_attempt(
     'c',
@@ -320,8 +329,8 @@ test('an old failure shows as failed at the next start and alerts nobody', () =>
   const f = setup();
   const now = 10_000;
   f.saved((tx) => {
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
-    set_preference(tx, 'chief_of_staff', 'errored', true, 0);
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
+    set_preference(tx, 'chief', 'errored', true, 0);
     tx.run(`INSERT INTO conversation_events VALUES('c',1,'turn_ended','{"ending":"failed"}',100)`);
     tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='c'");
   });
@@ -334,8 +343,8 @@ test('an old failure shows as failed at the next start and alerts nobody', () =>
   const allowed: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, now, allowed));
   const edge = {
-    subject_kind: 'agent',
-    subject_id: 'chief_of_staff',
+    subject_kind: 'manager',
+    subject_id: 'chief',
     notification_type: 'errored',
     generation: 1,
   };

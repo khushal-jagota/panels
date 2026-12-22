@@ -63,6 +63,8 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     const removed = await remove_when_ordered();
     if (removed !== null) return removed;
     if (runtime.ready_path !== null && invocation.environment[MACHINE_SERVICE_TRIAL_ENV] !== '1') {
+      const { keep_agents_of_previous_runtime } = await import('./runtime/keep_previous_agents.ts');
+      await keep_agents_of_previous_runtime(paths.root, invocation.environment);
       const { bridge_machine_service } = await import('./runtime/machine_service_trial.ts');
       await bridge_machine_service(
         paths.root,

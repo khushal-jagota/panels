@@ -322,8 +322,8 @@ test('creation checks the default holder and limits Worker handoffs to the curre
     before = dump(db);
   for (const [creator, assignment] of [
     [CHIEF, id],
-    [m, null],
-    [worker(w.id), null],
+    [m, undefined],
+    [worker(w.id), undefined],
   ] as const) {
     expect(() =>
       create(db, {
