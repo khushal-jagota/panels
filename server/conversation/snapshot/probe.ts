@@ -2,6 +2,7 @@
 import {
   model_read_facts,
   type BackendIdentity,
+  type BackendUpdateAdvisory,
   type CatalogAnswer,
   type CatalogReader,
   type CommandOutcome,
@@ -87,15 +88,23 @@ export async function probe_card(
         `Regular Staff could not read who \`${recipe.executable_name}\` is signed in as.`,
     );
   diagnoses.push(...catalog.diagnoses);
-  const advisory = context.discover_update_advisory
-    ? await update_advisory(
+  let advisory: BackendUpdateAdvisory | null = null;
+  if (context.discover_update_advisory)
+    try {
+      advisory = await update_advisory(
         recipe,
         executable_path,
         version,
         environment,
         parts.manifest.account_install,
-      )
-    : null;
+      );
+    } catch (error) {
+      // No card comes back, so nobody else can stop the agent that still reads the levels.
+      const later = catalog[model_read_facts]?.later;
+      later?.stop();
+      await later?.finished.catch(() => {});
+      throw error;
+    }
   return {
     installed: true,
     executable_path,

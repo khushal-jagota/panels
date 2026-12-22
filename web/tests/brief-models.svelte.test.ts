@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { machineLogin } from "../src/lib/conversation/backendSignIn";
 import type { BackendSnapshot } from "../src/lib/conversation/wire";
 import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
@@ -159,6 +160,16 @@ it("shows the names and then their levels in an open picker, with one warning af
   await settles(() => expect(foot()).toBe("Opencode could not read every model."));
   expect(find("[data-conversation-picker-reasoning]")).not.toBeNull();
   expect(face()).toBe("Saved high");
+  // Missing levels keep a working login and a usable list. A refusal carries a diagnosis, so it leaves
+  // the login open. No empty, unknown or signed-out card counts as signed in.
+  const login = (more: Partial<BackendSnapshot>) => machineLogin(card(more)).state;
+  const identity = (status: "unknown" | "unauthenticated") =>
+    ({ status, account_label: null, detail: null, login_command: null });
+  expect(login({ model_read: "levels_missing" })).toBe("in");
+  expect(login({ model_read: "model_refused", diagnoses: ["OpenCode could not read every model."] })).toBe("unknown");
+  expect(login({ available_models: [] })).toBe("unknown");
+  expect(login({ model_read: "levels_missing", identity: identity("unknown") })).toBe("unknown");
+  expect(login({ model_read: "levels_missing", identity: identity("unauthenticated") })).toBe("out");
   // An older machine can say less without this field, and that is no warning.
   arrives(card());
   await settles(() => expect(foot()).toBe(""));
@@ -169,6 +180,7 @@ it("keeps each read with its own Ticket, and tells a slow, old or empty one from
   await unmount(app!);
   app = undefined;
   queryClient.removeQueries({ queryKey: ["ticket"] });
+  expect(calls).not.toContain("save");
   calls = [];
   await slowOldAndEmptyReads();
 }, 10_000);

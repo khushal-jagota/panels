@@ -247,6 +247,8 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     ]);
     expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', undefined, undefined);
     expect(read).toHaveBeenLastCalledWith(executable, undefined, undefined);
+    // The reader gets the custody that cancels it.
+    expect(read.mock.contexts[0]).toMatchObject({ custody });
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);

@@ -199,6 +199,8 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
   return {
     plan,
     log,
+    executable,
+    probes,
     clear_log: () => rmSync(join(folder, 'log'), { force: true }),
     /** The machine's own service, after a first read. */
     snapshots: () => service!,
@@ -270,6 +272,13 @@ async function newer_read_stops_the_older() {
   await home.machine.settle();
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(2));
   expect(home.levels()).toEqual({ new: both, slow: null });
+
+  // The home goes away after the names. Nobody collects the rest, and the agent still ends.
+  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.stop({ deadline: performance.now() / 1000 + 5 });
+  home.plan({ models: ['new', 'slow'] });
+  await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(3));
+  expect(home.levels()).toEqual({ new: both, slow: null });
 }
 
 // Risk: a refresh that waits for a read in progress gets the rest of that read. After a sign-out,
@@ -306,6 +315,26 @@ async function a_cancelled_check_stops_its_agent_first() {
   await expect(checked).rejects.toThrow('over');
   await next;
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
+
+  // The version lookup is cut off while the agent still reads the levels.
+  home.clear_log();
+  const lookup = new AbortController();
+  home.probes.writable_prefixes.add('/synthetic/.local');
+  home.probes.real_paths.set(
+    home.executable,
+    '/synthetic/.local/lib/node_modules/opencode-ai/bin/opencode',
+  );
+  home.probes.latest_released_version = () => {
+    lookup.abort(new DOMException('over', 'TimeoutError'));
+    return Promise.reject(lookup.signal.reason);
+  };
+  const cut_off = snapshots().snapshot(home.key, { refresh: true, signal: lookup.signal });
+  await expect(cut_off).rejects.toThrow('over');
+  home.probes.latest_released_version = async () => null;
+  // The read fails only after its agent stopped.
+  expect(home.log().filter((line) => line === 'start')).toHaveLength(1);
+  expect(home.log().at(-1)).toBe('stopped');
+  await snapshots().snapshot(home.key, { refresh: true });
 
   // This read stops the level read and then fails. The one behind it still asks the agent.
   const failed = new AbortController();
