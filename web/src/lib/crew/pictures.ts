@@ -1,10 +1,11 @@
 /** The crew's pictures: the Manager's own character as gray or colored ink. Every card shares them,
- *  and each one is drawn when a figure first needs it: the gray when it arrives, the color when
- *  its card is first lit. */
+ *  and each one is drawn when a figure first needs it: the gray when it arrives, and the color
+ *  in idle time after that, so that a whole crew can light up together. */
 import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
 import type { Theme } from "../appearance.svelte";
 import { feltLook, loadFelt, paintFelt } from "../avatars/felt";
-import { KEPT, SLICE_MS, TONES, type CREW_EYES } from "./config";
+import { KEPT, TONES, type CREW_EYES } from "./config";
+import { draw, hurry, type Drawing, type Turn, type Urgency } from "./drawingLine";
 
 export type CrewLook = { character: AvatarCharacter; colour: string; eyes: (typeof CREW_EYES)[number] };
 export type CrewInk = "rest" | "lit";
@@ -50,32 +51,7 @@ function recall<T>(kept: Map<string, T>, limit: number, key: string, make: () =>
   if (kept.size > limit) kept.delete(kept.keys().next().value!);
   return value;
 }
-const cutouts = new Map<string, HTMLCanvasElement>(), pictures = new Map<string, Promise<string>>();
-
-/** Pictures are drawn one after another, a few milliseconds at a time, so that the page can answer
- *  in between. Color goes first: somebody points at that card now. */
-type Drawing = Generator<void, string>;
-type Waiting = { drawing: Drawing; done: (url: string) => void; failed: (error: unknown) => void };
-const waiting: Record<CrewInk, Waiting[]> = { lit: [], rest: [] };
-let drawing = false;
-function drawSome(): void {
-  const end = performance.now() + SLICE_MS;
-  do {
-    const line = waiting.lit.length ? waiting.lit : waiting.rest, next = line[0];
-    try {
-      const step = next.drawing.next();
-      if (step.done) { line.shift(); next.done(step.value); }
-    } catch (error) { line.shift(); next.failed(error); }
-    drawing = waiting.lit.length + waiting.rest.length > 0;
-  } while (drawing && performance.now() < end);
-  if (drawing) setTimeout(drawSome);
-}
-function draw(ink: CrewInk, picture: Drawing): Promise<string> {
-  return new Promise((done, failed) => {
-    waiting[ink].push({ drawing: picture, done, failed });
-    if (!drawing) { drawing = true; setTimeout(drawSome); }
-  });
-}
+const cutouts = new Map<string, HTMLCanvasElement>(), pictures = new Map<string, { turn: Turn; url: Promise<string> }>();
 
 /** The character as the portrait paints it, at a width of `pixels`. */
 function cutout({ character, colour, eyes }: CrewLook, pixels: number): HTMLCanvasElement {
@@ -146,14 +122,17 @@ function* onPaper(look: CrewLook, ink: CrewInk, pixels: number): Drawing {
 }
 
 /** One figure's picture, as a URL. `size` is in CSS pixels and `density` is the screen's. */
-export function crewPicture(look: CrewLook, ink: CrewInk, theme: Theme, size: number, density: number): Promise<string> {
+export function crewPicture(look: CrewLook, ink: CrewInk, theme: Theme, size: number, density: number, urgency: Urgency): Promise<string> {
   // The dark picture has one size, and the browser scales it.
   const pixels = theme === "dark" ? 84 : Math.round(size * Math.min(3, Math.max(1, density)));
   const key = `${theme} ${look.character} ${look.colour} ${look.eyes} ${ink} ${pixels}`;
-  return recall(pictures, KEPT.pictures, key, () => {
-    const made = loadFelt(look.character).then(() => draw(ink, theme === "dark" ? onDark(look, ink) : onPaper(look, ink, pixels)));
+  const { turn, url } = recall(pictures, KEPT.pictures, key, () => {
+    const turn: Turn = { urgency };
+    const url = loadFelt(look.character).then(() => draw(turn, theme === "dark" ? onDark(look, ink) : onPaper(look, ink, pixels)));
     // Artwork that did not load is asked for again the next time.
-    made.catch(() => pictures.delete(key));
-    return made;
+    url.catch(() => pictures.delete(key));
+    return { turn, url };
   });
+  hurry(turn, urgency);
+  return url;
 }

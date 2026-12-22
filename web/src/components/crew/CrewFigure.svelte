@@ -1,33 +1,43 @@
 <script lang="ts">
-  /** One figure of a crew: gray at rest, and in its color while the card is lit. The color is drawn
-   *  the first time that it is needed. The figure stays gray until then. */
+  /** One figure of a crew: gray at rest, and in its color while its crew is lit. */
   import { devicePixelRatio } from "svelte/reactivity/window";
   import { appearance } from "../../lib/appearance.svelte";
+  import { URGENCY, type Urgency } from "../../lib/crew/drawingLine";
   import type { CrewPlace } from "../../lib/crew/logic/places";
   import { crewPicture, type CrewInk, type CrewLook } from "../../lib/crew/pictures";
 
-  let { place, look, present, lit }: { place: CrewPlace; look: CrewLook | null; present: boolean; lit: boolean } = $props();
+  let { place, look, present, awaited, lit, colored = $bindable(false) }: {
+    place: CrewPlace; look: CrewLook | null; present: boolean;
+    /** The card is lit, so the crew waits for this figure's color. */
+    awaited: boolean;
+    /** The crew shows its colors. */
+    lit: boolean;
+    /** Whether the color is ready for the present look, theme and screen. */
+    colored?: boolean;
+  } = $props();
+  type Wanted = CrewLook & { theme: typeof appearance.theme; size: number; density: number };
   const { size } = $derived(place);
-  // Every value that sets the picture. Another look, theme or screen needs another picture.
-  const wanted = $derived(look && { ...look, theme: appearance.theme, size, density: devicePixelRatio.current ?? 1 });
+  // Every value that sets the picture. Another look, theme or screen needs another picture. The
+  // figure keeps the old one until the new one is ready.
+  const wanted = $derived<Wanted | null>(look && { ...look, theme: appearance.theme, size, density: devicePixelRatio.current ?? 1 });
   let gray = $state.raw<string | null>(null);
-  let color = $state.raw<{ of: typeof wanted; url: string } | null>(null);
-  function drawn(ink: CrewInk, take: (url: string, of: typeof wanted) => void): (() => void) | undefined {
+  let color = $state.raw<{ of: Wanted; url: string } | null>(null);
+  function drawn(ink: CrewInk, urgency: Urgency, take: (url: string, of: Wanted) => void): (() => void) | undefined {
     const of = wanted;
     if (!present || !of) return;
     let current = true;
-    crewPicture(of, ink, of.theme, of.size, of.density).then((url) => { if (current) take(url, of); }, () => undefined);
+    crewPicture(of, ink, of.theme, of.size, of.density, urgency).then((url) => { if (current) take(url, of); }, () => undefined);
     return () => { current = false; };
   }
-  $effect(() => drawn("rest", (url) => { gray = url; }));
-  $effect(() => lit ? drawn("lit", (url, of) => { color = { of, url }; }) : undefined);
-  const colored = $derived(color !== null && color.of === wanted);
+  $effect(() => drawn("rest", URGENCY.soon, (url) => { gray = url; }));
+  $effect(() => drawn("lit", awaited ? URGENCY.now : URGENCY.ahead, (url, of) => { if (color?.of !== of) color = { of, url }; }));
+  $effect.pre(() => { colored = color !== null && color.of === wanted; });
 </script>
 
 <span class="figure" class:present={present && gray !== null} style:left={`${place.left}px`} style:bottom={`${place.bottom}px`} style:--figure-size={`${size}px`} style:z-index={place.depth}>
-  <span class="body" class:lit={lit && colored} data-crew-figure={present ? "" : undefined}>
+  <span class="body" class:lit={lit && color !== null} data-crew-figure={present ? "" : undefined}>
     <span class="ink gray" style:background-image={gray && `url(${gray})`}></span>
-    <span class="ink color" style:background-image={colored ? `url(${color!.url})` : null}></span>
+    <span class="ink color" style:background-image={color && `url(${color.url})`}></span>
   </span>
 </span>
 

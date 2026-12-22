@@ -65,7 +65,7 @@ describe('bounded navigation owner',()=>{
       const count=()=>navigationWorkingAgentCount(owner.getState().effective);
       expect(count()).toBe(7);
       // A lost server must not empty the crews: unknown is not idle.
-      const crew=()=>createNavigationPresentationCache()(owner.getState().effective).workingTickets;
+      const crew=()=>createNavigationPresentationCache()(owner.getState().effective!).workingTickets;
       const atWork={id:'t',parent_kind:'manager' as const,parent_id:'m',machine_id:'here',locale:'local'};
       let revision=0;
       for(const total of [9,0,6]) {

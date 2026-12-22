@@ -39,6 +39,12 @@
   }
   $effect.pre(() => { const next = tickets; if (next) untrack(() => seat(next)); });
 
+  // The whole crew lights up together, when the last color is ready. It then stays lit with its card:
+  // a Ticket that arrives later takes its own color, and the others do not go back to gray.
+  let colored = $state<boolean[]>(Array(MOST_FIGURES).fill(false));
+  let together = $state(false);
+  $effect.pre(() => { together = lit && (untrack(() => together) || seats.every((ticket, index) => ticket === null || colored[index])); });
+
   const onStage: CrewOnStage = {
     get header() { return element; },
     figures: () => [...element.querySelectorAll<HTMLElement>("[data-crew-figure]")],
@@ -53,7 +59,7 @@
 
 <span bind:this={element} class="crew" aria-hidden="true" style:clip-path={stage.clip ? `inset(0 0 ${stage.clip}px 0)` : undefined}>
   {#each stage.places as place, index (index)}
-    <CrewFigure {place} {lit} present={seats[index] !== null} look={looks[index % CREW_EYES.length]} />
+    <CrewFigure {place} awaited={lit} lit={together} bind:colored={colored[index]} present={seats[index] !== null} look={looks[index % CREW_EYES.length]} />
   {/each}
 </span>
 
