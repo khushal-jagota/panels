@@ -33,6 +33,7 @@ import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { start_home_labels } from '../tickets/home_labels.ts';
 import { due_alarms, read_database } from '../stalls/watchdog.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
@@ -44,7 +45,7 @@ import {
 } from './contracts.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import { HeldServerMove } from './held_service.ts';
-import { SERVER_MOVE_SILENCE_LIMIT_SECONDS } from './configuration.ts';
+import { SERVER_MOVE_AWAKE_STEP_SECONDS } from './configuration.ts';
 import { startup_move_hold } from './hold.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
 import { create_server_move_executor_routes } from './routes.ts';
@@ -390,6 +391,7 @@ async function silent_target_ends_the_move(folder: Folder) {
   const { move, move_id } = await copying_move(folder, { now: () => now_ms() + late_ms });
   const held = new HeldServerMove({
     database: folder.database,
+    port: 8767,
     data_directory: folder.root,
     write_admission: folder.admission,
   });
@@ -413,7 +415,6 @@ async function silent_target_ends_the_move(folder: Folder) {
         .on('error', reject)
         .end(),
     );
-  const checked_limits = () => new Promise((done) => setTimeout(done, 1500));
   try {
     (await get(`/${move_id}/files`)).resume();
     await until(() => move.holds_work() === false);
@@ -429,21 +430,33 @@ async function silent_target_ends_the_move(folder: Folder) {
         else taken += chunk.length;
       }
     };
-    const minutes_14 = (SERVER_MOVE_SILENCE_LIMIT_SECONDS - 60) * 1000;
+    /** The home is awake and checks its limits, in the largest steps that one check counts. */
+    const awake = (minutes: number) => {
+      for (let step = 0; step < (minutes * 60) / SERVER_MOVE_AWAKE_STEP_SECONDS; step++) {
+        late_ms += SERVER_MOVE_AWAKE_STEP_SECONDS * 1000;
+        move.check_limits();
+      }
+    };
     for (let part = 0; part < 2; part++) {
-      late_ms += minutes_14;
+      awake(14);
       await take(4 * 1024 * 1024);
-      await checked_limits();
+      // The bytes leave this server a moment after the machine makes room for them.
+      await until(
+        () => (move.check_limits(), (move as unknown as { silent_ms: number }).silent_ms === 0),
+      );
       expect(move.view()?.phase).toBe('copying');
     }
-    // The home itself slept through the whole limit, so the silence starts again from there.
-    late_ms += SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
-    await checked_limits();
+    // A home that sleeps many times counts none of its sleep, and a clock set back gives no time.
+    for (let sleep = 0; sleep < 20; sleep++) {
+      late_ms += 20 * 60_000;
+      move.check_limits();
+    }
     expect(move.view()?.phase).toBe('copying');
-    late_ms += minutes_14;
-    await checked_limits();
+    awake(6);
+    late_ms -= 24 * 3600_000;
+    move.check_limits();
     expect(move.view()?.phase).toBe('copying');
-    late_ms += minutes_14;
+    awake(6);
     await until(() => move.view()?.phase === 'failed');
     expect(move.view()?.failure).toMatch(/did not answer for 15 minutes/);
     expect(move.update_refusal()).toBeNull();
@@ -655,6 +668,12 @@ test('a held server answers only its target on the local link, and its commit ta
     title: 'Runs on the other machine',
     machine_id: folder.target.machine_id,
   });
+  /** One pass of the correction that each server runs beside its work. */
+  const correct_labels = async (admission: WriteAdmission) => {
+    const stop = start_home_labels(folder.database, admission);
+    await new Promise((done) => setTimeout(done, 50));
+    stop();
+  };
   const labels = () =>
     folder.database.read((sql) =>
       [stays, joined].map(({ id }) => {
@@ -678,6 +697,7 @@ test('a held server answers only its target on the local link, and its commit ta
   folder.admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   const held = new HeldServerMove({
     database: folder.database,
+    port: 8767,
     data_directory: folder.root,
     write_admission: folder.admission,
   });
@@ -710,11 +730,23 @@ test('a held server answers only its target on the local link, and its commit ta
       ).body,
     ).toEqual({ answered: true });
     const commit = '/api/executor/server-move/held/commit';
+    // One Ticket refuses each change. It cannot stop the switch.
+    folder.database.write((tx) =>
+      tx.run(
+        `CREATE TRIGGER refuses BEFORE UPDATE ON tickets WHEN NEW.id='${stays.id}' BEGIN SELECT RAISE(ABORT,'refused'); END`,
+      ),
+    );
     expect(
       (await local_request(socket_path, port, commit, folder.target, { move_id: 'other' })).status,
     ).toBe(409);
     const reply = await local_request(socket_path, port, commit, folder.target, {
       move_id: 'move-1',
+      old_command: '/home/a/.local/bin/panels',
+    });
+    expect(held.result()).toMatchObject({
+      phase: 'moved',
+      target_machine_id: folder.target.machine_id,
+      note: 'The command /home/a/.local/bin/panels on this machine still opens the old server.',
     });
     expect(reply.body).toEqual({
       server_id: folder.location.server_id,
@@ -728,7 +760,18 @@ test('a held server answers only its target on the local link, and its commit ta
     expect(
       folder.database.read((sql) => sql.all('SELECT machine_id FROM machines WHERE is_home=1')),
     ).toEqual([{ machine_id: folder.target.machine_id }]);
-    // Each Ticket stays on its machine. Only the label "on the home" changes.
+    // Each Ticket stays on its machine. Only the label "on the home" changes, also for the other
+    // Tickets when one is refused. The next pass corrects that one.
+    const expected_failure = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await correct_labels(folder.admission);
+    expect(expected_failure).toHaveBeenCalledTimes(1);
+    expected_failure.mockRestore();
+    expect(labels()).toEqual([
+      [HOME_MACHINE_ID, 'vps'],
+      [folder.target.machine_id, 'vps'],
+    ]);
+    folder.database.write((tx) => tx.run('DROP TRIGGER refuses'));
+    await correct_labels(folder.admission);
     expect(labels()).toEqual([
       [HOME_MACHINE_ID, 'external'],
       [folder.target.machine_id, 'vps'],
@@ -741,12 +784,17 @@ test('a held server answers only its target on the local link, and its commit ta
     await app.close();
   }
 
+  // A new Ticket that names no machine starts on the new home.
+  const unnamed = create(folder.database, { title: 'Names no machine' });
+  expect([unnamed.machine_id, unnamed.locale]).toEqual([folder.target.machine_id, 'vps']);
+
   // A commit that stopped before it removed its marker finishes at the next start.
   writeFileSync(join(folder.root, SERVER_MOVE_HELD_FILE), JSON.stringify(marker));
   const admission = new WriteAdmission(join(folder.root, 'update-barrier.json'));
   admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   new HeldServerMove({
     database: folder.database,
+    port: 8767,
     data_directory: folder.root,
     write_admission: admission,
   }).recover();
@@ -772,10 +820,13 @@ test('a held server answers only its target on the local link, and its commit ta
   );
   const returned = new HeldServerMove({
     database: folder.database,
+    port: 8767,
     data_directory: folder.root,
     write_admission: admission,
   });
   expect(returned.commit(first.machine_id, { move_id }).move_number).toBe(location.move_number + 1);
+  expect(returned.result()).toBeNull();
+  await correct_labels(admission);
   expect(labels()).toEqual([
     [HOME_MACHINE_ID, 'vps'],
     [folder.target.machine_id, 'external'],

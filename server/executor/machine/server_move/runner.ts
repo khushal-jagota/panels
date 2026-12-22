@@ -59,7 +59,13 @@ import {
   parse_instruction,
   valid_move_id,
 } from './logic.ts';
-import { place_for_server, point_command_at, require_free_port } from './old_servers.ts';
+import {
+  old_server_command,
+  place_for_server,
+  point_command_at,
+  require_free_port,
+} from './old_servers.ts';
+import { old_command_note } from '../../../server_move/logic/run.ts';
 import type { ServerPlace } from './old_servers.ts';
 import { SERVER_FILE_SHA256_HEADER, ServerMoveRequests } from './requests.ts';
 
@@ -375,7 +381,8 @@ export class MachineServerMove {
     return { missed, manifest: staged_list };
   }
   private place_options(server_id: string) {
-    return { platform: this.options.platform, home: this.options.home, server_id };
+    const { platform, home, saved_folders } = this.options;
+    return { platform, home, saved_folders, server_id };
   }
   private async require_no_server(root: string): Promise<void> {
     if (await exists(root))
@@ -612,12 +619,25 @@ export class MachineServerMove {
     const link = installation?.executor_link;
     if (!link) throw new ServerMoveFailure('The committed move has no new server link.');
     const next = instruction.move_number + 1;
+    // Nothing about the command can stop the switch.
+    const command = await old_server_command(
+      this.place_options(instruction.server_id),
+      installation.root,
+    ).catch((error: unknown) => {
+      this.options.log(
+        `Server move ${instruction.move_id}: the panels command could not be read: ${failure_detail(error)}`,
+      );
+      return null;
+    });
+    const old_command = command?.ours === false ? command.path : null;
+    if (old_command !== null)
+      this.options.log(`Server move ${instruction.move_id}: ${old_command_note(old_command)}`);
     await this.with_requests(this.options.session(link), async (held) => {
       const location = parse_server_location(await held.location());
       if (location.server_id !== instruction.server_id || location.state !== 'active')
         throw new ServerMoveFailure('The new server answers for another server.');
       if (location.move_number === instruction.move_number) {
-        const reply = await held.commit(instruction.move_id);
+        const reply = await held.commit(instruction.move_id, old_command);
         if (reply.server_id !== instruction.server_id || reply.move_number !== next)
           throw new ServerMoveFailure('The new server did not take the next move number.');
       } else if (location.move_number !== next)
@@ -627,17 +647,12 @@ export class MachineServerMove {
     if (saved.server_url !== link || saved.highest_move_number !== next)
       throw new ServerMoveFailure('This machine did not switch to the new server.');
     this.options.log(`Server move ${instruction.move_id}: this machine now uses the new server.`);
-    await point_command_at(
-      {
-        ...this.place_options(instruction.server_id),
-        saved_folders: this.options.saved_folders,
-      },
-      installation.root,
-    ).catch((error: unknown) =>
-      this.options.log(
-        `Server move ${instruction.move_id}: the panels command still opens the old folder: ${failure_detail(error)}`,
-      ),
-    );
+    if (command?.ours)
+      await point_command_at(command, installation.root).catch((error: unknown) =>
+        this.options.log(
+          `Server move ${instruction.move_id}: ${old_command_note(command.path)} ${failure_detail(error)}`,
+        ),
+      );
     // The old address, without the new identity: the old server refuses a newer move number.
     await this.with_requests(this.options.session(record.old_address), (old) =>
       old.switched(instruction.move_id),

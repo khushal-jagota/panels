@@ -7,6 +7,9 @@ import type { ExecutorRefusal } from '../executor/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
+/** How soon a Ticket label is tried again: after a closed write gate, and after a failure. */
+export const HOME_LABEL_CLOSED_RETRY_MS = 1_000;
+export const HOME_LABEL_RETRY_MS = 600_000;
 export function machine_is_present(sql: ReadSql, now_ms: number, machine_id: string): boolean {
   return judge_presence(read_presence(sql, machine_id), now_ms).presence === 'present';
 }

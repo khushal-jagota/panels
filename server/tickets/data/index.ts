@@ -1350,13 +1350,16 @@ export function tickets_with_old_home_label(sql: ReadSql): string[] {
     )
     .map(({ id }) => id);
 }
-/** The Tickets stay on their machines. Only the label "on the home" follows the mark. */
-export function relabel_tickets_after_home_move(tx: TransactionSql, _now: number): void {
-  for (const id of tickets_with_old_home_label(tx))
-    tx.run(
-      "UPDATE tickets SET locale=CASE locale WHEN 'vps' THEN 'external' ELSE 'vps' END WHERE id=?",
-      [id],
-    );
+/** The Ticket stays on its machine. Only its label "on the home" follows the mark. */
+export function relabel_ticket_after_home_move(
+  tx: TransactionSql,
+  id: string,
+  _options: { now: number },
+): void {
+  tx.run(
+    "UPDATE tickets SET locale=CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END WHERE id=?",
+    [home_machine_id(tx), id],
+  );
 }
 function ticket_published(
   sql: ReadSql,

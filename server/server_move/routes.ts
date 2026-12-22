@@ -42,7 +42,7 @@ export function create_server_move_owner_routes(
       },
     );
     app.get('/server-move', async (request) => {
-      return { move: coordinator.view() };
+      return { move: coordinator.view() ?? held.result() };
     });
     // Any caller over HTTPS: the old server's commit check tells the held server from itself.
     app.get(SERVER_MOVE_HELD_IDENTITY_PATH.slice('/api'.length), async () => held.identity());

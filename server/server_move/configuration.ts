@@ -13,6 +13,8 @@ export const SERVER_MOVE_LIMIT_CHECK_SECONDS = 1;
  * It is longer than any local step of the target, such as the unpacking of the package.
  */
 export const SERVER_MOVE_SILENCE_LIMIT_SECONDS = 900;
+/** One check counts at most this much silence, so a home that slept does not count its sleep. */
+export const SERVER_MOVE_AWAKE_STEP_SECONDS = 10;
 /** One download of the server package from the release host. */
 export const SERVER_MOVE_PACKAGE_DOWNLOAD_SECONDS = 1800;
 /** One request to the release host for its lists and receipts. */

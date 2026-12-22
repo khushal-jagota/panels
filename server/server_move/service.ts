@@ -38,7 +38,6 @@ import {
   SERVER_MOVE_DRAIN_SECONDS,
   SERVER_MOVE_LIMIT_CHECK_SECONDS,
   SERVER_MOVE_PROBE_INTERVAL_SECONDS,
-  SERVER_MOVE_SILENCE_LIMIT_SECONDS,
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
@@ -50,6 +49,7 @@ import {
   SERVER_MOVE_FAILABLE_PHASES,
   SERVER_MOVE_HOLDING_PHASES,
   TARGET_SILENT,
+  awake_ms,
   instruction_applies,
   instruction_of,
   new_attempt,
@@ -136,8 +136,8 @@ export class ServerMoveCoordinator {
   private copying: Promise<void> = Promise.resolve();
   private run_lifetime = new AbortController();
   private limit_timer: ReturnType<typeof setInterval> | undefined;
-  /** When the target last asked for something or took bytes. */
-  private heard_at_ms = 0;
+  /** The time awake since the target last asked for something or took bytes. */
+  private silent_ms = 0;
   private limits_checked_at_ms = 0;
   /** The answers that the target still waits for, with the bytes that its connection took. */
   private readonly open_answers = new Map<ServerResponse, { bytes: number; download: boolean }>();
@@ -274,7 +274,7 @@ export class ServerMoveCoordinator {
       !SERVER_MOVE_ACTIVE_PHASES.has(attempt.phase)
     )
       throw new PlannerError('not_found', 'No active server move for this machine.');
-    this.heard_at_ms = this.now();
+    this.silent_ms = 0;
     return attempt;
   }
   /**
@@ -290,14 +290,14 @@ export class ServerMoveCoordinator {
       const bytes = response.socket?.bytesWritten ?? 0;
       if (response.headersSent && bytes === answer.bytes) continue;
       answer.bytes = bytes;
-      this.heard_at_ms = this.now();
+      this.silent_ms = 0;
     }
   }
 
   instruction(machine_id: string): ServerMoveInstruction {
     if (!instruction_applies(this.current, machine_id))
       throw new PlannerError('not_found', 'No server move for this machine.');
-    this.heard_at_ms = this.now();
+    this.silent_ms = 0;
     return instruction_of(this.current!);
   }
 
@@ -533,21 +533,25 @@ export class ServerMoveCoordinator {
   }
   private start_limit_timer(): void {
     this.stop_limit_timer();
-    this.heard_at_ms = this.limits_checked_at_ms = this.now();
-    this.limit_timer = setInterval(() => {
-      // A home that slept for the whole limit heard nobody. The target gets its time again.
-      if (this.now() - this.limits_checked_at_ms >= SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000)
-        this.heard_at_ms = this.now();
-      this.limits_checked_at_ms = this.now();
-      this.hear_open_answers();
-      const attempt = this.current;
-      if (attempt === null) return;
-      if (pause_expired(attempt, this.now()))
-        this.track(this.fail(attempt.move_id, PAUSE_TOO_LONG));
-      else if (target_silent(attempt, this.heard_at_ms, this.now()))
-        this.track(this.fail(attempt.move_id, TARGET_SILENT));
-    }, SERVER_MOVE_LIMIT_CHECK_SECONDS * 1000);
+    this.silent_ms = 0;
+    this.limits_checked_at_ms = this.now();
+    this.limit_timer = setInterval(
+      () => this.check_limits(),
+      SERVER_MOVE_LIMIT_CHECK_SECONDS * 1000,
+    );
     this.limit_timer.unref();
+  }
+  /** One check of both limits. The timer calls it. */
+  check_limits(): void {
+    const now = this.now();
+    this.silent_ms += awake_ms(this.limits_checked_at_ms, now);
+    this.limits_checked_at_ms = now;
+    this.hear_open_answers();
+    const attempt = this.current;
+    if (attempt === null) return;
+    if (pause_expired(attempt, now)) this.track(this.fail(attempt.move_id, PAUSE_TOO_LONG));
+    else if (target_silent(attempt, this.silent_ms))
+      this.track(this.fail(attempt.move_id, TARGET_SILENT));
   }
   private stop_limit_timer(): void {
     clearInterval(this.limit_timer);

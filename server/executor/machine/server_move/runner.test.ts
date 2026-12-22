@@ -5,6 +5,7 @@ import { createServer, Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -25,6 +26,7 @@ import { home_command_wrapper } from '../../../installation/logic/home.ts';
 import { FilesService } from '../files.ts';
 import { old_server_database } from '../testing/old_server.ts';
 import { atomic_record } from '../runtime/records.ts';
+import { executor_link_server_folders } from '../transport/executor_link.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
@@ -65,10 +67,17 @@ function fixture(
     failure_report?: () => Answer | null;
     /** The home ended the run while this machine slept: every later request of the run is refused. */
     ended_at?: 'package' | 'pause';
+    /** The first server of this machine works in this folder of the account. */
+    own_server?: string;
+    /** A folder name that makes the account folder longer. */
+    account?: string;
   } = {},
 ) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'server-move-')));
-  roots.push(home);
+  // Short, because the path of the new server's socket has a limit.
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'm-')));
+  roots.push(base);
+  const home = join(base, options.account ?? '');
+  mkdirSync(home, { recursive: true });
   const root = join(home, 'executor');
   const link = join(home, 'new-server.sock');
   const archive = Buffer.from('sealed server package');
@@ -88,7 +97,9 @@ function fixture(
     requests: string[] = [],
     identity_on_old: boolean[] = [],
     installs: (ServerMoveInstallRequest | ServerMoveRemoveRequest)[] = [],
-    saved: string[] = [];
+    saved: string[] = [],
+    commits: unknown[] = [],
+    logs: string[] = [];
   const instruction = {
     move_id: MOVE,
     phase: 'copying',
@@ -161,7 +172,8 @@ function fixture(
         state: 'active',
       },
     }),
-    [`${link} POST /api/executor/server-move/held/commit`]: () => {
+    [`${link} POST /api/executor/server-move/held/commit`]: (body) => {
+      commits.push(body);
       move_number = 5;
       return { body: { server_id: 'server-1', move_number } };
     },
@@ -224,7 +236,12 @@ function fixture(
     machine_id: 'machine-b',
     platform: 'linux',
     home,
-    saved_folders: null,
+    saved_folders:
+      options.own_server === undefined
+        ? null
+        : executor_link_server_folders(
+            join(home, options.own_server, 'data/executor-link/server.sock'),
+          ),
     files,
     authentication_headers: () => ({ 'X-Panels-Executor-ID': 'machine-b' }),
     server_address: () => OLD,
@@ -251,7 +268,7 @@ function fixture(
         executor_link: link,
       });
     },
-    log: () => {},
+    log: (message) => logs.push(message),
   });
   runners.push(runner);
   const install_root = join(home, '.local/share/panels-home');
@@ -269,6 +286,8 @@ function fixture(
     identity_on_old,
     installs,
     saved,
+    commits,
+    logs,
   };
 }
 async function settle(runner: MachineServerMove): Promise<void> {
@@ -324,6 +343,8 @@ test('a committed move carries exactly the complete list and switches with the o
     join(units, 'com.panels.home-3.service'),
     `[Service]\nWorkingDirectory=${first}\n`,
   );
+  // Of the fourth name only the machine code service is left. It is not free either.
+  await writeFile(join(units, 'com.panels.home-4.machine.service'), '[Service]\n');
   const command = join(back.home, '.local/bin/panels');
   await mkdir(dirname(command), { recursive: true });
   await writeFile(command, home_command_wrapper(olds[1]!), { mode: 0o755 });
@@ -335,14 +356,31 @@ test('a committed move carries exactly the complete list and switches with the o
     );
   const before = contents();
   await run_move(back);
-  const fourth = join(back.home, '.local/share/panels-home-4');
+  const fifth = join(back.home, '.local/share/panels-home-5');
   expect(back.installs).toMatchObject([
-    { command: 'install', root: fourth, service: 'com.panels.home-4' },
+    { command: 'install', root: fifth, service: 'com.panels.home-5' },
   ]);
   expect(back.saved).toEqual([back.link]);
   expect(contents()).toEqual(before);
-  expect(readFileSync(command, 'utf8')).toBe(home_command_wrapper(fourth));
+  expect(readFileSync(command, 'utf8')).toBe(home_command_wrapper(fifth));
   expect(statSync(command).mode & 0o777).toBe(0o755);
+  expect(back.commits).toEqual([{ move_id: MOVE, old_command: null }]);
+
+  // The first server of this machine has its own folder and a command that a person wrote. The
+  // command stays, and the person hears of it.
+  const own = fixture({ own_server: 'Deployments/current' });
+  old_server_database(join(own.home, 'Deployments/current/data'), left).close();
+  const written = join(own.home, '.local/bin/panels');
+  await mkdir(dirname(written), { recursive: true });
+  const script = '#!/bin/sh\nset -eu\n\nexec "$HOME/Deployments/current/app/bin/panels" "$@"\n';
+  await writeFile(written, script, { mode: 0o755 });
+  await run_move(own);
+  expect(own.installs).toMatchObject([{ root: own.install_root, service: 'com.panels.home' }]);
+  expect(readFileSync(written, 'utf8')).toBe(script);
+  expect(own.commits).toEqual([{ move_id: MOVE, old_command: written }]);
+  expect(own.logs).toContainEqual(
+    expect.stringContaining(`The command ${written} on this machine still opens the old server.`),
+  );
 });
 
 test('an installed server or a busy port stops the move before any download; a package that differs from its digest fails closed; a lost report goes again, and an ended run leaves nothing', async () => {
@@ -375,6 +413,42 @@ test('an installed server or a busy port stops the move before any download; a p
     ]);
     expect(other.requests.some((key) => key.endsWith('/package'))).toBe(false);
   }
+
+  // The same rule judges the folder of the first server, which can be anywhere. An old server that
+  // stopped before it learned of its move gets the one hint that helps.
+  for (const phase of [null, 'committing']) {
+    const own = fixture({ own_server: 'Deployments/current' });
+    const root = join(own.home, 'Deployments/current');
+    const record = { state: 'active', server_id: 'server-1' } as const;
+    old_server_database(join(root, 'data'), record).close();
+    if (phase !== null)
+      await writeFile(
+        join(root, 'data/move-attempt.json'),
+        JSON.stringify({ phase, server_id: 'server-1' }),
+      );
+    await run_move(own);
+    expect(own.reports).toEqual([
+      {
+        state: 'failed',
+        reason:
+          phase === null
+            ? `A server is already installed at ${root}.`
+            : `The old server at ${root} stopped before it learned that it moved. Start it once, then move the server again.`,
+      },
+    ]);
+    expect(own.requests.some((key) => key.endsWith('/package'))).toBe(false);
+  }
+
+  // A folder whose socket path is too long is refused before the copy, not in the pause.
+  const long = fixture({ account: 'a'.repeat(60) });
+  await run_move(long);
+  expect(long.reports).toEqual([
+    {
+      state: 'failed',
+      reason: expect.stringMatching(/new server folder is \d+ characters too long/),
+    },
+  ]);
+  expect(long.requests.some((key) => key.endsWith('/package'))).toBe(false);
 
   // A busy port ends the run just as early, and the refusal names a free one.
   const holder = createServer();

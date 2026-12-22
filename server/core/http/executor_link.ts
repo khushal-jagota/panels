@@ -36,12 +36,16 @@ export interface ExecutorLinkListener {
  */
 /** The shortest socket path limit of the supported systems: 104 bytes on macOS, with its NUL. */
 const MAX_SOCKET_PATH_BYTES = 103;
+/** How many bytes this socket path is over the limit, or 0. */
+export function socket_path_excess(socket_path: string): number {
+  return Math.max(0, Buffer.byteLength(socket_path) - MAX_SOCKET_PATH_BYTES);
+}
 
 export async function open_executor_link(
   http_server: HttpServer,
   socket_path: string,
 ): Promise<ExecutorLinkListener | null> {
-  if (Buffer.byteLength(socket_path) > MAX_SOCKET_PATH_BYTES) {
+  if (socket_path_excess(socket_path) > 0) {
     // The link is for machine code on this machine. The rest of the server runs without it.
     console.warn(`The local executor link is off: its socket path is too long: ${socket_path}`);
     return null;

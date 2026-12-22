@@ -10,25 +10,45 @@ import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_server_location } from '../server_link/data.ts';
-import { apply } from '../tickets/core/apply.ts';
 import type {
   ServerMoveCommitReply,
   ServerMoveHeldIdentity,
   ServerMoveHeldMarker,
   ServerMoveProbeAnswer,
   ServerMoveProbeJob,
+  ServerMoveView,
 } from './contracts.ts';
 import { SERVER_MOVE_HELD_FILE } from './contracts.ts';
 import { SERVER_MOVE_KEPT_PROBE_JOBS } from './configuration.ts';
 import { read_held_marker } from './hold.ts';
-import { held_commit_state } from './logic/run.ts';
+import { held_commit_state, old_command_note } from './logic/run.ts';
 
 export interface HeldServerMoveOptions {
   readonly database: Database;
   readonly data_directory: string;
   readonly write_admission: WriteAdmission;
+  /** The loopback port of this server. */
+  readonly port: number;
 }
 
+function finished_view(
+  marker: ServerMoveHeldMarker,
+  port: number,
+  command: string,
+): ServerMoveView {
+  const now = now_ms();
+  return {
+    move_id: marker.move_id,
+    target_machine_id: marker.target_machine_id,
+    server_url: marker.server_url,
+    port,
+    phase: 'moved',
+    failure: null,
+    note: old_command_note(command),
+    started_at_ms: now,
+    updated_at_ms: now,
+  };
+}
 function conflict(text: string): PlannerError {
   return new PlannerError('revision_conflict', text);
 }
@@ -37,6 +57,7 @@ export class HeldServerMove {
   private readonly options: HeldServerMoveOptions;
   private marker: ServerMoveHeldMarker | null;
   private readonly jobs = new Map<string, string>();
+  private finished: ServerMoveView | null = null;
 
   constructor(options: HeldServerMoveOptions) {
     this.options = options;
@@ -64,6 +85,14 @@ export class HeldServerMove {
   identity(): ServerMoveHeldIdentity {
     if (this.marker === null) throw new PlannerError('not_found', 'No move holds this server.');
     return { move_id: this.marker.move_id };
+  }
+
+  /**
+   * The end of the move that brought this server here, when the person still has something to do.
+   * It stays until the next restart.
+   */
+  result(): ServerMoveView | null {
+    return this.finished;
   }
 
   /** The routes ask this with the authenticated machine of a local executor link request. */
@@ -104,7 +133,11 @@ export class HeldServerMove {
     return { answered: true };
   }
 
-  /** One database write takes the server: the next move number, its address and the home mark. */
+  /**
+   * One database write takes the server: the next move number, its address and the home mark. The
+   * old server cannot go back any more, so nothing else belongs in this write. The labels of the
+   * Tickets follow in `tickets/home_labels.ts`.
+   */
   commit(machine_id: string, body: unknown): ServerMoveCommitReply {
     const marker = this.require_target(machine_id);
     if ((body as { move_id?: unknown } | null)?.move_id !== marker.move_id)
@@ -126,11 +159,13 @@ export class HeldServerMove {
         tx.run('UPDATE machines SET is_home=CASE WHEN machine_id=? THEN 1 ELSE 0 END', [
           marker.target_machine_id,
         ]);
-        apply(tx, 'home_moved', Math.floor(now_ms() / 1000));
       }
       return read_server_location(tx)!;
     });
     this.release(marker);
+    const command = (body as { old_command?: unknown }).old_command;
+    if (typeof command === 'string')
+      this.finished = finished_view(marker, this.options.port, command);
     return { server_id: next.server_id, move_number: next.move_number };
   }
 

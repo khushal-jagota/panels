@@ -4,9 +4,13 @@
  */
 import { expect, test } from 'vitest';
 import { validate_server_address } from '../../server_link/logic.ts';
-import { SERVER_MOVE_SILENCE_LIMIT_SECONDS } from '../configuration.ts';
+import {
+  SERVER_MOVE_AWAKE_STEP_SECONDS,
+  SERVER_MOVE_SILENCE_LIMIT_SECONDS,
+} from '../configuration.ts';
 import { SERVER_MOVE_PAUSE_LIMIT_SECONDS } from '../contracts.ts';
 import {
+  awake_ms,
   held_commit_state,
   new_attempt,
   new_server_took_over,
@@ -88,13 +92,16 @@ test('the old server commits only on the same identity at N within the pause lim
   const paused = transition(pause_begun(copying, 1000), 'paused', 1002);
   // Before the pause the silence of the target counts, and from then on only the pause.
   const limit = SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
-  expect([copying, paused].map((attempt) => target_silent(attempt, 5, limit + 4))).toEqual([
+  expect([copying, paused].map((attempt) => target_silent(attempt, limit - 1))).toEqual([
     false,
     false,
   ]);
-  expect([copying, paused].map((attempt) => target_silent(attempt, 5, limit + 5))).toEqual([
-    true,
-    false,
+  expect([copying, paused].map((attempt) => target_silent(attempt, limit))).toEqual([true, false]);
+  // A second counts as a second, a sleep as one step, and a clock that went back as nothing.
+  expect([6_000, 5_000 + 600_000, 4_000].map((now) => awake_ms(5_000, now))).toEqual([
+    1_000,
+    SERVER_MOVE_AWAKE_STEP_SECONDS * 1000,
+    0,
   ]);
   const answer = { ...location, server_url: 'https://new.example' };
   const held = { move_id: 'move' };
