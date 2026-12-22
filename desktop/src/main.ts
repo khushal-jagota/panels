@@ -47,7 +47,7 @@ import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { ConfirmedSave } from './updates/failures';
-import { startShellUpdates } from './updates';
+import { SETUP_RUNNING, startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
 import { desktopUpdateRun } from './updates/run';
@@ -100,6 +100,11 @@ let screenInterval: ReturnType<typeof setInterval> | undefined;
 let sharingPurpose: HomeSharingPurpose | null = null;
 let sharingRun: Promise<HomeSharingResult> | null = null;
 
+/** Setting up this Mac, or sharing its home. A restart or another page would stop it part way. */
+function setupRunning(): boolean {
+  return thisMacRun !== null || sharingRun !== null;
+}
+
 const updateRun = desktopUpdateRun({
   address: serverAddress,
   store: updateStore,
@@ -144,7 +149,8 @@ function setUpThisMac(): Promise<ThisMacSetupView> {
     if (!result.ok) return { ...view, phase: 'failed' as const, problem: result.problem };
     await openScreensWindow(lastScreenUrl, true);
     return view;
-  })().finally(() => { thisMacRun = null; });
+  })().finally(() => { thisMacRun = null; Menu.setApplicationMenu(applicationMenu()); });
+  Menu.setApplicationMenu(applicationMenu());
   return thisMacRun;
 }
 
@@ -272,6 +278,8 @@ async function openUpdatePage(): Promise<void> {
 async function confirmUpdate(): Promise<DesktopUpdateView> {
   const offer = updateRun.view();
   if (protecting || offer.phase !== 'offer') return offer;
+  if (setupRunning())
+    return { phase: 'failed', status: null, mac: false, restored: false, retry: false, detail: SETUP_RUNNING };
   const page = modal;
   if (page) {
     protecting = true;
@@ -332,7 +340,7 @@ let protectionDialogOpen = false;
 let protectAgainAt = 0;
 function checkConfirmedUpdate(): void {
   const address = serverAddress();
-  if (protecting || !shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
+  if (protecting || setupRunning() || !shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
   confirmationCheck = (async () => {
     let status;
     try { status = await desktopUpdateServer(address, true).status(new AbortController().signal); }
@@ -634,7 +642,9 @@ function answerBridgeCalls(): void {
     if (!sharingPurpose) throw new Error('Open sharing from Add iPhone or Add a machine.');
     if (updateRun.current()) throw new Error('Finish the update before sharing.');
     if (changingServer()) throw new Error('Wait for the change of server to finish.');
-    sharingRun ??= shareHomeOnThisMac(sharingPurpose, asked === true).finally(() => { sharingRun = null; });
+    sharingRun ??= shareHomeOnThisMac(sharingPurpose, asked === true)
+      .finally(() => { sharingRun = null; Menu.setApplicationMenu(applicationMenu()); });
+    Menu.setApplicationMenu(applicationMenu());
     const result = await sharingRun;
     if (result.kind === 'shared' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
     return result;
@@ -688,13 +698,13 @@ function answerBridgeCalls(): void {
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change server address…',
-    enabled: !modal && !updateRun.current(),
+    enabled: !modal && !updateRun.current() && !sharingRun,
     click: () => { sharingPurpose = null; openWindow(ADDRESS_PAGE_URL); },
   };
   const checkForUpdates: MenuItemConstructorOptions = {
     label: 'Check for Updates…',
     visible: shellUpdates !== undefined,
-    enabled: !modal && !updateRun.current(),
+    enabled: !modal && !updateRun.current() && !setupRunning(),
     click: () => { void openUpdatePage(); },
   };
   const retryScreens: MenuItemConstructorOptions = {
@@ -773,7 +783,7 @@ void app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The Mac app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
@@ -833,14 +843,14 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
-  if (shellUpdates?.interceptQuit()) {
-    event.preventDefault();
-    return;
-  }
   // The installer removes what it made before it exits. Quit after that.
   if (thisMac.busy) {
     event.preventDefault();
     void thisMac.stop().finally(() => app.quit());
+    return;
+  }
+  if (shellUpdates?.interceptQuit()) {
+    event.preventDefault();
     return;
   }
   confirmedSave.quit();
