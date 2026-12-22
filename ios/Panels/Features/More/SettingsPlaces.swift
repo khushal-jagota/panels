@@ -34,9 +34,11 @@ struct SettingsPlaces: View {
     /// the whole address.
     private var serverRow: some View {
         let sha = store.updateStatus?.appSha ?? ""
-        let state = store.connection == "Following changes"
-            ? (sha.isEmpty ? "Connected" : "Running \(sha.prefix(7))")
-            : store.connection
+        let state = switch store.viewState {
+        case .opening: "Connecting"
+        case .reopening: "Reconnecting"
+        case .current: sha.isEmpty ? "Connected" : "Running \(sha.prefix(7))"
+        }
         let host = store.baseURL.host ?? store.baseURL.absoluteString
         return Button { showingServer = true } label: {
             SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state) · \(host)") { SettingsChevron() }

@@ -2,8 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 xcodegen generate --spec project.yml
-# XcodeGen 2.46 stringifies nested target attributes (upstream issue #1637).
-# Preserve the real Xcode capability dictionary until that fix is released.
+# XcodeGen 2.46 stringifies nested target attributes (upstream issue #1637), so the real
+# capability dictionary must be preserved until that is fixed.
 python3 - <<'PY'
 from pathlib import Path
 import json

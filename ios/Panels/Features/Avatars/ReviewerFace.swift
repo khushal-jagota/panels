@@ -1,14 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// What face stands beside a Reviewer role: the User, a staff member, or a short dash for None.
 enum ReviewerAvatar: Equatable, Sendable {
     case user
     case staff(AvatarOwner)
     case none
 
-    /// Maps a Reviewer principal (or nil for None) to its face.
-    /// Only `owner` maps to the User; `chief` maps to `.chief`; `manager` maps to `.manager(id)`.
     static func forReviewer(_ principal: Principal?) -> ReviewerAvatar {
         guard let principal else { return .none }
         switch principal.kind {
@@ -20,7 +17,6 @@ enum ReviewerAvatar: Equatable, Sendable {
     }
 }
 
-/// The plain User character at one small size. Switches immediately when the theme changes.
 struct UserAvatarView: View {
     let size: CGFloat
     @Environment(\.colorScheme) private var colorScheme
@@ -44,12 +40,9 @@ struct UserAvatarView: View {
     }
 }
 
-/// The face of one Reviewer choice: User, Manager, The Boss, or a short dash for None.
-/// Decorative only; the role text beside it owns the accessible name.
 struct ReviewerFaceView: View {
     let avatar: ReviewerAvatar
     let size: CGFloat
-    /// True in lists so "None" lines up with roles that have a face; false on the button.
     var showDashForNone = true
 
     var body: some View {
@@ -72,8 +65,6 @@ struct ReviewerFaceView: View {
     }
 }
 
-/// Decides from width, stage label, mark presence, Reviewer title and text size whether a stage
-/// header row has room for a 20 pt Reviewer face without wrapping.
 enum StageHeaderFit {
     static let buttonFaceSize: CGFloat = 20
     static let sheetFaceSize: CGFloat = 24
@@ -96,11 +87,8 @@ enum StageHeaderFit {
             roleWidth = max(roleWidth, titleWidth)
         }
 
-        // Left: 12 pt padding each side + 10 pt before Spacer (+ 9 pt mark and 10 pt gap when present) + label.
         let leftWidth: CGFloat = 24 + (hasMark ? 29 : 10) + labelWidth
-        // Right: 12 pt padding each side + "Reviewer" + 8 pt gap + 20 pt face + 4 pt gap + widest role or title.
         let rightWidth: CGFloat = 24 + reviewerWordWidth + 8 + buttonFaceSize + 4 + roleWidth
-        // 8 pt gap between stage name and Reviewer button.
         return leftWidth + 8 + rightWidth
     }
 

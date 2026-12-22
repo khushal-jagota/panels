@@ -1,8 +1,6 @@
 import SwiftUI
 
 extension View {
-    /// Keep SwiftUI's native refresh action, gesture, and completion handling;
-    /// change only the indicator inside its UIRefreshControl.
     func panelsRefreshable(action: @escaping @Sendable () async -> Void) -> some View {
         refreshable(action: action).background(RingRefreshControl())
     }

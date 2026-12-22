@@ -60,6 +60,8 @@ struct ReviewView: View {
             guard active, snapshotCurrent else { return }
             await readAhead()
         }
+        // The shared Tickets of these cards stay in memory and current while Review is open.
+        .resourceDemand(isActive ? session.upcoming(Self.readAhead).filter(\.isProposal).map { store.resources.handle(TicketResources.detail($0.ticketId)) } : [])
     }
 
     @ViewBuilder private func content(_ textEntry: ScreenTextEntryContext) -> some View {
@@ -84,21 +86,14 @@ struct ReviewView: View {
     private func ticketActions(_ id: String) -> some View {
         let resource = store.resources.handle(TicketResources.detail(id))
         let detail = resource.value?.detail
-        return Group {
-            if let detail {
-                let terminal = detail.workflow?.stages.first { $0.id == detail.stage }?.isTerminal
-                    ?? store.presentation?.ticketsById[id]?.terminal ?? false
-                TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
-                    onDeleted: {
-                        actionItem = nil
-                        Task { await store.reviewQueueResource.refreshNow() }
-                    },
-                    refresh: { await store.reviewQueueResource.refreshNow() })
-            } else {
-                Color.clear
-            }
-        }
-        .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
+        return TicketActionsSheet(ticketID: id, ticket: detail, manifest: nil, client: store.client,
+            loadError: resource.error, onDeleted: {
+                actionItem = nil
+                Task { await store.reviewQueueResource.refreshNow() }
+            }, refresh: {
+                if detail == nil { await resource.refresh() }
+                else { await store.reviewQueueResource.refreshNow() }
+            })
         .resourceDemand(resource)
         .presentationDetents([.medium, .large])
     }
@@ -121,7 +116,7 @@ struct ReviewView: View {
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
             if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
-                Text(InlineMarkdown.label(row.managerTitle ?? "The Boss")).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.secondary)
             }
             Spacer(minLength: 0)
             if let other = passAction {
@@ -209,7 +204,7 @@ struct ReviewView: View {
     /// manifest, a message with its unread run, an ask with its wording. Each read is
     /// also saved on the phone, so a card read ahead still works offline.
     private func readAhead() async {
-        let api = store.client
+        let api = store.client, resources = store.resources
         var loads: [@MainActor @Sendable () async -> Void] = []
         for item in session.upcoming(Self.readAhead) {
             switch item.reviewItemType {
@@ -225,7 +220,7 @@ struct ReviewView: View {
                 let decision = session.decisions.decision(for: item)
                 // The shown card reads itself again on each connection.
                 if decision.proposal == nil || (!decision.isReadAhead && item.id != session.shown?.id) {
-                    loads.append { await decision.load(item: item, api: api, stamp: { store.ticketStamp(item.ticketId) }) }
+                    loads.append { await decision.load(item: item, api: api, resources: resources) }
                 }
             }
         }
@@ -260,7 +255,7 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "message":
             ReviewMessageCard(item: item, isActive: isActive, decision: session.messageDecisions.decision(for: item, savedWork: savedWork),
                               refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip,
-                              onResolve: { through, afterExit in resolve(afterExit, replyThrough: through) })
+                              onResolve: { coverage, afterExit in resolve(afterExit, coverage: coverage) })
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
@@ -286,10 +281,10 @@ private struct ReviewCardScreen<Bar: View>: View {
     }
 
     /// Handled here: the card leaves at once, and the next one follows its exit.
-    private func resolve(_ afterExit: (() -> Void)?, replyThrough: Int? = nil) {
+    private func resolve(_ afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage = .card) {
         // A card already leaving by Skip finishes that exit instead.
         guard session.presents(item, at: presentation), !motion.leaving else { afterExit?(); return }
-        session.resolve(item, replyThrough: replyThrough)
+        session.resolve(item, coverage: coverage)
         motion.leave(swipeWidth: nil) {
             afterExit?()
             guard session.presents(item, at: presentation) else { return }

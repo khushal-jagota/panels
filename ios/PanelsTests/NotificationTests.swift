@@ -18,7 +18,8 @@ final class NotificationTests: XCTestCase {
         }
     }
 
-    /// The server's push `content-state` reaches the widget only if these keys decode. A mismatch fails silently on the phone.
+    /// The server's push content-state reaches the widget only if these keys decode; a mismatch
+    /// fails silently.
     func testReviewLiveActivityContentStateDecodesTheSharedServerFixture() throws {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "review-live-activity", withExtension: "json", subdirectory: "Fixtures"))
@@ -37,8 +38,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual([legacy.headline, legacy.detail], ["3 to review.", "Ready to review."])
     }
 
-    /// The activity says what Review's summary says for the same new and skipped cards, and never
-    /// calls the total new while a skipped card waits.
     func testReviewLiveActivitySaysWhatReviewSays() {
         for (new, skipped) in [(0, 0), (3, 0), (0, 2), (2, 1)] {
             let activity = ReviewActivityContentState(count: new + skipped, skipped: skipped, arrivedTitle: nil)
@@ -51,7 +50,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(ReviewActivityContentState(count: 1, skipped: 1, arrivedTitle: nil).onlySkipped)
     }
 
-    /// Reversed callbacks previously selected and retained the older activity.
+    /// Risk: reversed callbacks select and keep the older activity.
     func testInventorySelectsStartGenerationBeforeTokensAndKeepsLegacyOrderStable() throws {
         let older = LiveActivityTokens.Activity(id: "z-old", generation: 1, state: "active")
         let newer = LiveActivityTokens.Activity(id: "a-new", generation: 2, state: "active")
@@ -70,7 +69,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ReviewActivityInventory.selectedID([older, newestRetained]), "retained-new")
         let newestEnded = LiveActivityTokens.Activity(id: "ended-new", generation: 4, state: "ended")
         XCTAssertNil(ReviewActivityInventory.selectedID([older, newestEnded]))
-        // ActivityKit removes the newer activity. Its generation must survive the removal.
+        // ActivityKit removes the newer activity, so its generation must survive the removal.
         let watermark = try XCTUnwrap(beforeTokens.activities.compactMap(\.generation).max())
         let lateOldCallback = ReviewActivityInventory.snapshot(activities: [older], tokens: [older.id: "late-old-token"],
             pushToStart: nil, minimumGeneration: watermark)
@@ -82,7 +81,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ReviewActivityInventory.selectedID([newestRetained], minimumGeneration: 3), newestRetained.id)
     }
 
-    /// Empty inventory and an unavailable token must remain explicit wire facts.
     func testLiveActivityInventoryEncoding() throws {
         let empty = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LiveActivityTokens())) as! [String: Any]
         XCTAssertEqual((empty["activities"] as? [Any])?.count, 0)
@@ -117,7 +115,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(reports.next()).observedGeneration, 2)
     }
 
-    /// The controller must honor the queue across real suspended URLSession requests and registration changes.
     @MainActor func testControllerSerializesReportsAndRejectsLateRegistrationScope() async throws {
         SerialLiveActivityURLProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
@@ -153,7 +150,6 @@ final class NotificationTests: XCTestCase {
         let second = SerialLiveActivityURLProtocol.reports[1]
         XCTAssertEqual(second.fields["revision"] as? Int, 2)
         XCTAssertEqual(second.fields["update_token"] as? String, "new-token")
-        // Register another device while its predecessor's report remains suspended.
         controller.receivedDeviceToken(Data([2]))
         try await waitFor { SerialLiveActivityURLProtocol.registrations == 2 }
         second.transport.complete(generation: 99)
@@ -189,7 +185,6 @@ final class NotificationTests: XCTestCase {
         func sent(_ method: String, _ host: String) -> Int {
             HomesStub.requests.filter { $0.httpMethod == method && $0.url?.host == host && $0.url?.path == "/api/notifications/apns/devices" }.count
         }
-        // After each stop the iPhone registers again at the home in use.
         func registered(_ controller: NotificationController, _ host: String, times: Int) -> Bool {
             sent("PUT", host) == times && controller.registrationMessage == "This device is registered for notifications."
         }
@@ -206,13 +201,11 @@ final class NotificationTests: XCTestCase {
         try await waitFor { sent("DELETE", "fern-home.invalid") == 1 && registered(first, "oak-home.invalid", times: 2) }
         XCTAssertNil(first.leftHomeStillNotifies)
 
-        // Back to the first home, and away again while the second one is off.
         await first.refresh(using: fern)
         try await waitFor { sent("DELETE", "oak-home.invalid") == 1 && registered(first, "fern-home.invalid", times: 3) }
         await first.refresh(using: oak)
         try await waitFor { sent("DELETE", "fern-home.invalid") == 2 && registered(first, "oak-home.invalid", times: 4) }
         HomesStub.answer { $0.url?.host == "oak-home.invalid" ? .fails(.timedOut) : .json(answer) }
-        // This iPhone gets a new id from the next home. The left home still knows the old one.
         try NativeClientIdentity.adopt(UUID().uuidString)
         await first.refresh(using: fern)
         try await waitFor { first.leftHomeStillNotifies == oak.baseURL }
@@ -221,7 +214,6 @@ final class NotificationTests: XCTestCase {
         try await waitFor { sent("DELETE", "oak-home.invalid") == 3 }
         XCTAssertNil(first.leftHomeStillNotifies, "The person hears it once")
 
-        // The next start of the app, with the left home on again.
         HomesStub.answer { _ in .json(answer) }
         let next = start()
         await next.refresh(using: fern)
@@ -264,7 +256,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(first.homeStillNotifies, "The home did not answer, so the page says so")
         XCTAssertNil(first.leftHomeStillNotifies, "The home in use is not a home that the person left")
 
-        // The next start asks the home again, and registers nowhere.
         HomesStub.answer { _ in .json(answer) }
         let next = start()
         XCTAssertTrue(next.turnedOff)
@@ -281,13 +272,109 @@ final class NotificationTests: XCTestCase {
 
     /// Risk: the home gets a new address, and the stop at the old address deletes the one token
     /// that the home keeps for both. Notifications are then off until the next start.
+    @MainActor func testVerifiedMoveCarriesPushWithoutRevokingAtTheOldAddress() async throws {
+        let suite = "moved-push-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer { HomesStub.reset(); defaults.removePersistentDomain(forName: suite) }
+        let old = URL(string: "https://former.invalid")!
+        let new = URL(string: "https://current.invalid")!
+        HomesStub.answer { _ in .json(#"{"registered":true,"applied":true,"generation":0,"registration_version":1}"#) }
+        let controller = NotificationController(registrationEnabled: true, defaults: defaults,
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+        controller.receivedDeviceToken(Data([1]))
+        for (number, url) in [old, new].enumerated() {
+            let proof = HomeLocation(address: url, id: "fern", number: number)
+            try SettingsServerAddress.select(SavedHome(address: url, location: proof), in: defaults)
+            await controller.refresh(using: APIClient(baseURL: url, session: session))
+        }
+        XCTAssertTrue(HomesStub.requests.contains { $0.httpMethod == "PUT" && $0.url?.host == new.host })
+        XCTAssertFalse(HomesStub.requests.contains { $0.httpMethod == "DELETE" })
+        XCTAssertNil(controller.leftHomeStillNotifies)
+    }
+
+    @MainActor func testReplyUsesSavedMoveProofAndWaitsForTheRequiredUpdate() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let old = URL(string: "https://former-reply.invalid")!
+        let new = URL(string: "https://updated-reply.invalid")!
+        let gate = "panels.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
+        HomesStub.reset()
+        defer {
+            HomesStub.reset()
+            UserDefaults.standard.removeObject(forKey: gate)
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved)
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("reply.store")))
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            notificationAuthorization: { .denied }, postLocalNotification: { _ in XCTFail("Reply must stay queued") })
+        await controller.refresh(using: APIClient(baseURL: old, session: HomesStub.session()))
+        HomesStub.answer { request in
+            if request.url?.host == "former-reply.invalid" {
+                return .location(503, #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://updated-reply.invalid"}"#, nil)
+            }
+            let header = Data(#"{"state":"active","server_id":"fern","move_number":1}"#.utf8).base64EncodedString()
+            return .location(426, "{}", header)
+        }
+        let reply = NotificationReply(serverURL: new, conversationID: "c_original", messageID: "source:7", owner: .chief)
+        await controller.receivedReply(reply, text: "Private reply", notificationID: "push")
+        XCTAssertEqual(SettingsServerAddress.saved(), new)
+        XCTAssertTrue(NativeBuildGate.requiresUpdate(new))
+        XCTAssertEqual(outbox.waitingMessages(LocalStore.server(new)), 1)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/server-link" })
+    }
+
+    @MainActor func testOldNotificationKeepsItsReplyIDAndMovesTheOpenApp() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let old = URL(string: "https://old-notification.invalid")!
+        let new = URL(string: "https://new-notification.invalid")!
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer {
+            HomesStub.reset()
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved)
+        let app = AppStore(baseURL: old, session: session)
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("reply.store")))
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            notificationAuthorization: { .denied }, postLocalNotification: { _ in XCTFail("The same home must accept the reply") })
+        await controller.refresh(using: app.client)
+        let reply = NotificationReply(serverURL: old, conversationID: "c_original", messageID: "source:7", owner: .chief)
+        let id = try NotificationReplies.work(reply: reply, text: "Fictional reply", notificationID: "push", selectedServer: old).id
+        HomesStub.answer { request in
+            if request.url?.host == "old-notification.invalid" {
+                return .location(503, #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://new-notification.invalid"}"#, nil)
+            }
+            let active = #"{"state":"active","server_id":"fern","move_number":1}"#
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            if request.url?.path.contains("/owner-sends/") == true {
+                return .location(200, #"{"outcome":{"outcome":"delivered"}}"#, Data(active.utf8).base64EncodedString())
+            }
+            return .location(200, #"{"conversation_id":"c_original","fate":"accepted","message_id":"m"}"#, Data(active.utf8).base64EncodedString())
+        }
+        await controller.receivedReply(reply, text: "Fictional reply", notificationID: "push")
+        XCTAssertEqual(controller.verifiedMove, new)
+        app.adoptSavedMove()
+        XCTAssertEqual(app.baseURL, new)
+        await controller.receivedReply(reply, text: "Fictional reply", notificationID: "push")
+        XCTAssertEqual(HomesStub.requests.filter { $0.httpMethod == "POST" }.map { $0.url?.host }, [new.host])
+        XCTAssertEqual(outbox.work(LocalStore.server(new), id: id)?.state, .sent)
+    }
+
     @MainActor func testTheSameHomeAtANewAddressKeepsItsNotifications() async throws {
         HomesStub.reset()
         let session = HomesStub.session()
         let suite = "same-home-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
-        // One token store behind both addresses.
         let home = OSAllocatedUnfairLock(initialState: (holdsToken: false, stops: 0))
         HomesStub.answer { request in
             if request.url?.path == "/api/notifications/apns/devices" {
@@ -345,7 +432,6 @@ final class NotificationTests: XCTestCase {
         func asked(_ method: String, _ host: String) -> [URLRequest] {
             HomesStub.requests.filter { $0.httpMethod == method && $0.url?.host == host && $0.url?.path == "/api/notifications/apns/devices" }
         }
-        // The other home does not answer until the end, so its first stop stays open.
         HomesStub.answer { $0.httpMethod == "DELETE" ? .held(answer) : .json(answer) }
         let id = try NativeClientIdentity.deviceID()
         let controller = NotificationController(registrationEnabled: true, defaults: defaults,
@@ -356,8 +442,8 @@ final class NotificationTests: XCTestCase {
         try await waitFor { HomesStub.held("DELETE") == 1 }
         XCTAssertEqual(asked("PUT", "elm-home.invalid").count, 1)
 
-        // The home in use removes this iPhone. Apple's token arrives during the erase: it makes no
-        // new ID, and does not bring this iPhone back to the Devices list.
+        // Apple's token can arrive during the erase: it must make no new ID, and must not bring
+        // this iPhone back to the Devices list.
         let real = DeviceRemoval.announce
         DeviceRemoval.announce = { _ in }
         defer { DeviceRemoval.announce = real; DeviceRemoval.startAgain() }
@@ -368,7 +454,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(asked("PUT", "elm-home.invalid").count, 1)
         XCTAssertNil(NativeClientIdentity.current())
 
-        // The erase does not wait for the other home.
         controller.forgetHomes()
         XCTAssertNil(defaults.object(forKey: "panels.push.registrations"))
         try NativeClientIdentity.adopt(UUID().uuidString)
@@ -376,7 +461,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(asked("DELETE", "pine-home.invalid").last.flatMap(HomesStub.deviceID), id, "The other home knows the old ID")
         XCTAssertTrue(asked("DELETE", "elm-home.invalid").isEmpty)
 
-        // The person joins that home again before it answers. A registration follows the stop.
         controller.receivedDeviceToken(Data([1]))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://pine-home.invalid")!, session: session))
         try await waitFor { asked("PUT", "pine-home.invalid").count == 2 && controller.registrationMessage == "This device is registered for notifications." }
@@ -400,7 +484,6 @@ final class NotificationTests: XCTestCase {
         XCTAssertNotNil(controller.pendingOpen)
         XCTAssertEqual(controller.consumeOpen(for: URL(string: "https://panels.example")!), .ticket("t_42"))
         XCTAssertNil(controller.consumeOpen(for: URL(string: "https://panels.example")!))
-        // "studio is back." opens the app where it was. Any other notification without a destination says so.
         controller.receivedTap(nil, notificationID: NotificationActions.homeBack)
         XCTAssertNil(controller.pendingOpen)
         XCTAssertNil(controller.routingError)
@@ -604,7 +687,6 @@ private final class NativePushURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// Reuses the existing host's URLProtocol boundary, with responses held until the test releases them.
 private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Sendable {
     struct Report: Sendable {
         let transport: SerialLiveActivityURLProtocol

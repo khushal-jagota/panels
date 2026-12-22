@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Per-figure nod trigger. Only the one figure observing this object updates when it nods;
-/// no card or sibling figure redraws.
 @MainActor @Observable final class CrewSeatNod {
     private(set) var token = 0
 
@@ -11,9 +9,6 @@ import Observation
     }
 }
 
-/// One shared 6-second clock for the whole sidebar. Each beat triggers one occupied figure on a
-/// currently visible card to nod once without invalidating any card view. Stops when the app
-/// leaves the active state, when Reduce Motion is on, or when the sidebar closes.
 @MainActor final class SidebarCrewClock {
     private struct SeatKey: Hashable {
         let cardId: String
@@ -70,7 +65,6 @@ import Observation
                     try await Task.sleep(for: .seconds(CrewConfig.beatInterval))
                 }
             } catch {
-                // Cancelled when backgrounded, Reduce Motion enabled, or sidebar closed.
             }
         }
     }

@@ -4,6 +4,8 @@ struct ReplyOutcome: Decodable, Sendable {
     let outcome: String
     let refusalReason: String?
     let reason: String?
+    /// Home sends this iPhone a push of the refusal. An older home does not say.
+    let refusalHasPush: Bool?
 }
 
 extension APIClient: ConversationServing {
@@ -59,7 +61,6 @@ extension APIClient: ConversationServing {
         let result: Receipts = try await get("/api/conversation/conversations/\(id)/view/receipts", query: [.init(name: "message_ids", value: encoded)])
         return result.receipts
     }
-    /// What later happened to a message of the User. Nil: the server does not know it.
     func ownerSendOutcome(_ owner: ConversationOwner, messageID: String) async throws -> OwnerSendOutcome? {
         struct Response: Decodable { let outcome: OwnerSendOutcome? }
         let (kind, ownerID) = switch owner {
@@ -102,7 +103,7 @@ extension APIClient: ConversationServing {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text
             guard let next = chunk.nextOffset else { break }
-            guard next > offset, text.utf8.count < 2_000_000 else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
+            guard next > offset, text.utf8.count < ConversationRetention.oversizedBodyLimit else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
             offset = next
         } while true
         return text
@@ -110,12 +111,8 @@ extension APIClient: ConversationServing {
 }
 
 extension APIClient {
-    // The subscription declares Full-mode live-output demand to the server. Its frames
-    // carry the window and its changes, decoded off the main actor; nothing is
-    // dropped, because a missing change frame is a gap. Cancelling the view task also
-    // ends the subscription.
-    /// The subscription's parameters. Supplying retained ranges requires an admitted cursor.
-    /// Without `after`, the server intentionally starts with a new timeline-only snapshot.
+    // Live-output frames must not be dropped, because a missing change frame is a gap, and
+    // cancelling the view task must end the subscription.
     func conversationTailParams(lens: ConversationLens, transcript: Bool, ranges: [ConversationRetainedRange], after: Int?) throws -> [String: String] {
         var params = ["lens": lens.rawValue, "transcript": String(transcript)]
         if let after { params["after"] = String(after) }
@@ -125,8 +122,8 @@ extension APIClient {
         }
         return params
     }
-    // A reconnect serializes every retained range. Keep that work off the
-    // scroll view's executor, just like the frame decoding in liveEvents.
+    // A reconnect serializes every retained range, so keep that work off the scroll view's
+    // executor.
     func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) async -> AsyncThrowingStream<ConversationTailFrame, Error> {
         let params: [String: String]
         do { params = try conversationTailParams(lens: lens, transcript: transcript, ranges: ranges, after: after) }
@@ -136,7 +133,6 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// Sends one ask answer or decline under its operation ID. Returns the fate: applied, saved or refused.
     func answerAsk(_ answer: AskAnswer, operationID: String) async throws -> String {
         let path: String
         var body: [String: Any] = ["operation_id": operationID]
@@ -156,7 +152,7 @@ extension APIClient {
                         throw APIError(status: 0, message: "An attachment is not ready.")
                     }
                     // The answer route takes no size on a photo with its bytes inside. An older
-                    // build saved such answers. Uploads carry theirs.
+                    // build saved such answers.
                     let wire = attachments.map { piece in
                         var piece = piece
                         if piece.uploadId == nil { piece.width = nil; piece.height = nil }
@@ -173,14 +169,13 @@ extension APIClient {
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         struct Response: Decodable { let fate: String }
         return try Self.decoder().decode(Response.self, from: data).fate
     }
-    /// The saved fate of an answer, or nil when the server saved none.
     func askAnswerReceipt(conversationID: String, operationID: String) async throws -> String? {
         struct Receipt: Decodable { let operationId: String; let fate: String }
         struct Response: Decodable { let receipt: Receipt? }
@@ -193,13 +188,12 @@ extension APIClient {
 }
 
 extension APIClient: CredentialRequestServing {
-    /// The owner's private path for one request (server/credentials/requests/routes.ts).
     /// Only a save carries a body, and no error text repeats it.
     func credentialRequest(_ requestID: String, _ action: CredentialRequestAction, save: CredentialSave?) async throws -> ConversationBody {
         let id = requestID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(.init(charactersIn: "/"))) ?? requestID
         var request = try self.request(try url("/api/credentials/requests/\(id)/\(action.rawValue)"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         if let save {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try save.json()

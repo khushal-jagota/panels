@@ -1,13 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// Constants shared by the iPhone crew layout, painter and clock, matching the desktop bar.
 enum CrewConfig {
     static let mostFigures = 20
-    /// Six eye styles assigned in turn across places.
     static let eyes = ["deadpan", "round", "skeptic", "joy", "pips", "spark"]
 
-    /// Row sizing by free height below the card name: each entry holds figure size and height above the ground.
     struct RowSpec: Equatable, Sendable { let size: CGFloat; let up: CGFloat }
     static let rows: [(free: CGFloat, rows: [RowSpec])] = [
         (32, [RowSpec(size: 24, up: 0), RowSpec(size: 19, up: 8), RowSpec(size: 15, up: 14)]),
@@ -15,11 +12,10 @@ enum CrewConfig {
         (-.infinity, [RowSpec(size: 14, up: 0)]),
     ]
 
-    /// Full-color OKLab lightness bounds (desktop's lit/selected range).
     static let darkTone: (low: Double, high: Double) = (0.16, 0.95)
     static let lightTone: (low: Double, high: Double) = (0.34, 0.93)
 
-    /// Motion timings in seconds, matching web/src/lib/motion/crewTimings.ts.
+    /// Motion timings must match web/src/lib/motion/crewTimings.ts.
     static let staggerApart: TimeInterval = 0.14
     static let staggerInAll: TimeInterval = 1.2
     static let beatInterval: TimeInterval = 6.0
@@ -42,14 +38,12 @@ struct CrewPlace: Equatable, Sendable {
     let depth: Int
 }
 
-/// `clip` is the height below the ground of the portrait where the crew never shows.
 struct CrewPlaces: Equatable, Sendable {
     let places: [CrewPlace]
     let clip: CGFloat
 }
 
 enum CrewLayout {
-    /// Stable per-card serial from its ID so shifts and eyes stay consistent across reloads.
     static func serial(for id: String) -> Int {
         var value: UInt32 = 0
         for unit in id.utf16 {
@@ -58,7 +52,6 @@ enum CrewLayout {
         return Int(value % 30)
     }
 
-    /// Whole-pixel coordinates for up to 20 figures standing below the name.
     static func places(for placement: CrewPlacement, serial: Int) -> CrewPlaces {
         let clip: CGFloat = placement.stacked ? max(0, placement.height - 84) : 0
         let edge: CGFloat = placement.stacked ? 90 : (placement.narrow ? 94 : 112)
@@ -153,8 +146,8 @@ enum CrewWords {
         count > 0 ? "\(count) staff working" : "No staff working"
     }
 
-    /// One short crew summary combined with the card's existing signal state.
-    /// When `workingCount` is nil (older home without the list), nothing about the crew is spoken.
+    /// When `workingCount` is nil (older home without the list), nothing about the crew is
+    /// spoken.
     static func cardAccessibilityValue(spokenSignal: String?, workingCount: Int?) -> String {
         var parts: [String] = []
         if let spokenSignal, !spokenSignal.isEmpty {
@@ -167,9 +160,7 @@ enum CrewWords {
     }
 }
 
-/// Resolves the server's `working_tickets` list into per-card Ticket IDs.
-/// Excludes Tickets on remote machines that are away or unknown, and holds a card's last known
-/// crew while an external machine's health read is still pending.
+/// Holds a card's last known crew while an external machine's health read is still pending.
 enum WorkingCrewsResolver {
     enum MachineHealthState: Equatable, Sendable {
         case pending

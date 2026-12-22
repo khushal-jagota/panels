@@ -9,19 +9,13 @@ struct DecisionVoiceParts {
     let blurRequest: Int
 }
 
-/// The note's voice recording, shared by the Review card and the Ticket page card. It owns the
-/// recorder, its mic button and its recording bar, and hands the composer what it must show.
 struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
     let isActive: Bool
     let draftID: String?
-    /// The mic can start: the decision is live and nothing else is happening to it.
     let canRecord: Bool
-    /// Changes whenever saved work changes, so a finished transcript reaches the note.
     let savedKey: Key
     let savedVoice: () -> [PendingWork]
-    /// Reads the saved work again before the recording is restored.
     let refreshSaved: () -> Void
-    /// Reads the note's saved words again into the composer.
     let reloadDraft: () -> Void
     @ViewBuilder let content: (DecisionVoiceParts) -> Content
     @Environment(AppStore.self) private var store

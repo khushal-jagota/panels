@@ -12,7 +12,6 @@ extension ConversationLayout {
     }
 }
 
-/// A button that draws nothing and tells the view under it that a finger is down.
 private struct PressReport: ButtonStyle {
     @Binding var pressed: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -22,7 +21,6 @@ private struct PressReport: ButtonStyle {
     }
 }
 
-/// A control that keeps its room in the row while it is not shown, so it moves with the box as it fades.
 private struct Standing: ViewModifier {
     let shown: Bool
     func body(content: Content) -> some View {
@@ -31,7 +29,6 @@ private struct Standing: ViewModifier {
 }
 
 struct ConversationComposer: View {
-    /// The buttons' row under the words in the card, with its margin.
     private static let controlsRoom: CGFloat = 45
     @Bindable var model: ConversationModel
     let owner: ConversationOwner
@@ -58,7 +55,6 @@ struct ConversationComposer: View {
     @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
-    /// A conversation's dock or full page, which hand the keyboard to each other across their push and pop.
     var passesKeyboard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
@@ -71,7 +67,6 @@ struct ConversationComposer: View {
     /// The dock stays alive under the chat page and shows the same model.
     @State private var onScreen = false
     @State private var primaryPressed = false
-    // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var voiceWaitSubtitle: String? {
         guard speech.phase == .saved else { return nil }
@@ -81,12 +76,9 @@ struct ConversationComposer: View {
     private var showsVoiceChip: Bool { speech.phase == .failed || (speech.phase == .saved && !showingVoiceRing) }
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
-    /// He gave something that the main button can send: words, a file, or a part of an answer.
     private var written: Bool {
         model.hasDraft || model.preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
     }
-    /// One main button: Stop while the agent works and nothing is written, Send from the first letter.
-    /// A saved recording is not words yet, so Stop stays until they arrive.
     private var stopsTurn: Bool { canStop && !written }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
     private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
@@ -109,12 +101,11 @@ struct ConversationComposer: View {
             onScreen = true
             speech.shown(by: inputID)
             restoreVoice()
-            // The keyboard passes to a conversation composer that arrives by its own push or pop.
             if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
         }
         .onChange(of: model.voiceDraftID) { _, _ in restoreVoice() }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.refreshPendingVoice(); restoreVoice() }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve(); restoreVoice() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); restoreVoice() }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
@@ -153,7 +144,7 @@ struct ConversationComposer: View {
                         }
                     }
                 }.frame(minHeight: 44)
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.muted)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
         if !model.attachments.isEmpty || model.preparingPhoto {
@@ -171,7 +162,7 @@ struct ConversationComposer: View {
                     Button("Retry reply") { Haptics.play(.tap); reply() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.muted)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
         }
     }
 
@@ -199,7 +190,6 @@ struct ConversationComposer: View {
                         }
                     }
                 }
-                // One row at rest and in the card, so its buttons move with the box and none is replaced.
                 controls
             }
             .frame(minHeight: waiting ? 72 : card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
@@ -217,7 +207,6 @@ struct ConversationComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
-        // In Review's dock the composer spans the row of buttons below it.
         .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
@@ -229,7 +218,7 @@ struct ConversationComposer: View {
                 .foregroundStyle(PanelsTheme.muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(speech.formattedDuration)
-                    .font(reviewReply ? PanelsTheme.TypeScale.small.weight(.medium) : ConversationTypography.control.weight(.medium))
+                    .font(reviewReply ? PanelsTheme.TypeScale.small.weight(.medium) : ConversationTypography.body.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(PanelsTheme.strong)
                 if speech.phase == .failed {
@@ -278,7 +267,7 @@ struct ConversationComposer: View {
                 if capturingSpeech {
                     Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
-                        Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).foregroundStyle(PanelsTheme.faint)
+                        Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                     } else {
                         HStack(spacing: 3) {
                             ForEach(0..<18) { index in
@@ -287,7 +276,7 @@ struct ConversationComposer: View {
                         }.frame(maxWidth: .infinity, maxHeight: 24)
                             .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: speech.level)
                             .accessibilityLabel(speech.phase == .recording ? "Recording" : "Turning speech into text")
-                        if speech.phase == .recording { Text(speech.startedAt, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control) }
+                        if speech.phase == .recording { Text(speech.startedAt, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
                         else { RingSpinner(size: .compact) }
                     }
                     Spacer(minLength: 0)
@@ -356,10 +345,9 @@ struct ConversationComposer: View {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(model.selectedModel, in: card) ?? "Model").lineLimit(1)
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.control).padding(.horizontal, 8).padding(.vertical, 4)
+            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
-        // The button keeps its room at rest. Only the open card needs the model list.
         .resourceDemand(catalog, active: self.card)
     }
 
@@ -369,7 +357,6 @@ struct ConversationComposer: View {
             .overlay(alignment: .leading) {
                 Text(prompt).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
-                    // The first letter takes its place at once.
                     .animation(nil) { $0.opacity(model.draft.isEmpty ? 1 : 0) }
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -405,7 +392,6 @@ struct ConversationComposer: View {
         }
     }
 
-    /// The web's quiet Send circle: a question in the chat still needs an answer.
     var answerIncomplete: Bool {
         answeringQuestion && chatTurn != nil && replySendDisabled && !replySending && speech.phase != .recording && !stopsTurn
     }
@@ -433,13 +419,11 @@ struct ConversationComposer: View {
                   decision.editors.values.contains(where: { $0 === model }) else { return }
             reply()
         case .send:
-            // Review's reply plays its own outcome.
             if sendReply != nil { reply(); return }
             Task { if await model.send(to: owner) { Haptics.play(.success) } }
         }
     }
 
-    /// A reply that Review or a question sends itself. It is an action in the box, so an earlier reason leaves.
     private func reply() {
         model.composerError = nil
         chatTurn?.composerError = nil
@@ -461,7 +445,6 @@ struct ConversationComposer: View {
             }
         }
     }
-    /// Loads one dropped image in its own format. It belongs to the draft from the drop.
     private func receiveImage(_ provider: NSItemProvider, fallbackName: String) {
         let type = provider.registeredContentTypes.first { $0.conforms(to: .image) } ?? .png
         let (loads, load) = AsyncThrowingStream<Data, Error>.makeStream()
@@ -498,8 +481,8 @@ private final class ComposerTextView: UITextView {
     }
 }
 
-/// The focused view owns selection and marked text. A saved send changes its
-/// contents in place, before another keyboard event can read the sent draft.
+/// The focused text view owns selection and marked text, so a saved send must change its contents
+/// in place.
 private struct ComposerEditor: UIViewRepresentable {
     let model: ConversationModel
     let inputID: UUID
@@ -532,7 +515,7 @@ private struct ComposerEditor: UIViewRepresentable {
         }
         let startCommand = coordinator.editor.commandRequest != commandRequest
         coordinator.editor = self
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font = .preferredFont(forTextStyle: .subheadline)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
         if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
@@ -613,8 +596,8 @@ private struct ComposerEditor: UIViewRepresentable {
             let model = editor.model
             defer { editRevision = nil }
             guard !applyingDraft, model.focusedEditor === self else { return }
-            // UIKit reports the live buffer. A replacement begun before a clear
-            // cannot write its old contents into the next draft.
+            // UIKit reports the live text buffer, so a replacement begun before a clear must not
+            // write old contents back.
             if let editRevision, editRevision != model.composerRevision {
                 displayDraft(model.draft)
             } else if view.text != model.draft {
@@ -625,8 +608,6 @@ private struct ComposerEditor: UIViewRepresentable {
     }
 }
 
-/// One tile for each attachment: the picture itself for images, and the type, name and
-/// size for other files. Remove is omitted where the message has already left the composer.
 struct ConversationAttachmentTray: View {
     let pieces: [ConversationSend.Piece]
     var inPreparation: [LocalStore.FilePreparation] = []
@@ -648,7 +629,7 @@ struct ConversationAttachmentTray: View {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
                         PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                    }.font(conversationText ? ConversationTypography.control : PanelsTheme.TypeScale.small).padding(10)
+                    }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
                         .padding(.trailing, removeInPreparation == nil ? 0 : 20)
                         .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                         .modifier(removal(video))
@@ -678,8 +659,6 @@ struct ConversationAttachmentTray: View {
     }
 }
 
-/// Why an action in a message box or a note failed: a file, a photo, a send, a stop or a queue
-/// change. Every box draws it here.
 struct ComposerReason: View {
     let text: String
     var body: some View {
@@ -689,7 +668,6 @@ struct ComposerReason: View {
     }
 }
 
-/// The one Remove button of a tile, on a finished file and on a file in preparation.
 private struct AttachmentRemoval: ViewModifier {
     let name: String
     let remove: (() -> Void)?
@@ -742,7 +720,7 @@ struct ConversationAttachmentTile: View {
                         .font(PanelsTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
                         .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.control : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
+                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
                         Text(ByteCountFormatter.string(fromByteCount: piece.byteCount, countStyle: .file)).textSelection(.enabled)
                             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                         if let error = piece.preparationError ?? piece.savedFile?.preparationError {
@@ -778,10 +756,7 @@ struct ConversationAttachmentTile: View {
     }
 }
 
-/// Pastes images from the edit menu. Text paste stays with the text field.
-/// The SwiftUI paste hook exists from iOS 27 and the Xcode 27 SDK (Swift 6.4). Earlier
-/// systems and older SDKs, such as CI's Xcode 26, keep picker and drag only.
-/// Pasted pictures join the model's attachments.
+/// The SwiftUI paste hook exists only from iOS 27 and the Xcode 27 SDK.
 struct ImagePaste: ViewModifier {
     let model: ConversationModel
     /// Checked at the paste, so a change keeps the field and its keyboard.
@@ -834,7 +809,7 @@ struct ConversationCommands: View {
                         HStack {
                             Text(command.displayText).layoutPriority(1)
                             Text(command.description).foregroundStyle(PanelsTheme.muted)
-                        }.font(ConversationTypography.control).lineLimit(1)
+                        }.font(ConversationTypography.body).lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 14).contentShape(Rectangle())
                     }.buttonStyle(.plain)

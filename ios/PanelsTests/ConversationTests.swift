@@ -5,15 +5,12 @@ import UniformTypeIdentifiers
 @testable import Panels
 
 extension ConversationSend.Piece {
-    /// What is in its file on the phone.
     var savedBytes: Data? { savedFile.flatMap { try? Data(contentsOf: $0.fileURL) } }
 }
 
-/// The uploads of a stub home at level 2. It takes each file at once.
 struct StubUploads {
     private(set) var fileNames: [String] = []
     private var saved: [String: [String: Any]] = [:]
-    /// Nil for a request that is not about uploads or the level.
     mutating func answer(_ request: URLRequest) throws -> Data? {
         let path = request.url!.path
         if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
@@ -38,8 +35,6 @@ struct StubUploads {
 }
 
 @MainActor final class ConversationTests: XCTestCase {
-    /// The file has the largest size plus one byte. The one at the largest size is in
-    /// `testAFileAtTheLargestSizeIsTakenAndOneByteMoreIsNot`.
     func testOversizedFilesPickShowsItemErrorWithoutReadingBytes() async throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
         defer { try? FileManager.default.removeItem(at: source) }
@@ -159,8 +154,7 @@ struct StubUploads {
         XCTAssertEqual(page().attachments.map(\.fileName), ["late.txt", "another.txt"])
     }
 
-    /// A failed saved message must not lose its words or files when it leaves the line:
-    /// Edit puts them back in the composer, and a video whose file is gone stays out.
+    /// A failed saved message must not lose its words or files when it leaves the line.
     func testFailedSavedMessageEditsBackIntoComposerAndRemoves() throws {
         let api = APIClient(baseURL: URL(string: "https://failed-edit-\(UUID().uuidString).invalid")!)
         let server = LocalStore.server(api.baseURL)
@@ -246,15 +240,12 @@ struct StubUploads {
         XCTAssertEqual(status.activity, .background)
         let runningJSON = json.replacingOccurrences(of: #""turn_running":false"#, with: #""turn_running":true"#)
         XCTAssertEqual(try decode(runningJSON).activity, .waitingForYou, "A running turn with an open ask waits for the owner")
-        // The server's activity is drawn as sent, and is unknown without current authority.
         let sent = runningJSON.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"current","activity":"working","#)
         XCTAssertEqual(try decode(sent).activity, .working)
         let unknown = json.replacingOccurrences(of: #""authority":"current","#, with: #""authority":"unknown","activity":null,"#)
         XCTAssertNil(try decode(unknown).activity)
     }
 
-    // Unknown body fields previously made storage warnings disappear from the phone.
-    // The existing model host proves snake-case decoding and system-line admission.
     func testSystemNoticeKeepsItsTextAsASystemLine() throws {
         let json = #"{"kind":"row","key":"notice","body":{"kind":"inline","value":{"kind":"system_notice","notice_text":"Claude could not save conversation history.\nResume can miss part of the conversation."}}}"#
         let model = ConversationModel()
@@ -323,7 +314,6 @@ struct StubUploads {
         ]
         model.items = try items.map { try APIClient.decoder().decode(ConversationItem.self, from: Data($0.utf8)) }
         let json = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p1","row_key":"p","source_sequence":1},"pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}}"#
-        // What each ask row says: only a request the status names waits.
         func labels(_ status: String) throws -> [String] {
             model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8))
             return model.rows.compactMap { row in
@@ -335,7 +325,6 @@ struct StubUploads {
         XCTAssertEqual(try labels(json), waiting)
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
         XCTAssertEqual(try labels(json), waiting)
-        // A stale status replaces no request.
         let stale = json.replacingOccurrences(of: "current", with: "stale")
         XCTAssertEqual(try labels(stale), waiting)
         XCTAssertEqual(try labels(stale.replacingOccurrences(of: "p1", with: "p2")), waiting)
@@ -409,7 +398,6 @@ struct StubUploads {
     }
 
     func testTapAtLatestOpensBelowAndFollowsAgainOnlyWhileLatestIsInSight() {
-        // A tap that opened something past the bottom: output must not pull the reader away.
         var policy = ConversationScrollPolicy()
         policy.measure(distance: 0)
         policy.tap()
@@ -419,19 +407,16 @@ struct StubUploads {
         policy.receiveOutput()
         XCTAssertFalse(policy.shouldFollowContent)
         XCTAssertTrue(policy.hasNewOutput)
-        // The row closed again at the bottom: the next output follows.
         policy.measure(distance: 0)
         policy.receiveOutput()
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.heldForTap)
-        // A tap that left the newest line in sight: the next output follows as before.
         policy = ConversationScrollPolicy()
         policy.measure(distance: 0)
         policy.tap()
         policy.receiveOutput()
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.hasNewOutput)
-        // A tap while reading older messages changes nothing about following.
         policy.beginGesture()
         policy.endGesture(distance: 500)
         policy.tap()
@@ -457,9 +442,7 @@ struct StubUploads {
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    // The gaps follow the server's turn, as on the web: a message from another agent, a refused
-    // one that names no sender, and a line outside every turn stay with the turn's rows. The
-    // agent's text still arriving stands 32 under a message, 16 under a row and 8 under the turn's line.
+    // The thread gaps follow the server's turn, as on the web.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }
         func row(_ key: String, _ sequence: Int, _ turn: String?, _ value: String) -> String {
@@ -489,7 +472,6 @@ struct StubUploads {
         XCTAssertEqual(underMessage.gapAbove[live.id], 32)
         let underRow = ConversationThreadLayout(rows: model.rows.filter { $0.id != "e7" } + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underRow.gapAbove[live.id], 16)
-        // Under the turn's line it stands where the finished answer stands, so the end moves nothing.
         let underHead = ConversationThreadLayout(rows: Array(model.rows.prefix(2)) + [live], lens: .full, openedTurns: [1: "turn:e1"])
         XCTAssertEqual(underHead.gapAbove[live.id], 8)
     }
@@ -501,7 +483,6 @@ struct StubUploads {
         XCTAssertEqual(page.items.last?.body?.reference?.bodyId, "long")
         XCTAssertEqual(page.older?.order.sequence, 7)
     }
-    // Sender attribution is public projection data, independent of delivery IDs.
     func testPromptAttributionSurvivesProjectionIntoTranscriptAndRestLine() async throws {
         for sender in ["owner", "Panels deployment recovery", "Chief", "Manager mgr_1"] {
             let body: [String: Any] = ["kind": "prompt", "sender_label": sender,
@@ -568,7 +549,6 @@ struct StubUploads {
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
     }
-    // The bar follows its open tail: frames change the window without another transcript read.
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -600,8 +580,8 @@ struct StubUploads {
         let reads = await service.requestedLenses
         XCTAssertTrue(reads.isEmpty, "A tail frame never reads the transcript again")
     }
-    // The phone once drew only its own messages: a failed streaming-text read threw away the
-    // rows of the same frame, and messages it knew first stayed above the server's rows.
+    // Risk: a failed streaming-text read throws away the rows of the same frame, and messages
+    // that the phone knew first stay above the server's rows.
     func testServerRowsStayInServerOrderWhenSideReadsFail() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -624,8 +604,8 @@ struct StubUploads {
         let reads = await service.liveReads
         XCTAssertEqual(reads, 1)
     }
-    // The 4 s fallback read can end after the tail's first snapshot. Its older page must not
-    // replace the tail's rows: later frames build on them and never resend them.
+    // The 4 s fallback read can finish after the tail's first snapshot and must not replace those
+    // rows, since later frames never resend them.
     func testFallbackReadThatEndsAfterTheTailSnapshotKeepsTheTailRows() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -701,7 +681,6 @@ struct StubUploads {
         _ = try await open(.full)
         XCTAssertEqual(model.rows.first { $0.body?.kind == "message_to_agent" }?.presentation, .message)
         XCTAssertEqual(model.lenses, [.focus, .team, .full], "The snapshot names the stops the switch offers")
-        // Team keeps every row the server sends: messages between agents and this agent's proposals.
         let team = try await open(.team)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key),
                        team.page.items.filter { $0.kind == "row" }.map(\.key))
@@ -718,7 +697,6 @@ struct StubUploads {
         XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
         XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
-        // The corpus has no standalone tool call. A subagent uses that shape in both frames.
         for (sequence, state) in [(45, "running"), (46, "completed")] {
             let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
@@ -731,8 +709,8 @@ struct StubUploads {
         }
     }
 
-    /// A monitor can arrive before its parent. The completion also starts a reply turn.
-    /// Both the live update and a fresh page must put the result only in that parent's card.
+    /// A monitor can arrive before its parent, and its result must appear only in that parent's
+    /// card.
     func testBackgroundTaskStaysInsideItsSubagentAcrossTurns() async throws {
         let model = ConversationModel()
         model.conversationID = "conv_1"
@@ -817,8 +795,6 @@ struct StubUploads {
         XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
     }
 
-    /// Every page, item and status shape that the server writes now, from
-    /// server/conversation/views/testing/phone_wire_corpus.ts, decodes whole.
     func testEveryConversationShapeTheServerWritesDecodes() throws {
         let corpus = try conversationCorpus()
         var pages = 0, statuses = 0
@@ -838,14 +814,13 @@ struct StubUploads {
             }
         }
         XCTAssertGreaterThan(pages, 10); XCTAssertEqual(statuses, 3 * ConversationLens.allCases.count)
-        // A shape this build does not know costs its own row only.
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))
         XCTAssertEqual(page.items.map(\.key), ["e1", "e2"])
         XCTAssertEqual(page.items.last?.body?.value?.text, ConversationItem.unsupportedText)
     }
-    /// The phone says the same words as the web for the same tool calls. The cases are
-    /// web/tests/tool-call-presentation.test.ts; the Swift port has no other check.
+    /// The phone's tool-call wording must match web/tests/tool-call-presentation.test.ts, the
+    /// Swift port's only check.
     func testToolCallsAndRunsSayWhatTheWebSays() throws {
         func call(_ title: String, _ kind: String, _ started: String?, _ detail: String?, _ status: String = "completed") throws -> ConversationToolCall {
             var body: [String: Any] = ["kind": "tool_call", "title": title, "tool_kind": kind, "status": status]
@@ -874,7 +849,6 @@ struct StubUploads {
                    try call("Read", "read", #"{"file_path":"/a/b.ts"}"#, "ok")]
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: run, total: 3, counted: nil).sentence, "Ran 2 commands, read 1 file")
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: nil).sentence, "5 tool calls")
-        // A closed run the phone holds none of reads the server's count (call_summary in the wire corpus).
         let corpus = try conversationCorpus()
         let groups = try corpus.filter { $0.key.hasPrefix("page:") }.flatMap { try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: $0.value)).items }
         let counted = try XCTUnwrap(groups.compactMap(\.callSummary).first)
@@ -882,7 +856,7 @@ struct StubUploads {
         let closed = ConversationToolPresentation.runSentence(calls: [], total: total, counted: counted)
         XCTAssertEqual([closed.sentence, String(closed.failed)], ["Ran 1 command, read 1 file", "1"])
 
-        // Edges, from the web's run phrases and summary limit (toolCallPresentation/index.ts).
+        // The run phrases and summary limit must match web toolCallPresentation/index.ts.
         func sentence(_ calls: [ConversationToolCall]) -> String { ConversationToolPresentation.runSentence(calls: calls, total: calls.count, counted: nil).sentence }
         XCTAssertEqual(ConversationToolPresentation.runSentence(calls: [], total: 0, counted: nil).sentence, "0 tool calls")
         let edit = try call("Edit", "edit", #"{"file_path":"/a/c.ts"}"#, "ok")
@@ -902,7 +876,6 @@ struct StubUploads {
         XCTAssertEqual(said(try call("Change 2 files", "edit", two, two))[0...1], ["Edited 2 files", "ExportImporter.swift, ExportTests.swift"])
         XCTAssertEqual(said(try call("Change Wren/Export/ExportV2Writer.swift", "edit", "add Wren/Export/ExportV2Writer.swift", "add Wren/Export/ExportV2Writer.swift"))[0...1],
                        ["Created", "Wren/Export/ExportV2Writer.swift"])
-        // A count that lags a live run keeps its failures, and the row keeps its last counted line.
         let lagging = ConversationItem.CallSummary(kinds: [.init(kind: "execute", count: 4)], failedCount: 2)
         let live = ConversationToolPresentation.runSentence(calls: [run[0]], total: 5, counted: lagging)
         XCTAssertEqual([live.sentence, String(live.failed)], ["5 tool calls", "2"])
@@ -912,8 +885,6 @@ struct StubUploads {
         XCTAssertEqual(memo.line(live).failed, 2)
     }
 
-    /// Full keeps a live run's newest call and any call still running, so the run's line keeps
-    /// a step to name and its ring while newer rows are on their way.
     func testLiveRunKeepsItsNewestAndRunningCalls() throws {
         func item(_ value: [String: Any]) throws -> ConversationItem {
             try APIClient.decoder().decode(ConversationItem.self, from: JSONSerialization.data(withJSONObject: value))
@@ -928,15 +899,25 @@ struct StubUploads {
                       "entry_count": 5, "latest_entry_key": latest, "settled": settled])
         }
         let model = ConversationModel(); model.lens = .full
-        // The named newest call has not arrived: the newest at hand stays, with the one still running.
         model.items = [try group(latest: "e5", settled: false), try call("e2", 2, "running"), try call("e3", 3, "completed"), try call("e4", 4, "completed")]
         XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e4"])
-        // The named call arrives finished; the earlier call still runs and keeps the ring.
         model.items.append(try call("e5", 5, "completed"))
         XCTAssertEqual(model.rows.map(\.id), ["group", "e2", "e5"])
-        // A settled run keeps its calls in its card.
         model.items[0] = try group(latest: "e5", settled: true)
         XCTAssertEqual(model.rows.map(\.id), ["group"])
+    }
+
+    /// Risk: the server ends the stream of a settled Manager at once, and the app asks for it
+    /// again every two seconds for as long as the page is open.
+    func testAChatThatTheServerEndsAtOnceWaitsLongerEachTime() {
+        var waits = ConversationTailWaits()
+        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { Duration.seconds($0) })
+        XCTAssertTrue(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: true, failed: false), .milliseconds(250))
+        XCTAssertFalse(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: false, failed: false), .seconds(2), "A frame starts the waits again")
+        XCTAssertFalse(waits.statusUnknown, "One empty stream does not make the status unknown")
+        XCTAssertEqual(waits.next(applied: false, failed: true), .seconds(2))
     }
 
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
@@ -1023,12 +1004,11 @@ struct StubUploads {
         XCTAssertEqual(json["sent_at_unix_milliseconds"] as? Int, 123)
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
-        // The size lets the chat draw the photo's box before the stored copy loads.
         XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
     }
 
-    // A phone photo is often stored sideways with an orientation mark. Its sent size is the
-    // size it shows at, or its box is the wrong shape and the chat moves when it loads.
+    // A phone photo is often stored sideways with an orientation mark, so its sent size must be
+    // the size it shows at.
     func testPhotoSizeIsTheSizeItShowsAt() async throws {
         let image = try XCTUnwrap(CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage())
@@ -1175,7 +1155,6 @@ struct StubUploads {
         for orientation in [3, 6, 8] {
             let jpeg = try Self.encodedImage(image, type: .jpeg, properties: [kCGImagePropertyOrientation: orientation])
             let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
-            // Each output pixel spans more than 13 source rows, across eight strip boundaries.
             let expected = try Self.referenceThumbnail(source, side: 154)
             let actual = try XCTUnwrap(ConversationImagePreparation.shareImage(source, side: 154))
             XCTAssertEqual(actual.width, expected.width)
@@ -1192,7 +1171,6 @@ struct StubUploads {
         context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
         context.fill(CGRect(x: 2112, y: 0, width: 2112, height: 528))
         var png = try Self.encodedImage(XCTUnwrap(context.makeImage()), type: .png)
-        // Force the combined budget and the 4096-pixel resize without a large fixture.
         png.count = ConversationImagePreparation.maximumImageBytes / 2 + 1
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         try png.write(to: file)
@@ -1223,7 +1201,6 @@ struct StubUploads {
         for index in 1...10 {
             let file = folder.appendingPathComponent("photo\(index).jpg")
             var data = try Self.jpegPhoto(size: 128 + index)
-            // The ten files total more than 3 MiB, so the shared budget forces every file to be re-encoded.
             data.count = 320_000
             try data.write(to: file)
             let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
@@ -1301,8 +1278,7 @@ struct StubUploads {
         XCTAssertNil(model.error, "With content on screen a failed refresh stays silent")
     }
 
-    // Risk: a drop ends the live stream, and the dock then lost the last words the home sent.
-    // The dock rule's own test takes `statusKnown` as given; this proves the model keeps it.
+    // Risk: a drop ends the live stream, and the dock then loses the last words the home sent.
     func testADropKeepsTheLastStatusForTheDockAndShowsNoError() async throws {
         let model = ConversationModel()
         model.selectConversation("conv_1")
@@ -1321,7 +1297,6 @@ struct StubUploads {
     }
 
     // Risk: a historical conversation inherits the Ticket's current destination.
-    // The existing decoder/model host proves conversation identity takes precedence.
     func testConversationMachineIdentityPrecedesCurrentTicket() throws {
         let model = ConversationModel()
         model.machineId = "current-ticket-machine"
@@ -1342,7 +1317,6 @@ struct StubUploads {
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.machineWaitingReason, "Waiting for Studio Mac")
         XCTAssertEqual(model.resetWarning, "This ends the current one. Queued messages will be discarded.")
-        // A queued message waits in the tray only, as on the web, and once.
         XCTAssertEqual(model.heldPrompts.map(\.text), ["Waiting"])
         XCTAssertTrue(model.rows.isEmpty, "A queued message is not also drawn in the thread")
         model.selectedModel = "user-selection"
@@ -1356,8 +1330,8 @@ struct StubUploads {
         XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
         XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
-        // Item 8 of "Fix iPhone chat thread faults". Risk: the row arrives before the next read of
-        // the queue, and the message shows in the tray and in the thread.
+        // Risk: the row arrives before the next read of the queue, and the message shows in the
+        // tray and in the thread.
         model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
             #"{"kind":"row","key":"row-1","sender_message_id":"message-1","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"See"}]}}}"#.utf8))]
         XCTAssertEqual(model.rows.count, 1)
@@ -1387,7 +1361,7 @@ struct StubUploads {
     }
 
     static func modelCard() throws -> TicketBackend {
-        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
+        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true,"reasoning_effort_options":["low"]}]}"#.utf8))
     }
 
     // Risk: the thread's line shows a raw model ID, with or without the machine's list.
@@ -1420,8 +1394,6 @@ struct StubUploads {
         XCTAssertEqual(model.latestMessage?.text, "Live words completed")
     }
 
-    // As on the desktop, an open chat is read through its newest server row, also one
-    // below the screen. The reader that scrolled up before the note arrived missed it.
     func testOpenChatIsReadThroughItsNewestServerRow() async throws {
         let service = ConversationStub()
         var shown = Self.item("shown", kind: "agent_message", text: "On screen")
@@ -1481,8 +1453,6 @@ struct StubUploads {
         XCTAssertEqual(body, ["through_sequence": 8])
     }
 
-    // backend_did_not_start's copy is proved through the outbox and the model in OfflineTests.
-    // This is the only check that the other reasons never show a raw code.
     func testRefusalReasonUsesReadableCopy() {
         XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "this backend cannot take a message during a turn")
         for code in ["backend_rejected_prompt", "command_cannot_join_running_turn", "remote_steer_not_delivered", "stopped_before_delivery"] {
@@ -1563,8 +1533,8 @@ struct StubUploads {
         XCTAssertEqual(model.items, retained)
         let reads = await service.liveReads
         XCTAssertEqual(reads, 0, "Status-only demand never downloads transcript live output")
-        // Dock status can advance past unchanged transcript rows. Opening the page
-        // must fetch them in a fresh snapshot rather than resume that dock cursor.
+        // Dock status can advance past unchanged transcript rows, so opening a page must fetch a
+        // fresh snapshot, not resume the dock cursor.
         var dockSnapshot = reply
         dockSnapshot.coverage = .init(throughSequence: 30)
         let dockAdmitted = await model.applyTail(.snapshot(dockSnapshot), transcript: false, generation: generation, using: service)
@@ -1777,9 +1747,8 @@ struct StubUploads {
         XCTAssertNil(model.openReadBoundary(active: true))
     }
 
-    /// F9 of "Find iPhone regressions and faults". Risk: Latest's page change outlives its read.
-    /// A read that failed, or a drag into history before the read landed, left it armed, and a
-    /// later read then replaced the history the reader was in. Latest's own success is above.
+    /// Risk: a Latest read that failed, or a drag into history before it landed, leaves the page
+    /// change armed, and a later read then replaces the history the reader is in.
     func testLatestThatFailsOrIsOvertakenByADragKeepsTheReadersHistory() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -1926,7 +1895,6 @@ struct StubUploads {
         let service = ConversationStub()
         let model = ConversationModel(); model.conversationID = "conv_1"
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(("{\"page\":" + Self.page + ",\"status\":{\"authority\":\"current\",\"rest\":{\"plan_progress\":{}}}}").utf8))
-        // The fixture decoder uses snake case, as the server does.
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         await service.setSnapshot(String(decoding: try encoder.encode(snapshot), as: UTF8.self))
         await model.refresh(using: service, transcript: true)
@@ -1970,13 +1938,10 @@ struct StubUploads {
         XCTAssertEqual(history.count, 20)
     }
 
-    // The old projection discarded every bodyless head and had no scoped reads.
-    // These cases cover the wire-to-display boundary in the existing Foundation host.
     func testFocusKeepsBothRepliesBeforeTimeAndTeamCanOpenEarlierMessages() async throws {
         let fixture = Self.structuredProjection()
         let service = ConversationStub()
         await service.setSnapshot(Self.snapshot(fixture.timeline))
-        // Include real steps as well as their group so that the fold exercises both filters.
         let turnScopeData = try JSONSerialization.data(withJSONObject: ["items": fixture.turn + fixture.calls, "older": NSNull()])
         try await service.setScope(.init(kind: "turn", key: "turn"), data: turnScopeData)
         let model = ConversationModel(); model.conversationID = "conv_1"
@@ -2022,8 +1987,8 @@ struct StubUploads {
         await model.refresh(using: service, transcript: true)
         let previousLensHead = try XCTUnwrap(model.items.first { $0.key == "turn" })
         model.lens = .full
-        // SwiftUI can reuse the Focus head and demand its scope before Full's first
-        // snapshot. Admitting it now would cancel that snapshot and then erase it.
+        // SwiftUI can demand a Focus head's scope before Full's first snapshot, and admitting it
+        // would cancel and then erase that snapshot.
         XCTAssertFalse(model.scopeReaderReady)
         await model.loadScope(previousLensHead, using: service)
         XCTAssertFalse(model.retainedRanges.contains { $0.scope.kind == "turn" })
@@ -2043,8 +2008,8 @@ struct StubUploads {
         XCTAssertEqual(model.rows.filter { $0.presentation == .tool }.count, 2)
         XCTAssertTrue(model.rows.contains { $0.presentation == .narration })
         XCTAssertEqual(Set(model.retainedRanges.map(\.scope.kind)), ["timeline", "turn", "work_group"])
-        // A resumed stream must send its admitted cursor along with retained scopes.
-        // Otherwise the real server replaces them with a timeline-only subscription.
+        // A resumed stream must send its admitted cursor with its retained scopes, or the server
+        // replaces them with a timeline-only subscription.
         let previousGeneration = model.beginTail(resuming: true)
         model.endTail(generation: previousGeneration)
         let after = try XCTUnwrap(model.tailAfterSequence)
@@ -2125,8 +2090,6 @@ struct StubUploads {
         if let sender { item["sender_message_id"] = sender }
         return item
     }
-    /// The server's public request shape (CredentialRequestRowBody) becomes a card, and a
-    /// fields save sends each value under the exact field name the request gave it.
     func testCredentialRequestRowBecomesACardAndSavesFieldsUnderTheirNames() async throws {
         let request: [String: Any] = [
             "kind": "credential_request", "request_id": "22222222-2222-4222-8222-222222222222",
@@ -2164,17 +2127,15 @@ struct StubUploads {
                        "Field names keep their spelling, and the server applies the one trim rule")
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
-        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
         XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")
 
-        // A request settled elsewhere forgets an entered value, though its card is off screen.
         draft.fields["key_id"] = "typed"
         await service.setSnapshot(Self.snapshot([["kind": "row", "key": "e9", "row_kind": "credential_request", "body": ["kind": "inline", "value": settled]]]))
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(draft.fields, [:])
-        // Leaving the conversation forgets an entered value.
         draft.secret = "typed"
         model.conversationID = "conv_2"
         XCTAssertEqual(draft.secret, "")
@@ -2203,8 +2164,6 @@ struct StubUploads {
         XCTAssertEqual(CredentialRequestEntry.current(uncertain, draft: draft), uncertain)
     }
 
-    /// A replacement saved against a key that changed asks for Review, keeps no value,
-    /// and Review lets the owner enter the key again.
     func testStaleReplacementAsksForReviewAndKeepsNoValue() async throws {
         var request: [String: Any] = [
             "kind": "credential_request", "request_id": "33333333-3333-4333-8333-333333333333",
@@ -2232,7 +2191,6 @@ struct StubUploads {
         XCTAssertFalse(draft.stale)
         XCTAssertTrue(draft.reviewed)
         XCTAssertEqual(CredentialRequestEntry.current(body, draft: draft).replacement?.revision, 5)
-        // A newer row from the server replaces this phone's own copy.
         request["replacement"] = ["credential_id": "cred-1", "name": "GITHUB_TOKEN", "revision": 6]
         XCTAssertEqual(CredentialRequestEntry.current(try Self.credentialBody(request), draft: draft).replacement?.revision, 6)
     }
@@ -2330,7 +2288,6 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// Blocks only the first real image operation; the main actor can keep editing and sending guards can run.
 final class PhotoPreparationProbe: @unchecked Sendable {
     let started = XCTestExpectation(description: "Detached image operation started")
     private let lock = NSLock()
@@ -2353,7 +2310,6 @@ final class PhotoPreparationProbe: @unchecked Sendable {
     func release() { gate.signal() }
 }
 
-/// Records each owner save in outline and answers as the test says.
 private final class CredentialRequestStub: CredentialRequestServing, @unchecked Sendable {
     private(set) var saves: [CredentialSave] = []
     let answer: (CredentialRequestAction, CredentialSave?) throws -> ConversationBody
@@ -2368,7 +2324,6 @@ private final class CredentialRequestStub: CredentialRequestServing, @unchecked 
 import SwiftUI
 import os
 
-/// The message box is a view, so the host tests do not build it.
 @MainActor final class ConversationComposerTests: XCTestCase {
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
         let api = APIClient(baseURL: URL(string: "https://stop-\(UUID().uuidString.lowercased()).invalid")!)
@@ -2409,7 +2364,6 @@ import os
             XCTAssertEqual(box.primaryDisabled, disabled, line: line)
             XCTAssertEqual(box.answerIncomplete, quiet, line: line)
         }
-        // At rest: record, then send.
         let chat = ConversationModel(), send = ConversationComposer.Primary.send(ObjectIdentifier(chat))
         var box = ConversationComposer(model: chat, owner: .chief)
         check(box, .record, "mic", "Record voice input")
@@ -2417,7 +2371,6 @@ import os
         check(box, send, "arrow.up", "Send message")
         chat.draft = ""
 
-        // The agent works: stop, then send, and stop again when the words are gone.
         chat.status = try status()
         check(box, .stopTurn, "stop.fill", "Stop the turn")
         chat.draft = "W"
@@ -2428,7 +2381,6 @@ import os
         chat.attachments = []
         check(box, .stopTurn, "stop.fill", "Stop the turn")
 
-        // A recording that did not become words cannot be sent, and it does not hide Stop.
         let speech = VoiceRecorder()
         speech.phase = .failed
         box = ConversationComposer(model: chat, owner: .chief, speech: speech)
@@ -2437,7 +2389,6 @@ import os
         check(box, send, "arrow.up", "Send message", disabled: true)
         chat.draft = ""
 
-        // A tool permission waits: the box is open, and the button still stops until there are words.
         chat.status = try status(#","pending_permission":{"kind":"permission","request_id":"p","row_key":"ask","source_sequence":1}"#)
         box = ConversationComposer(model: chat, owner: .chief, statusNote: "Send this message now", chatTurn: chat)
         check(box, .stopTurn, "stop.fill", "Stop the turn")
@@ -2445,7 +2396,6 @@ import os
         check(box, send, "arrow.up", "Send this message now")
         chat.draft = ""
 
-        // A question waits: stop until he starts an answer, then a quiet Send until it is complete.
         let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
         let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
         let question = { (id: String) in #"{"question_id":"\#(id)","header":"","question":"Which?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}"# }
@@ -2473,7 +2423,6 @@ import os
     func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {
         let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
         let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
-        // The saved question answers the read, so nothing leaves the test.
         try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
             #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"request-1","questions":[{"question_id":"colour","header":"","question":"Which colour?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}]}}"#.utf8))
         defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
@@ -2583,8 +2532,7 @@ import os
         XCTAssertFalse(text.point(inside: CGPoint(x: end / 2, y: text.bounds.height * 0.65), with: nil), "The message takes the long press on the line below a link")
     }
 
-    // The ordinary picture test measures an eager row. A virtual row can
-    // silently clip the final native line if the two text engines disagree.
+    // A virtual row can silently clip the final native line if the two text engines disagree.
     func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
         let first = "Read the **north** pier report and [map](/map)."
         let last = "The tide returns at six. 🐚"
@@ -2685,7 +2633,6 @@ import os
                 XCTAssertEqual(height(rebuilt), before)
                 XCTAssertEqual(rings(rebuilt.view), 0)
                 XCTAssertEqual(PreviewProtocol.pending.count, 2)
-                // Eviction forces another read. Two visible copies must share it.
                 window.rootViewController = nil
                 NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
                 let pair = mount(name, copies: 2)

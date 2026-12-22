@@ -134,7 +134,7 @@ struct ConversationNavigation: ViewModifier {
             }
             .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
             .onDisappear { pageVisible = false }
-            .onChange(of: store.baseURL) { _, _ in
+            .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
                 speech.preserve(); model = ConversationModel(); speech = VoiceRecorder(); conversationModels?.register(model, speech: speech, for: owner)
             }
     }
@@ -216,7 +216,7 @@ struct ConversationScreen: View {
             if sharedSpeech == nil { sharedSpeech = speech }
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
     }
 
     private func reset(_ id: String) {
@@ -313,7 +313,10 @@ private struct ConversationSurface: View {
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
     var passesKeyboard = true
-    @State private var currentConversationConfirmed = false
+    /// The conversation that the home named as the owner's current one. It stays through a new
+    /// check of the same conversation, so the composer does not leave and come back.
+    @State private var confirmedConversation: String?
+    private var conversationKey: String { "\(LocalStore.server(store.baseURL))|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }
@@ -330,7 +333,7 @@ private struct ConversationSurface: View {
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
-        return !currentConversationConfirmed
+        return confirmedConversation != conversationKey
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
@@ -353,8 +356,7 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        let unreachable = store.serverUnreachable
-        return Group {
+        Group {
             if isPage {
                 GeometryReader { viewport in conversation(height: viewport.size.height) }
             } else {
@@ -365,7 +367,7 @@ private struct ConversationSurface: View {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.connectionSession)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -389,13 +391,14 @@ private struct ConversationSurface: View {
             }
             if checksCurrentConversation, store.currentConversationID(owner) == nil {
                 let generation = model.readerGeneration
-                currentConversationConfirmed = false
+                let key = conversationKey
                 do {
                     let current = try await store.client.currentConversation(owner)
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    currentConversationConfirmed = current == conversationID
+                    confirmedConversation = current == conversationID ? key : nil
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
+                    confirmedConversation = nil
                     model.reportReadFailure(error, transcript: false)
                 }
             }
@@ -403,9 +406,14 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
-            var misses = 0
+            var waits = ConversationTailWaits()
+            // The next try can be some seconds away, so a chat that opens now with nothing saved
+            // says at once that it did not load.
+            if let failure = store.serverConnection.lastFailure, case .unreachable = ServerConnectionFailure(failure) {
+                model.reportReadFailure(failure)
+            }
             while !Task.isCancelled {
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
@@ -439,13 +447,10 @@ private struct ConversationSurface: View {
                     failed = true
                 }
                 if Task.isCancelled { return }
-                // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
-                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
-                // not cost it a request every 2 s.
-                misses = applied || failed ? 0 : misses + 1
-                if misses > 1 { model.forgetLastKnownStatus() }
-                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait = waits.next(applied: applied, failed: failed)
+                if waits.statusUnknown { model.forgetLastKnownStatus() }
+                // The connection is gone: ask again at once. Its owner says when that goes out.
+                guard store.serverConnection.isConnected else { continue }
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
@@ -454,7 +459,7 @@ private struct ConversationSurface: View {
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve() }
     }
 
     private func readConfiguration() async {
@@ -489,7 +494,7 @@ private struct ConversationSurface: View {
                     }
             }
             if readOnly {
-                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.control)
+                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else if case .manager(let id) = owner, let archivedAt {
                 ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
@@ -541,7 +546,7 @@ private struct ConversationSurface: View {
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
-                    .font(ConversationTypography.control)
+                    .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
                     .padding(.horizontal, AgentPageLayout.gutter)
                     .padding(.top, ConversationLayout.lineTopPadding).padding(.bottom, ConversationLayout.lineBottomPadding)
@@ -673,7 +678,7 @@ private struct ConversationControls: View {
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 29) - (declines ? 50 : 0)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28) - (declines ? 50 : 0)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 
@@ -821,7 +826,7 @@ private struct ConversationLatestButton: View {
         scroll.returnToLatest(animated: animated)
     }
     /// Loaded once, before the first drag crosses the Latest threshold.
-    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
+    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0).renderingMode(.template) }
 
     var body: some View {
         ZStack {
@@ -836,7 +841,7 @@ private struct ConversationLatestButton: View {
                         Text("Latest")
                         Self.arrow
                     }
-                    .font(ConversationTypography.control)
+                    .font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.text)
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(PanelsTheme.raised, in: Capsule())
@@ -1015,7 +1020,7 @@ struct ConversationThread: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20)
-        .font(ConversationTypography.control)
+        .font(ConversationTypography.body)
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
@@ -1216,7 +1221,7 @@ struct ConversationSmokeView: View {
         RouteStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("The Boss").font(PanelsTheme.TypeScale.detailTitle)
+                    Text(RoleName.boss).font(PanelsTheme.TypeScale.detailTitle)
                     Text("Keep the whole operation in view.").foregroundStyle(PanelsTheme.faint)
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
@@ -1225,7 +1230,7 @@ struct ConversationSmokeView: View {
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
-                .screenLoadState("The Boss", hasContent: true, error: refreshError, retry: refresh)
+                .screenLoadState(RoleName.boss, hasContent: true, error: refreshError, retry: refresh)
                 .task {
                     while !Task.isCancelled {
                         await refresh()
@@ -1342,7 +1347,7 @@ extension ConversationThread {
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: model.lens == .focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

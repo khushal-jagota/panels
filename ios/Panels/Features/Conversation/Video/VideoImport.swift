@@ -6,7 +6,6 @@ extension SavedFile {
 }
 
 extension ConversationSend.Piece {
-    /// The bytes of a photo, from its file or from work that an older build saved.
     var photoData: Data? {
         guard piece == "image" else { return nil }
         if let savedFile { return try? Data(contentsOf: savedFile.fileURL, options: .mappedIfSafe) }

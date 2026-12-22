@@ -1,17 +1,13 @@
 import Foundation
 import Observation
 
-/// Only message_to_owner events belong to the complete unread run, as on the web.
-struct ReviewMessageEvent: Decodable, Identifiable, Sendable {
+struct ReviewUnreadMessage: Decodable, Identifiable, Sendable {
     let sequence: Int
-    let kind: String
-    let payload: Payload
+    let text: String?
+    let content: [Piece]?
     var id: Int { sequence }
-    struct Payload: Decodable, Sendable {
-        let text: String?
-        let content: [Piece]?
-        var pieces: [Piece] { content ?? text.map { [Piece(piece: "text", text: $0)] } ?? [] }
-    }
+    var pieces: [Piece] { content ?? text.map { [Piece(piece: "text", text: $0)] } ?? [] }
+
     struct Piece: Decodable, Sendable {
         let piece: String
         var text: String? = nil
@@ -19,22 +15,46 @@ struct ReviewMessageEvent: Decodable, Identifiable, Sendable {
         var mediaType: String? = nil
         var fileName: String? = nil
     }
-    static func unread(_ events: [Self], after: Int) -> [Self] {
-        events.filter { $0.kind == "message_to_owner" && $0.sequence > after }.sorted { $0.sequence < $1.sequence }
-    }
 }
 
-private struct ReviewMessageEvents: Decodable, Sendable { let events: [ReviewMessageEvent] }
+private struct ReviewUnreadRun: Decodable, Sendable {
+    let ownerReadThroughSequence: Int
+    let messages: [ReviewUnreadMessage]
+}
 
 extension APIClient {
-    func reviewMessages(_ id: String, after: Int) async throws -> [ReviewMessageEvent] {
-        let response: ReviewMessageEvents = try await get("/api/conversation/conversations/\(id)/events", query: [.init(name: "after", value: String(after))])
-        return ReviewMessageEvent.unread(response.events, after: after)
+    private func unreadPath(_ id: String) -> String {
+        "/api/conversation/conversations/\(id)/unread-messages"
     }
-    /// The same run as the phone last read it, saved on the phone.
-    @MainActor func savedReviewMessages(_ id: String, after: Int) -> [ReviewMessageEvent]? {
-        let response: ReviewMessageEvents? = cached("/api/conversation/conversations/\(id)/events", query: [.init(name: "after", value: String(after))])
-        return response.map { ReviewMessageEvent.unread($0.events, after: after) }
+
+    fileprivate func reviewMessages(_ id: String) async throws -> ReviewUnreadRun {
+        try await get(unreadPath(id))
+    }
+
+    @MainActor fileprivate func savedReviewMessages(_ id: String, after mark: Int) -> [ReviewUnreadMessage] {
+        if let run: ReviewUnreadRun = cached(unreadPath(id)) {
+            // The saved queue can be newer than this answer.
+            return run.messages.filter { $0.sequence > mark }
+        }
+
+        // Only the local cache predates the new read. The old key included the queue mark.
+        struct SavedPage: Decodable {
+            struct Row: Decodable {
+                struct Payload: Decodable {
+                    let text: String?
+                    let content: [ReviewUnreadMessage.Piece]?
+                }
+                let sequence: Int
+                let kind: String
+                let payload: Payload
+            }
+            let events: [Row]
+        }
+        let page: SavedPage? = cached("/api/conversation/conversations/\(id)/events",
+                                      query: [.init(name: "after", value: String(mark))])
+        return (page?.events ?? []).filter { $0.kind == "message_to_owner" && $0.sequence > mark }
+            .sorted { $0.sequence < $1.sequence }
+            .map { ReviewUnreadMessage(sequence: $0.sequence, text: $0.payload.text, content: $0.payload.content) }
     }
     func currentConversation(_ owner: ConversationOwner) async throws -> String? {
         switch owner {
@@ -62,7 +82,7 @@ extension APIClient {
         guard let latest = summaries.last else { return [] }
         return [Outbox.shared.work(server, id: latest.id)].compactMap { $0 }
     }
-    var events: [ReviewMessageEvent] = []
+    private(set) var messages: [ReviewUnreadMessage] = []
     var loaded = false
     private var addressCurrent: Bool?
     var historical: Bool { !(addressCurrent ?? item?.addressCurrent ?? true) }
@@ -77,28 +97,23 @@ extension APIClient {
     private var locallySavedReply: (id: String, revision: Int?)?
     private var api: APIClient?
     private var item: ReviewItem?
-    /// The view facts the loaded run was read for. The view carries no sequence that
-    /// moves when a message joins an unread run, so these only say when a read-ahead is
-    /// plainly out of date. The shown card reads its run again (see `load(shownAt:)`).
-    private var loadedFreshness: String?
-    /// When the read behind `events` started.
+    /// A matching mark can still hide new arrivals. Refresh again on presentation.
+    private var loadedMark: Int?
+    /// When the read behind the messages started.
     private var readStarted: ContinuousClock.Instant?
-    static func freshness(_ item: ReviewItem) -> String { "\(item.ownerReadThroughSequence)" }
-    func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedFreshness == Self.freshness(item) }
-    var through: Int { events.last?.sequence ?? 0 }
-    /// Only the visible card records a presentation. Read-ahead and artifacts can load
-    /// messages that the owner has never seen.
+    func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedMark == item.ownerReadThroughSequence }
+    var through: Int { messages.last?.sequence ?? 0 }
+    /// Only the visible card records a presentation, because read-ahead and artifacts can load
+    /// messages the owner has never seen.
     private(set) var presentedThrough: Int?
     func present(through: Int) { presentedThrough = through }
-    /// Offline, for a run this phone never read: the newest message to the owner when the
-    /// saved view was built. The card shows only its title and recap, and Mark read reads
-    /// through this bound, so a later message stays unread. A read run always wins.
+    /// Offline, before a read works, Mark read reads only through the newest message to the owner
+    /// when the saved view was built, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
-    /// What Mark read acknowledges: the displayed run, or the window's bound before any read.
-    var markReadThrough: Int { loaded ? through : windowBound ?? 0 }
+    var markReadThrough: Int { presentedThrough ?? windowBound ?? 0 }
     /// What Skip covers: the run on screen, or the window's bound before any read. A message
     /// that arrives while the card is open stays new.
-    var skipThrough: Int { presentedThrough ?? windowBound ?? 0 }
+    var skipThrough: Int { markReadThrough }
     private(set) var attempt: PendingWork?
     @ObservationIgnored private var attemptFact: OutgoingStore.Summary?
     func refreshAttempt() {
@@ -131,14 +146,9 @@ extension APIClient {
     }
     var accepted: Bool { acceptedReplyThrough != nil }
 
-    /// The view supplies the read boundary and whether the address is still the
-    /// owner's current conversation, so the unread run is the only read. A read
-    /// already in flight is awaited rather than repeated.
-    ///
-    /// `shownAt` is when the card came on screen. A run read before then reads again,
-    /// because messages can join it after a read-ahead. The earlier run stays on screen
-    /// meanwhile. Mark read waits for the new read, and a reply uses the presentation
-    /// that was on screen at the tap.
+    /// A run read before the card came on screen reads again, because messages can join it after
+    /// a read-ahead. Mark read waits for the new read, and a reply uses the presentation that was
+    /// on screen at the tap.
     func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
         await settled()
         guard !Task.isCancelled else { return }
@@ -155,28 +165,42 @@ extension APIClient {
             composer.restore(owner: owner, api: api, draftID: "review-message:\(id)", savedWork: self.saved(LocalStore.server(api.baseURL)))
             composer.deliveryMode = "steer"
         }
-        var messages: [ReviewMessageEvent]
-        var fromSavedCopy = false
+        let incoming: [ReviewUnreadMessage]
         var note: String?
         do {
-            messages = try await api.reviewMessages(id, after: item.ownerReadThroughSequence)
-        } catch {
-            // Offline, the run the phone saved when it last read it stands in, so Mark read
-            // and a reply work on it. The next connection reads it again. A fault that does not
-            // pass by itself, such as a bad certificate, says why beside that copy.
+            let run = try await api.reviewMessages(id)
             guard !Task.isCancelled else { return }
+            loadedMark = run.ownerReadThroughSequence
+            incoming = run.messages
+        } catch {
+            guard !Task.isCancelled else { return }
+            loadedMark = nil
             note = ServerReadFailure.note(error)
-            let noAnswer = note == nil || error is URLError
-            guard noAnswer, let cached = api.savedReviewMessages(id, after: item.ownerReadThroughSequence) else {
-                if let note { self.error = note }
-                if noAnswer, !loaded, let bound = item.latestOwnerMessageSequence,
-                   bound > item.ownerReadThroughSequence { windowBound = bound }
+            self.error = note
+            if !messages.isEmpty { return }
+            incoming = api.savedReviewMessages(id, after: item.ownerReadThroughSequence)
+            guard !incoming.isEmpty else {
+                // A failed refresh cannot confirm an empty read-ahead.
+                loaded = false
+                if note == nil || error is URLError {
+                    if windowBound == nil, let bound = item.latestOwnerMessageSequence,
+                       bound > item.ownerReadThroughSequence { windowBound = bound }
+                } else {
+                    windowBound = nil
+                }
                 return
             }
-            messages = cached; fromSavedCopy = true
         }
-        guard !Task.isCancelled else { return }
-        events = messages
+        windowBound = nil
+        if let shown = presentedThrough, shown > 0 {
+            // A second device can advance the server mark while this card stays open.
+            let last = through
+            if let newest = incoming.last, newest.sequence > last {
+                messages.append(contentsOf: incoming.drop(while: { $0.sequence <= last }))
+            }
+        } else {
+            messages = incoming
+        }
         if first {
             let server = LocalStore.server(api.baseURL)
             refreshSavedWork(server)
@@ -192,9 +216,8 @@ extension APIClient {
                 }
             }
         }
-        loaded = true; loadedFreshness = fromSavedCopy ? nil : Self.freshness(item); readStarted = started; error = note
+        loaded = true; readStarted = started; error = note
     }
-    /// Waits for a read in flight for subsequent reads and Mark read.
     private func settled() async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
@@ -205,7 +228,7 @@ extension APIClient {
     func send(destinationIsCurrent: @escaping () -> Bool = { true },
               onSave: @escaping (Int) -> Void = { _ in }) -> Task<Bool, Never>? {
         guard let api, let item, let owner = item.owner, let id = item.conversationId,
-              loaded, !events.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
+              loaded, !messages.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
               !composer.preparingPhoto, !composer.hasPendingVoice else { return nil }
         let refused = attempt.flatMap { $0.state == .failed ? $0 : nil }
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
@@ -227,8 +250,8 @@ extension APIClient {
                 catch is CancellationError { return false }
                 catch { sendError = error.localizedDescription; return false }
             }
-            // A retry of uncertain delivery sends the original, even if the person
-            // already typed a different draft. The card must leave those edits alone.
+            // A retry of uncertain delivery sends the original even if a different draft was
+            // typed, and the card must leave those edits alone.
             let current = (text.isEmpty ? [] : [ConversationSend.Piece(text: text)]) + composer.attachments
             let revision = retryOriginal && refused?.message?.content != current ? nil : composer.composerRevision
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
@@ -266,10 +289,8 @@ extension APIClient {
         composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
         composer.attachments = message.content.filter { $0.piece != "text" }
     }
-    /// Saved in the outbox; the card moves on at once.
-    func markRead() async -> Bool {
+    func markRead(through: Int) async -> Bool {
         await settled()
-        let through = markReadThrough
         guard let api, let id = item?.conversationId, through > 0, !busy, !accepted else { return false }
         do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
         catch { self.error = error.localizedDescription; return false }
@@ -281,5 +302,30 @@ extension APIClient {
         if let saved = locallySavedReply, saved.id == attempt.id, saved.revision != composer.composerRevision { return }
         composer.draft = ""
         composer.attachments = []
+    }
+}
+
+/// The card and an artifact opened from it each own one on the card's shared
+/// ReviewMessageDecision, so a covered card never finishes for the screen on top.
+@MainActor @Observable final class ReviewMessageActions {
+    var capturing = false
+    private(set) var finished = false
+    func locks(_ decision: ReviewMessageDecision) -> Bool { decision.busy || capturing || finished }
+
+    func markRead(_ decision: ReviewMessageDecision, onResolve: @escaping Resolution,
+                  feedback: @escaping (Bool) -> Void) {
+        let through = decision.markReadThrough
+        Task {
+            let saved = await decision.markRead(through: through)
+            feedback(saved)
+            if saved { finish(onResolve: onResolve, coverage: .markRead(through: through)) }
+        }
+    }
+
+    typealias Resolution = (ReviewQueue.Coverage, (() -> Void)?) -> Void
+    func finish(onResolve: Resolution, coverage: ReviewQueue.Coverage = .card, afterExit: (() -> Void)? = nil) {
+        guard !finished else { return }
+        finished = true
+        onResolve(coverage, afterExit)
     }
 }

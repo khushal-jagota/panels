@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 struct SettingsWorkers: Decodable, Sendable {
     let workers: [SettingsWorker]
@@ -13,7 +14,6 @@ struct SettingsWorker: Decodable, Sendable, Identifiable {
     let launchDefaults: EmployeeConfiguration
 }
 struct SettingsSkills: Decodable, Sendable { let skills: [ManagedSkill] }
-/// The Worker types that this home can start, for the number of stages of each.
 struct SettingsWorkerTypes: Decodable, Sendable {
     struct Manifest: Decodable, Sendable {
         struct Stage: Decodable, Sendable {}
@@ -22,8 +22,6 @@ struct SettingsWorkerTypes: Decodable, Sendable {
     }
     let workerTypes: [Manifest]
 }
-/// What a launch uses, in words: the model, or its backend when none is set, and the reasoning
-/// level. Nothing stands in for a level that is not set, or that the model does not have.
 struct SettingsModelWords: Equatable {
     let model: String
     let effort: String?
@@ -58,7 +56,6 @@ struct SettingsNotifications: Codable, Sendable {
     }
     let subjects: [Subject]
 }
-/// The owner's Dangerous mode switch. Only the owner can change it.
 struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
@@ -67,7 +64,7 @@ extension APIClient {
         let endpoint = try url("/api/notifications/preferences").appending(component: subjectKey).appending(component: type)
         var request = try self.request(endpoint)
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(enabled: enabled))
         let (data, response) = try await self.data(for: request)
@@ -96,7 +93,7 @@ extension APIClient {
         for part in owner.path { endpoint.append(component: part) }
         var request = try self.request(endpoint)
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Setup(value: next, editedFrom: editedFrom))
         let (data, response) = try await self.data(for: request)
@@ -112,7 +109,7 @@ extension APIClient {
         body["edited_from"] = editedFrom.raw
         var request = try self.request(try url("/api/worker-types"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(PageJSON.object(body))
         let (data, response) = try await self.data(for: request)
@@ -123,7 +120,7 @@ extension APIClient {
         struct Body: Encodable { let enabled: Bool }
         var request = try self.request(try url("/api/dangerous-mode"))
         request.httpMethod = "PUT"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(enabled: enabled))
         let (data, response) = try await self.data(for: request)
@@ -134,7 +131,50 @@ extension APIClient {
 enum SettingsServerAddress {
     private static let key = "panels.baseURL"
 
-    static func saved(in defaults: UserDefaults = .standard) -> URL? {
+    /// A home keeps its first storage address. Its current network address can change.
+    private struct Book: Codable, Sendable {
+        struct Binding: Codable, Sendable {
+            let storage: URL
+            let proof: HomeLocation
+        }
+        var selected: SavedHome
+        var homes: [String: Binding] = [:]
+        var origins: [String: String] = [:]
+    }
+
+    // Draft edits and view updates ask for a storage key. Read the selection each time,
+    // but decode it only when the saved bytes change, including after a background reply.
+    private static let decoded = OSAllocatedUnfairLock(initialState: Optional<(Data, Book)>.none)
+
+    private static func book(in defaults: UserDefaults) -> Book? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return decoded.withLock { cached in
+            if let cached, cached.0 == data { return cached.1 }
+            guard let book = try? JSONDecoder().decode(Book.self, from: data) else { return nil }
+            cached = (data, book)
+            return book
+        }
+    }
+
+    /// A copied push registration belongs to the home at its latest verified address.
+    static func latest(_ address: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(address)] else { return address }
+        return book.homes[id]?.proof.address ?? address
+    }
+
+    static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(url)] else { return url }
+        return book.homes[id]?.storage ?? url
+    }
+
+    static func saved(in defaults: UserDefaults = .standard) -> URL? { selection(in: defaults)?.address }
+
+    static func selection(in defaults: UserDefaults = .standard) -> SavedHome? {
+        if let book = book(in: defaults) { return book.selected }
+        return legacyAddress(in: defaults).map { SavedHome(address: $0, revision: nil) }
+    }
+
+    private static func legacyAddress(in defaults: UserDefaults) -> URL? {
         guard let address = defaults.string(forKey: key) else { return nil }
 #if DEBUG
         return validated(address) ?? fixtureOrigin(address)
@@ -144,21 +184,85 @@ enum SettingsServerAddress {
     }
 
     static func save(_ url: URL, in defaults: UserDefaults = .standard) {
+        guard saved(in: defaults) != url else { return }
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    /// After Remove: the app opens at first launch.
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
+        var next = book(in: defaults) ?? Book(selected: home)
+        if let proof = home.location {
+            let prior = next.homes[proof.id]
+            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+                throw URLError(.badServerResponse)
+            }
+            let first = originalAddress ?? home.address
+            let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
+            let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
+            if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
+            next.origins[LocalStore.origin(home.address)] = proof.id
+            next.homes[proof.id] = .init(storage: storage, proof: proof)
+        } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
+            throw URLError(.badServerResponse)
+        }
+        next.selected = home
+        let data = try JSONEncoder().encode(next)
+#if os(iOS)
+        if defaults === UserDefaults.standard { try SharedServerAddress.publish(home) }
+#endif
+        if let newDeviceID {
+            do { try NativeClientIdentity.adopt(newDeviceID) }
+            catch {
+#if os(iOS)
+                if let old = selection(in: defaults) { try SharedServerAddress.publish(old) }
+                else { try SharedServerAddress.forget() }
+#endif
+                throw error
+            }
+        }
+        if home.location?.needsUpdate == true { NativeBuildGate.requireUpdate(home.address) }
+        defaults.set(data, forKey: key)
+    }
+
+    /// A late check cannot bring back a home that the person left, even after A → B → A.
+    @MainActor static func confirm(_ proof: HomeLocation, replacing saved: SavedHome,
+                                   in defaults: UserDefaults = .standard) throws {
+        try Task.checkCancellation()
+        guard saved.location == nil ? saved.address == proof.address : saved.accepts(proof) else {
+            throw URLError(.cannotConnectToHost)
+        }
+        let current = selection(in: defaults)
+        if current != saved {
+            // Parallel reads can all have started before the first one learned the identity.
+            guard saved.address == proof.address, let known = current?.location,
+                  known.address == proof.address, known.id == proof.id, known.number >= proof.number else {
+                throw CancellationError()
+            }
+            return
+        }
+        if saved.location != proof {
+            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+        }
+    }
+
+    @MainActor static func resolve(_ saved: SavedHome, session: URLSession = HomeLocation.anonymous) async throws -> URL {
+        guard let location = saved.location else { return saved.address }
+        if location.needsUpdate { return saved.address }
+        let proof = try await location.resolve(session: session)
+        try confirm(proof, replacing: saved)
+        return proof.address
+    }
+
     static func forget(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
     }
 
-    /// What a person typed, pasted or scanned. A bare name means HTTPS, as a Tailscale address
-    /// is. The saved server keeps its saved spelling, and a new one gets one spelling.
+    /// A bare name means HTTPS, as a Tailscale address is. The saved server keeps its saved
+    /// spelling, and a new one gets one spelling.
     static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
-        let server = LocalStore.server(url)
-        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        let server = LocalStore.origin(url)
+        if let saved = saved(in: defaults), LocalStore.origin(saved) == server { return saved }
         return URL(string: server)
     }
 
@@ -198,7 +302,6 @@ enum SettingsResources {
     static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
 
-/// Whose model a launch model sheet changes.
 enum LaunchModelOwner: Hashable, Sendable {
     case boss, manager, workerType(String)
 
@@ -209,7 +312,6 @@ enum LaunchModelOwner: Hashable, Sendable {
         case .workerType(let type): ["workers", type, "launch-defaults"]
         }
     }
-    /// What the home holds now. Nil when the Worker type is gone.
     func stored(_ client: APIClient) async throws -> EmployeeConfiguration? {
         switch self {
         case .boss: try await client.settingsWorkers().chiefOfStaff.launchDefaults
@@ -223,8 +325,8 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 }
 
-/// The save of one open launch model sheet. It keeps the setup from when the sheet opened, so
-/// that a choice made somewhere else in the meantime is not lost.
+/// The save keeps the setup from when the sheet opened, so that a choice made somewhere else in
+/// the meantime is not lost.
 @MainActor final class LaunchModelSave {
     enum Refusal: LocalizedError {
         case changedElsewhere, refused
@@ -236,8 +338,8 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     init(_ owner: LaunchModelOwner, opened: EmployeeConfiguration) { self.owner = owner; self.opened = opened }
 
-    /// The picks as the home stores them. An edit of the level alone keeps the saved model's own
-    /// ID. The home needs a named model, so one that was never set goes with its name.
+    /// An edit of the level alone keeps the saved model's own ID. The home needs a named model,
+    /// so one that was never set goes with its name.
     func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
         guard let row = picks.picked(in: card) else { return nil }
         let saved = card.id == opened.employeeBackend ? opened.employeeLaunchModel : nil
@@ -245,7 +347,6 @@ enum LaunchModelOwner: Hashable, Sendable {
         return .init(employeeBackend: card.id, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort)
     }
 
-    /// After a lost answer: true when the home already holds `next`.
     func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {
         let stored = try await owner.stored(client)
         // The answer was lost, but the save arrived. The next one starts from it.
@@ -267,8 +368,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 }
 
-/// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
-/// `error` is the reason the last change failed; the switch's row shows it.
 @MainActor @Observable final class DangerousModeEditor {
     private(set) var isSaving = false
     private(set) var error: String?
@@ -300,8 +399,6 @@ enum LaunchModelOwner: Hashable, Sendable {
     func resetError() { error = nil; failedChange = nil }
 }
 
-/// Preference writes retain the confirmed catalogue until the server accepts a change.
-/// `error` is the reason the last change failed; `failure(subjectKey:type:)` gives it to that switch's row.
 @MainActor @Observable final class NotificationPreferenceEditor {
     private struct Change {
         let subjectKey: String

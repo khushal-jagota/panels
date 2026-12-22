@@ -3,8 +3,6 @@ import XCTest
 @testable import Panels
 
 @MainActor final class ReviewChiefMessageTests: XCTestCase {
-    /// The final page shares Chief's ordinary draft. A saved message clears only the draft
-    /// it was taken from, at once, and goes to Chief's current conversation without a pointer read.
     func testSavedMessageClearsOnlyItsOwnDraftAtOnceAndLandsOnce() async throws {
         let api = makeAPI()
         ReviewChiefProtocol.state.reset(pointer: "original")
@@ -184,7 +182,6 @@ import XCTest
             message: ConversationSend(conversationId: nil, content: [.init(text: "First words")], senderMessageId: "upload", sentAtUnixMilliseconds: 123),
             draftID: ReviewChiefMessageModel.attemptDraftID)
         try outbox.store.outgoing.enqueue(work, server: server)
-        // The upload runs before the send begins, so its failure has no attempt.
         _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: "upload", bound: 1, note: Outbox.droppedUploadNote)
         let page = ReviewChiefMessageModel(outbox: outbox)
         page.restore(api: api)
@@ -323,7 +320,6 @@ private final class ReviewChiefState: @unchecked Sendable {
                 }
                 let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
                 sent.append(body)
-                // An uncertain first send deliberately supplies no destination.
                 value = status == 422 ? ["detail": "unsupported or invalid conversation image"]
                     : ["fate": outcome, "conversation_id": body["conversation_id"] ?? NSNull()]
             } else if path == "/api/chief/conversation" {

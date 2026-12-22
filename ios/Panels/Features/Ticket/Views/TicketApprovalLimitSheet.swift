@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// The Reviewer of a stage that does not wait for review. Keep the plan that was visible when the sheet opened, even across a refresh.
+/// Keep the plan that was visible when the sheet opened, even across a refresh.
 struct StageReviewerSheet: View {
     @State var ticket: TicketDetail
     let stage: String
     let save: (TicketDetail, Principal?) async throws -> Void
-    /// After a lost answer, the check found this choice saved.
     let found: (TicketDetail, Principal?) async -> Void
     @State private var action = SheetAction()
-    /// The last choice sent, as `.some(nil)` for None.
     @State private var submitted: Principal??
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -46,13 +44,9 @@ struct StageReviewerSheet: View {
     }
 }
 
-/// Moves the review of a waiting proposal between the User and The Boss or the Manager. The User can
-/// say what the new Reviewer must check, so the move goes with Save and not with the choice.
 struct ReviewMoveSheet: View {
-    /// The Ticket as the person read it when the sheet opened.
     @State var ticket: TicketDetail
     let save: (TicketDetail, Principal, String) async throws -> Void
-    /// After a lost answer, the check found this move saved.
     let found: (TicketDetail, Principal) async -> Void
     @State private var action = SheetAction(lostAnswer: "No answer yet. Press Save again.")
     @State private var toAgent = true
@@ -64,13 +58,13 @@ struct ReviewMoveSheet: View {
     private var agent: Principal { ticket.manager }
     private var choice: Principal { toAgent ? agent : Principal(kind: "owner", id: "owner") }
     private var moves: Bool { choice != ticket.currentReviewer }
-    private var agentName: String { agent.kind == "chief" ? "The Boss" : "the Manager" }
+    private var agentName: String { agent.kind == "chief" ? RoleName.boss : "the Manager" }
     private var server: String { LocalStore.server(store.baseURL) }
     /// The note belongs to the proposal that the person read. It outlives a closed sheet.
     private var draftID: String? {
         ticket.pendingProposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) + ":reviewer-note" }
     }
-    /// The live view shows another proposal, stage or Reviewer. The move of this sheet is not a change.
+    /// The move of this sheet is not a change.
     private var changed: Bool {
         guard !saved, !action.busy, !action.unconfirmed, let proposal = ticket.pendingProposal else { return false }
         return !store.permitsApproval(server: server, ticket: ticket, proposal: proposal)
@@ -131,13 +125,12 @@ struct ReviewMoveSheet: View {
     }
 }
 
-/// The User, or the one who can review instead. The system's segmented control does not show a
-/// character beside a name.
+/// The system's segmented control does not show a character beside a name.
 private struct ReviewerChoice: View {
     let agent: Principal
     let agentName: String
     @Binding var toAgent: Bool
-    /// Half the height of the control. The form clips its row to round ends, so smaller corners look cut off.
+    /// The form clips its row to round ends, so smaller corners look cut off.
     private static let corner: CGFloat = 25
     @Namespace private var parts
     @Environment(\.dynamicTypeSize) private var size
@@ -153,7 +146,7 @@ private struct ReviewerChoice: View {
             .padding(3)
             .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : "User")
+            .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : RoleName.user)
             .accessibilityAdjustableAction { choose($0 == .increment) }
             .accessibilityAction { choose(!toAgent) }
             .accessibilityIdentifier("review-move.choice")
@@ -166,7 +159,7 @@ private struct ReviewerChoice: View {
                     ReviewerFaceView(avatar: isAgent ? .forReviewer(agent) : .user, size: StageHeaderFit.sheetFaceSize)
                         .opacity(toAgent == isAgent ? 1 : 0.6)
                 }
-                Text(isAgent ? agentName : "User").font(.subheadline)
+                Text(isAgent ? agentName : RoleName.user).font(.subheadline)
             }
             .foregroundStyle(toAgent == isAgent ? PanelsTheme.strong : PanelsTheme.muted)
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())

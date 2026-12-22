@@ -4,7 +4,6 @@ import Observation
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
     var machineId: String? = nil
-    /// Nil means the Project default.
     var startingBranch: String? = nil
     let id: String
     let title: String
@@ -30,7 +29,6 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let blockerSummary: BlockerSummary?
     /// Nil only from a home that is older than review plans.
     var stageReviewers: [String: Principal?]? = nil
-    /// Why the Reviewer cannot change on this home.
     var reviewerOff: String? { HomeNeed.reviewerChoice(reviewPlanSent: stageReviewers != nil).reason(homeLevel: nil) }
     let ceiling: String
     let ceilingHolder: Principal
@@ -56,10 +54,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let conversationSignal: ConversationSignal?
     let assigned: Bool?
     let awaitingApproval: Bool?
-    /// Where the server placed the Ticket.
     let group: String?
 }
-/// What the User asked the Reviewer of the waiting proposal to check.
 enum TicketReviewNote: Codable, Sendable, Equatable {
     /// An older home sends no such field, and refuses an edit that has it.
     case unsupported
@@ -75,7 +71,7 @@ enum TicketReviewNote: Codable, Sendable, Equatable {
         if case .text(let text) = self { try value.encode(text) } else { try value.encodeNil() }
     }
 }
-/// `TicketDetail` reads and writes the note with these, because a missing field is not the same as null.
+/// A missing field is not the same as null.
 extension KeyedDecodingContainer {
     func decode(_ type: TicketReviewNote.Type, forKey key: Key) throws -> TicketReviewNote {
         guard contains(key) else { return .unsupported }
@@ -92,6 +88,7 @@ struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: Strin
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
 struct TicketProposal: Codable, Sendable, Hashable {
+    var allowsSendBack: Bool { field != "brief" }
     /// A reviewer handoff changes only the decision number, never the text under review.
     func sameContent(as other: Self) -> Bool {
         field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body
@@ -99,8 +96,8 @@ struct TicketProposal: Codable, Sendable, Hashable {
 
     let field: String; let body: String; let proposedBy: String; let createdAt: Double; let proposalID: Int
     let usesProposalRevision: Bool
-    /// Set when a command wrote this proposal.
     var commandRun: CommandRun? = nil
+    var card: ProposalCard? = nil
     struct CommandRun: Codable, Sendable, Hashable {
         let runRecord: String
         let checkoutChanged: Bool
@@ -108,7 +105,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case field, body, proposedBy, createdAt, revision, commandRun
+        case field, body, proposedBy, createdAt, revision, commandRun, card
         case proposalID = "proposalId"
     }
 
@@ -124,6 +121,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         proposedBy = try values.decode(String.self, forKey: .proposedBy)
         createdAt = try values.decode(Double.self, forKey: .createdAt)
         commandRun = try values.decodeIfPresent(CommandRun.self, forKey: .commandRun)
+        card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
         let id = try values.decodeIfPresent(Int.self, forKey: .proposalID)
         usesProposalRevision = id == nil
         proposalID = try id ?? values.decode(Int.self, forKey: .revision)
@@ -137,11 +135,11 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encode(createdAt, forKey: .createdAt)
         try values.encode(proposalID, forKey: usesProposalRevision ? .revision : .proposalID)
         try values.encodeIfPresent(commandRun, forKey: .commandRun)
+        try values.encodeIfPresent(card, forKey: .card)
     }
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
-/// Each machine's model list is one shared resource, whose key names the machine.
 enum ModelResources {
     /// The same ID in every home: `HOME_MACHINE_ID` in server/execution_identity.ts.
     static let homeMachineID = "75a49e78-97de-4e28-8dc5-79646761c46f"
@@ -219,7 +217,6 @@ struct TicketBackendCatalog: Decodable, Sendable {
         }
     }
 }
-/// What a model sheet says in place of its choices. After a failed read the error stands alone.
 enum ModelListNote: Equatable {
     case loading, unavailable
 
@@ -229,23 +226,20 @@ enum ModelListNote: Equatable {
     }
 }
 
-/// The picks in an open model sheet. They stay in the sheet until its own button writes them.
 struct ModelChoice: Equatable, Sendable {
     var backend = ""
     var model = ""
     var effort = ""
     private var filled = false
-    /// What the sheet started from: a list decides only what else the picker shows.
     private var savedBackend = "", savedModel = "", savedEffort = ""
-    /// The row that stands for the saved model. Lists can name one model by different IDs.
+    /// Lists can name one model by different IDs.
     private var savedRow = ""
 
     init(backend: String = "", model: String = "", effort: String = "") {
         self.backend = backend; self.model = model; self.effort = effort
     }
 
-    /// Fills in the setup that the sheet starts from, as soon as the list has its card. Later
-    /// lists leave the picks alone, but fill in a default model that no earlier list had.
+    /// Later lists leave the picks alone, but fill in a default model that no earlier list had.
     mutating func fill(from start: ModelChoice, in cards: [TicketBackend]) {
         savedBackend = start.backend; savedModel = start.model; savedEffort = start.effort
         guard let card = cards.first(where: { $0.id == start.backend }) else {
@@ -264,17 +258,15 @@ struct ModelChoice: Equatable, Sendable {
         dropMissingEffort(in: cards)
     }
 
-    /// The list's models, and the saved model as one more row if the list does not offer it.
     func rows(in card: TicketBackend?) -> [TicketBackend.Model] {
         guard let card else { return [] }
         guard card.id == savedBackend, !savedModel.isEmpty, card.choice(savedModel) == nil else { return card.choices }
         return card.choices + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
                                      enabled: true, reasoningEffortOptions: nil)]
     }
-    /// The picked row. Nil keeps the sheet's button off.
     func picked(in card: TicketBackend?) -> TicketBackend.Model? { rows(in: card).first { $0.id == model } ?? card?.choice(model) }
 
-    /// The levels to pick from. The list knows no levels of an unlisted model, so its saved level stays.
+    /// The list knows no levels of an unlisted model, so its saved level stays.
     func efforts(in card: TicketBackend?) -> [String] {
         guard let card else { return [] }
         let offered = card.efforts(for: model)
@@ -282,7 +274,6 @@ struct ModelChoice: Equatable, Sendable {
         return unlisted && !savedEffort.isEmpty && !offered.contains(savedEffort) ? offered + [savedEffort] : offered
     }
 
-    /// A level that the sheet does not offer is not sent. Without a card, nothing is known.
     mutating func dropMissingEffort(in cards: [TicketBackend]) {
         guard let card = cards.first(where: { $0.id == backend }), !efforts(in: card).contains(effort) else { return }
         effort = ""
@@ -321,7 +312,6 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     /// The backend reports allowance usage. Older servers omit it.
     var reportsAllowanceUsage: Bool? = nil
     var id: String { backendKey }
-    /// The card or any of its models offers a reasoning effort.
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
@@ -334,8 +324,6 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
 
     func efforts(for model: String) -> [String] { choice(model)?.reasoningEffortOptions ?? reasoningEffortOptions }
 
-    /// The picked row is what already runs. With no saved model, that is the backend's default,
-    /// and it stays unnamed.
     func keeps(_ saved: String?, picked: String) -> Bool { choice(saved ?? defaultModelId)?.id == picked }
 
     func label(in drivers: DriverCatalog?) -> String {
@@ -348,25 +336,20 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
 /// route; then the catalog is nil and every reader falls back.
 struct DriverCatalog: Decodable, Sendable, Equatable {
     let drivers: [DriverPresentation]
-    /// The backend a conversation starts on when nothing chooses one.
     var defaultBackendInstanceId: String? = nil
 
     func driver(_ key: String) -> DriverPresentation? { drivers.first { $0.driverKind == key } }
-    /// The driver's label, else the key capitalised.
     static func label(_ key: String, in catalog: DriverCatalog?) -> String {
         catalog?.driver(key)?.label ?? key.capitalized
     }
-    /// The composer's backend: the one chosen, else the server's default, else none.
     static func composerBackend(_ chosen: String?, in catalog: DriverCatalog?) -> String? {
         chosen ?? catalog?.defaultBackendInstanceId
     }
 }
 struct DriverPresentation: Decodable, Sendable, Equatable {
     struct Icon: Decodable, Sendable, Equatable {
-        /// A same-origin path carrying a content version.
         let url: String
         let mediaType: String
-        /// A single-colour glyph the app may tint.
         let monochrome: Bool
     }
     var machineNamed: Bool? = nil
@@ -374,7 +357,6 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.
     var icon: Icon? = nil
-    /// "#d97757": the driver's colour for usage bars. Optional for older servers.
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
     var signsOut: Bool? = nil
@@ -383,9 +365,7 @@ enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)
 }
 
-/// How a backend is drawn. The bundled marks come first, so the built-in drivers look the
-/// same with or without the server's list. Another driver shows its PNG icon, tinted when
-/// monochrome; the app cannot draw SVG, so an SVG-only driver shows its initials.
+/// The app cannot draw SVG, so an SVG-only driver shows its initials.
 enum DriverMark: Equatable, Sendable {
     case bundled(String)
     case remote(URL, template: Bool)

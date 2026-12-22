@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The archive or delete question in a sheet of its own, as from Settings › Archived.
 struct ManagerRetirementSheet: View {
     @State private var model: ManagerRetirementModel
     @State private var height: CGFloat?
@@ -18,10 +17,8 @@ struct ManagerRetirementSheet: View {
     }
 }
 
-/// The question as a page of a sheet's navigation stack. The sheet reads the height that the page needs.
 struct ManagerRetirementQuestion: View {
     let model: ManagerRetirementModel
-    /// Back leads to the menu that pushed this page.
     let pushed: Bool
     @Binding var height: CGFloat?
     let close: () -> Void
@@ -54,14 +51,12 @@ struct ManagerRetirementQuestion: View {
             }
     }
 
-    /// Cancel promises that nothing happens, so it stays with the question.
     private var asks: Bool {
         switch model.phase {
         case .unavailable, .gone, .unknown: false
         default: true
         }
     }
-    /// A page that has no way back to the menu.
     private var closes: Bool { !pushed || model.phase == .unknown || model.phase == .gone }
 
     @ViewBuilder private var content: some View {
@@ -141,7 +136,6 @@ struct ManagerRetirementQuestion: View {
         }
     }
 
-    /// The Boss, then each active Manager. `selected` is nil where the move is the only choice.
     private func holderRow(_ label: String, _ facts: ManagerRetirementFacts, selected: Bool? = nil) -> some View {
         HStack(spacing: PanelsTheme.Space.md) {
             if selected == nil { Text(label) } else {
@@ -150,7 +144,7 @@ struct ManagerRetirementQuestion: View {
             }
             Spacer(minLength: 0)
             Picker("Who takes the Tickets", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
-                Text("The Boss").tag("chief")
+                Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")
             if let selected {
@@ -170,7 +164,6 @@ struct ManagerRetirementQuestion: View {
     }
 }
 
-/// Nothing for one second, then the ring, as on a page. The sheet keeps its height.
 private struct ManagerRetirementReading: View {
     @State private var visible = false
     var body: some View {

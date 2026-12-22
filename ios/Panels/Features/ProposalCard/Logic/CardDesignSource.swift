@@ -1,15 +1,13 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// The HTML of an author's design, filled with the values of one card. It stands in a sealed page,
-/// which can load nothing of the home, so all that it needs goes into it.
+/// The filled HTML stands in a sealed page, which can load nothing of the home, so all that it
+/// needs goes into it.
 struct CardDesignSource {
     let card: ProposalCard
     let page: SealedPage
-    /// The text of `card.css`.
     let cardCSS: String
 
-    /// The files that a link in the design can open, as the card spells them.
     var files: Set<String> { Set(Self.links(card.structure, card.values)) }
 
     func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> String {
@@ -51,7 +49,6 @@ struct CardDesignSource {
     }
 }
 
-/// Reads what a card names by its address at the home. The card itself has no connection.
 struct CardFiles: Sendable {
     let html: @Sendable (String) async throws -> String
     let picture: @Sendable (String) async throws -> Data

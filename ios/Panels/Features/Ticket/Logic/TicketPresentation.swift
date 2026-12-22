@@ -6,7 +6,6 @@ struct TicketPresentation {
     /// The live navigation view's Ticket, which carries the server's group. The Ticket read does not.
     var live: NavigationTicket? = nil
     var currentStage: TicketWorkerType.Stage? { manifest.stages.first { $0.id == ticket.stage } }
-    var terminal: Bool { currentStage?.isTerminal == true }
     var currentField: String? { currentStage?.gatingField }
     var display: ViewTicketValue.StageDisplay? { live?.stage == ticket.stage ? live?.stageDisplay : nil }
 
@@ -19,13 +18,42 @@ struct TicketPresentation {
     var runsCommand: Bool { live?.stage == ticket.stage && live?.agentState == TicketRowMark.runningCommandState }
 }
 
+enum TicketActionState {
+    case unknown, open, done
+
+    init(ticket: TicketDetail?, manifest: TicketWorkerType?, liveTerminal: Bool?) {
+        if liveTerminal == true { self = .done; return }
+        guard let ticket, let terminal = (ticket.workflow ?? manifest)?.stages.first(where: { $0.id == ticket.stage })?.isTerminal
+            ?? liveTerminal else { self = .unknown; return }
+        self = terminal ? .done : .open
+    }
+
+    var showsChanges: Bool { self != .done }
+    enum Row { case change, copyLink, maintenance }
+    func disabled(_ row: Row) -> Bool {
+        switch row {
+        case .copyLink: false
+        case .change: self != .open
+        case .maintenance: self == .unknown
+        }
+    }
+
+    func reason(_ loss: ServerConnectionLoss?, server: String) -> String? {
+        guard self == .unknown else { return nil }
+        switch loss {
+        case .offline: return "You’re offline."
+        case .tailscaleOff: return "Tailscale is off."
+        case .homeUnreachable: return "Can’t reach \(server)."
+        case nil: return nil
+        }
+    }
+}
+
 extension TicketDetail {
-    /// Panels runs a command at this stage, and no Worker needs to exist.
     var isCommandStage: Bool { workflow?.stages.first { $0.id == stage }?.ownershipMode == "command" }
-    /// A send back needs the Worker's conversation, or the next run of the command, which takes the note.
     var canSendBack: Bool { conversationId != nil || isCommandStage }
-    /// Whether the home recorded a restart or rerun after `earlier` was read. A restart ends the
-    /// errored conversation. A rerun keeps it, but each run's reason names its own files.
+    /// A restart ends the errored conversation. A rerun keeps it, but each run's reason names its
+    /// own files.
     func restarted(since earlier: TicketDetail?, rerun: Bool) -> Bool {
         if workerErrorReason == nil { return true }
         return rerun ? stage != earlier?.stage || workerErrorReason != earlier?.workerErrorReason
@@ -33,14 +61,8 @@ extension TicketDetail {
     }
     var reviewerRole: String { reviewerRole(ceilingHolder) }
     func reviewerRole(_ principal: Principal) -> String {
-        switch principal.kind {
-        case "owner": "User"
-        case "chief": "The Boss"
-        case "manager": "Manager"
-        default: "Worker"
-        }
+        RoleName.title(principal.kind, fallback: RoleName.worker)
     }
-    /// The Reviewer of the current stage.
     var currentReviewer: Principal { (stageReviewers?[stage] ?? nil) ?? ceilingHolder }
     /// A note goes only with a move from the User to another Reviewer, and only to a home that knows it.
     var canNoteReview: Bool { reviewNote != .unsupported && currentReviewer.kind == "owner" }
@@ -54,9 +76,7 @@ struct CommandErrorPresentation {
     struct File: Equatable { let label: String; let href: String }
     let line = "The command failed."
     let explanation: String
-    /// The last lines that the command wrote.
     let ends: String?
-    /// The file that keeps the rest.
     let file: File?
 
     init(reason: String) {
@@ -107,8 +127,8 @@ struct WorkerErrorPresentation {
         guard feedback.count == 1 else { return "\(feedback.count) decisions" }
         guard let decision = first.decision, let field = first.fieldLabel else { return "The latest decision" }
         let who = switch first.decidedBy?.kind {
-        case "chief": "The Boss"
-        case "owner": "User"
+        case "chief": RoleName.boss
+        case "owner": RoleName.user
         default: first.decidedByLabel ?? "A staff member"
         }
         return "\(who)'s \(decision == "approve" ? "approval" : "send-back") of \(field)"

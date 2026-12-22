@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Limit the proposal before Markdown measures its lines. Short messages
-/// keep their natural width, and wide tables get a bounded scroll view.
 struct FocusWidth: Layout {
     var fraction = PanelsTheme.Focus.width
 
@@ -18,8 +16,8 @@ struct FocusWidth: Layout {
     }
 }
 
-/// Keep the last clock measurement in this thread. A reply takes it once,
-/// even if the lazy stack later materializes the same row again.
+/// A reply takes the last clock measurement once, even if the lazy stack later materializes the
+/// same row again.
 final class FocusClockSize {
     var turn: String?
     var size = CGSize.zero
@@ -34,7 +32,6 @@ extension EnvironmentValues {
     @Entry var focusHandoff: FocusHandoff? = nil
 }
 
-/// Reveal the final layout from the clock's bottom left. Nothing rewraps.
 private struct FocusReveal: Shape {
     var start: CGSize
     var progress: CGFloat
@@ -67,7 +64,7 @@ struct FocusBubble<Content: View>: View {
         FocusWidth {
             content()
                 .opacity(progress)
-                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 10)
+                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
                     if !own { shape.strokeBorder(PanelsTheme.cardEdge) }
@@ -96,7 +93,6 @@ struct FocusBubble<Content: View>: View {
     }
 }
 
-/// Only Ticket, Subagent and Background task use the compact item shape.
 struct FocusItemBubble: View {
     let line: ConversationItemLine
     var turning = true
@@ -114,14 +110,13 @@ struct FocusItemBubble: View {
                     Text(ended).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).fixedSize()
                 }
             }
-            .font(ConversationTypography.control).foregroundStyle(PanelsTheme.strong)
+            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.strong)
             .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
             .contentShape(Rectangle())
         }
     }
 }
 
-/// Keep the reply against the clock’s bottom edge during the reveal.
 private struct FocusBottomAnchor: GeometryEffect {
     var height: CGFloat
     let enabled: Bool

@@ -21,7 +21,6 @@ INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = os.environ.get("PANELS_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-# The owned lane, by name. Another task names its own booted lane here.
 LANE = os.environ.get("PANELS_PUSH_LANE", "PanelsLaneB")
 PORT = 18763
 
@@ -80,7 +79,6 @@ def main():
         fail_preference=False,
         dropped_reply_id=None,
         hide_receipts=False,
-        # Fictional apps on the Devices list. The phone under test is added as This iPhone.
         devices=[
             dict(kind="desktop", device_id="fern-mac", name="Fern's Mac", added_at=1779706800,
                  last_used_at=1783162800, this_device=False),
@@ -117,7 +115,6 @@ def main():
         )
 
     def view_snapshot(request):
-        # Reuses the minimal navigation contract from the existing offline fixture host.
         content = dict(
             records=[],
             windows=[
@@ -216,7 +213,6 @@ def main():
                     ),
                 )
                 if name == "reply-refused":
-                    # Use the current conversation for the retry controls.
                     payload["reply"]["conversation_id"] = "c_replacement"
                 if name == "approval":
                     payload["aps"]["alert"] = dict(
@@ -275,7 +271,6 @@ def main():
                 elif path == "/api/workers/chief-of-staff/settings":
                     value = chief
                 elif path == "/api/chief/conversation":
-                    # Deliberately newer than the reply destination.
                     value = dict(conversation_id="c_replacement")
                 elif path == "/api/updates":
                     value = dict(state="up_to_date", app_sha="running", allowed_actions=[], machines=[], available_machines=[],
@@ -360,7 +355,6 @@ def main():
         def do_PUT(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
             if self.path == "/api/dangerous-mode":
-                # Every change is refused, so the review sees its failure in the row.
                 self.respond(dict(error=dict(message="Local Dangerous mode save refused")), 503)
                 return
             if self.path != "/api/notifications/preferences/tickets/awaiting_reply":

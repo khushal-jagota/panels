@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Worker types: each type with its number of stages and the model it starts with.
 struct WorkerTypesView: View {
     @Environment(AppStore.self) private var store
     @State private var search = ""

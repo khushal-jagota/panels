@@ -12,7 +12,7 @@ struct ConversationQueueTray: View {
     @State private var openID: String?
     @State private var openHeight: CGFloat = 44
     /// One line of the queue's text at the current text size.
-    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
     private var rowHeight: CGFloat { max(44, lineHeight + 16) }
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var pinned = true

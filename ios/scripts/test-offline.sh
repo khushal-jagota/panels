@@ -19,11 +19,10 @@ cp ios/Panels/App/AppRoute.swift ios/Panels/App/AppEntry.swift ios/Panels/App/Fi
 cp ios/Panels/Models/ProposalCardModels.swift ios/Panels/Features/ProposalCard/SealedFrame.swift ios/Panels/Features/ProposalCard/Logic/*.swift "$build/Sources/Panels/"
 cp ios/PanelsTests/ProposalCardTests.swift ios/PanelsTests/WorkingCrewsTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/VideoPreparationTests.swift "$build/Tests/PanelsTests/"
-cp ios/PanelsTests/UpdateTests.swift "$build/Tests/PanelsTests/"
+cp ios/PanelsTests/UpdateTests.swift ios/PanelsTests/WorkerTypeTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/TicketTests.swift ios/PanelsTests/ModelDecodingTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/NotificationTests.swift ios/PanelsTests/FirstConnectionTests.swift ios/PanelsTests/ArtifactLogicTests.swift ios/PanelsTests/WorkerScreenTests.swift ios/PanelsTests/PageTests.swift ios/PanelsTests/NavigationViewTests.swift ios/PanelsTests/ResourceRefreshTests.swift ios/PanelsTests/LiveSocketTests.swift ios/PanelsTests/ReviewMessageTests.swift ios/PanelsTests/ReviewChiefMessageTests.swift ios/PanelsTests/ReviewDecisionTests.swift ios/PanelsTests/ReviewQueueTests.swift ios/PanelsTests/ReviewSkipsTests.swift ios/PanelsTests/OfflineTests.swift ios/PanelsTests/ReviewSavedWorkTests.swift ios/PanelsTests/ConversationTests.swift ios/PanelsShareTests/ShareRetryTests.swift ios/PanelsTests/ManagerRetirementTests.swift "$build/Tests/PanelsTests/"
 cp -R ios/PanelsTests/Fixtures "$build/Tests/PanelsTests/"
-# The skip rule cases that the server and web tests share, at the path the test reads them from.
 mkdir -p "$build/server/review_skips" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0

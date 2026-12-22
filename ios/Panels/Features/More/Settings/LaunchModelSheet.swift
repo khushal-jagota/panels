@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The model that The Boss, new Managers or a Worker type starts with. It has the form of the
-/// model sheet of a conversation, and the save waits inside it.
 struct LaunchModelSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -9,7 +7,6 @@ struct LaunchModelSheet: View {
     @State private var action = SheetAction()
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
-    /// The home's own list for each owner, as on the web.
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
 
     init(_ owner: LaunchModelOwner, saved: EmployeeConfiguration) {
@@ -27,7 +24,7 @@ struct LaunchModelSheet: View {
         }
         .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
         // The open setup belongs to the home that it came from.
-        .onChange(of: store.baseURL) { _, _ in dismiss() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in dismiss() }
     }
 
     private func use(_ card: TicketBackend) {

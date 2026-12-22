@@ -1,8 +1,6 @@
 import SwiftUI
 import UserNotifications
 
-/// The "This device" card: whether this iPhone gets notifications, its connection to the home,
-/// and the way to iOS Settings.
 struct NotificationDeviceSettings: View {
     @Environment(AppStore.self) private var store
     @Environment(NotificationController.self) private var notifications
@@ -16,8 +14,6 @@ struct NotificationDeviceSettings: View {
         Section {
             row("Push notifications", detail: state) { pushButton }
             if on || turningOff || notifications.homeStillNotifies {
-                // One line for every message, so a longer failure does not push the switches down.
-                // VoiceOver and Copy carry a message that is cut short.
                 row("Connection", detail: connection, lines: 1) {
                     Button("Check") { Task { await notifications.refresh(using: store.client) } }
                         .disabled(turningOff).accessibilityLabel("Check connection")

@@ -21,7 +21,6 @@ targets:
       - Panels
       - LiveActivity
       - MessageSending
-      # Both apps use the same sidebar card, avatar and storybook artwork.
       - path: ../assets/sidebar-cards
         type: folder
         buildPhase: resources

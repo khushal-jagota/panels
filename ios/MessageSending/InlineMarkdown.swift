@@ -1,9 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// One inline parser for chat, compact prose and the Share extension.
 enum InlineMarkdown {
-    /// Controls keep their own action. Strip destinations before layout or truncation.
     static func label(_ source: String) -> String {
         guard source.contains("[") else { return source }
         let value = parse(source, baseURL: nil)

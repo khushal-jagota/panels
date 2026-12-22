@@ -1,7 +1,22 @@
 import Foundation
 
-// The message a Chief, Manager or Ticket conversation receives from the owner.
-// The app's composer and the share sheet both send this shape.
+enum RoleName {
+    static let user = "User"
+    static let boss = "The Boss"
+    static let manager = "Manager"
+    static let worker = "Worker"
+
+    static func title(_ kind: String, fallback: String) -> String {
+        switch kind {
+        case "owner": user
+        case "chief": boss
+        case "manager": manager
+        case "ticket": worker
+        default: fallback
+        }
+    }
+}
+
 enum ConversationOwner: Codable, Hashable, Sendable {
     case chief, manager(String), ticket(String)
     var path: String {
@@ -27,6 +42,8 @@ struct ConversationSend: Codable, Sendable {
     var ownerReadThroughSequence: Int? = nil
     /// A resend names the refused row it sends again, so the view folds that row away.
     var reconcilesSequence: Int? = nil
+    /// The name on the alert that this message answers. Home then tells this iPhone of a late refusal.
+    var notificationName: String? = nil
     struct Piece: Codable, Equatable, Sendable {
         var piece = "text"
         var text: String? = nil
@@ -37,8 +54,6 @@ struct ConversationSend: Codable, Sendable {
         var savedFile: SavedFile? = nil
         var uploadId: String? = nil
         var preparationError: String? = nil
-        /// A photo's or video's shown size in pixels. The chat draws its box at this size
-        /// before the stored copy loads.
         var width: Int? = nil
         var height: Int? = nil
 
@@ -51,7 +66,7 @@ struct ConversationSend: Codable, Sendable {
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
         case conversationId, content, senderLabel, mode, backendKey, model, reasoningEffort
-        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence
+        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,6 +82,7 @@ extension ConversationSend {
         sentAtUnixMilliseconds = try c.decode(Int64.self, forKey: .sentAtUnixMilliseconds)
         ownerReadThroughSequence = try c.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         reconcilesSequence = try c.decodeIfPresent(Int.self, forKey: .reconcilesSequence)
+        notificationName = try c.decodeIfPresent(String.self, forKey: .notificationName)
     }
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -80,6 +96,7 @@ extension ConversationSend {
         try c.encode(sentAtUnixMilliseconds, forKey: .sentAtUnixMilliseconds)
         try c.encodeIfPresent(ownerReadThroughSequence, forKey: .ownerReadThroughSequence)
         try c.encodeIfPresent(reconcilesSequence, forKey: .reconcilesSequence)
+        try c.encodeIfPresent(notificationName, forKey: .notificationName)
     }
 }
 
@@ -90,10 +107,8 @@ struct ConversationDelivery: Decodable, Sendable {
     var reason: String? = nil
     var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
     static let unconfirmedNote = "Delivery unconfirmed"
-    /// The server dropped a message that was out of date. It writes no row for it.
     static func suppressedNote(_ reason: String?) -> String { "Not delivered · \(reason ?? "no longer applicable")" }
-    /// The words of `REFUSAL_SENTENCES` in web/src/lib/conversation/transcript.ts, for every refused
-    /// message: the chat, the share sheet, a Worker step and a recap request.
+    /// The words of `REFUSAL_SENTENCES` in web/src/lib/conversation/transcript.ts.
     static func refusalText(_ reason: String?) -> String {
         switch reason {
         case "no_such_conversation": "there is no such conversation to send to"

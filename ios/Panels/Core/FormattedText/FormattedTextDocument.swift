@@ -5,17 +5,15 @@ extension NSAttributedString.Key {
     static let formattedBlock = Self("panels.formatted.block")
 }
 
-/// The rules of an edit. The text view changes the letters. Text that a person types, pastes
-/// or dictates arrives there without marks, so this gives it the marks and the block around it.
+/// Text that a person types, pastes or dictates arrives in the text view without marks, so this
+/// gives it the marks and the block around it.
 @MainActor final class FormattedTextDocument {
     enum Change: Equatable { case allow, refuse, leaveList, replace(String) }
 
     private let text: FormattedTextSource.Text
     private struct Arrival { let marks: FormattedMarks, block: FormattedBlock?, end: Int; var split: Int? }
     private var arrival: Arrival?
-    /// Bold, pressed with no text selected. It holds for the next text only.
     private var typing: FormattedMarks?
-    /// An empty last paragraph has no letter that can hold its block.
     var lastBlock: FormattedBlock?
 
     init(_ source: String) { text = FormattedTextSource.read(source) }
@@ -45,7 +43,6 @@ extension NSAttributedString.Key {
 
     // MARK: Typing
 
-    /// Before the text view puts `new` in place of `range`.
     func willChange(_ range: NSRange, to new: String, in shown: NSAttributedString) -> Change {
         arrival = nil
         let first = paragraph(at: range.location, in: shown), firstBlock = block(of: first, in: shown)
@@ -54,7 +51,6 @@ extension NSAttributedString.Key {
             let inside = contents(item, shown)
             if range.length > 0, range.location <= inside.location, NSMaxRange(range) >= NSMaxRange(inside) { if item == first { next = nil }; continue }
             if range.length == 0, new == "\n", range.location == NSMaxRange(inside) { continue }
-            // The text before it goes away in full, and it stays as it is.
             if range.length > 0, new.isEmpty, NSMaxRange(range) == item.location, range.location == first.location { continue }
             return .refuse
         }
@@ -64,7 +60,6 @@ extension NSAttributedString.Key {
         }
         if new == "\n", range.length == 0, firstBlock?.isRow == true, contents(first, shown).length == 0 { return .leaveList }
         arrival = .init(marks: marks(at: range, in: shown), block: next, end: range.location + (new as NSString).length)
-        // The paragraphs after a heading or a table are normal ones. Lines before a heading that stays are headings too.
         let headingStays = range.location == first.location && (range.length == 0 || NSMaxRange(range) < NSMaxRange(contents(first, shown)))
         if let line = new.firstIndex(where: \.isNewline), let kind = firstBlock?.kind, kind == .fixed || kind == .heading && !headingStays {
             arrival?.split = range.location + new[...line].utf16.count
@@ -72,7 +67,6 @@ extension NSAttributedString.Key {
         return .allow
     }
 
-    /// After each change. Returns the paragraphs that need their look again.
     func didChange(_ shown: NSMutableAttributedString) -> [NSRange] {
         let all = NSRange(location: 0, length: shown.length)
         var touched: [NSRange] = []
@@ -88,7 +82,6 @@ extension NSAttributedString.Key {
                 touched.append(range)
             }
         }
-        // Two paragraphs that became one follow the first.
         shown.enumerateAttribute(.formattedBlock, in: all) { _, range, _ in
             let whole = paragraph(at: range.location, in: shown)
             if whole.location < range.location { touched.append(whole) }
@@ -139,7 +132,6 @@ extension NSAttributedString.Key {
             let old = block(of: item, in: shown)
             let new: FormattedBlock?
             if leaves {
-                // Two presses give the first block back, with its source.
                 new = old?.origin ?? (old?.index ?? -1 >= 0 ? FormattedBlock(.paragraph, origin: old) : nil)
             } else if old?.isRow == true { continue } else if let origin = old?.origin, origin.isRow { new = origin } else {
                 let before = item.location > 0 ? block(of: paragraph(at: item.location - 1, in: shown), in: shown) : nil
@@ -160,7 +152,6 @@ extension NSAttributedString.Key {
         return shown.attribute(.formattedBlock, at: paragraph.location, effectiveRange: nil) as? FormattedBlock
     }
 
-    /// Whole paragraphs, with their line ends. The empty one at the end counts too.
     func paragraphs(in range: NSRange, of shown: NSAttributedString) -> [NSRange] {
         var out = [paragraph(at: range.location, in: shown)]
         while let last = out.last, NSMaxRange(last) <= NSMaxRange(range), NSMaxRange(last) < shown.length || last.length > 0 && endsEmpty(shown) {
@@ -194,7 +185,7 @@ extension NSAttributedString.Key {
         else { shown.removeAttribute(.formattedBlock, range: range) }
     }
 
-    /// The marks that new text takes. A link or code grows only from inside.
+    /// A link or code grows only from inside.
     private func marks(at range: NSRange, in shown: NSAttributedString) -> FormattedMarks {
         if let typing { return typing }
         let inside = contents(paragraph(at: range.location, in: shown), shown)

@@ -4,7 +4,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Match conversation intake without changing files or already-recorded outgoing intents.
 enum ConversationImagePreparation {
     static let maximumImageBytes = 3 * 1024 * 1024
     private static let maximumWorkingDimension = 4096
@@ -21,9 +20,7 @@ enum ConversationImagePreparation {
             }
         }
     }
-    /// Every photo and file of the result is on disk under `root`. A photo that changes gets a
-    /// new file, because another draft can still name the old one.
-    /// The observer lets the host test pin the executor boundary around actual image work.
+    /// A photo that changes gets a new file, because another draft can still name the old one.
     nonisolated static func prepare(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece] = [], in root: URL,
                                     imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> [ConversationSend.Piece] {
         try await Task.detached(priority: .userInitiated) {
@@ -39,7 +36,6 @@ enum ConversationImagePreparation {
         }.value
     }
 
-    /// Keep compressed bytes until the total is known. Only the final photo becomes a file.
     struct Photo: Sendable {
         let data: Data
         let mediaType: String
@@ -158,7 +154,6 @@ enum ConversationImagePreparation {
         result.fileName = saved.fileName
         return sized(result, data: data)
     }
-    /// The size the photo shows at: its pixels, turned by its orientation.
     private static func sized(_ piece: ConversationSend.Piece, data: Data) -> ConversationSend.Piece {
         var result = piece
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -197,7 +192,6 @@ enum ConversationImagePreparation {
         let scale = CGFloat(side) / max(bounds.width, bounds.height)
         let width = max(1, Int((bounds.width * scale).rounded()))
         let height = max(1, Int((bounds.height * scale).rounded()))
-        // Let the JPEG encoder composite transparency exactly as it does for ImageIO thumbnails.
         let alpha: CGImageAlphaInfo = switch raw.alphaInfo {
         case .none, .noneSkipFirst, .noneSkipLast: .noneSkipFirst
         default: .premultipliedFirst
@@ -213,7 +207,6 @@ enum ConversationImagePreparation {
         context.setShouldAntialias(false)
         context.scaleBy(x: CGFloat(width) / bounds.width, y: CGFloat(height) / bounds.height)
         context.concatenate(transform)
-        // Cover three output pixels on either side, plus two source rows for rounding.
         let overlap = Int(ceil(3 / scale)) + 2
         let rows = 256
         for start in stride(from: 0, to: raw.height, by: rows) {

@@ -7,11 +7,23 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
+struct ConversationTailWaits {
+    private var misses = 0
+    var statusUnknown: Bool { misses > 1 }
+
+    /// A stream the server ends cleanly before its first frame waits 2, 4, 8 then 30 s, so a
+    /// conversation the server cannot read does not cost it a request every 2 s.
+    mutating func next(applied: Bool, failed: Bool) -> Duration {
+        misses = applied || failed ? 0 : misses + 1
+        return failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+    }
+}
+
 @MainActor @Observable final class ConversationModel: DraftFilesPage, DraftTextPage {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
-    /// Values typed into credential request cards. Memory only, never saved with the conversation.
+    /// Credential card values are held in memory only and never saved with the conversation.
     @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
     init(outbox: Outbox = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
         self.outbox = outbox
@@ -48,7 +60,6 @@ import UniformTypeIdentifiers
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
-    /// The draft key this box saves under, once restored against a server.
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
     func showDraft(_ text: String) {
@@ -57,7 +68,6 @@ import UniformTypeIdentifiers
         draft = text
         restoring = false
     }
-    /// True while this draft holds a recording that is live, waiting or failed.
     private(set) var hasPendingVoice = false
     func refreshPendingVoice() {
         guard let api = persistenceAPI else { hasPendingVoice = false; return }
@@ -71,7 +81,18 @@ import UniformTypeIdentifiers
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
-        guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
+        if let prior = persistenceAPI, persistenceOwner == owner, customDraftID == draftID,
+           prior.baseURL == api.baseURL || LocalStore.server(prior.baseURL) == LocalStore.server(api.baseURL) {
+            if prior.baseURL != api.baseURL {
+                persistenceAPI = api
+                readerGeneration += 1
+                loadingScopes = []
+                tailGeneration += 1
+                composerConfigurationGeneration += 1
+            }
+            syncOutbox(savedWork: savedWork)
+            return
+        }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]
@@ -106,14 +127,13 @@ import UniformTypeIdentifiers
         }
         syncOutbox(savedWork: savedWork)
     }
-    /// Re-read the owner's shared composer when another surface edited its draft.
     func reloadDraft() {
         guard let api = persistenceAPI else { return }
         restoring = true
         defer { restoring = false }
         let server = LocalStore.server(api.baseURL)
-        // Assign only what changed: each assignment counts as a composer edit, and a
-        // pending message refusal restores its draft only while no edit happened.
+        // Assign only changed values: each assignment counts as a composer edit, which blocks
+        // restoring a refused draft.
         let storedDraft = store.draft(server: server, id: draftKey) ?? ""
         let storedAttachments = (try? store.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
@@ -128,8 +148,6 @@ import UniformTypeIdentifiers
         if conversationID == id { selectConversation(nil) }
     }
 
-    /// Change the displayed destination without changing the owner's unsent work
-    /// or the destinations of messages already recorded in the outbox.
     func selectConversation(_ id: String?) {
         // The store can still point at the retired conversation after a successful reset.
         guard id == nil || id != resetID else { return }
@@ -239,9 +257,8 @@ import UniformTypeIdentifiers
         rows.contains { visibleRows.contains($0.key) || visibleRows.contains($0.id) }
     }
 
-    // During fast bottom following the last layout can end without any
-    // matching frames. Reopen at the newest page only if still following.
-    // A gesture or a new measurement before it arrives restores the hold.
+    // During fast bottom following the last layout can end without matching frames, so reopen at
+    // the newest page only if still following.
     func resumeWindowIfReady(followingLatest: Bool = false) {
         guard !threadMoving, windowState == .waitingForRest else { return }
         let measured = hasVisibleItem(in: items)
@@ -259,8 +276,7 @@ import UniformTypeIdentifiers
         deferredReadSequence = max(deferredReadSequence, rows.compactMap(\.sourceSequence).max() ?? 0)
     }
 
-    // Explicit reads are already bounded by their individual in-flight requests.
-    // A response can arrive after the user starts a new drag.
+    // A response to an explicit read can arrive after the user starts a new drag.
     private func waitForRest(generation: Int) async throws {
         while threadMoving && generation == readerGeneration {
             try await Task.sleep(for: ConversationScrollConfiguration.idleCheckInterval)
@@ -305,8 +321,8 @@ import UniformTypeIdentifiers
             releaseOversizedBody()
         }
     }
-    /// Latest replaces the reading window with the newest page. Only the read it starts does:
-    /// a read that fails, or a drag into history before it lands, leaves the window as it is.
+    /// Only the read that Latest starts replaces the window: a read that fails, or a drag into
+    /// history before it lands, leaves the window as it is.
     func returnToLatest(using service: any ConversationServing) async {
         replaceHistoryOnSnapshot = true
         await refresh(using: service, transcript: true)
@@ -391,8 +407,6 @@ import UniformTypeIdentifiers
               saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue else { return nil }
         return saved
     }
-    /// `withoutRows` also saves what the dock read: the waiting question, beside the rows that
-    /// an earlier read saved, if there are any.
     func saveDisplay(force: Bool = false, withoutRows: Bool = false) {
         let loaded = loadedConversationID == conversationID && loadedLens == lens
         guard let api = persistenceAPI, let id = conversationID, let status, loaded || withoutRows,
@@ -415,8 +429,7 @@ import UniformTypeIdentifiers
     }
     #endif
 
-    /// Keep the last checkpoint alive through Back. One encode and one replaceable
-    /// pending snapshot run off main. A changed reader still rejects old bytes.
+    /// Keep the last checkpoint alive through Back. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
         displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
@@ -463,13 +476,10 @@ import UniformTypeIdentifiers
         if composerRevision == revision { reloadDraft() }
         clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
-    /// A failed saved message goes back to the composer, words and files, and leaves the
-    /// outbox. A file that is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
         composerError = nil
-        // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
            (try? store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
             removeFailed(id); return
@@ -490,16 +500,10 @@ import UniformTypeIdentifiers
         catch { composerError = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
-    /// Sent messages that reached the transcript: their server row arrived once, or a receipt
-    /// said that the server recorded them. The server's rows are the transcript, so such a
-    /// message never draws again as a local row, even when its row is outside the window.
-    /// One list for each server, as the web keeps its settled IDs. An ID stays for two days
-    /// after it settled, however many messages settle in that time. That is longer than the
-    /// outbox keeps a sent message (one day), so an ID never leaves before its message does.
+    /// Settled message IDs must outlive the outbox's sent messages, or a settled message draws
+    /// again as a duplicate.
     @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
-    /// Where a receipt said a settled message's row is.
     @ObservationIgnored private var settledSequences: [String: Int] = [:]
-    /// Where the newest page on screen starts.
     @ObservationIgnored private var newestPageStart: Int?
     /// The newest page starts after a settled message's row: more rows came after it than one
     /// page holds. The row is in the history and will not arrive, so the bubble must not wait
@@ -522,7 +526,6 @@ import UniformTypeIdentifiers
         guard !added.isEmpty else { return }
         let server = LocalStore.server(api.baseURL)
         let now = Date()
-        // Another conversation on this server can have settled messages since this one read the list.
         var merged = Self.readSettled(store, server: server, now: now)
         merged.merge(settledMessageIDs.filter { now.timeIntervalSince($0.value) <= Self.settledMessageLifetime }) { stored, _ in stored }
         for id in added { merged[id] = now }
@@ -564,8 +567,8 @@ import UniformTypeIdentifiers
             // Try Again cannot upload a file that is gone; Edit and Remove still can act.
             row.retryable = failed && !row.savedSessionMissing && !row.attachments.contains { $0.savedFile?.isOnPhone == false }
             row.savedFailure = failed
-            // A message whose send went out and never settled may already be on the server.
-            // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
+            // A send that went out and never settled may already be on the server, so Edit, which
+            // sends as new, stays off.
             row.editable = failed && fact?.mayHaveReachedServer != true
             return row
         }
@@ -583,7 +586,6 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? store.outgoing.latestConversationID(server: server, owner: owner) }
         let selected = (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
-        // A sent message whose prompt row arrived before the outbox loaded settles now.
         settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
             guard !supersededIDs.contains(fact.id), fact.state != "sent" || !leaves(fact.id) else { return nil }
@@ -617,9 +619,7 @@ import UniformTypeIdentifiers
         return order.firstIndex(of: lens)! < order.firstIndex(of: other)!
     }
 
-    /// The stops this home serves, as its last snapshot said. They are kept per home, so the
-    /// switch has its stops before the first read. A home older than Team serves Focus and Full,
-    /// and the app never asks it for Team.
+    /// A home older than Team serves only Focus and Full, so the app must never ask it for Team.
     private(set) var lenses: [ConversationLens] = [.focus, .full]
 
     private var servedLensesKey: String? {
@@ -658,7 +658,7 @@ import UniformTypeIdentifiers
     /// connection, so it runs again by itself when the live stream returns.
     struct PartFailure: Equatable { var text: String; var lost = false }
     private(set) var bodyErrors: [String: PartFailure] = [:]
-    // The dock and page share the decision. A disconnected tail cannot dismiss a request.
+    // A disconnected tail cannot dismiss a request.
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
     private(set) var askReadRevision = 0
@@ -687,14 +687,10 @@ import UniformTypeIdentifiers
         if !transcript, previous != pendingRequests { saveDisplay(force: true, withoutRows: true) }
     }
 
-    /// The last status that the home knew, kept while the live stream is down, so the dock and
-    /// the thread keep their words and Stop keeps its place. A saved display never fills it.
+    /// A saved display never fills it.
     private(set) var lastKnownStatus: ConversationStatus? {
-        // Requests and connection state update their controls directly.
-        // Only a change to the background turn moves rows in the layout.
         didSet { if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) { projectionRevision += 1 } }
     }
-    /// The home answers but keeps ending this chat's stream with no status in it.
     func forgetLastKnownStatus() { lastKnownStatus = nil }
 
     var status: ConversationStatus? {
@@ -710,13 +706,10 @@ import UniformTypeIdentifiers
     private var readPositionConversationID: String?
     var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
-    /// Messages the server accepted that have no row yet. The server is their one source, whoever sent them.
     private(set) var pendingMessages: [ConversationConfiguration.PendingMessage] = [] { didSet { if oldValue != pendingMessages { projectionRevision += 1 } } }
     /// A read of the queue that is ahead of the thread. A message that left the queue has a row
     /// that is not here yet, so the queue changes when the thread reaches that row.
     @ObservationIgnored private var queueAhead: (read: ConversationConfiguration, revision: Int?)?
-    /// A message that waited in the queue, with the server's count of queue changes when a read
-    /// last named it there.
     private struct SeenInQueue { let message: ConversationConfiguration.PendingMessage; let revision: Int }
     @ObservationIgnored private var seenInQueue: [SeenInQueue] = []
     private func admitQueue(_ read: ConversationConfiguration, revision: Int?) {
@@ -739,17 +732,13 @@ import UniformTypeIdentifiers
         heldPrompts = read.heldPrompts
         pendingMessages = taken.map(\.message) + read.pendingMessages
     }
-    /// The User removed this message from the queue, or the server dropped it.
     private func leaveQueue(_ senderID: String) {
         heldPrompts.removeAll { ($0.senderMessageId ?? $0.heldPromptId) == senderID }
         seenInQueue.removeAll { $0.message.senderMessageId == senderID }
     }
     var older: ConversationCursor?
-    /// The last read of the conversation failed. The next read that works clears it.
     var error: String?
     var sending = false
-    /// Why the last action in the message box failed: a file, a photo, a send, a stop or a queue
-    /// change. The next action in the box clears it, and so does a new draft. A read never does.
     var composerError: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
@@ -758,7 +747,6 @@ import UniformTypeIdentifiers
         let text: String
         var note: String?
         var retryable = false
-        /// Failed in the outbox, so Remove applies.
         var savedFailure = false
         /// Failed in the outbox, and the server cannot hold it, so Edit cannot send it twice.
         var editable = false
@@ -770,10 +758,8 @@ import UniformTypeIdentifiers
         guard let api = persistenceAPI else { return .init(server: nil, id: memoryDraftID) }
         return .init(server: LocalStore.server(api.baseURL), id: draftKey)
     }
-    /// This draft's files that are not ready yet, whichever page started them.
     var filesInPreparation: [LocalStore.FilePreparation] { store.filesInPreparation(for: filesDraft) }
     var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.savedFile?.preparationError }.first }
-    /// Why this draft takes no files. Nil while the home's level is not known.
     var filesOff: String? { HomeNeed.attachmentUploads.reason(homeLevel: persistenceAPI?.homeCompatibility.level) }
     private var draftPreparationID: UUID?
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
@@ -793,14 +779,12 @@ import UniformTypeIdentifiers
         if hasDraft { words.append("Your draft stays.") }
         return words.joined(separator: " ")
     }
-    /// The conversation's backend can join a running turn, as the server last said.
     var supportsSteer = true
     enum QueueSteer { case hidden, disabled, enabled }
     var queueSteer: QueueSteer {
         guard supportsSteer else { return .hidden }
         return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
     }
-    /// Send now needs no running turn and no Steer support. One queue change runs at a time.
     func offersQueueChange(_ change: ConversationQueueChange, changing: Bool) -> Bool {
         !changing && (change != .steer || queueSteer == .enabled)
     }
@@ -852,8 +836,6 @@ import UniformTypeIdentifiers
         }
         return added?.savedFile.map { $0.preparationError == nil } ?? false
     }
-    /// A Files pick goes from disk to disk. Images use ImageIO's file-backed downsampling and
-    /// the existing photo budget.
     @discardableResult func attachFile(_ url: URL, type: UTType?,
         fileSize: @escaping @Sendable (URL) throws -> Int? = { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize },
         copy: @escaping @Sendable (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }) async -> Bool {
@@ -865,7 +847,6 @@ import UniformTypeIdentifiers
             }.value
         } != nil
     }
-    /// Pasted bytes.
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         guard type?.conforms(to: .image) == true else {
             return await addFile(fileName, kind: .file, tileOnFailure: false) { _ in
@@ -893,9 +874,8 @@ import UniformTypeIdentifiers
         kept = prepared.savedFile
         return prepared
     }
-    /// The one way that a file enters a draft after some preparation. The file belongs to the
-    /// draft that it was picked for, even if navigation or a reviewer change comes first.
-    /// Nil when the file failed, or when the User removed it first.
+    /// The file belongs to the draft that it was picked for, even if navigation or a reviewer
+    /// change comes first.
     private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
                          prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
         if let filesOff { composerError = filesOff; return nil }
@@ -928,7 +908,6 @@ import UniformTypeIdentifiers
             return nil
         }
     }
-    /// A draft's list of files: the saved list, or the list of a page whose last save failed.
     private struct DraftFiles: Equatable {
         let page: [ConversationSend.Piece]?
         let saved: Data?
@@ -944,14 +923,12 @@ import UniformTypeIdentifiers
         if let unsaved = store.unsavedFiles(of: draft) { return DraftFiles(page: unsaved, saved: nil) }
         return DraftFiles(page: nil, saved: try store.record(server: server, kind: "attachments", id: draft.id)?.payload)
     }
-    /// Adds a file that is ready to its draft's list, which each page of the draft shares.
     private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID, in origin: LocalStore.FilesDraft) async throws {
         while store.isInPreparation(identity) {
             let draft = store.currentDraft(origin)
             let list = try files(of: draft)
             var next = try await list.pieces() + [piece]
             if piece.piece == "image" {
-                // The photos of one message share a budget. Photos that are already prepared skip ImageIO.
                 next = try await ConversationImagePreparation.prepare(next,
                     alreadyPrepared: preparedAttachments + [piece], in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
             }
@@ -968,9 +945,7 @@ import UniformTypeIdentifiers
             return
         }
     }
-    /// This page's list, while its last save failed.
     var unsavedFiles: [ConversationSend.Piece]? { attachmentsUnsaved ? attachments : nil }
-    /// Remove, on a file that is not ready yet. It also stops the load.
     func removeInPreparation(_ identity: UUID) { store.removePreparation(identity) }
     func showFiles(_ files: [ConversationSend.Piece]) {
         restoring = true
@@ -1014,8 +989,8 @@ import UniformTypeIdentifiers
     var backendKey: String?
     var selectedModel: String?
     var reasoningEffort: String?
-    // What the conversation runs on, as the server last said. The server holds a message
-    // that names a different model until a new turn, so only a real change is sent.
+    // The server holds a message that names a different model until a new turn, so only a real
+    // change is sent.
     private var runningModel: String?
     private var runningEffort: String?
     /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
@@ -1052,15 +1027,12 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
 
     var rows: [ConversationRow] { refreshProjection(); return projectedRows }
-    /// Where each row stands in the thread, built with the rows, not on every redraw.
     var threadLayout: ConversationThreadLayout { refreshProjection(); return projectedLayout }
 
     private func backgroundTurnKey(_ status: ConversationStatus?) -> String? {
         status?.activity == .background ? status?.rest.backgroundWork?.key : nil
     }
 
-    /// Rebuilds the rows and what the rows look up (layout, command names, turn durations)
-    /// once per change, so a redraw reads them instead of walking the items.
     private func refreshProjection() {
         let revision = projectionRevision
         guard projectedRevision != revision else { return }
@@ -1086,8 +1058,6 @@ import UniformTypeIdentifiers
         projectedRevision = revision
         projectionBuildCount += 1
     }
-    /// Whether the server's status names this live ask as the one waiting now. Only that one
-    /// reads as waiting; an older live row reads as a plain request.
     func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
         let permission = body.kind == "permission_ask"
         return pendingRequests.contains {
@@ -1099,7 +1069,6 @@ import UniformTypeIdentifiers
     private func projectRows() -> [ConversationRow] {
         let received = Set(items.compactMap(\.senderMessageId))
         let map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
-        // Each run's newest call at hand, for when the call the server names has not arrived yet.
         var newestHeldCall: [String: String] = [:]
         for item in items {
             guard let group = item.workGroupKey, (item.rowKind ?? (expandedBodies[item.key] ?? item.body?.value)?.kind) == "tool_call" else { continue }
@@ -1116,7 +1085,6 @@ import UniformTypeIdentifiers
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
             }
             if item.kind == "work_group" {
-                // A run of one call is drawn as that call, which Full's timeline holds.
                 guard lens == .full, item.entryCount != 1 else { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .workGroup, scopeExpanded: scope.map { expandedScopes.contains($0) } == true,
@@ -1134,9 +1102,6 @@ import UniformTypeIdentifiers
                    turn.settled == true, turn.latestMessageKey != item.key,
                    !expandedScopes.contains(.init(kind: "turn", key: key)) { return nil }
             }
-            // A closed run keeps its calls out of sight, except in a live run: its newest call
-            // (the one the server names, else the newest at hand until that one arrives) and any
-            // call still running, so the run's line names a step and keeps its ring.
             if lens == .full, kind == "tool_call", let key = item.workGroupKey,
                let group = map[key], (group.entryCount ?? 0) > 1,
                !expandedScopes.contains(.init(kind: "work_group", key: key)) {
@@ -1176,10 +1141,9 @@ import UniformTypeIdentifiers
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
-        // The server's order, as the web draws it: its rows by (sequence, slot), then the
-        // messages it accepted without a row, then this phone's other messages in the order they
-        // were sent, then streaming text.
-        // A queued message waits in the tray above the composer until the agent takes it, as on the web.
+        // The row order matches the web: rows by (sequence, slot), then accepted messages without
+        // a row, then this phone's other messages in send order, then streaming text. A queued
+        // message waits in the tray until the agent takes it, as on the web.
         let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
         var local = outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }
         func localRow(_ message: Outgoing) -> ConversationRow {
@@ -1188,12 +1152,10 @@ import UniformTypeIdentifiers
                 editableID: message.editable ? message.id : nil,
                 savedSessionMissing: message.savedSessionMissing, attachments: message.attachments)
         }
-        // The server's list orders the messages that have no row, this phone's among them.
         let pending = pendingMessages.compactMap { message -> ConversationRow? in
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
             guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
                   settledMessageIDs[message.senderMessageId] == nil else { return nil }
-            // The row that the server writes for this message takes its place under the same ID.
             return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
@@ -1204,9 +1166,6 @@ import UniformTypeIdentifiers
         combined += local.map(localRow)
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         if lens == .focus { return combined }
-        // An agent message straight after an agent message in the same turn draws a short break
-        // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
-        // draws none, as the web's live output does.
         var previousAgentMessage = false
         var previousTurn: String?
         for index in combined.indices {
@@ -1219,13 +1178,10 @@ import UniformTypeIdentifiers
         }
         return combined
     }
-    /// The slash command a command reply answers: the nearest message before it, among the
-    /// items held, that is one ("/status").
     func commandName(answeredBy reply: ConversationItem) -> String? {
         refreshProjection()
         return projectedCommandNames[reply.key]
     }
-    /// How long a turn ran, by its key.
     func turnDuration(_ turnKey: String) -> Double? {
         refreshProjection()
         return projectedTurnDurations[turnKey]
@@ -1239,7 +1195,6 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         return heldPrompts.filter { $0.body.isShownWaiting(in: lens) && !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
-    /// `revision` is the server's count of queue changes that this phone knew when the read began.
     func applyConfiguration(_ configuration: ConversationConfiguration, revision: Int? = nil) {
         conversationMachineId = configuration.machineId
         machineWaitingReason = configuration.machineWaitingReason
@@ -1250,7 +1205,6 @@ import UniformTypeIdentifiers
         }
         readThroughSequence = max(readThroughSequence, configuration.ownerReadThroughSequence ?? 0)
         hasUnread = (status?.rest.latestOwnerMessageSequence ?? 0) > readThroughSequence
-        // The selection follows the conversation until the owner picks something else.
         if backendKey == nil || (selectedModel == runningModel && reasoningEffort == runningEffort) {
             backendKey = configuration.backendKey
             selectedModel = configuration.model
@@ -1259,10 +1213,8 @@ import UniformTypeIdentifiers
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort
         supportsSteer = configuration.supportsSteer
-        // Steer is not offered for this backend, so the choice it would keep becomes Queue.
         if !supportsSteer && deliveryMode == "steer" { deliveryMode = "queue" }
     }
-    /// The status facts that say when the queue, the read point or the running model can change.
     private struct ConfigurationFacts: Equatable {
         let latestOwnerMessage: Int?, turnRunning: Bool?, queueRevision: Int?
         init(_ status: ConversationStatus?) {
@@ -1271,22 +1223,19 @@ import UniformTypeIdentifiers
             queueRevision = status?.waitingMessagesRevision
         }
     }
-    /// The facts of the read that runs now, and of the last read that worked.
     @ObservationIgnored private var factsReading: ConfigurationFacts?
     @ObservationIgnored private var factsRead: ConfigurationFacts?
     @ObservationIgnored private var configurationRead: Task<Void, Never>?
     @ObservationIgnored private var nextConfigurationRead: (@MainActor () async -> Void)?
 
-    /// Each frame of the open tail comes here. A frame never waits for the read, so a slow read
-    /// cannot hold back live text. The comparison is with the last read that worked, so a change
-    /// that another read brought first, or a read that failed, is not missed.
+    /// A frame never waits for the read, so a slow read cannot hold back live text. The
+    /// comparison is with the last read that worked, so a change that another read brought first,
+    /// or a read that failed, is not missed.
     func followConfiguration(_ owner: ConversationOwner, using api: APIClient, firstFrame: Bool, isCurrent: @escaping @MainActor () -> Bool) {
         guard firstFrame || ConfigurationFacts(status) != (factsReading ?? factsRead) else { return }
         Task { await readConfiguration(owner, using: api, isCurrent: isCurrent) }
     }
-    /// Reads the queue, the read point and what the conversation runs on. One read runs at a
-    /// time, with one follow-up for what was asked after it began. `isCurrent` is false when the
-    /// page left the server that this read asked.
+    /// One read runs at a time, with one follow-up for what was asked after it began.
     func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: @escaping @MainActor () -> Bool = { true }) async {
         nextConfigurationRead = { [weak self] in await self?.readConfigurationOnce(owner, using: api, isCurrent: isCurrent) }
         if configurationRead == nil {
@@ -1311,12 +1260,10 @@ import UniformTypeIdentifiers
             factsRead = facts
             applyConfiguration(configuration, revision: facts.queueRevision)
         } catch {
-            // A configuration this build cannot read says so, as any other failed read does.
             guard !Task.isCancelled, generation == readerGeneration, id == conversationID else { return }
             reportReadFailure(error, transcript: false)
         }
     }
-    /// Steers a queued message into the running turn, sends it now, or discards it. `succeeded` runs before the reads that follow.
     func changeQueue(_ held: ConversationConfiguration.HeldPrompt, _ change: ConversationQueueChange, owner: ConversationOwner,
                      using api: APIClient, succeeded: () -> Void = {}) async {
         guard let id = conversationID else { return }
@@ -1331,13 +1278,11 @@ import UniformTypeIdentifiers
         guard generation == readerGeneration, id == conversationID else { return }
         applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
         if result.succeeded { succeeded() }
-        // The change is settled. A read that fails now reports as a read.
         await refresh(using: api, transcript: true)
         await readConfiguration(owner, using: api)
     }
-    /// As on the desktop, a chat open in front is read through its newest row. Only rows
-    /// this reader took from the server count: the saved copy shown while it connects,
-    /// the dock and the phone's own outgoing rows earn nothing.
+    /// Only rows taken from the server count as read, not the saved copy shown while connecting,
+    /// the dock or the phone's outgoing rows.
     func openReadBoundary(active: Bool) -> ConversationReadBoundary? {
         guard active, let id = conversationID, loadedConversationID == id, loadedLens == lens else { return nil }
         let sequence = max(deferredReadSequence, items.filter { currentRemoteKeys.contains($0.key) }.compactMap(\.sourceSequence).max() ?? 0)
@@ -1349,7 +1294,6 @@ import UniformTypeIdentifiers
     func acknowledgeOpenChat(active: Bool, using service: any ConversationServing) async {
         guard !Task.isCancelled, let boundary = openReadBoundary(active: active) else { return }
         if let api = persistenceAPI {
-            // The read point moves on screen at once. The outbox carries it to the server.
             let generation = readerGeneration
             do {
                 try await outbox.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
@@ -1364,8 +1308,8 @@ import UniformTypeIdentifiers
             guard !Task.isCancelled, generation == readerGeneration, conversationID == boundary.conversationID else { return }
             advanceReadPoint(confirmed)
         } catch {
-            // A read acknowledgment is idempotent; keep unread state on failure.
-            // The next new row or the next opening tries again, never a poll alone.
+            // A read acknowledgment is idempotent; on failure keep unread state, and retry on the
+            // next new row or opening, never a poll alone.
         }
     }
     private func advanceReadPoint(_ through: Int) {
@@ -1381,7 +1325,6 @@ import UniformTypeIdentifiers
         if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
         if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
-            // Another device queued this message. Its row does not say why the server dropped it.
             composerError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
             applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
@@ -1396,9 +1339,7 @@ import UniformTypeIdentifiers
     }
     private var loadedLens: ConversationLens?
     private var loadedConversationID: String?
-    /// A read of this chat failed while it had no rows to show.
     private(set) var transcriptReadFailed = false
-    /// The chat has no rows yet because none arrived, as opposed to a chat that is empty.
     var transcriptLoading: Bool { conversationID != nil && items.isEmpty && loadedConversationID != conversationID }
 
     func refresh(using service: any ConversationServing, transcript: Bool) async {
@@ -1432,13 +1373,9 @@ import UniformTypeIdentifiers
             if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) }
         }
     }
-    /// A read that could not reach the server says nothing: the screen keeps what it has
-    /// and reads again when the connection returns. With the conversation on screen, no
-    /// connection error shows. Other failures still show.
-    /// `transcript` is false for a read that does not bring rows, such as the chat settings.
     func reportReadFailure(_ error: Error, transcript: Bool = true) {
         // A home rolled back to before Team refuses the lens (422). Forget that it served Team
-        // and read Focus. The saved choice stays, for when the home serves Team again.
+        // and read Focus.
         if lens == .team, (error as? APIError)?.status == 422 {
             lenses = [.focus, .full]
             if let key = servedLensesKey { UserDefaults.standard.removeObject(forKey: key) }
@@ -1446,8 +1383,8 @@ import UniformTypeIdentifiers
             return
         }
         if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
-        // Localizing a timeout can load a system bundle on the main thread.
-        // Skip that work when the visible transcript suppresses the error.
+        // Localizing a timeout can load a system bundle on the main thread, so skip it when the
+        // visible transcript suppresses the error.
         guard items.isEmpty || (error as NSError).domain != NSURLErrorDomain,
               let note = ServerReadFailure.note(error) else { return }
         self.error = note
@@ -1455,7 +1392,6 @@ import UniformTypeIdentifiers
 
     // MARK: Open tail
 
-    /// The open tail's cursor and the first order of its window, both from its last snapshot.
     private var tailCoverage: Int? {
         didSet { if tailCoverage != nil, let queueAhead { admitQueue(queueAhead.read, revision: queueAhead.revision) } }
     }
@@ -1463,8 +1399,8 @@ import UniformTypeIdentifiers
     private var tailFirstOrder: ConversationCursor.Order?
     var tailAfterSequence: Int? { tailCoverage }
     func tailAfterSequence(transcript: Bool) -> Int? {
-        // A dock cursor proves status admission only. Changing demand needs a new
-        // snapshot; an unchanged row will never be resent after that status cursor.
+        // A dock cursor proves only status admission; a demand change needs a fresh snapshot,
+        // since unchanged rows are never resent.
         tailTranscript == transcript && windowState == .current ? tailCoverage : nil
     }
     @discardableResult func beginTail(resuming: Bool = false) -> Int {
@@ -1476,8 +1412,8 @@ import UniformTypeIdentifiers
     func endTail(generation: Int) {
         guard generation == tailGeneration else { return }
         tailGeneration += 1
-        // This cursor comes only from admitted live frames, never the display cache.
-        // Keep it across socket changes so the server honors retained scope ranges.
+        // Keep the scope cursor across socket changes, or the server drops its retained scope
+        // ranges.
         if let current = status {
             status = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: current.rest,
                 stoppedWithoutEnding: current.stoppedWithoutEnding, runtimeEpoch: current.runtimeEpoch)
@@ -1485,12 +1421,8 @@ import UniformTypeIdentifiers
         saveDisplay(force: true)
     }
 
-    /// Applies one frame of the open tail without reading the transcript again. Only a
-    /// changed live-output reference or unsettled outgoing messages read anything.
-    /// Returns false when the stream must be reopened for a fresh snapshot: a reset, a
-    /// gap, an invalidated window, or a changed runtime epoch or stop, as on the web.
-    /// The server marks the window invalidated with every removed row; that removal is
-    /// applied here, as the web applies it, and the stream stays open.
+    /// The server marks the window invalidated with every removed row; apply that removal here,
+    /// as the web does, and keep the stream open.
     func applyTail(_ frame: ConversationTailFrame, transcript: Bool = true, generation suppliedGeneration: Int? = nil, using service: any ConversationServing) async -> Bool {
         let generation = suppliedGeneration ?? tailGeneration
         guard generation == tailGeneration, let id = conversationID else { return false }
@@ -1506,8 +1438,8 @@ import UniformTypeIdentifiers
                 tailCoverage = snapshot.coverage?.throughSequence
                 tailTranscript = transcript
                 tailFirstOrder = snapshot.page.items.first?.order
-                // A genuinely fresh snapshot resets server subscriptions to timeline.
-                // Refresh retained scopes, then reconnect once with this live cursor.
+                // A fresh snapshot resets server subscriptions to timeline, so retained scopes
+                // must refresh before reconnecting.
                 guard windowState == .current else { return true }
                 let held = transcript ? scopeKeys.keys.filter { $0.kind != "timeline" } : []
                 for scope in held { await readScope(scope, cursor: nil, notifyTail: false, using: service) }
@@ -1540,7 +1472,6 @@ import UniformTypeIdentifiers
                 let removed = Set(changes.removedKeys)
                 let timeline = changes.scopeChanges.first { $0.scope == timelineScope }
                 let leftWindow = Set(timeline?.removedKeys ?? [])
-                // Explicitly loaded history before the window keeps its rows.
                 func inWindow(_ item: ConversationItem) -> Bool {
                     guard let first = tailFirstOrder, let order = item.order else { return true }
                     return (order.sequence, order.slot) >= (first.sequence, first.slot)
@@ -1582,8 +1513,8 @@ import UniformTypeIdentifiers
                 }
                 scopeKeys = nextScopes
                 displayByteSizes.merge(sizes) { _, new in new }
-                // A deferred body belongs to its exact reference. Updated inline/deferred
-                // values must never keep an earlier expansion on screen.
+                // Updated inline or deferred values must never keep an earlier expansion on
+                // screen.
                 for incoming in changes.upserts {
                     if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
                         expandedBodies[incoming.key] = nil
@@ -1605,8 +1536,8 @@ import UniformTypeIdentifiers
                 for scope in invalidated {
                     await readScope(scope, cursor: nil, notifyTail: false, using: service)
                 }
-                // Restart after the whole invalidation batch. Restarting after its first
-                // read would cancel the task before the remaining scopes refreshed.
+                // Restart scope reads after the whole invalidation batch, or the first read
+                // cancels the rest before they refresh.
                 if !invalidated.isEmpty { scopeRevision += 1 }
                 error = nil
                 return true
@@ -1616,9 +1547,6 @@ import UniformTypeIdentifiers
 
     // MARK: Shared admission
 
-    /// One coherent snapshot, from an explicit read or the open tail.
-    /// `tailHadSnapshot` is given for an explicit read: whether the open tail had its first
-    /// snapshot when the read began.
     private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil,
                        tailHadSnapshot: Bool? = nil, using service: any ConversationServing) async throws {
         let sizes = transcript ? await bodySizes(for: snapshot.page.items) : [:]
@@ -1628,8 +1556,8 @@ import UniformTypeIdentifiers
         try Task.checkCancellation()
         guard generation == readerGeneration, streamGeneration == nil || streamGeneration == tailGeneration,
               id == conversationID, lens == requestedLens else { return }
-        // The open tail admitted its first snapshot while this explicit read ran, so this read
-        // is older. It must not replace the tail's rows, which later frames build on.
+        // An explicit read older than the tail's first snapshot must not replace the rows later
+        // frames build on.
         if tailHadSnapshot == false, tailCoverage != nil { return }
         admitServedLenses(snapshot.supportedLenses)
         guard lens == requestedLens else { return }
@@ -1637,7 +1565,6 @@ import UniformTypeIdentifiers
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
             let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
-            // Replace the current window; retain explicitly loaded history before it.
             let previous = sameWindow ? items : []
             let keys = Set(snapshot.page.items.map(\.key))
             let nextItems: [ConversationItem]
@@ -1657,8 +1584,8 @@ import UniformTypeIdentifiers
             }
             if !previous.isEmpty {
                 if overlap == nil && !snapshot.page.items.isEmpty && (waitingForTrim || deferredReadSequence > 0 || threadMoving || windowState == .separated) {
-                    // A page with no overlap would replace the whole reading window.
-                    // Only Latest can cross this gap.
+                    // A page with no overlap would replace the whole reading window; only Latest
+                    // can cross this gap.
                     if !threadMoving { windowState = .separated; hasNewerHistory = true }
                     deferWindow(snapshot.page.items)
                     return
@@ -1698,7 +1625,6 @@ import UniformTypeIdentifiers
     }
 
     #if DEBUG
-    /// Tests run code here, in the wait between a read's answer and its admission.
     @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
     #endif
 
@@ -1709,10 +1635,8 @@ import UniformTypeIdentifiers
 
     // MARK: Side reads
 
-    // Streaming text and receipts are read beside the rows, as the web reads its live output
-    // apart from the transcript. A frame never waits for them, so a slow read cannot hold
-    // back later frames, and each read fails alone. One read of each runs at a time, and
-    // when it ends it catches up with the newest state, so reads never pile up.
+    // A frame never waits for side reads; one read of each runs at a time and then catches up, so
+    // reads never pile up.
     @ObservationIgnored private var liveTextRead: Task<Void, Never>?
     @ObservationIgnored private var receiptRead: Task<Void, Never>?
     @ObservationIgnored private var receiptsAgain = false
@@ -1722,9 +1646,8 @@ import UniformTypeIdentifiers
         if transcript { followLiveText(id: id, using: service) }
         followReceipts(id: id, using: service)
     }
-    /// Waits for the side reads that run now and their catch-up reads, at most four reads.
-    /// The explicit read waits, so its caller sees one whole state. The limit keeps a
-    /// streaming turn, which starts a new read for each change, from holding it.
+    /// The four-read limit stops a streaming turn, which starts a new read for each change, from
+    /// holding the explicit read.
     func settleSideReads() async {
         for _ in 0..<4 {
             guard let task = liveTextRead ?? receiptRead else { return }
@@ -1733,9 +1656,7 @@ import UniformTypeIdentifiers
     }
     private func followLiveText(id: String, using service: any ConversationServing) {
         guard let output = status?.liveOutput else { applyLive(nil, text: nil, id: id); return }
-        // A new message's output: the recorded row replaced the earlier text.
         if liveRow != nil, liveConversationID != id || liveReference?.version != output.reference.version { liveRow = nil }
-        // A read runs already: it reads again when it ends, for the chat on screen then.
         guard liveTextRead == nil else { liveTextAgain = true; return }
         guard !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
         let generation = readerGeneration
@@ -1746,14 +1667,11 @@ import UniformTypeIdentifiers
             let again = self.liveTextAgain
             self.liveTextAgain = false
             guard generation == self.readerGeneration, id == self.conversationID, let current = self.status?.liveOutput else {
-                // Another chat or lens asked while this read ran.
                 if again, let current = self.conversationID { self.followLiveText(id: current, using: service) }
                 return
             }
             // Text read for an earlier length of the same message is still its start.
             if let text, current.reference.version == output.reference.version { self.applyLive(output, text: text, id: id) }
-            // The output moved on while this read ran: read its newest text. A failed read of
-            // an unchanged output waits for the next frame.
             if again || current.reference != output.reference { self.followLiveText(id: id, using: service) }
         }
     }
@@ -1849,8 +1767,8 @@ import UniformTypeIdentifiers
         supersededIDs.formUnion(dropped)
         syncOutbox()
     }
-    /// Home answers at acceptance, so a refusal usually arrives after the outbox settled the
-    /// message as sent. It fails again with the refusal, which keeps Try Again working.
+    /// Home answers at acceptance, so a refusal usually arrives after the outbox marked the
+    /// message sent.
     private func refusedLater(_ senderID: String, note: String, savedSessionMissing: Bool = false) {
         guard let api = persistenceAPI else { return }
         let server = LocalStore.server(api.baseURL)
@@ -1873,7 +1791,6 @@ import UniformTypeIdentifiers
         if expandedScopes.contains(scope) { expandedScopes.remove(scope) }
         else { expandedScopes.insert(scope); await loadScope(item, using: service) }
     }
-    /// Full needs each visible head's bounded scope, not a copy of the whole history.
     func loadScope(_ item: ConversationItem, using service: any ConversationServing) async {
         guard scopeReaderReady, let scope = item.historyScope, scopeKeys[scope] == nil else { return }
         await readScope(scope, cursor: nil, using: service)
@@ -1927,7 +1844,6 @@ import UniformTypeIdentifiers
         } catch {
             if !Task.isCancelled, generation == readerGeneration, let key = scope.key {
                 if let note = ServerReadFailure.note(error) { bodyErrors[key] = PartFailure(text: note) }
-                // Work already on screen stays as it is; only a read that the person asked for says so.
                 else if cursor != nil || scopeKeys[scope] == nil { bodyErrors[key] = PartFailure(text: "This history did not load.", lost: true) }
             }
         }
@@ -1956,21 +1872,17 @@ import UniformTypeIdentifiers
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }
-    /// Titles of the Tickets this conversation names, read once each. A Ticket the server no
-    /// longer has reads as deleted. The navigation's own Ticket titles come first, so most
-    /// rows never read at all.
     enum TicketTitle: Equatable { case title(String), deleted }
     private(set) var ticketTitles: [String: TicketTitle] = [:]
     @ObservationIgnored private var ticketTitleReads: Set<String> = []
 
-    func readTicketTitle(_ id: String, using client: APIClient) async {
+    func readTicketTitle(_ id: String, using resources: ResourceOwner) async {
         guard ticketTitles[id] == nil, ticketTitleReads.insert(id).inserted else { return }
         do {
-            ticketTitles[id] = .title(try await client.ticket(id).title)
-        } catch let error as APIError where error.status == 404 {
+            ticketTitles[id] = .title(try await resources.read(TicketResources.detail(id)).detail.title)
+        } catch let error as ServerReadFailure where error.status == 404 {
             ticketTitles[id] = .deleted
         } catch {
-            // A later appearance reads again.
             ticketTitleReads.remove(id)
         }
     }
@@ -2010,7 +1922,6 @@ import UniformTypeIdentifiers
             reportReadFailure(error)
         }
     }
-    /// Reads again the parts whose read a lost connection failed.
     func readLostParts(using service: any ConversationServing) async {
         for key in bodyErrors.filter(\.value.lost).keys {
             guard let item = items.first(where: { $0.key == key }) else { continue }
@@ -2023,7 +1934,6 @@ import UniformTypeIdentifiers
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
-    /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
         refreshPendingVoice()
         guard let api = persistenceAPI, !sending, !preparingPhoto, !hasPendingVoice,

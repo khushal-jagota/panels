@@ -5,14 +5,12 @@ struct ChiefView: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ChiefRoster> { store.resources.handle(ChiefResources.roster) }
-    /// Starts the reads that `settled` waits for, when the Chief is chosen.
     static func open(resources: ResourceOwner) -> [OpenedRead] {
         [resources.handle(ChiefResources.roster).open()] + HolderFirstReads(.chief, resources: resources).open()
     }
     private var chief: ChiefRosterEntry? { resource.value?.chiefOfStaff }
     private var error: String? { resource.error }
     private var firstReads: HolderFirstReads { HolderFirstReads(.chief, resources: store.resources) }
-    /// The Tickets and sections show together, once each of their reads has answered.
     private var settled: Bool { chief != nil && firstReads.answered }
     private let mover = WorkMoveOwner(Principal(kind: "chief", id: "chief"))
     @State private var moveOpen = false
@@ -20,7 +18,7 @@ struct ChiefView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "The Boss", owner: .chief)
+                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? RoleName.boss, owner: .chief)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
                         .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
                         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
@@ -43,7 +41,7 @@ struct ChiefView: View {
         .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
         .panelsRefreshable { await load() }
-        .screenLoadState("The Boss", hasContent: settled, error: error) { await load() }
+        .screenLoadState(RoleName.boss, hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("chief-screen")
     }
 

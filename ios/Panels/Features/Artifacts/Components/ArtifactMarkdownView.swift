@@ -30,18 +30,18 @@ struct ArtifactMarkdownView: View {
 /// The app's one Markdown display: artifacts, proposals, messages, Ticket fields, page prose and
 /// conversation rows. Code and tables scroll sideways without widening the page; text hugs its
 /// own width, so a short message keeps a short bubble.
-/// The size a caller reads Markdown at. Long documents read at the body size; Review cards,
-/// Ticket fields keep the compact size. Messages read at 17 points.
+/// The size a caller reads Markdown at. Long documents read at the body size. Messages,
+/// proposals and Ticket fields read at 15 points with 13-point code.
 /// Manager and Chief page text reads at 15 points in the recap's tone, so it sits under the
 /// page's head as it does on the web, and its headings take the same tone.
-/// A message has its own heading, code and table sizes. Every other size sets its headings one
-/// point over its paragraphs, its code 1.5 points under them and its tables at their size.
+/// Every size sets its headings one point over its paragraphs. Page text and long documents set
+/// their code 1.5 points under them.
 enum PanelsMarkdownTextSize {
     case compact, reading, conversation, page
     /// The paragraph size before Dynamic Type: `.reading` is the system body size.
-    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation: PanelsTheme.TypeScale.readingSize; case .page: 15 } }
-    var heading: CGFloat { self == .conversation ? PanelsTheme.Item.headingSize : paragraph + 1 }
-    var code: CGFloat { self == .conversation ? PanelsTheme.Item.codeSize : paragraph - 1.5 }
+    var paragraph: CGFloat { switch self { case .reading: 17; case .compact, .conversation, .page: PanelsTheme.TypeScale.readingSize } }
+    var heading: CGFloat { paragraph + 1 }
+    var code: CGFloat { switch self { case .compact, .conversation: PanelsTheme.Item.codeSize; case .reading, .page: paragraph - 1.5 } }
     var paragraphColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.text }
     var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
 }
@@ -112,8 +112,8 @@ struct PanelsMarkdown: View {
         }
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
-            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") { arriving in
-                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, arriving: arriving)
+            ConversationMediaViewer(name: file.label, opening: .chat(file.label, image: kind == "image", video: kind == "video")) { arriving in
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, media: kind == "image" || kind == "video", arriving: arriving)
             }
         }
     }
@@ -577,7 +577,7 @@ private struct ArtifactInlineMediaPreview: View {
         .clipped()
         .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
         .fullScreenCover(isPresented: $playing) {
-            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) { arriving in
+            ConversationMediaViewer(name: target.title, opening: .video) { arriving in
                 let client = store.client
                 return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path, arriving: arriving)
             }

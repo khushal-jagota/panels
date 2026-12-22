@@ -86,7 +86,11 @@ and on its retry timer. During the 15-second action, only the pending reply gets
 repeat reads. A read has its own slot so both send slots stay available.
 Reads stop at a final result, HTTP 404 or one day. A withdrawal without a reason
 ends quietly. A discard with a reason offers retry. If the app
-is suspended, a late refusal waits until the next run.
+is suspended, home sends the refusal as a push. For this the reply carries
+`notification_name`, the name on the alert that it answers. The push has the
+words, tap and identifier of the alert below. The result says `refusal_has_push`
+when home has a push for this iPhone, and then the app posts no alert of its own.
+With an older home, a late refusal waits until the next run.
 A refusal shows “Reply not delivered” with the original sender name or “Regular Staff”.
 The alert contains no reply text or reason. Its identifier is `reply-failed-<message>`.
 A tap opens the full original conversation. A replaced conversation opens as history.
@@ -398,3 +402,14 @@ task bundle. It holds the lane lock
 and does not boot, erase, or shut down a Simulator. It surveys its loopback port
 and stops its own host when the review exits. The current Ticket records measured
 execution cost and evidence. Keep result bundles and build output outside artifacts.
+
+A notification never selects a home. If its reply address differs, the phone checks the
+saved home for a move and verifies the destination before matching the reply. A verified
+move carries the push registration to the new address without sending a revoke to the old
+one. A required app update keeps the reply queued. The share sheet reads the published
+selection again before a send, including a retry from a sheet that was already open.
+
+A reply to a notification from before the move uses the verified current address.
+Its original address stays in the reply ID so that a repeated callback matches the
+same message. The open app picks up the address saved by a background reply, including
+when the app returns to the foreground. Live Activity reports use the new client.

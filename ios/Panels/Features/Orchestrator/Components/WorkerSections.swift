@@ -111,7 +111,8 @@ private struct TicketActivityMark: View {
         }.frame(width: 14, height: 14)
     }
 
-    // The 24-unit paths from DestinationIcon (Review), PairedIcon and TicketMark on web.
+    // These 24-unit icon paths are copied from the web's DestinationIcon, PairedIcon and
+    // TicketMark and must stay in step.
     private var icon: Path {
         Path { path in
             switch mark {

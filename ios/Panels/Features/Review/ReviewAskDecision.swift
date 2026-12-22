@@ -5,22 +5,18 @@ extension APIClient {
     func reviewAsk(_ conversationID: String) async throws -> ReviewAskState {
         try await get("/api/conversation/conversations/\(conversationID)")
     }
-    /// The last read of this conversation saved on the phone, with when it was saved.
     @MainActor func savedReviewAsk(_ conversationID: String) -> (value: ReviewAskState, saved: Date)? {
         cachedRead("/api/conversation/conversations/\(conversationID)")
     }
 }
 
-/// One ask card. The answer is saved in the outbox and the card leaves at once. Otherwise it
-/// leaves only when the queue drops it, never because its read finds no ask.
+/// The card leaves once the answer is saved in the outbox or the queue drops it, never because
+/// its read finds no ask.
 @MainActor @Observable final class ReviewAskDecision {
     private(set) var state: ReviewAskState?
-    /// Read live, or from the phone's saved copy while the server cannot be reached.
     private(set) var loaded = false
     var error: String?
-    /// The read got no answer over the connection, and nothing saved stands in for it.
     private(set) var readLost = false
-    /// Chosen labels per question.
     private(set) var selected: [String: [String]] = [:]
     private(set) var editors: [String: ConversationModel] = [:]
     private(set) var preparing = false
@@ -29,7 +25,6 @@ extension APIClient {
     private var waitingSince: Double?
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
-    /// The saved operation declines the question.
     private(set) var savedDecline = false
     var saved: Bool { operation.map { !$0.refused } ?? false }
     var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
@@ -110,15 +105,13 @@ extension APIClient {
         }
     }
 
-    /// Values typed into a key request on this card. Memory only.
+    /// Values typed into a credential request are held in memory only and never persisted.
     let credentialDrafts = CredentialRequestDrafts()
     private var loading = false
 
     var permission: ReviewAskState.Permission? { state?.pendingPermissionAsk }
     var userInput: ReviewAskState.UserInput? { state?.pendingUserInput }
-    /// Read, and the read holds no question and no permission ask.
     var foundNoAsk: Bool { loaded && permission == nil && userInput == nil }
-    /// The executor still stops on this ask, as the web's executorAnswerAvailable reads it.
     /// An ask taken from the view counts only while that view is recent.
     var available: Bool {
         !saved && !deliveryUncertain && !preparing && state?.isRunning == true && state?.waiting == true && windowFreshAt.map { Self.windowAskCurrent(viewFreshAt: $0, now: .now) } ?? true
@@ -127,7 +120,6 @@ extension APIClient {
     static func windowAskCurrent(viewFreshAt: Date?, now: Date) -> Bool {
         viewFreshAt.map { now.timeIntervalSince($0) <= DisplayCacheConfiguration.pendingAskMaximumAge } ?? false
     }
-    /// When the view behind the shown ask was fresh; nil when the ask came from a read.
     private var windowFreshAt: Date?
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
@@ -140,8 +132,8 @@ extension APIClient {
         for editor in editors.values { editor.reloadDraft() }
         restoreChoices()
         if state == nil, let saved = api.savedReviewAsk(id) { accept(saved.value, knownAt: saved.saved, api: api) }
-        // The view's ask stands in only for a read that predates it: with no read, or a read
-        // made before the ask was raised. A later read already knows whether it still waits.
+        // The view's ask stands in only when there is no read or the read predates the ask; a
+        // later read already knows.
         if let windowAsk = item.pendingAsk, windowAsk.askIdentity != state?.askIdentity,
            Self.windowAskCurrent(viewFreshAt: viewFreshAt, now: now) {
             // An ask with no raised time is never newer than a read.
@@ -156,7 +148,6 @@ extension APIClient {
             accept(read, knownAt: .now, api: api)
             error = nil; readLost = false
         } catch {
-            // Offline the saved copy stays; the answer is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
             if state == nil { showReadFailure(error) }
         }
@@ -166,9 +157,7 @@ extension APIClient {
         readLost = failure.cannotReach
         self.error = failure.note
     }
-    /// When the shown ask was known to wait: a read's time, or the view's ask's raised time.
     private var stateKnownAt: Date?
-    /// An ask taken from a view that has since grown old waits for the connection.
     @discardableResult private func dropStaleWindowAsk(now: Date) -> Bool {
         guard let windowFreshAt, !Self.windowAskCurrent(viewFreshAt: windowFreshAt, now: now) else { return false }
         state = nil; stateKnownAt = nil; self.windowFreshAt = nil; loaded = false
@@ -226,7 +215,6 @@ extension APIClient {
 
     var chatQuestionIndex = 0
 
-    /// He chose or wrote something for at least one question.
     var started: Bool { selected.values.contains { !$0.isEmpty } || editors.values.contains { $0.hasDraft || $0.preparingPhoto } }
 
     var complete: Bool {
@@ -245,14 +233,12 @@ extension APIClient {
         return !values.isEmpty || editor?.attachments.isEmpty == false
     }
 
-    /// The question takes words only, and a file is attached.
     func filesRefused(for question: ReviewAskState.Question) -> Bool {
         question.textOnly == true && editors[question.questionId]?.attachments.isEmpty == false
     }
 
     var canDecline: Bool { userInput?.canDecline == true }
     var declineReady: Bool { canDecline && available && !editors.values.contains { $0.preparingPhoto || $0.hasPendingVoice } }
-    /// A decline deletes words, a choice or a file that the User entered.
     var declineLosesAnswer: Bool {
         userInput?.questions.contains { !answers(for: $0).isEmpty || editors[$0.questionId]?.attachments.isEmpty == false } ?? false
     }
