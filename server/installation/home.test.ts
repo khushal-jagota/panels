@@ -613,6 +613,8 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(suffixes('HOME_UNITS'), Object.keys(units).sort());
     assert.deepEqual(suffixes('HOME_LAUNCH_AGENTS'), home_service_names(f.request.service).sort());
     const machine_unit = units['com.panels.test.machine.service']!;
+    assert.match(units['com.panels.test.service']!, /^OOMScoreAdjust=-500$/m);
+    assert(!Object.values(units).some((unit) => unit.includes('PrivateTmp')));
     // systemd reads one dollar sign as the start of a variable, and two as a plain dollar sign.
     assert(machine_unit.includes('exec \\"$$@\\""'));
     for (const unit of [units['com.panels.test.service']!, machine_unit])

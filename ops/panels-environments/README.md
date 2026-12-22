@@ -32,7 +32,7 @@ change.
 
 This folder has no copy of `panels-live.service`. The one description of every home service is
 `server/installation/service_definition.ts`. Each update writes the installed unit again from it.
-The update keeps the `Environment` lines of the unit and does not touch the files in
+The update keeps the `Environment` lines and `PrivateTmp=yes` of the unit and does not touch the files in
 `panels-live.service.d/`. Put any other local setting there, not in the unit itself.
 
 `panels-live.service` binds the app to loopback port 8767 through its explicit live

@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../../core/records.ts';
 import { plist } from '../../../executor/machine/platform.ts';
 import {
+  has_private_tmp,
   home_job_file,
   home_jobs,
   home_units,
@@ -78,7 +79,12 @@ async function corrections(
         console.error(`The update left ${name} as it is, because it does not name this home.`);
         continue;
       }
-      const corrected = home_units(root, service, installed_environment_lines(content))[name]!;
+      const corrected = home_units(
+        root,
+        service,
+        installed_environment_lines(content),
+        has_private_tmp(content),
+      )[name]!;
       if (corrected !== content) found.push({ previous: { path, content }, corrected });
     }
     return found;

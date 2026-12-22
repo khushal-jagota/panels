@@ -139,7 +139,14 @@ function long_running_unit(description: string, service: readonly string[]): str
     '',
   ].join('\n');
 }
-export function home_unit(root: string, environment: readonly string[]): string {
+const PRIVATE_TMP = 'PrivateTmp=yes';
+/**
+ * On Ubuntu 24.04 a home with a private temporary folder cannot open `/`, so it cannot send the
+ * file of a message to a joined machine. A new home does without it. A home that runs with it
+ * keeps it.
+ */
+export const has_private_tmp = (unit: string): boolean => unit.split('\n').includes(PRIVATE_TMP);
+function home_unit(root: string, environment: readonly string[], private_tmp: boolean): string {
   return long_running_unit('Panels home', [
     working_directory_line(root),
     ...environment,
@@ -147,7 +154,7 @@ export function home_unit(root: string, environment: readonly string[]): string 
     'KillMode=control-group',
     ...restart_lines(RESTART.home),
     'NoNewPrivileges=yes',
-    'PrivateTmp=yes',
+    ...(private_tmp ? [PRIVATE_TMP] : []),
     // When memory runs out, Linux ends tools and agents before the home.
     'OOMPolicy=continue',
     'OOMScoreAdjust=-500',
@@ -225,9 +232,10 @@ export function home_units(
   root: string,
   service: string,
   environment: readonly string[],
+  private_tmp = false,
 ): Record<string, string> {
   return {
-    [service + '.service']: home_unit(root, environment),
+    [service + '.service']: home_unit(root, environment, private_tmp),
     ...Object.fromEntries(
       SCHEDULED_JOBS.flatMap((job) => [
         [`${service}.${job.name}.service`, scheduled_unit(job, root, environment)],
