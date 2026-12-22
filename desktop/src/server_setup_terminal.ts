@@ -28,23 +28,29 @@ export interface NewServerHost {
   owns(address: string): Promise<boolean>;
 }
 
-/** Finds the homes that came after the first `begin`. */
+/** Finds the homes that came after `begin`. */
 export class NewServerWatch {
-  private before: { readonly homes: ReadonlySet<string>; readonly devices: ReadonlySet<string> } | null = null;
+  private before: { readonly command: string; readonly homes: ReadonlySet<string>; readonly devices: ReadonlySet<string> } | null = null;
 
   constructor(private readonly host: NewServerHost) {}
 
   /**
-   * Remember what is there now. `devices` are the names of the person's other devices. Only the
-   * first call counts: the server can finish while the person is on another page.
+   * Remember what is there now. `devices` are the names of the person's other devices. The same
+   * command, so the same Tailscale account, keeps its first memory until `end`: the server can
+   * finish while the person is on another page.
    */
-  async begin(devices: readonly string[]): Promise<void> {
-    if (this.before) return;
+  async begin(command: string, devices: readonly string[]): Promise<void> {
+    if (this.before?.command === command) return;
     const search = await findTailscaleHomes(await this.host.status(), this.host.answers);
-    this.before ??= {
+    this.before = {
+      command,
       homes: new Set(search.kind === 'searched' ? search.homes.map((home) => home.address) : []),
       devices: new Set(devices.map((name) => `https://${name}`)),
     };
+  }
+
+  end(): void {
+    this.before = null;
   }
 
   /**

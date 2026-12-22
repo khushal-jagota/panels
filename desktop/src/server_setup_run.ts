@@ -11,12 +11,12 @@ export interface ServerSetupHost {
   openPage(address: string): void;
   /** Open the ready home in the app. Why it did not open, or null. */
   openHome(origin: string, signal: AbortSignal): Promise<string | null>;
-  /** Each change of the view. Whether the setup page was there to show it. */
-  changed(view: ServerSetupView): boolean;
+  /** Each change of the view. */
+  changed(view: ServerSetupView): void;
 }
 
 const idle = (): ServerSetupView =>
-  ({ phase: 'idle', address: '', step: null, page: null, joinsTailscale: false, result: null, unseen: false });
+  ({ phase: 'idle', address: '', step: null, page: null, joinsTailscale: false, result: null });
 
 export class ServerSetupRun {
   private state: ServerSetupView = idle();
@@ -40,7 +40,7 @@ export class ServerSetupRun {
     return this.running;
   }
 
-  /** Stop the setup. After its end, put the result away. */
+  /** Stop the setup. After its end, put the result away: until then a window that opens shows it. */
   cancel(): void {
     if (this.state.phase === 'ended') this.state = idle();
     if (this.state.phase !== 'running') return;
@@ -53,9 +53,9 @@ export class ServerSetupRun {
     if (this.state.page) this.host.openPage(this.pageAddress);
   }
 
-  private set(change: Partial<ServerSetupView>): boolean {
+  private set(change: Partial<ServerSetupView>): void {
     this.state = { ...this.state, ...change };
-    return this.host.changed(this.view());
+    this.host.changed(this.view());
   }
 
   private async run({ address, password, acceptedKey }: ServerSetupStart): Promise<ServerSetupView> {
@@ -68,10 +68,11 @@ export class ServerSetupRun {
       (event) => this.show(event),
       this.abort.signal,
     );
-    const shown = await this.shown(result);
-    // A window that was closed at the end shows the result when it opens again.
-    if (!this.set({ phase: 'ended', page: null, result: shown })) this.state.unseen = shown.name !== 'done';
-    return this.view();
+    this.set({ phase: 'ended', page: null, result: await this.shown(result) });
+    const view = this.view();
+    // The app opened the home, so nobody has to see this end.
+    if (view.result?.name === 'done') this.state = idle();
+    return view;
   }
 
   private async shown(result: ServerSetupResult): Promise<ServerSetupResult> {

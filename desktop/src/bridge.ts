@@ -106,10 +106,8 @@ export interface ServerSetupView {
   page: 'sign-in' | 'https' | null;
   /** The server asked for a page of Tailscale in this run. */
   joinsTailscale: boolean;
-  /** With `ended`. */
+  /** With `ended`, which stays until the page puts it away. */
   result: ServerSetupResult | null;
-  /** The setup ended while the window was closed. */
-  unseen: boolean;
 }
 
 /** The homes that came after setup showed its command. `certain`: one, and it is the new one. */

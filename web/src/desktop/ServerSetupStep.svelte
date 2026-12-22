@@ -69,11 +69,8 @@
     if (gone) return;
     // This page opened again while the setup went on.
     if (now.phase === "running" || now.phase === "canceling") { address = now.address; view = now; page = "progress"; }
-    else if (now.unseen) {
-      address = now.address;
-      ended(now);
-      void desktopBridge().cancelServerSetup!();
-    } else addressInput?.focus();
+    else if (now.phase === "ended") { address = now.address; ended(now); }
+    else addressInput?.focus();
     command = await desktopBridge().serverSetupCommand!().catch(() => null);
   });
   onDestroy(() => { gone = true; clearTimeout(quietTimer); clearTimeout(lookTimer); stopWatching?.(); });
@@ -89,6 +86,7 @@
     if (next.page === null) quietTimer = setTimeout(() => { quiet = true; }, QUIET_MS);
   }
   function ended(next: ServerSetupView): void {
+    void desktopBridge().cancelServerSetup!(); // This page shows the end, so the app puts it away.
     result = next.result;
     byHand = false;
     if (!result) return;

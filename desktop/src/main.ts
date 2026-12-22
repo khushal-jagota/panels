@@ -131,13 +131,11 @@ const updateRun = desktopUpdateRun({
   },
 });
 
-/** Only the setup page hears about a setup. Whether it was open. */
-function showSetup(channel: string, view: ThisMacSetupView | ServerSetupView): boolean {
+/** Only the setup page hears about a setup. */
+function showSetup(channel: string, view: ThisMacSetupView | ServerSetupView): void {
   const contents = mainWindow?.webContents;
-  if (!contents || contents.isDestroyed()) return false;
-  if (new URL(contents.getURL() || ADDRESS_PAGE_URL).host !== ADDRESS_PAGE_HOST) return false;
-  contents.send(channel, view);
-  return true;
+  if (!contents || contents.isDestroyed()) return;
+  if (new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST) contents.send(channel, view);
 }
 
 // Setting up Regular Staff on this Mac. Setup shows each change of its state.
@@ -146,7 +144,7 @@ const thisMac = new ThisMacSetup({
   answers: async (address) => (await checkServerAddress(address)).ok,
   // Node's fetch hands back each redirect, so setup can keep every hop on HTTPS. Electron's refuses them.
   fetch: (url, init) => fetch(url, init),
-  changed: (view) => { showSetup(THIS_MAC_SETUP_CHANNEL, view); },
+  changed: (view) => showSetup(THIS_MAC_SETUP_CHANNEL, view),
 });
 let thisMacRun: Promise<ThisMacSetupView> | null = null;
 
@@ -497,6 +495,8 @@ const serverChangeHost: ServerChangeHost = {
   leaveScreens: () => leaveScreens(),
   changeCounted: () => Menu.setApplicationMenu(applicationMenu()),
   changed: () => {
+    // The app has a home now. A later server is a new search.
+    newServer.end();
     selectFailureLog();
     holdNotificationStream(openRoute);
     updateRun.stop();
@@ -768,8 +768,9 @@ function answerBridgeCalls(): void {
       net.fetch(SETUP_SCRIPT_URL, { method: 'HEAD', signal: AbortSignal.timeout(5_000) }).then((answer) => answer.ok, () => false),
     ]);
     if (!mac || !script) return null;
-    await newServer.begin(mac.devices);
-    return terminalCommand(mac, timeZone());
+    const command = terminalCommand(mac, timeZone());
+    await newServer.begin(command, mac.devices);
+    return command;
   });
   ipcMain.handle(bridgeChannel('findNewServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a new server.');
@@ -941,7 +942,7 @@ void app.whenReady().then(async () => {
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.
   handleWindowActivation(app, () => mainWindow, () => {
-    if (serverSetup.busy || serverSetup.view().unseen) openWindow(ADDRESS_PAGE_URL);
+    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
     else void openScreensWindow(lastScreenUrl);
   });
 });
