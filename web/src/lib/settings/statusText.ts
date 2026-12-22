@@ -18,10 +18,10 @@ export function backendStatus(
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
   const parts = [snapshot?.machine_agent_name
-    ? `${snapshot.machine_agent_name} · Installed`
+    ? `${snapshot.machine_agent_name} · ${snapshot.version ?? "Installed"}`
     : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
   if (check.refreshing) parts.push("Checking…");
-  else if (check.checksForUpdates && snapshot?.installed) {
+  else if (snapshot?.installed && (check.checksForUpdates || snapshot.update_advisory)) {
     const advisory = snapshot.update_advisory;
     const latest = check.refreshError ? null : advisory?.latest_version ?? null;
     let status = latest === null ? "Latest version unavailable." : advisory?.update_available ? `${latest} available` : "Up to date";
@@ -54,6 +54,15 @@ export function deviceText(
     added: dayLabel(new Date(device.added_at * 1000), now),
     lastUsed: lastUsed.charAt(0).toUpperCase() + lastUsed.slice(1),
   };
+}
+
+/** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
+export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
+  const day = archivedDay(archived_at, now);
+  return done ? `Archived ${day} · ${done} done ${done === 1 ? "Ticket" : "Tickets"}` : `Archived ${day}`;
+}
+export function archivedDay(archived_at: number, now: Date = new Date()): string {
+  return dayLabel(new Date(archived_at * 1000), now);
 }
 
 function dayLabel(date: Date, now: Date): string {

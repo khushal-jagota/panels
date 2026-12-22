@@ -109,7 +109,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: 'Setting up', mark: 'spinner' };
-  if (facts.interrupted) return { state: 'interrupted', text: 'Interrupted', mark: 'stop' };
+  if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
 }
 

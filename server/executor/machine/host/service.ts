@@ -1,3 +1,4 @@
+import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
 import { SimulatorClones } from '../simulators/clones.ts';
@@ -77,6 +78,7 @@ export class MachineHostService {
   readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
   readonly journal: AsyncCommandJournal;
+  readonly backend_launch_guard = new BackendLaunchGuard();
   readonly child_processes = new ChildProcesses();
   readonly one_shot_children = new OneShotChildren(this.child_processes);
   // Mac supervision still needs launchctl after both ordinary process owners seal.
@@ -225,10 +227,12 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        backend_launch_guard: this.backend_launch_guard,
+        on_backend_launch: (backend: string) => this.catalog.launched(backend),
         report_failure: this.reports.report,
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
-        factory: (start) => adapters.factory(start),
+        factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         files: this.files,
         skills: this.skills,
@@ -284,6 +288,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
       worker_supervision: this.worker_supervision,
+      backend_launch_guard: this.backend_launch_guard,
       client: this.client,
       files: this.files,
       update_files: this.update_files,

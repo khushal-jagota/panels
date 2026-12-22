@@ -11,6 +11,7 @@ import {
   backend_io_is_test,
   executable_override,
 } from '../../conversation/snapshot/environment.ts';
+import { MODEL_CATALOG_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { expand_path } from '../../environments/paths.ts';
 import { child_lifetime } from '../../lifecycle/owned_processes.ts';
@@ -80,9 +81,13 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
         {
           ...driver,
           read_identity: null,
-          async read_catalog({ executable_path, signal }) {
+          async read_catalog({ executable_path }) {
             if (!host) return answer();
-            const signals = signal ? [closing.signal, signal] : [closing.signal];
+            const signals = [
+              closing.signal,
+              AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
+            ];
+            if (context.signal) signals.push(context.signal);
             const run = (cancel?: AbortSignal) =>
               discover(
                 host,

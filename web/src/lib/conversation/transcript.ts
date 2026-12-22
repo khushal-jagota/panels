@@ -72,6 +72,8 @@ export type TranscriptRow =
       /** Who sent it, when the record names them: another agent's message reads as
        *  "Message received", the person's own as their bubble. */
       sender?: ViewPrincipal | null;
+      /** What the sender chose, so sending it again repeats that. */
+      requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
       /** Present when the refused prompt opened a Ticket's Worker step. */

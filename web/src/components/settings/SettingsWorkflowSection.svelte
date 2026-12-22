@@ -43,11 +43,15 @@
     if (error) return;
     saving = true;
     try {
+      const workflow = copyWorkflow($state.snapshot(draft));
+      for (const stage of workflow.stages) {
+        if (stage.review_questions) stage.review_questions = stage.review_questions.map(line => line.trim()).filter(Boolean);
+      }
       const result = await mutateJson<WorkerTypeRecord>("/api/worker-types", {
         method: "POST",
         body: {
           ...loaded,
-          ...copyWorkflow($state.snapshot(draft)),
+          ...workflow,
           edited_from: loaded
         }
       });

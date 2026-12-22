@@ -11,6 +11,7 @@ import {
   backend_io_is_test,
   executable_override,
 } from '../../conversation/snapshot/environment.ts';
+import { MODEL_CATALOG_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import { probe_card } from '../../conversation/snapshot/probe.ts';
 import { expand_path } from '../../environments/paths.ts';
 import { child_lifetime } from '../../lifecycle/owned_processes.ts';
@@ -68,6 +69,12 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
   const status: DriverStatus = {
     // The version comes from the package, not the CLI.
     version_detects_upgrade: false,
+    async read_version(environment) {
+      const executable = environment.executable_path(driver.manifest.executable.name);
+      return executable
+        ? ((await installation(executable).catch(() => null))?.version ?? null)
+        : null;
+    },
     probe: (context) => {
       // The card only requests --version. Use the same package as the session.
       const environment: typeof context.environment = Object.create(context.environment);
@@ -79,9 +86,13 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
         {
           ...driver,
           read_identity: null,
-          async read_catalog({ executable_path, signal }) {
+          async read_catalog({ executable_path }) {
             if (!host) return answer();
-            const signals = signal ? [closing.signal, signal] : [closing.signal];
+            const signals = [
+              closing.signal,
+              AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
+            ];
+            if (context.signal) signals.push(context.signal);
             const run = (cancel?: AbortSignal) =>
               discover(
                 host,

@@ -29,7 +29,10 @@ export interface BackendModel {
   readonly version: readonly (number | JsonNumber)[];
   readonly resolved_model_id: string | null;
 }
+// Local execution details never enter the JSON card, mailbox or HTTP result.
+export const local_action = Symbol('local backend update');
 export interface BackendUpdateAdvisory {
+  readonly [local_action]?: { beside: true } | { pkg: string } | { command: readonly string[] };
   readonly install_method: BackendInstallMethod;
   readonly update_command: readonly string[] | null;
   readonly latest_version: string | null;
@@ -56,7 +59,9 @@ export interface BackendCardRead {
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
 export interface BackendUpdateResult {
-  readonly outcome: 'succeeded' | 'unchanged' | 'failed';
+  readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
+  readonly update_id?: string;
+  readonly workers?: number;
   readonly detail: string;
   readonly output_tail: string;
 }
@@ -72,6 +77,13 @@ export interface ProbeCommandOptions extends Pick<
   readonly home?: DriverManifest['home'];
 }
 export interface BackendProbeEnvironment {
+  site_updater?(path: string): readonly string[] | undefined;
+  install_bundled?(
+    name: string,
+    pkg: string,
+    previous: Pick<BackendSnapshot, 'executable_path' | 'version'>,
+    options: ProbeCommandOptions,
+  ): Promise<CommandOutcome>;
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
@@ -85,6 +97,10 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  /** An earlier read can predate the change, even if it was a forced read. */
+  readonly after_change?: boolean;
+  /** An app waits for this card: the whole read ends after this time. Omitted: no total limit. */
+  readonly time_limit_seconds?: number;
   readonly signal?: AbortSignal;
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
@@ -145,6 +161,12 @@ export interface BackendSnapshotServiceOptions {
   readonly environment: BackendProbeEnvironment;
   readonly now?: () => Date;
   readonly machine_catalog?: boolean;
+  readonly write_when_idle?: <T>(
+    backend: string,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+  ) => Promise<T>;
+  readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }
 export interface CatalogAnswer {
   readonly models: readonly BackendModel[];

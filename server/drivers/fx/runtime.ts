@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { child_lifetime } from '../../lifecycle/owned_processes.ts';
-import { CARD_READ_LIMIT_SECONDS } from '../../conversation/snapshot/configuration.ts';
+import { VERSION_PROBE_TIMEOUT_SECONDS } from '../../conversation/snapshot/configuration.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
@@ -38,7 +38,7 @@ async function check_agent(host: Host, signal?: AbortSignal) {
       cwd,
       env: { HOME: cwd, PATH: host.environment.PATH },
       stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: CARD_READ_LIMIT_SECONDS * 1000,
+      timeout: VERSION_PROBE_TIMEOUT_SECONDS * 1000,
       signal,
       killSignal: 'SIGKILL',
     });

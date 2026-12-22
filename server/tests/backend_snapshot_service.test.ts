@@ -1,8 +1,22 @@
+import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
+import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
+import { run_backend_request } from '../executor/backend_controls.ts';
+import { VersionWatch } from '../executor/machine/catalog/version_watch.ts';
 import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 /** Snapshot service ordering does not need a provider process or an HTTP host. */
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  linkSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
@@ -347,7 +361,11 @@ test('an update uses only its recording environment and distinguishes changed, u
   const environment = machine();
   let version = '1.0.0';
   const options: StatusProbeContext[] = [];
+  const guard = new BackendLaunchGuard();
+  const changed = vi.fn(async () => {});
+  const updates = new BackendUpdates(guard, changed);
   const service = new BackendSnapshotService({
+    write_when_idle: updates.write_when_idle.bind(updates),
     environment,
     sources: sources_of(async (_backend, option) => {
       options.push(option);
@@ -368,7 +386,7 @@ test('an update uses only its recording environment and distinguishes changed, u
   );
   environment.run = async (argv) => {
     environment.calls.push([...argv]);
-    version = '2.0.0';
+    version = environment.result.exit_code === 0 ? '2.0.0' : '3.0.0';
     return environment.result;
   };
   expect((await service.update_backend(parse_backend_instance_id('codex'))).outcome).toBe(
@@ -380,7 +398,45 @@ test('an update uses only its recording environment and distinguishes changed, u
     detail: 'The update command exited with code 3.',
     output_tail: 'Recorded failure',
   });
+  expect(service.retained(parse_backend_instance_id('codex'))?.version).toBe('3.0.0');
   expect(environment.calls).toEqual(Array.from({ length: 3 }, () => ['synthetic-cli', 'update']));
+  const signal = AbortSignal.timeout(5000);
+  const control = (
+    operation: 'update_backend' | 'capabilities' | 'cancel_update',
+    update_id?: string,
+  ) =>
+    run_backend_request(
+      { operation, backend_key: 'codex', allow_queue: true, update_id },
+      undefined,
+      { signal, updates, snapshots: service },
+    );
+  const first = await guard.begin_launch('codex', signal);
+  const second = await guard.begin_launch('codex', signal);
+  const queued = await control('update_backend');
+  expect(queued).toMatchObject({ outcome: 'queued', workers: 2 });
+  const held = guard.begin_launch('codex', signal);
+  first();
+  expect(await control('capabilities')).toMatchObject({ update: { workers: 1 } });
+  expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
+    outcome: 'cancelled',
+  });
+  const resumed = await held;
+  await updates.settled();
+  expect(environment.calls).toHaveLength(3);
+  resumed();
+  const next = await control('update_backend');
+  expect(next).toMatchObject({ outcome: 'queued', workers: 1 });
+  expect(await control('update_backend')).toEqual(next);
+  expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
+    error: { status: 409 },
+  });
+  second();
+  await updates.settled();
+  expect(environment.calls).toHaveLength(4);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(await control('capabilities', String(next.update_id))).toMatchObject({
+    update: { outcome: 'failed' },
+  });
   expect(options.every((option) => option.refresh && option.discover_update_advisory)).toBe(true);
 });
 // Distinct gap: successful route comparisons cannot prove cleanup after catalog failure.
@@ -653,9 +709,9 @@ function recorded_probe_cases() {
     },
     {
       ...claude,
-      name: 'claude-manual-unavailable',
+      name: 'claude-homebrew-unavailable',
       executable: '/opt/homebrew/bin/claude',
-      real_path: '/opt/homebrew/Cellar/claude-code/2/bin/claude',
+      real_path: '/opt/homebrew/Caskroom/claude-code/2/claude',
       writable: false,
       version: recorded('unrecognized version'),
       identity: recorded('invalid JSON'),
@@ -1045,15 +1101,34 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
 
 // Distinct gap: codex_machine_sequence only exercises machine_catalog with login: () => null,
 // leaving freshness_moved discard in machine_catalog: true unguarded.
-test('machine_catalog preserves freshness_moved before the 12-hour backstop even when version is unchanged', async () => {
+test('machine catalogs notice account changes and same-timestamp upgrades before the backstop', async () => {
   const codex = parse_backend_instance_id('codex');
   const environment = recorded_machine();
+  const folder = mkdtempSync(join(tmpdir(), 'watched-tool-'));
+  const path = join(folder, 'tool');
+  mkdirSync(join(folder, 'first'));
+  mkdirSync(join(folder, 'second'));
+  symlinkSync('first', join(folder, 'current'));
+  symlinkSync('current/tool', path);
+  const write = (value: string) => {
+    writeFileSync(path, value);
+    utimesSync(path, 1000, 1000);
+  };
+  write('old');
+  let version = '0.150.0';
+  environment.executables.set(codex, path);
+  environment.outcomes.set(JSON.stringify([path, '--version']), recorded(version));
+  const checks = new VersionWatch(async (id, signal) => {
+    if (await service.version_changed(id, signal))
+      await service.snapshot(id, { refresh: true, signal });
+  });
   let key = 'account-one';
   let probes = 0;
   const service = new BackendSnapshotService({
     environment,
     now: () => new Date('2026-11-19T12:00:00Z'),
     machine_catalog: true,
+    observed: (source, kept) => checks.observe(source, kept, realpathSync),
     sources: [
       {
         instance_id: codex,
@@ -1063,9 +1138,11 @@ test('machine_catalog preserves freshness_moved before the 12-hour backstop even
           freshness_key: () => key,
           probe: async () => {
             probes++;
-            const { backend_key: _key, ...draft } = card('0.150.0');
+            const { backend_key: _key, ...draft } = card(version);
             return {
               ...draft,
+              available_models: [{ ...draft.available_models[0]!, model_id: 'choice-' + version }],
+              executable_path: environment.executable_path('codex'),
               identity: {
                 status: 'authenticated',
                 account_label: key,
@@ -1078,13 +1155,47 @@ test('machine_catalog preserves freshness_moved before the 12-hour backstop even
       },
     ],
   });
-  expect((await service.snapshot(codex)).identity?.account_label).toBe('account-one');
-  expect(probes).toBe(1);
-  expect((await service.snapshot(codex)).identity?.account_label).toBe('account-one');
-  expect(probes).toBe(1);
-  key = 'account-two';
-  expect((await service.snapshot(codex)).identity?.account_label).toBe('account-two');
-  expect(probes).toBe(2);
+  try {
+    expect((await service.snapshot(codex)).identity?.account_label).toBe('account-one');
+    expect(probes).toBe(1);
+    expect((await service.snapshot(codex)).identity?.account_label).toBe('account-one');
+    expect(probes).toBe(1);
+    key = 'account-two';
+    expect((await service.snapshot(codex)).identity?.account_label).toBe('account-two');
+    expect(probes).toBe(2);
+    // No picker request or scheduled scan. A single filesystem event must update the choices.
+    environment.commands.length = 0;
+    version = '2.0.0';
+    environment.outcomes.set(JSON.stringify([path, '--version']), recorded(version));
+    // A write via another hard link does not touch the watched directory entry.
+    // Only the file watch can see this change.
+    const alias = join(folder, 'second/alias');
+    linkSync(realpathSync(path), alias);
+    writeFileSync(alias, 'new');
+    utimesSync(alias, 1000, 1000);
+    await vi.waitFor(
+      () => expect(service.retained(codex)?.available_models[0]?.model_id).toBe('choice-2.0.0'),
+      { timeout: 4000 },
+    );
+    expect(environment.commands).toEqual([[path, '--version']]);
+    // The same launcher now points through a different directory without a file write.
+    version = '3.0.0';
+    environment.outcomes.set(JSON.stringify([path, '--version']), recorded(version));
+    writeFileSync(join(folder, 'second/tool'), 'next');
+    symlinkSync('second', join(folder, 'next'));
+    renameSync(join(folder, 'next'), join(folder, 'current'));
+    await vi.waitFor(
+      () => expect(service.retained(codex)?.available_models[0]?.model_id).toBe('choice-3.0.0'),
+      { timeout: 4000 },
+    );
+    expect(environment.commands).toEqual([
+      [path, '--version'],
+      [path, '--version'],
+    ]);
+  } finally {
+    await checks.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 // Distinct gap: version_detects_upgrade had no home-mode test proving real_path and mtimeMs
@@ -1349,44 +1460,107 @@ test('a slow provider gets an answer within the server limit, and its work stops
 });
 
 // Risk: a card's steps each had their own limit, so a machine worked on after the home gave up.
-// The model list is the last step, and it must stop without losing the steps before it.
-test('one time limit covers every step of a card and stops the model list', async () => {
+// An app's read must stop without losing the steps before it or the saved update. An update has no
+// such limit: a slow read after the install must not turn a finished update into a failure.
+test('one time limit covers every step of an app read, and no step of an update', async () => {
   const limits = held_time_limits();
   const codex = parse_backend_instance_id('codex');
-  const environment = new RecordingBackendProbeEnvironment();
-  environment.executables.set('codex', '/synthetic/codex');
-  environment.outcomes.set(JSON.stringify(['/synthetic/codex', '--version']), {
+  const executable = '/synthetic/.local/bin/codex';
+  const version = JSON.stringify([executable, '--version']);
+  const reports = (value: string) => ({
     exit_code: 0,
-    standard_output: 'codex-cli 9.9.9',
+    standard_output: `codex-cli ${value}`,
     standard_error: '',
   });
-  const asked = new Deferred<AbortSignal>();
+  let lookup: 'answers' | 'never' = 'answers';
+  const looked_up = new Deferred<void>();
+  class NpmMachine extends RecordingBackendProbeEnvironment {
+    override async run(argv: readonly string[]): Promise<CommandOutcome> {
+      if (argv.includes('install')) {
+        this.outcomes.set(version, reports('9.9.10'));
+        return { exit_code: 0, standard_output: 'installed', standard_error: '' };
+      }
+      return super.run(argv);
+    }
+    override async latest_released_version(
+      _name: string,
+      options?: { signal?: AbortSignal },
+    ): Promise<string | null> {
+      if (lookup === 'answers') return '9.9.10';
+      looked_up.resolve();
+      return never(options?.signal);
+    }
+  }
+  const environment = new NpmMachine();
+  environment.executables.set('codex', executable);
+  environment.real_paths.set(
+    executable,
+    '/synthetic/.local/lib/node_modules/@openai/codex/bin/codex.js',
+  );
+  environment.writable_prefixes.add('/synthetic/.local');
+  environment.outcomes.set(version, reports('9.9.9'));
+  const models: CodexModelCatalog = {
+    models: [],
+    reasoning_effort_options: [],
+    default_model_id: null,
+    default_reasoning_effort: null,
+    complete: true,
+  };
+  let list: (signal?: AbortSignal) => Promise<CodexModelCatalog> = async () => models;
   const service = new BackendSnapshotService({
     environment,
+    machine_catalog: true,
     sources: [
       {
         instance_id: codex,
         executable_name: 'codex',
         status: create_codex_status({
           read_login_standing: null,
-          catalog: async (_executable, signal) => {
-            asked.resolve(signal!);
-            return never(signal);
-          },
+          catalog: (_executable, signal) => list(signal),
         }),
       },
     ],
   });
   try {
-    const reading = service.snapshot(codex, { refresh: true });
+    const saved = (await service.snapshot(codex, { refresh: true })).update_advisory;
+    expect(saved).toMatchObject({ latest_version: '9.9.10', update_available: true });
+    expect(limits).toEqual([]);
+
+    const asked = new Deferred<AbortSignal | undefined>();
+    list = async (signal) => {
+      asked.resolve(signal);
+      return never(signal);
+    };
+    lookup = 'never';
+    const reading = service.snapshot(codex, { refresh: true, time_limit_seconds: 18 });
     const signal = await asked.promise;
+    await looked_up.promise;
     expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
     limits[0]!.end();
-    expect(signal.aborted).toBe(true);
+    expect(signal!.aborted).toBe(true);
     const read = await reading;
     expect(read.version).toBe('9.9.9');
-    expect(read.models_complete).toBe(false);
     expect(read.diagnoses.join(' ')).toContain('Codex is installed but did not answer');
+    expect(read.update_advisory).toEqual(saved);
+
+    // The read before the install is quick. The one after it waits past every limit handed out.
+    limits.length = 0;
+    lookup = 'answers';
+    const after = new Deferred<void>();
+    const entered = new Deferred<void>();
+    list = async (signal) => {
+      if (environment.outcomes.get(version)!.standard_output.endsWith('9.9.10')) {
+        entered.resolve();
+        await after.promise;
+        signal?.throwIfAborted();
+      }
+      return models;
+    };
+    const update = service.update_backend(codex);
+    await entered.promise;
+    expect(limits).toEqual([]);
+    after.resolve();
+    expect(await update).toMatchObject({ outcome: 'succeeded', detail: 'Updated to 9.9.10.' });
   } finally {
     vi.restoreAllMocks();
   }

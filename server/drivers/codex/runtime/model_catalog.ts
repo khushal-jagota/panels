@@ -5,7 +5,6 @@ import { CodexAppServerClient, CodexAppServerError } from './client.ts';
 import { CodexModelCatalogUnavailable } from './contracts.ts';
 import type { CodexModelCatalog, CodexModel } from './contracts.ts';
 import { child_environment } from './environment.ts';
-import { CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import * as P from './protocol.ts';
 import {
@@ -15,6 +14,7 @@ import {
   INITIALIZE_CAPABILITIES,
 } from './adapter_configuration.ts';
 export { CodexModelCatalogUnavailable } from './contracts.ts';
+export const MODEL_CATALOG_TIMEOUT_SECONDS = 30;
 type CatalogClient = Pick<CodexAppServerClient, 'start' | 'stop' | 'request' | 'notify'>;
 export interface ModelCatalogOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
@@ -47,9 +47,11 @@ export async function probe_codex_model_catalog(
   const timeout = setTimeout(() => {
     timed_out = true;
     cancel.abort(
-      new CodexModelCatalogUnavailable(`codex did not answer within ${CARD_READ_LIMIT_SECONDS}s`),
+      new CodexModelCatalogUnavailable(
+        `codex did not answer within ${MODEL_CATALOG_TIMEOUT_SECONDS}s`,
+      ),
     );
-  }, CARD_READ_LIMIT_SECONDS * 1000);
+  }, MODEL_CATALOG_TIMEOUT_SECONDS * 1000);
   const canceled = new Promise<never>((_, reject) => {
     if (cancel.signal.aborted) reject(cancel.signal.reason);
     else
@@ -113,7 +115,7 @@ export async function probe_codex_model_catalog(
     primary = error;
     if (timed_out)
       throw new CodexModelCatalogUnavailable(
-        `codex did not answer within ${CARD_READ_LIMIT_SECONDS}s`,
+        `codex did not answer within ${MODEL_CATALOG_TIMEOUT_SECONDS}s`,
       );
     if (error instanceof CodexAppServerError || error instanceof P.CodexProtocolError)
       throw new CodexModelCatalogUnavailable(error.message);

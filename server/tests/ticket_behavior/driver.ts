@@ -121,6 +121,7 @@ export interface CreateOptions {
   ceiling?: string;
   holder?: Holder;
   worker_type?: string;
+  stage_review_questions?: Record<string, string[]>;
   blocked_by?: string[];
   title?: string;
 }
@@ -654,6 +655,7 @@ export async function open_world(): Promise<World> {
             title: options.title ?? 'Behavior Ticket',
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
+            stage_review_questions: options.stage_review_questions,
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),

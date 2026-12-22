@@ -1,3 +1,4 @@
+import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { snapshot_for_wire } from '../../backend_snapshot.ts';
@@ -191,6 +192,9 @@ export class MachineCatalog {
     }
     return this.failure;
   }
+  launched(backend: string) {
+    if (!this.closed) this.dependencies.launched?.(backend);
+  }
   read_result(command_id: string, request: ModelListRequest): Promise<CanonicalCatalogResult> {
     if (this.closed)
       return Promise.reject(this.failure ?? new ServerLifecycleError('Mac catalog is stopped.'));
@@ -322,6 +326,7 @@ export class MachineCatalog {
           {
             refresh: request.refresh,
             signal,
+            time_limit_seconds: APP_CARD_READ_LIMIT_SECONDS,
           },
         );
     } catch (error) {
