@@ -19,7 +19,12 @@ import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { ChildReference, StartRun } from '../../wire.generated.ts';
-import { add_arrival_notice, read_arrival_notice } from '../transport/ticket_file_arrival.ts';
+import type { TicketMove } from '../transport/ticket_file_arrival.ts';
+import {
+  add_arrival_notice,
+  read_arrival_notice,
+  requested_move,
+} from '../transport/ticket_file_arrival.ts';
 import { localize_start } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
@@ -256,8 +261,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         }
         delete entry.preparation;
       }
-      if (ticket_id !== null && input.bring_ticket_files === true)
-        await this.bring_ticket_files(entry, ticket_id, input.move_note ?? null);
+      const move = requested_move(input);
+      if (ticket_id !== null && move !== null)
+        await this.bring_ticket_files(entry, ticket_id, move);
       let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
@@ -448,14 +454,14 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
   private async bring_ticket_files(
     entry: Entry,
     ticket_id: string,
-    move_note: string | null,
+    move: TicketMove,
   ): Promise<void> {
     this.assert_start(entry);
     if (!this.options.bring_ticket_files)
       throw new BackendSpawnFailed("This machine cannot bring the moved Ticket's files");
     entry.preparation = new AbortController();
     try {
-      await this.options.bring_ticket_files(ticket_id, move_note, entry.preparation.signal);
+      await this.options.bring_ticket_files(ticket_id, move, entry.preparation.signal);
     } catch (error) {
       this.assert_start(entry);
       throw new BackendSpawnFailed(

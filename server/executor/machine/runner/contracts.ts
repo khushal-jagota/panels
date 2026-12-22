@@ -18,6 +18,7 @@ import type {
 } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
+import type { TicketMove } from '../transport/ticket_file_arrival.ts';
 import type { MachineSkillsPublisher } from '../skills/index.ts';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
@@ -70,7 +71,7 @@ export interface MachineNativeChildrenOptions {
    * the move waits there for the first Worker that starts. */
   readonly bring_ticket_files?: (
     ticket_id: string,
-    move_note: string | null,
+    move: TicketMove,
     signal: AbortSignal,
   ) => Promise<void>;
   readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;

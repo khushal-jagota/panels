@@ -1,11 +1,12 @@
 import { basename, dirname, join } from 'node:path';
 import { ticket_worktree, workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
-import type { ProjectRepository, WorkspaceOptions } from '../contracts.ts';
+import { OWNERSHIP_FILE } from '../contracts.ts';
+import type { ProjectRepository, WorkspaceMarker, WorkspaceOptions } from '../contracts.ts';
 import type { WorkMoveProof } from '../../work_moves/contracts.ts';
 import { pending_move } from './preparation.ts';
 import { inspect_workspace_safety } from './safety.ts';
 import { CHECKOUT_RECORD, read_checkout_record } from './checkout_record.ts';
-import { admit, entry_stat, git, read_workspace_machine } from './shared.ts';
+import { admit, entry_stat, git, json, read_workspace_machine } from './shared.ts';
 
 /** With the 30 seconds for the last files, this stays within the 60 that the home waits. */
 const ORIGIN_CHECK_LIMIT_MS = 20_000;
@@ -122,6 +123,10 @@ export async function inspect_work_move(
   if (!(await entry_stat(checkout))) return cleaned_checkout(root, repository, options);
   // A non-repository Ticket has an ordinary empty worktree folder.
   if (!(await entry_stat(join(checkout, '.git')))) return NO_CHECKOUT;
+  // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
+  const path = join(root, OWNERSHIP_FILE);
+  const marker = (await entry_stat(path)) ? await json<WorkspaceMarker>(path) : {};
+  if (pending_move(repository, marker) !== null) return NO_CHECKOUT;
   const branch = await git(checkout, ['symbolic-ref', '--short', 'HEAD'], options);
   const revision = await git(checkout, ['rev-parse', 'HEAD'], options);
   if (branch.returncode || revision.returncode)

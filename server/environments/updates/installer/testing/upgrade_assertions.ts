@@ -478,13 +478,14 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) =>
         sql.get(
-          "SELECT title,machine_id,updated_at,files_await_machine,move_note FROM tickets WHERE id='alder'",
+          "SELECT title,machine_id,updated_at,files_await_machine,move_id,move_note FROM tickets WHERE id='alder'",
         ),
       expected: {
         title: 'Alder',
         machine_id: HOME_MACHINE_ID,
         updated_at: 30,
         files_await_machine: 0,
+        move_id: null,
         move_note: null,
       },
     };

@@ -2,10 +2,16 @@
  * Real processes on this host: a run prepares the Ticket workspace, runs under the Worker
  * supervisor, keeps a run record, and reports one result. A run never stops the Ticket's Worker.
  */
+import { createHash } from 'node:crypto';
+import { FilesService } from '../executor/machine/files.ts';
+import { OutboxStore } from '../executor/machine/storage/outbox.ts';
+import { MachineArtifactSync } from '../executor/machine/transport/artifact_sync.ts';
 import {
+  add_arrival_notice,
   read_arrival_notice,
   save_arrival_notice,
 } from '../executor/machine/transport/ticket_file_arrival.ts';
+import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
 import {
   existsSync,
   mkdirSync,
@@ -55,9 +61,7 @@ const environment = (): Record<string, string> => {
   copy.PLAN_DB_PATH = join(root, 'secret.sqlite3');
   return copy;
 };
-const bring = vi.fn(
-  async (_ticket_id: string, _move_note: string | null, _signal: AbortSignal) => {},
-);
+const bring = vi.fn(async (_ticket_id: string, _move: TicketMove, _signal: AbortSignal) => {});
 function make_runs(): MachineCommandRuns {
   return new MachineCommandRuns({
     ticket_folders: join(root, 'tickets'),
@@ -191,7 +195,11 @@ test(
     ].join('\n');
     mkdirSync(join(root, 'proof'));
     // The Ticket moved here. Without its files the command does not run, and a rerun can.
-    const moved = { bring_ticket_files: true, move_note: 'Look at the branch.' };
+    const moved = {
+      bring_ticket_files: true,
+      move_id: 'move-1',
+      move_note: 'Look at the branch.',
+    };
     bring.mockRejectedValueOnce(new Error('home is away'));
     runs.begin(runs.admit('cmd-0', request('a_zero', 'true', moved))!);
     expect(await ended('a_zero')).toMatchObject({
@@ -200,8 +208,8 @@ test(
     });
     expect(existsSync(join(folder, 'artifacts/command-runs/a_zero/log.txt'))).toBe(false);
     // The files come before the run record, so no later arrival takes the results away.
-    bring.mockImplementationOnce(async (_ticket_id, note) => {
-      expect(note).toBe('Look at the branch.');
+    bring.mockImplementationOnce(async (_ticket_id, { move_id, move_note: note }) => {
+      expect([move_id, note]).toEqual(['move-1', 'Look at the branch.']);
       expect(existsSync(join(folder, 'artifacts/command-runs/a_one'))).toBe(false);
       await save_arrival_notice(folder, note);
     });
@@ -288,6 +296,89 @@ test(
     await worker.stop(async () => {
       await worker_process?.stop();
     });
+
+    // Risk: a move starts a Worker and the command stage that is due. Both ask for the files, and
+    // the later one takes what the earlier one wrote. The Worker start is its file step here.
+    const store = await OutboxStore.open(
+      join(root, 'spool'),
+      {
+        monotonic: () => performance.now() / 1000,
+        now_ns: () => BigInt(Date.now()) * 1_000_000n,
+      },
+      { deadline: performance.now() / 1000 + 10 },
+      () => {},
+    );
+    const files = new FilesService();
+    let count = 0;
+    for (const served of [false, true])
+      for (const first of ['command', 'worker']) {
+        const id = `t_both${++count}`;
+        const own = join(root, 'tickets', id);
+        const plan = 'plan of the old machine';
+        const transfer = {
+          list_ticket_files: vi.fn(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const sha256 = createHash('sha256').update(plan).digest('hex');
+            const file = { relative_path: 'artifacts/plan.html', sha256, byte_count: plan.length };
+            return { files: [{ scope: 'ticket' as const, owner_id: id, ...file }], unsent: [] };
+          }),
+          download_ticket_file: async (_file: unknown, target: string) =>
+            writeFileSync(target, plan),
+          confirm_ticket_files: vi.fn(async () => {}),
+          upload_ticket_file: async () => {},
+          remove_ticket_file: async () => {},
+        };
+        const make_sync = () =>
+          new MachineArtifactSync({
+            scope: 'ticket',
+            store,
+            files,
+            transfer,
+            owners_root: join(root, 'tickets'),
+            now_ns: () => BigInt(Date.now()) * 1_000_000n,
+            warn: () => {},
+          });
+        let sync = make_sync();
+        const arrive = (move_id: string, signal = new AbortController().signal) =>
+          sync.bring_before_start(id, { move_id, move_note: 'Look.' }, signal, { served });
+        bring.mockImplementation((_id, { move_id }, signal) => arrive(move_id, signal));
+        const command = () =>
+          runs.begin(
+            runs.admit(`cmd-${id}`, request(`a_${id}`, 'echo done', { ...moved, ticket_id: id }))!,
+          );
+        const worker = async () => {
+          await arrive('move-1');
+          mkdirSync(join(own, 'artifacts'), { recursive: true });
+          writeFileSync(join(own, 'artifacts/unsent.txt'), 'the Worker wrote this');
+        };
+        if (first === 'command') command();
+        const working = worker();
+        if (first === 'worker') command();
+        await working;
+        const label = `${first} first, ${served ? 'local' : 'https'}`;
+        expect(await ended(`a_${id}`), label).toMatchObject({ ending: 'exited', exit_status: 0 });
+        await add_arrival_notice(own, 'Branch gone is not on origin.');
+        // Machine code starts again, and the home did not hear of the arrival.
+        await sync.stop({ deadline: performance.now() / 1000 + 5 });
+        sync = make_sync();
+        await arrive('move-1');
+        const kept = ['command-runs/a_' + id + '/run.json', 'unsent.txt'];
+        for (const file of [...kept, ...(served ? [] : ['plan.html'])])
+          expect(existsSync(join(own, 'artifacts', file)), `${label}: ${file}`).toBe(true);
+        expect(existsSync(join(own, 'earlier-files')), label).toBe(false);
+        expect((await read_arrival_notice(own))!.text).toBe(
+          'Look.\n\nBranch gone is not on origin.',
+        );
+        expect(transfer.list_ticket_files).toHaveBeenCalledTimes(served ? 0 : 1);
+        expect(transfer.confirm_ticket_files).toHaveBeenCalledTimes(3);
+        // A later move back to this machine is another move.
+        await arrive('move-2');
+        expect(existsSync(join(own, 'artifacts/unsent.txt')), label).toBe(served);
+        expect((await read_arrival_notice(own))!.text).not.toContain('Branch gone');
+        await sync.stop({ deadline: performance.now() / 1000 + 5 });
+      }
+    await files.stop({ deadline: performance.now() / 1000 + 5 });
+    await store.stop({ deadline: performance.now() / 1000 + 5 });
   },
   TIMEOUT_MS,
 );

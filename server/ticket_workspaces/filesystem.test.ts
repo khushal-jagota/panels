@@ -1393,6 +1393,16 @@ test('a move recovers untouched and published work but refuses unpublished work'
   } finally {
     raced_git.mockRestore();
   }
+  // The Ticket was elsewhere after a checkout that still stands, and the start here failed.
+  const elsewhere = {
+    ...repository,
+    published_branch: current_branch,
+    published_revision: await command(project, ['rev-parse', 'main']),
+  };
+  expect(await inspect_work_move(target, true, options, elsewhere)).toEqual({
+    published_branch: null,
+    published_revision: null,
+  });
   // Cleanup took the checkout after Done, and a reopened Ticket moves. The other machine still has
   // its own older record, and only the record of this machine knows the newest work.
   await command(checkout, ['reset', '--hard', returning.published_revision!]);

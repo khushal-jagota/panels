@@ -27,7 +27,13 @@ import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
 import { ExecutorHttpError } from './errors.ts';
 import type { MachineFileTransport } from './files.ts';
-import { bring_ticket_files } from './ticket_file_arrival.ts';
+import {
+  bring_ticket_files,
+  move_arrived,
+  prepare_arrival,
+  save_arrival_notice,
+} from './ticket_file_arrival.ts';
+import type { TicketMove } from './ticket_file_arrival.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
 const ARTIFACTS = ARTIFACTS_DIRECTORY;
@@ -226,37 +232,29 @@ export class MachineArtifactSync {
   /**
    * The home's files of a Ticket that moved here. Ends when they are in the Ticket's folder and
    * the home knows it. Until then the home takes no file of this Ticket from this machine.
+   *
+   * Each move brings them once. Another request of the same move waits for the first and changes
+   * nothing. With `served` folders the files are already in place, and only the note is new.
    */
   async bring_before_start(
     ticket_id: string,
-    move_note: string | null,
+    move: TicketMove,
     signal: AbortSignal,
+    { served = false } = {},
   ): Promise<void> {
-    const { store, transfer, files, owners_root } = this.options;
+    const { transfer, owners_root } = this.options;
+    const folder = join(owners_root, ticket_id);
     signal = AbortSignal.any([signal, this.cancellation.signal]);
     for (let attempt = 1; ; attempt++) {
       try {
         await this.with_folder(ticket_id, async () => {
           signal.throwIfAborted();
-          const held = await bring_ticket_files({
-            ticket_id,
-            folder: join(owners_root, ticket_id),
-            files,
-            transfer,
-            move_note,
-            signal,
-          });
-          // The old record describes the files from before the move.
-          for (const row of store.home_files('ticket', ticket_id))
-            store.forget_home_file('ticket', ticket_id, row.relative_path);
-          for (const { relative_path, sha256, byte_count } of held)
-            store.record_home_file('ticket', {
-              owner_id: ticket_id,
-              relative_path,
-              sha256,
-              byte_count,
-              modified_ns: -1n,
-            });
+          if (!(await move_arrived(folder, move))) {
+            const arrived = await prepare_arrival(folder, move);
+            if (served) await save_arrival_notice(folder, move.move_note);
+            else await this.bring(ticket_id, folder, move, signal);
+            await arrived();
+          }
           await transfer.confirm_ticket_files(ticket_id, signal);
         });
         return;
@@ -267,6 +265,33 @@ export class MachineArtifactSync {
         await pause(OUTBOX_RETRY_INITIAL_SECONDS * 2 ** (attempt - 1), signal);
       }
     }
+  }
+  private async bring(
+    ticket_id: string,
+    folder: string,
+    { move_note }: TicketMove,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { store, transfer, files } = this.options;
+    const held = await bring_ticket_files({
+      ticket_id,
+      folder,
+      files,
+      transfer,
+      move_note,
+      signal,
+    });
+    // The old record describes the files from before the move.
+    for (const row of store.home_files('ticket', ticket_id))
+      store.forget_home_file('ticket', ticket_id, row.relative_path);
+    for (const { relative_path, sha256, byte_count } of held)
+      store.record_home_file('ticket', {
+        owner_id: ticket_id,
+        relative_path,
+        sha256,
+        byte_count,
+        modified_ns: -1n,
+      });
   }
   private failed(owner_id: string, failure: SyncFailure): void {
     let problems = this.problems.get(owner_id);

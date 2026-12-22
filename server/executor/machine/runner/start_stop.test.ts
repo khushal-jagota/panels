@@ -578,7 +578,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     }
     // A moved Ticket: a failure names its reason and starts no process, and the next start
     // tries again. The Worker and the person then hear the words that the arrival left.
-    const moved_start = { ...managed_start, bring_ticket_files: true };
+    const moved_start = { ...managed_start, bring_ticket_files: true, move_id: 'move-1' };
     const ticket_home = join(paths.ticket_folders, ticket_id);
     bring.mockRejectedValueOnce(new Error('"artifacts/plan.html": home is away'));
     await expect(owner.start(reference, moved_start, invoke)).rejects.toThrow(
@@ -619,6 +619,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       {
         ...elsewhere,
         bring_ticket_files: true,
+        move_id: 'move-1',
         workspace_repository: { ...elsewhere.workspace_repository!, starting_branch: 'gone' },
       },
       invoke,

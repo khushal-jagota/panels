@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
 import { isAbove, requireAbove, supervisor } from '../../core/authority/service.ts';
@@ -1318,19 +1319,22 @@ export function move_ticket(
 ): void {
   const ticket = read_ticket(tx, id);
   // No Worker started since the last move, so nobody read its note.
-  const unread = awaited_ticket_files(tx, id)?.move_note ?? null;
+  const unread = tx.get<{ move_note: string | null }>('SELECT move_note FROM tickets WHERE id=?', [
+    id,
+  ])!.move_note;
   const notes = [unread, o.note && unread?.includes(o.note) ? null : o.note].filter(Boolean);
   const published =
     o.proof.published_revision === null && ticket_published(tx, id).published_revision != null
       ? ticket_published(tx, id)
       : o.proof;
   tx.run(
-    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,move_note=?,updated_at=? WHERE id=?',
+    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,move_id=?,move_note=?,updated_at=? WHERE id=?',
     [
       o.machine_id,
       ticket_locale(tx, o.machine_id),
       published.published_branch,
       published.published_revision,
+      randomUUID(),
       notes.join('\n\n') || null,
       o.now,
       id,
@@ -1343,16 +1347,29 @@ export function move_ticket(
 export function awaited_ticket_files(
   sql: ReadSql,
   id: string,
-): { readonly move_note: string | null } | null {
+): { readonly move_id: string; readonly move_note: string | null } | null {
   return (
-    sql.get<{ move_note: string | null }>(
-      'SELECT move_note FROM tickets WHERE id=? AND files_await_machine=1',
+    sql.get<{ move_id: string; move_note: string | null }>(
+      'SELECT move_id,move_note FROM tickets WHERE id=? AND files_await_machine=1',
       [id],
     ) ?? null
   );
 }
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
-  tx.run('UPDATE tickets SET files_await_machine=0,move_note=NULL WHERE id=?', [id]);
+  tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
+}
+/** The Ticket whose Worker talks in this conversation, while the note of its move is unread. */
+export function unread_move_note_ticket(sql: ReadSql, conversation_id: string): string | null {
+  return (
+    sql.get<{ id: string }>(
+      'SELECT id FROM tickets WHERE conversation_id=? AND move_note IS NOT NULL',
+      [conversation_id],
+    )?.id ?? null
+  );
+}
+/** A Worker started on the new machine and took its first message, which had the note. */
+export function record_move_note_read(tx: TransactionSql, id: string, _: { now: number }): void {
+  tx.run('UPDATE tickets SET move_note=NULL WHERE id=?', [id]);
 }
 /** The Tickets whose stored locale does not match the machine with the home mark. */
 export function tickets_with_old_home_label(sql: ReadSql): string[] {

@@ -236,8 +236,15 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
       if (confirmed.length <= unconfirmed) throw new Error('the answer was lost');
     },
   } satisfies Partial<ArtifactSyncOptions['transfer']>);
+  /** Each move brings the files once. */
+  let move = 1;
   let move_note: string | null = 'Branch old is no longer on origin.';
-  const bring = () => f.sync.bring_before_start('ticket', move_note, new AbortController().signal);
+  const bring = () =>
+    f.sync.bring_before_start(
+      'ticket',
+      { move_id: `move-${move}`, move_note },
+      new AbortController().signal,
+    );
   /** Runs each pause between two tries at once. */
   const with_pauses = async (tries: () => number, count: number) => {
     for (let done = 1; done < count; done++) {
@@ -310,6 +317,7 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
     list_ticket_files: async () => ({ files: served(), unsent: [] }),
   });
   disk.free = 0;
+  move = 2;
   move_note = null;
   downloads = [];
   await bring();
@@ -319,11 +327,13 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   expect(await read_arrival_notice(f.ticket)).toBeNull();
   // Where a file gets no second name, a copy must fit too. The file then stays where it is kept.
   disk.link_refused = 'large.bin';
+  move = 3;
   await bring();
   Object.assign(disk, { free: null, link_refused: null });
   const [kept] = readdirSync(join(f.ticket, 'earlier-files'));
   expect(readdirSync(join(f.ticket, 'earlier-files', kept, 'artifacts'))).toEqual(['large.bin']);
   expect((await read_arrival_notice(f.ticket))!.text).toContain('too small for it: "artifacts/lar');
+  move = 4;
   await bring();
   expect(own('artifacts/large.bin')).toBe('a large file that both have');
 

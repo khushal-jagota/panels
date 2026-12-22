@@ -204,9 +204,10 @@ test('Another machine declares its setup while its start is open, and a withdraw
       if (moved) {
         // The Ticket moved here. Older machine code would start its Worker without the files.
         database.write((tx) =>
-          tx.run("UPDATE tickets SET files_await_machine=1,move_note='Look' WHERE id=?", [
-            ticket.id,
-          ]),
+          tx.run(
+            "UPDATE tickets SET files_await_machine=1,move_id='move-1',move_note='Look' WHERE id=?",
+            [ticket.id],
+          ),
         );
         await expect(begin()).rejects.toThrow('Update this machine, then start the Ticket again');
         // The record keeps the newest lease, so this one needs the real clock.

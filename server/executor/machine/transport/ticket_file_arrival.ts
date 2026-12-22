@@ -35,6 +35,45 @@ const ARRIVING = '.arriving-files';
 export const EARLIER_FILES = 'earlier-files';
 /** The words for the new Worker and the person, until a Worker has them. */
 const NOTICE = '.arrival-notice';
+const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
+/** The move whose files are here. A Worker start and a command run of one move both ask for them. */
+const ARRIVED_MOVE = '.arrived-move';
+/** What a machine must know about the move of a Ticket. */
+export interface TicketMove {
+  readonly move_id: string;
+  /** What the home knows about the move, for the new Worker. */
+  readonly move_note: string | null;
+}
+/** The move that a Worker start or a command run names, when the files must come first. */
+export function requested_move(request: {
+  bring_ticket_files?: boolean;
+  move_id?: string;
+  move_note?: string;
+}): TicketMove | null {
+  if (request.bring_ticket_files !== true) return null;
+  if (request.move_id === undefined)
+    throw new Error('The home did not name the move of this Ticket');
+  return { move_id: request.move_id, move_note: request.move_note ?? null };
+}
+/** Read from the disk, so it holds after a restart of the machine code. */
+export async function move_arrived(folder: string, { move_id }: TicketMove): Promise<boolean> {
+  try {
+    return (await readFile(join(folder, ARRIVED_MOVE), 'utf8')) === move_id;
+  } catch (error) {
+    if (absent(error)) return false;
+    throw error;
+  }
+}
+/** Writes the name of the move before the files change. The call that it returns makes it count. */
+export async function prepare_arrival(
+  folder: string,
+  { move_id }: TicketMove,
+): Promise<() => Promise<void>> {
+  const prepared = join(folder, ARRIVED_MOVE + '-next');
+  await mkdir(folder, { recursive: true });
+  await writeFile(prepared, move_id);
+  return () => rename(prepared, join(folder, ARRIVED_MOVE));
+}
 
 export interface TicketFileArrival {
   readonly ticket_id: string;
@@ -66,7 +105,6 @@ const HOME_REASONS: Record<UnsentTicketFile['reason'], Omit<MissingFile, 'relati
   },
 };
 
-const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
 /** This machine's file system does not take the name. Another try cannot change that. */
 const name_refused = (error: unknown) =>
   ['ENAMETOOLONG', 'EILSEQ', 'EINVAL', 'ENOTDIR', 'EISDIR', 'EEXIST'].includes(

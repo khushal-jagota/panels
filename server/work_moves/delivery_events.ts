@@ -7,6 +7,8 @@ import {
   PromptDeliveryUncertainEventPayload,
   PromptDiscardedEventPayload,
 } from '../conversation/events.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { unread_move_note_ticket } from '../tickets/data/index.ts';
 import { read_active_operations, set_phase, write_operation } from './operations.ts';
 
 export function observe_move_delivery(
@@ -15,6 +17,12 @@ export function observe_move_delivery(
   payloads: readonly ConversationEventPayload[],
   now_ms: number,
 ): void {
+  // Each accepted prompt goes to a Worker that runs, and its first one has the note of the move.
+  if (payloads.some((payload) => payload instanceof PromptEventPayload)) {
+    const ticket_id = unread_move_note_ticket(tx, conversation_id);
+    if (ticket_id !== null)
+      apply(tx, 'move_note_read', ticket_id, { now: Math.floor(now_ms / 1000) });
+  }
   const outcome = payloads.find(
     (payload) =>
       (payload instanceof PromptEventPayload ||

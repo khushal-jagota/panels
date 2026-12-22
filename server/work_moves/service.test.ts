@@ -48,6 +48,7 @@ import { routes } from './routes.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
@@ -251,6 +252,7 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(await move()).toMatchObject({ moved: true, error: expect.any(String), note });
   // The note waits for the first Worker that starts, also when this start fails.
   expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))).toEqual({
+    move_id: expect.any(String),
     move_note: expect.stringMatching(/no longer on origin.*and 40 more(?!.*private)/),
   });
   // Nobody read that note. A move away and back keeps it beside the new words, and a home that has
@@ -362,6 +364,18 @@ test('a move during a command run stops the run before the proof, and no run sta
     expect.objectContaining({ bring_ticket_files: true }),
     expect.anything(),
   );
+  // The Worker start of this move names the same move, and a later move has another name.
+  const worker_request = database.read((sql) => moved_files_request(sql, id));
+  const { move_id } = (send_command_run.mock.lastCall as unknown[])[1] as { move_id: string };
+  expect(worker_request).toEqual({ bring_ticket_files: true, move_id });
+  database.write((tx) =>
+    apply(tx, 'move', id, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      proof: { published_branch: null, published_revision: null },
+      now,
+    }),
+  );
+  expect(database.read((sql) => moved_files_request(sql, id)).move_id).not.toBe(move_id);
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
