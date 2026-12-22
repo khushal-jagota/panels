@@ -50,7 +50,7 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
   MODEL_THINKING_PULSE_INTERVAL_SECONDS,
 } from './configuration.ts';
-import { save_model_notice, save_task_notice } from '../record/held_prompts.ts';
+import { queue_notice, read_queue } from '../../message_delivery/data/messages.ts';
 import { replace_model } from '../backend_state.ts';
 import {
   model_replaced_notice,
@@ -309,7 +309,6 @@ export async function take_backend_event_with_receipt(
     const prediction = new RemoteEventPrediction(mutations);
     let ended_task_description: string | null = null;
     let notice: Message | undefined;
-    let notice_index = -1;
     let model_notice: Message | null = null;
     const compaction_confirmed =
       interpreted.compacted ||
@@ -330,7 +329,9 @@ export async function take_backend_event_with_receipt(
                 replacement.model_name,
                 replacement.selection,
               );
-              if (!save_model_notice(tx, conversation_id, model_notice)) model_notice = null;
+              // Before every waiting message, because its model change must reach them too.
+              if (!queue_notice(tx, conversation_id, model_notice, { before_all: true }))
+                model_notice = null;
             }
             // An agent that was stopped meanwhile does not go on, so it keeps the tool's own words.
             const says_replacement = replacement && (!replacement.selection || model_notice);
@@ -392,21 +393,16 @@ export async function take_backend_event_with_receipt(
                 driver?.capabilities.turns.wakesOnBackgroundCompletion === false
               ) {
                 // The drain removes its batch under this same lock before it starts delivery.
-                notice_index = state.held_prompts.findIndex(
-                  (held) =>
-                    held.internal_task_notice &&
-                    held.selection_change === null &&
-                    !held.delivery_uncertain,
-                );
                 notice = task_completion_notice(
                   host,
                   state,
                   event,
                   ended_task_description,
-                  state.held_prompts[notice_index],
+                  read_queue(tx, conversation_id).find(
+                    (held) => held.internal_task_notice && held.selection_change === null,
+                  ),
                 );
-                if (!save_task_notice(tx, conversation_id, notice, notice_index >= 0))
-                  notice = undefined;
+                if (!queue_notice(tx, conversation_id, notice)) notice = undefined;
               }
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)
@@ -460,7 +456,6 @@ export async function take_backend_event_with_receipt(
       dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
-      state.held_prompts.unshift(model_notice);
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };
     }
     host.note_written(state, result.written);
@@ -497,8 +492,6 @@ export async function take_backend_event_with_receipt(
             `Your background command "${ended_task_description}" timed out. Panels stopped it after six hours without reported progress. Check its output before you retry.`,
           );
         } else if (notice) {
-          if (notice_index < 0) state.held_prompts.push(notice);
-          else state.held_prompts[notice_index] = notice;
           drain = state.phase === 'idle';
         } else if (!BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)) {
           state.background_tasks_stopped_since_the_agent_last_acted.set(

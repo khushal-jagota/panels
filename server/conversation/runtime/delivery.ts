@@ -2,12 +2,11 @@ import { default_model_refusal } from '../backend_state.ts';
 import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
-  recipient_attempts_for,
-  recipient_messages_for_turn,
-  mark_recipient_attempt,
-  with_recipient_attempts,
-} from '../../message_delivery/data/recipient_deliveries.ts';
-import { note_pending_owner_sends } from '../record/owner_send_receipts.ts';
+  begin_message_attempt,
+  message_attempts,
+  messages_of_turn,
+  with_message_attempts,
+} from '../../message_delivery/data/messages.ts';
 import { is_memory_notice_sender_message_id } from '../../runtime/worker_memory.ts';
 /** A local prompt crosses the provider boundary once, then settles only its record. */
 import {
@@ -70,6 +69,7 @@ import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';
 import { tell_missing_session_once } from './cancellations.ts';
+import { finish_sends } from './send.ts';
 import { field_mutation } from './save_attempt.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
@@ -454,7 +454,6 @@ export async function deliver_prompt(
           message,
           {
             ...message,
-            held_prompt_id: '',
             content: text_message_content(note.text),
             sender_label: 'Panels',
             sender_message_id: note.sender_message_id,
@@ -476,26 +475,15 @@ export async function deliver_prompt(
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     owned(host, state, reservation);
-    await host.persist(state, () =>
-      note_pending_owner_sends(
-        host.options.store.start_admission_database,
-        state.record.conversation_id,
-        survivors,
-        reservation.mode,
-        true,
-      ),
-    );
-    owned(host, state, reservation);
     host.start_admission.bind_source(reservation.token, target);
     reservation.messages = survivors;
     reservation.prompt_write_attempted = true;
-    const recipient_attempts = mark_recipient_attempt(
+    const attempts = begin_message_attempt(
       host.options.store.start_admission_database,
       state.record.conversation_id,
       survivors,
-      reservation.token.turn_number,
     );
-    const accepted = await with_recipient_attempts(recipient_attempts, () =>
+    const accepted = await with_message_attempts(attempts, () =>
       host.native_operation(() =>
         target.write_prompt(reservation.token, wire_content, {
           sender_label: survivors[0].sender_label,
@@ -587,10 +575,10 @@ export async function deliver_prompt(
         refusal_detail: recorded_failure_detail(error.message),
       });
     try {
-      // The refused write advanced recipient attempts. The replacement start must
+      // The refused write began a new attempt. The replacement start must
       // bind to those current attempts, not the pre-write async context.
-      child = await with_recipient_attempts(
-        recipient_attempts_for(
+      child = await with_message_attempts(
+        message_attempts(
           host.options.store.start_admission_database,
           state.record.conversation_id,
           batch,
@@ -810,21 +798,19 @@ export async function write_replayed_prompt(
   let child = state.child;
   const selection_change = selection_change_from_wire(prompt, state.record);
   const message: Message = {
-    held_prompt_id: '',
     content: prompt.sender_content,
     sender_label: prompt.sender_label,
     sender: null,
     recipient: null,
     sender_message_id: null,
     sent_at_unix_milliseconds: null,
-    snapshot_sent_at_unix_milliseconds: 0,
+    accepted_at_unix_milliseconds: 0,
     selection_change,
     owner_read_through_sequence: null,
     acknowledge_owner_on_failure: false,
     recovery_references: [],
     recording_receipt: null,
     queue_reason: 'requested',
-    delivery_uncertain: false,
     system_generated: true,
   };
   try {
@@ -851,7 +837,7 @@ export async function write_replayed_prompt(
       }),
     );
     const { store } = host.options;
-    const linked = recipient_messages_for_turn(store.start_admission_database, token);
+    const linked = messages_of_turn(store.start_admission_database, token);
     const messages = linked.length ? linked : [message];
     let not_saved: { detail: string | null } | null = null;
     await state.lock.run(async () => {
@@ -1037,7 +1023,7 @@ export async function deliver_and_finalize(
         (state.reserved_turn === null && !reservation.resolved.settled)
       )
         host.abandon_reservation(state, reservation, 'idle');
-      host.finish_held_deliveries(state, batch);
+      finish_sends(state, batch);
     });
     // The agent can have this prompt, so the sender must not hear that it was not sent.
     if (reservation.prompt_write_attempted) return new PromptDeliveryUncertain();
@@ -1073,8 +1059,8 @@ async function deliver_and_record(
         batch.map((message) => message.sender_message_id),
       ),
     );
-    delivery = await with_recipient_attempts(
-      recipient_attempts_for(
+    delivery = await with_message_attempts(
+      message_attempts(
         host.options.store.start_admission_database,
         state.record.conversation_id,
         batch,
@@ -1131,7 +1117,7 @@ async function deliver_and_record(
             : 'load_failed';
         const drain_continues = session_returned && queued && !promoted;
         host.abandon_reservation(state, reservation, drain_continues ? 'draining' : 'idle');
-        host.finish_held_deliveries(state, batch);
+        finish_sends(state, batch);
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
           prompt_fact(reservation.token, S.suppressed),
@@ -1157,8 +1143,8 @@ async function deliver_and_record(
         );
         host.note_written(state, rows);
         if (session_missing && !session_returned) await tell_missing_session_once(host, state);
-        for (const message of [...batch].reverse())
-          if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
+        for (const message of batch)
+          if (!message.dispatch_memory_note) host.hold_prompt(state, message);
         if (session_returned && !drain_continues) host.schedule_drain(state);
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
@@ -1199,10 +1185,9 @@ async function deliver_and_record(
     await state.lock.run(() => {
       if (queued) {
         state.child_is_quarantined = true;
-        for (const message of [...attempted].reverse())
-          if (!message.dispatch_memory_note)
-            state.held_prompts.unshift({ ...message, delivery_uncertain: true });
-        host.finish_held_deliveries(state, batch);
+        finish_sends(state, batch);
+        for (const message of batch)
+          if (!message.dispatch_memory_note) host.hold_prompt(state, message);
       }
       host.abandon_reservation(state, reservation, 'idle');
     });
@@ -1219,7 +1204,7 @@ async function deliver_and_record(
     );
     await state.lock.run(() => {
       host.abandon_reservation(state, reservation, queued && !promoted ? 'draining' : 'idle');
-      host.finish_held_deliveries(state, batch);
+      finish_sends(state, batch);
     });
     if (!queued || promoted) host.schedule_drain(state);
     return new PromptDeliverySuppressed({ reason: delivery.suppression_reason });
@@ -1330,7 +1315,7 @@ async function deliver_and_record(
         receipt_save_gave_up = true;
         return new PromptDeliveryUncertain();
       }
-      host.finish_held_deliveries(state, reservation.messages);
+      finish_sends(state, reservation.messages);
       await announce_started_turn(host, state, queued ? change : null);
       return new PromptDeliveryStarted();
     } finally {
@@ -1353,7 +1338,7 @@ async function deliver_and_record(
     );
     await state.lock.run(() => host.abandon_reservation(state, reservation, 'idle'));
   }
-  await state.lock.run(() => host.finish_held_deliveries(state, batch));
+  await state.lock.run(() => finish_sends(state, batch));
   if (fate instanceof PromptDeliveryRefused && (!queued || promoted)) host.schedule_drain(state);
   return fate;
 }
@@ -1407,13 +1392,7 @@ async function record_delivery_uncertainty(
       );
       host.note_written(state, rows);
     }
-    host.finish_held_deliveries(state, settle_messages);
-    const present = new Set(state.held_prompts.map((message) => message.held_prompt_id));
-    for (const message of [...batch].reverse()) {
-      if (message.dispatch_memory_note) continue;
-      if (message.held_prompt_id && !present.has(message.held_prompt_id))
-        state.held_prompts.unshift({ ...message, delivery_uncertain: true });
-    }
+    finish_sends(state, settle_messages);
     set_phase(state, 'idle');
     host.mark_eligible_held(state);
     host.publish_held_prompts_changed(state);

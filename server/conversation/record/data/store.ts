@@ -1,9 +1,7 @@
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
-import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
+import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
-import { settle_held_prompt } from '../held_prompts.ts';
-import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
 import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
@@ -678,9 +676,7 @@ export class ConversationStore
           created_at,
         ],
       );
-      clear_owner_send_payload(tx, conversation_id, payload);
-      settle_held_prompt(tx, conversation_id, payload);
-      settle_recipient_event(tx, conversation_id, payload);
+      settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (
           'sender_message_id' in payload &&

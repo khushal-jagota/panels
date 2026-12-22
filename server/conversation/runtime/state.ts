@@ -8,7 +8,7 @@ import type {
 import type { BackendSelection } from '../../drivers/core/selection.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { ConversationRecord, RunningTurn } from '../record/contracts.ts';
-import type { ConversationPhase, Message, ReservedTurn, SenderAdmission } from './contracts.ts';
+import type { ConversationPhase, Message, ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import type { AnswerFate } from '../contracts.ts';
 
@@ -73,9 +73,8 @@ export class ConversationState {
   preparing_child: BackendChild | null = null;
   phase: ConversationPhase = 'idle';
   phase_settled = new Deferred<void>();
-  readonly held_prompts: Message[] = [];
-  readonly admitted_sender_messages = new Map<string, SenderAdmission>();
-  readonly sender_messages_being_delivered = new Map<string, SenderAdmission>();
+  /** Sends that this process works on now. A repeat waits here, because a row wakes nobody. */
+  readonly sends_running = new Map<string, Deferred<void>>();
   /** Answers with an operation ID that are being written now. A repeat waits for the same fate. */
   readonly answers_in_flight = new Map<string, { content: string; fate: Promise<AnswerFate> }>();
   readonly settlement_tasks = new Set<Promise<unknown>>();
@@ -117,6 +116,10 @@ export class ConversationState {
     | { interrupted_turn: number }
     | null = null;
   interrupted_session: { process_identity?: string } | null = null;
+  /** The saved queue, read again each time. */
+  get held_prompts(): readonly Message[] {
+    return this.#read_queue();
+  }
   get dispatch_blocked(): boolean {
     return this.child_is_quarantined || this.stop_hold !== null;
   }
@@ -130,8 +133,10 @@ export class ConversationState {
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;
   model_thinking_shown_at_monotonic = 0;
-  constructor(record: ConversationRecord) {
+  readonly #read_queue: () => readonly Message[];
+  constructor(record: ConversationRecord, read_queue: () => readonly Message[]) {
     this.record = record;
+    this.#read_queue = read_queue;
     this.phase_settled.resolve();
   }
 }
@@ -147,8 +152,7 @@ export function state_holds_work_in_flight(state: ConversationState): boolean {
     state.reserved_turn ||
     state.running_turn ||
     state.held_prompts.length ||
-    state.admitted_sender_messages.size ||
-    state.sender_messages_being_delivered.size ||
+    state.sends_running.size ||
     state.steer_settlements.size ||
     state.late_steers.size ||
     state.backend_event_pump ||

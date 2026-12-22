@@ -201,7 +201,6 @@ export type HeldPrompt = StoredMessageContent & {
   sender?: Principal | null;
   recipient?: Principal | null;
   queue_reason: PromptQueueReason;
-  delivery_uncertain?: boolean;
 };
 
 /** A message home accepted that this conversation has not placed yet. It has no queue

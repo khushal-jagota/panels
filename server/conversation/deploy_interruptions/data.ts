@@ -10,7 +10,7 @@ import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
 import { MessageText, type MessageContent } from '../message_content.ts';
-import { uncertain_messages_of_turns } from '../../message_delivery/data/recipient_deliveries.ts';
+import { uncertain_messages_of_turns } from '../../message_delivery/data/messages.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import {
   has_undelivered_notes,

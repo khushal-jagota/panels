@@ -243,7 +243,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         identity.principal,
         target,
         parsed,
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const created_conversation_id = conversation_start.new_conversation_id();
           const admission = attachment_send_admission(
             services.database,
@@ -261,14 +261,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             services.clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : (id) =>
+                  conversation_message_content(files, id, body.content, {
+                    sender_message_id: body.sender_message_id,
+                  }),
             body.mode,
             {
               admission,

@@ -546,7 +546,7 @@ test('publication failure after receipt commit does not append or deliver twice'
   ).toHaveLength(2);
   expect(await f.core.is_running('core')).toBe(true);
   expect(f.core.conversations.get('core')!.reserved_turn).toBeNull();
-  expect(f.core.conversations.get('core')!.sender_messages_being_delivered.size).toBe(0);
+  expect(f.core.conversations.get('core')!.sends_running.size).toBe(0);
   expect(console.error).toHaveBeenCalledWith(
     'conversation core could not drain held prompts',
     secondary,
@@ -724,7 +724,7 @@ test('a failed admission save releases preparation before any provider starts', 
       expect(injected).toHaveBeenCalledOnce();
       expect(state.phase).toBe('idle');
       expect(state.reserved_turn).toBeNull();
-      expect(state.sender_messages_being_delivered.size).toBe(0);
+      expect(state.sends_running.size).toBe(0);
       expect((await f.core.held_prompts('core')).map((held) => held.sender_message_id)).toEqual([
         identity,
       ]);

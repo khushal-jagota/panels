@@ -1,3 +1,4 @@
+import { conversation_has_open_messages } from '../message_delivery/data/messages.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -432,7 +433,7 @@ function send_options(
 ): SendOptions {
   return {
     sender_label: options.sender_label,
-    mode: options.mode ?? 'queue',
+    mode: options.mode,
     owner_read_through_sequence: options.owner_read_through_sequence,
     sender_message_id: options.sender_message_id,
     sent_at_unix_milliseconds: options.sent_at_unix_milliseconds,
@@ -532,12 +533,7 @@ export async function send_to_ticket_conversation(
       if (error instanceof ConversationStartAborted) throw error;
       if (
         is_shutdown_business_cancellation(error) &&
-        database.read((sql) =>
-          sql.get(
-            "SELECT 1 FROM recipient_deliveries WHERE conversation_id=? AND state IN ('pending','held','dispatching') LIMIT 1",
-            [making],
-          ),
-        )
+        database.read((sql) => conversation_has_open_messages(sql, making))
       )
         throw error;
       await let_go_ticket(system, database, ticket_id, making, options.now);
@@ -742,12 +738,7 @@ export async function send_to_agent_conversation(
       } catch (error) {
         if (
           is_shutdown_business_cancellation(error) &&
-          database.read((sql) =>
-            sql.get(
-              "SELECT 1 FROM recipient_deliveries WHERE conversation_id=? AND state IN ('pending','held','dispatching') LIMIT 1",
-              [making],
-            ),
-          )
+          database.read((sql) => conversation_has_open_messages(sql, making))
         )
           throw error;
         if (!options.retain_created_conversation)

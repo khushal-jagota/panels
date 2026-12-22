@@ -25,11 +25,14 @@ import { send_message } from '../message_delivery/service.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
-  read_agent_message,
-  replay_agent_message,
-  retain_published_message_files,
-  write_agent_message_receipt,
-} from '../message_delivery/data/agent_acceptances.ts';
+  agent_request_digest,
+  repeated_agent_receipt,
+} from '../message_delivery/data/agent_receipts.ts';
+import {
+  require_room_for_agent_message,
+  save_request,
+  save_settled_message,
+} from '../message_delivery/data/messages.ts';
 import {
   principal as message_principal,
   message_text,
@@ -58,7 +61,7 @@ import type { InboxRuns, PublishFiles } from './home_inbox.ts';
 import type { WireValue } from './contracts.ts';
 import type { JsonValue } from './wire.generated.ts';
 import { require_current_incarnation_in_transaction } from './home_presence_store.ts';
-import { decode_value, ExecutorValidationError } from './protocol.ts';
+import { as_object, decode_value, ExecutorValidationError } from './protocol.ts';
 import { now_ms } from './clock.ts';
 import { is_record as is_json_object } from './../core/records.ts';
 
@@ -415,9 +418,7 @@ export class AgentWrites {
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
+    const mode = message_delivery_mode(body);
     this.store.database.read((sql) => {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
@@ -432,18 +433,7 @@ export class AgentWrites {
       envelope.submission_id,
       body.attachment_upload_ids,
     );
-    const files = await retain_published_message_files(published);
-    const message_record = {
-      submission_id: envelope.submission_id,
-      machine_id: this.store.machine_id,
-      sender_id: envelope.sender_id,
-      source_conversation_id: envelope.conversation_id,
-      source: principal,
-      envelope,
-      recipient,
-      mode,
-      message,
-    };
+    const digest = agent_request_digest(envelope, this.store.machine_id, principal);
     let receipt: WireValue<'AcceptanceReceipt'> | null = null;
     const chief_admission = recipient.kind === 'chief' ? new AbortController() : null;
     const timeout =
@@ -503,19 +493,13 @@ export class AgentWrites {
                 ...acceptance_wait_fields(tx, conversation_id, queue_reason),
               },
             };
-            write_agent_message_receipt(
+            require_room_for_agent_message(tx, recipient);
+            save_request(
               tx,
-              {
-                ...message_record,
-                target_conversation_id: conversation_id,
-                receipt: accepted,
-                pending: true,
-              },
-              files,
-              tx.get<{ delivery_order: number }>(
-                'SELECT delivery_order FROM recipient_deliveries WHERE submission_id=?',
-                [`${conversation_id}:${envelope.submission_id}`],
-              )!.delivery_order,
+              conversation_id,
+              envelope.submission_id,
+              digest,
+              as_object(accepted, 'AcceptanceReceipt'),
             );
             this.store.write_position(tx, envelope, accepted);
             receipt = accepted;
@@ -538,6 +522,9 @@ export class AgentWrites {
         require_same_agent_owner(tx, write.child, principal);
         const prior = this.store.prior_receipt(tx, envelope, identity);
         if (prior !== null) return prior;
+        const error_code = 'message_admission_timed_out';
+        const error_message =
+          'Home did not accept the message to The Boss before the deadline. Send it again.';
         const refusal: WireValue<'AcceptanceReceipt'> = {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
@@ -545,23 +532,22 @@ export class AgentWrites {
           accepted_at_vps_ms: now_ms(),
           result: {
             error: {
-              code: 'message_admission_timed_out',
-              message:
-                'Home did not accept the message to The Boss before the deadline. Send it again.',
+              code: error_code,
+              message: error_message,
               detail: {},
             },
           },
         };
-        write_agent_message_receipt(
-          tx,
-          {
-            ...message_record,
-            target_conversation_id: null,
-            receipt: refusal,
-            pending: false,
-          },
-          [],
-        );
+        save_settled_message(tx, {
+          message_id: envelope.submission_id,
+          conversation_id: null,
+          recipient,
+          sender: principal,
+          state: 'refused',
+          outcome: { fate: 'refused', refusal_reason: error_code, reason: error_message },
+          digest,
+          receipt: as_object(refusal, 'AcceptanceReceipt'),
+        });
         this.store.write_position(tx, envelope, refusal);
         return refusal;
       });
@@ -584,10 +570,7 @@ export class AgentWrites {
       throw new PlannerError('validation', 'message body must be an object');
     const recipient = message_principal(body.target);
     const message = message_text(body.message);
-    const mode = Object.hasOwn(body, 'mode')
-      ? message_delivery_mode(body.mode)
-      : message_delivery_mode();
-    const files = await retain_published_message_files(published);
+    const mode = message_delivery_mode(body);
     const operation: NativeMessageOperation = {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,
@@ -603,8 +586,7 @@ export class AgentWrites {
             'agent_forbidden',
             'sender conversation changed before message acceptance',
           );
-        const replay = replay_agent_message(tx, envelope, this.store.machine_id, principal);
-        if (replay !== null) return;
+        if (repeated_agent_receipt(tx, envelope, this.store.machine_id, principal) !== null) return;
         if (this.store.prior_receipt(tx, envelope, identity) !== null)
           throw new PlannerError('retry_later', 'Message position changed before acceptance');
         admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
@@ -621,24 +603,16 @@ export class AgentWrites {
             fate: 'recorded',
           },
         };
-        write_agent_message_receipt(
-          tx,
-          {
-            submission_id: envelope.submission_id,
-            machine_id: this.store.machine_id,
-            sender_id: envelope.sender_id,
-            source_conversation_id: envelope.conversation_id,
-            source: principal,
-            envelope,
-            recipient,
-            mode,
-            message,
-            target_conversation_id: conversation_id,
-            receipt,
-            pending: false,
-          },
-          files,
-        );
+        save_settled_message(tx, {
+          message_id: envelope.submission_id,
+          conversation_id,
+          recipient,
+          sender: principal,
+          state: 'delivered',
+          outcome: { fate: 'recorded' },
+          digest: agent_request_digest(envelope, this.store.machine_id, principal),
+          receipt: as_object(receipt, 'AcceptanceReceipt'),
+        });
         this.store.write_position(tx, envelope, receipt);
       },
     };
@@ -652,11 +626,11 @@ export class AgentWrites {
       mode,
       { sender_message_id: envelope.submission_id, recording_receipt: operation },
     );
-    const accepted = this.store.database.read((sql) =>
-      read_agent_message(sql, envelope.submission_id),
+    const receipt = this.store.database.read((sql) =>
+      repeated_agent_receipt(sql, envelope, this.store.machine_id, principal),
     );
-    if (accepted === null) throw new Error('owner message completed without durable custody');
-    return accepted.receipt;
+    if (receipt === null) throw new Error('the message to the User has no receipt');
+    return receipt;
   }
   /**
    * Exactly one route run per inbox position. The admitted route and receipt remain owned

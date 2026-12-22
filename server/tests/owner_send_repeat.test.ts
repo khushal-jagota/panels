@@ -360,7 +360,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
           socket.send(JSON.stringify({ op: 'request', id: 1, path: '/api' + route, body }));
           const receipts = () =>
             database.read((sql) =>
-              sql.all('SELECT message_id FROM owner_send_receipts WHERE message_id=?', [retry_id]),
+              sql.all('SELECT message_id FROM messages WHERE message_id=?', [retry_id]),
             );
           await vi.waitFor(() => expect(receipts()).toHaveLength(1));
           const fallback = await call('POST', route, body);
@@ -394,8 +394,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
     const held_notices = (id: string) =>
       database.read((sql) =>
-        sql.all<{ held_prompt_id: string; text: string; dispatching: number }>(
-          "SELECT held_prompt_id, json_extract(payload,'$.text') AS text, dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position",
+        sql.all<{ held_prompt_id: string; state: string; text: string }>(
+          "SELECT message_id AS held_prompt_id, state, json_extract(payload,'$.text') AS text FROM messages WHERE conversation_id=? AND state IN ('waiting','sending') ORDER BY queue_order",
           [id],
         ),
       );
@@ -498,8 +498,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
           await child.flush_events();
           await vi.waitFor(() =>
             expect(held_notices(conversation_id)).toMatchObject([
-              { dispatching: 1, text },
-              { dispatching: 0, text: expect.stringContaining(late.task_description) },
+              { state: 'sending', text },
+              { state: 'waiting', text: expect.stringContaining(late.task_description) },
             ]),
           );
           const dispatch = await phone.read();
@@ -609,9 +609,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A held message has no final answer yet, so none is stored.
     expect(
       database.read((sql) =>
-        sql.get('SELECT response FROM owner_send_receipts WHERE message_id=?', [queued_id]),
+        sql.get('SELECT outcome FROM messages WHERE message_id=?', [queued_id]),
       ),
-    ).toEqual({ response: null });
+    ).toEqual({ outcome: null });
     await server.close({ deadline: performance.now() / 1000 + 30 });
     server = undefined;
     server = await start();
@@ -652,8 +652,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
     expect(
       database.read((sql) =>
-        sql.get('SELECT 1 AS held FROM recipient_deliveries WHERE submission_id=?', [
-          `${target}:named-send`,
+        sql.get('SELECT 1 AS held FROM messages WHERE conversation_id=? AND message_id=?', [
+          target,
+          'named-send',
         ]),
       ),
     ).toEqual({ held: 1 });

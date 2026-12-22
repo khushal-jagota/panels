@@ -6,7 +6,10 @@ import {
   settle_cleanup_cancellation,
 } from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
-import { recipient_messages_for_command } from '../../message_delivery/data/recipient_deliveries.ts';
+import {
+  messages_of_command,
+  return_undispatched_messages,
+} from '../../message_delivery/data/messages.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import { PromptDeliveryRefusalReason } from '../contracts.ts';
@@ -31,7 +34,6 @@ import {
   SessionLoadFailed,
   NeedsRebind,
 } from '../backends/contracts.ts';
-import { read_held_prompts } from '../record/held_prompts.ts';
 import type { ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { field_mutation } from './save_attempt.ts';
@@ -332,6 +334,7 @@ export function restore_retained_run(
 export function initialize_retained_runs(
   host: SqliteProcessConversationSystem,
 ): ReadonlySet<string> {
+  host.options.store.start_admission_database.write(return_undispatched_messages);
   // Each factory's run list is read once. A read costs one query per run, so a read for
   // each conversation made the start grow with the square of the open runs.
   const listed = new Map(
@@ -356,7 +359,7 @@ export function initialize_retained_runs(
   for (const record of host.options.store.read_conversation_records(
     retained.map((run) => run.reference.conversation_id),
   )) {
-    const state = new ConversationState(record),
+    const state = host.new_state(record),
       run = open.get(record.conversation_id);
     const factory = child_factory_for(host, record.backend_key);
     restore_retained_run(host, state, factory === undefined ? undefined : listed.get(factory));
@@ -414,9 +417,6 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
-    state.held_prompts.push(
-      ...read_held_prompts(host.options.store.start_admission_database, record.conversation_id),
-    );
     restore_cancellation(host, state);
     host.conversations.set(record.conversation_id, state);
   }
@@ -431,7 +431,7 @@ function resume_pending_admission(
 ): void {
   const prompt = run.pending_prompt;
   if (prompt?.arguments.kind !== 'write_prompt') return;
-  const recipient_messages = recipient_messages_for_command(
+  const recipient_messages = messages_of_command(
     host.options.store.start_admission_database,
     prompt.command_id,
   );

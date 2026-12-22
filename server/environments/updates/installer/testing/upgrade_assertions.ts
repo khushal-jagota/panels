@@ -8,6 +8,7 @@ import {
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
+import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
 // Keep the checks after publication so older homes still exercise them.
@@ -265,7 +266,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     const has_receipts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='owner_send_receipts'");
     if (has_receipts)
       tx.run(
-        "INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES('owner','owner','water','digest','orchard','{}')",
+        "INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES('chief','chief','water','digest','orchard','{\"conversation_id\":\"orchard\",\"fate\":\"started\"}')",
       );
     const payload = JSON.stringify({ tool_call_id: 'water', title: 'Water', tool_kind: 'execute' });
     tx.run("INSERT INTO conversation_events VALUES('orchard',3,'tool_call_started',?,5)", [
@@ -278,7 +279,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         receipt: sql.get(
-          "SELECT message_id,body_digest,response FROM owner_send_receipts WHERE conversation_id='orchard'",
+          "SELECT message_id,request_digest,outcome FROM messages WHERE conversation_id='orchard'",
         ),
         views: sql.all("SELECT name FROM sqlite_schema WHERE name GLOB 'conversation_view_*'"),
         event: sql.get(
@@ -290,7 +291,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       }),
       expected: {
         receipt: has_receipts
-          ? { message_id: 'water', body_digest: 'digest', response: '{}' }
+          ? { message_id: 'water', request_digest: 'digest', outcome: '{"fate":"started"}' }
           : undefined,
         views: [],
         event: {
@@ -798,10 +799,10 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         queue: sql.all(
-          "SELECT held_prompt_id AS id FROM conversation_held_prompts WHERE conversation_id='sage' ORDER BY position",
+          "SELECT message_id AS id FROM messages WHERE conversation_id='sage' AND state='waiting' ORDER BY queue_order",
         ),
         deliveries: sql.all(
-          "SELECT submission_id AS id,state FROM recipient_deliveries WHERE conversation_id='sage' ORDER BY delivery_order",
+          "SELECT message_id AS id,state FROM messages WHERE conversation_id='sage' ORDER BY message_order",
         ),
         chat: sql
           .all<{ sequence: number; kind: string; payload: string }>(
@@ -818,11 +819,11 @@ const assertions: Record<string, UpgradeAssertion> = {
       }),
       expected: queued
         ? {
-            queue: [{ id: 'sage-unsure' }, { id: 'sage-new' }],
+            queue: [{ id: 'new' }],
             deliveries: [
-              { id: 'sage:old', state: 'discarded' },
-              { id: 'sage:unsure', state: 'held' },
-              { id: 'sage:new', state: 'held' },
+              { id: 'old', state: 'discarded' },
+              { id: 'unsure', state: 'uncertain' },
+              { id: 'new', state: 'waiting' },
             ],
             chat: [
               {
@@ -843,6 +844,252 @@ const assertions: Record<string, UpgradeAssertion> = {
               : [],
           }
         : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
+    };
+  },
+  ts_20270201_messages(tx) {
+    const has = (name: string) =>
+      tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [name]) !== undefined;
+    if (!has('agent_message_acceptances') || !has('recipient_deliveries'))
+      return {
+        read: (sql) => sql.all("SELECT * FROM messages WHERE conversation_id='rue'"),
+        expected: [],
+      };
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('rue','codex','garden','full',9,'[]',1)`);
+    const words = (id: string, text: string, sender = { kind: 'owner', id: 'owner' }) => ({
+      sender_message_id: id,
+      text,
+      sender_label: 'Rue',
+      sender,
+      recipient: { kind: 'chief', id: 'chief' },
+      recovery_references: [],
+    });
+    const deliver = (
+      id: string,
+      state: string,
+      outcome: object | null = null,
+      payload = words(id, id),
+    ) =>
+      tx.run(
+        `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,
+          state,attempt_id,outcome,settled_at) VALUES(?,'chief','chief','rue','target',?,?,?,?,?)`,
+        [
+          `rue:${id}`,
+          JSON.stringify(payload),
+          state,
+          `try-${id}`,
+          outcome && JSON.stringify(outcome),
+          outcome ? Date.now() : null,
+        ],
+      );
+    const wait = (id: string, position: number, values: object = {}, dispatching = 0) =>
+      tx.run('INSERT INTO conversation_held_prompts VALUES(?,?,?,?,?,NULL)', [
+        `held-${id}`,
+        'rue',
+        position,
+        JSON.stringify({
+          ...words(id, id),
+          held_prompt_id: `held-${id}`,
+          snapshot_sent_at_unix_milliseconds: Date.now(),
+          queue_reason: 'steer_refused',
+          canonical: JSON.stringify(words(id, id)),
+          ...values,
+        }),
+        dispatching,
+      ]);
+    const chat = (sequence: number, kind: string, id: string, text: string, values: object = {}) =>
+      tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,2)', [
+        'rue',
+        sequence,
+        kind,
+        JSON.stringify({ ...words(id, text), mode: 'steer', ...values }),
+      ]);
+    // The queue was put in another order than the messages came.
+    for (const id of ['later in queue', 'first in queue', 'sending']) deliver(id, 'held');
+    wait('sending', 0, {}, 1);
+    wait('first in queue', 1);
+    wait('later in queue', 2);
+    tx.run("UPDATE recipient_deliveries SET state='dispatching' WHERE submission_id='rue:sending'");
+    tx.run(
+      "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES('rue-lease',7,?)",
+      [HOME_MACHINE_ID],
+    );
+    tx.run(
+      `INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,command_json,
+        state,created_at_ms,machine_id) VALUES('rue-command','rue-lease','write_prompt','rue','child','{}','delivered',1,?)`,
+      [HOME_MACHINE_ID],
+    );
+    tx.run(
+      "INSERT INTO recipient_delivery_commands VALUES('rue-command','rue:sending','try-sending')",
+    );
+    deliver('not placed', 'pending');
+    deliver('uncertain', 'uncertain', { fate: 'uncertain' });
+    deliver('unsure in queue', 'held');
+    wait('unsure in queue', 3, { delivery_uncertain: true });
+    deliver('refused', 'refused', { fate: 'refused', refusal_reason: 'backend_rejected_prompt' });
+    chat(3, 'prompt_delivery_refused', 'refused', 'refused', {
+      refusal_reason: 'backend_rejected_prompt',
+      refusal_detail: 'Too long',
+    });
+    deliver('old cleanup', 'awaiting_lifecycle');
+    const agent = { kind: 'ticket', id: 't_rue' };
+    const receipts: Record<string, string> = {};
+    const digests: Record<string, string> = {};
+    const accept = (id: string, kind: string, disposition: string, result: object, text = id) => {
+      const envelope = {
+        sender_id: 'sender',
+        conversation_id: kind === 'owner' ? 'rue' : 'other',
+        sequence: 4,
+        submission_id: id,
+        kind: 'cli_write',
+        payload: { operation: 'message.send', arguments: { body: { message: text } } },
+        file_dependencies: [],
+      };
+      const receipt = {
+        sender_id: 'sender',
+        submission_id: id,
+        disposition,
+        accepted_at_vps_ms: 7,
+        result,
+      };
+      receipts[id] = JSON.stringify(receipt);
+      digests[id] = agent_request_digest(envelope as never, 'machine', agent as never);
+      tx.run('INSERT INTO agent_message_acceptances VALUES(?,?,?,?,?,?,?,0,0,?)', [
+        id,
+        'machine',
+        'sender',
+        envelope.conversation_id,
+        kind,
+        kind,
+        1,
+        JSON.stringify({
+          submission_id: id,
+          machine_id: 'machine',
+          source: agent,
+          envelope,
+          recipient: { kind, id: kind },
+          message: text,
+          target_conversation_id: disposition === 'refused' ? null : 'rue',
+          receipt,
+        }),
+      ]);
+    };
+    deliver(
+      'from an agent',
+      'delivered',
+      { fate: 'injected' },
+      words('from an agent', 'from an agent', agent),
+    );
+    accept('from an agent', 'chief', 'accepted', { fate: 'accepted' });
+    accept('words in chat', 'chief', 'accepted', { fate: 'accepted' });
+    chat(4, 'prompt', 'words in chat', 'words in chat');
+    accept('words lost', 'chief', 'accepted', { fate: 'accepted' });
+    chat(5, 'prompt', 'words lost', 'other words');
+    accept('to the User', 'owner', 'accepted', { fate: 'recorded' });
+    chat(6, 'message_to_owner', 'to the User', 'to the User');
+    accept('too late', 'chief', 'refused', { error: { code: 'timed_out', message: 'Send again' } });
+    const send = (id: string, response: object | null) =>
+      tx.run(
+        'INSERT INTO owner_send_receipts(owner_kind,owner_id,message_id,body_digest,conversation_id,response) VALUES(?,?,?,?,?,?)',
+        ['chief', 'chief', id, `digest ${id}`, 'rue', response && JSON.stringify(response)],
+      );
+    send('refused', null);
+    send('settled long ago', { conversation_id: 'rue', fate: 'injected' });
+    send('never taken', null);
+    const row = (
+      id: string,
+      state: string,
+      text: string | null,
+      outcome: object | null = null,
+      values: object = {},
+    ) => ({ id, state, text, outcome, digest: null, receipt: null, ...values });
+    const from_agent = (id: string) => ({ digest: digests[id], receipt: receipts[id] });
+    return {
+      read: (sql) => ({
+        messages: sql
+          .all<{ outcome: string | null }>(
+            `SELECT message_id AS id,state,json_extract(payload,'$.text') AS text,outcome,request_digest AS digest,receipt
+              FROM messages WHERE conversation_id='rue' OR message_id='too late' ORDER BY message_order`,
+          )
+          .map((message) => ({
+            ...message,
+            outcome: message.outcome && JSON.parse(message.outcome),
+          })),
+        queue: sql.all(
+          "SELECT message_id AS id,json_extract(payload,'$.queue_reason') AS reason FROM messages WHERE conversation_id='rue' AND queue_order IS NOT NULL ORDER BY queue_order",
+        ),
+        commands: sql.all(
+          "SELECT command_id,m.message_id AS id,c.attempt_id=m.attempt_id AS current FROM message_commands c JOIN messages m USING(message_order) WHERE m.conversation_id='rue'",
+        ),
+        twice: sql.all(
+          "SELECT payload FROM messages WHERE payload LIKE '%canonical%' OR payload LIKE '%held_prompt_id%'",
+        ),
+        old_tables: sql.all(
+          "SELECT name FROM sqlite_schema WHERE type='table' AND (name LIKE 'recipient_deliver%' OR name LIKE '%held_prompts' OR name LIKE 'owner_send%' OR name LIKE 'agent_message%')",
+        ),
+      }),
+      expected: {
+        messages: [
+          row('later in queue', 'waiting', 'later in queue'),
+          row('first in queue', 'waiting', 'first in queue'),
+          row('sending', 'sending', 'sending'),
+          row('not placed', 'waiting', 'not placed'),
+          row('uncertain', 'uncertain', 'uncertain', { fate: 'uncertain' }),
+          row('unsure in queue', 'uncertain', 'unsure in queue'),
+          row(
+            'refused',
+            'refused',
+            'refused',
+            { fate: 'refused', refusal_reason: 'backend_rejected_prompt', reason: 'Too long' },
+            { digest: 'digest refused' },
+          ),
+          row('old cleanup', 'uncertain', 'old cleanup'),
+          row(
+            'from an agent',
+            'delivered',
+            'from an agent',
+            { fate: 'injected' },
+            from_agent('from an agent'),
+          ),
+          row(
+            'words in chat',
+            'delivered',
+            null,
+            { fate: 'injected' },
+            from_agent('words in chat'),
+          ),
+          row(
+            'words lost',
+            'delivered',
+            'words lost',
+            { fate: 'injected' },
+            from_agent('words lost'),
+          ),
+          row('to the User', 'delivered', null, { fate: 'recorded' }, from_agent('to the User')),
+          row(
+            'too late',
+            'refused',
+            'too late',
+            { fate: 'refused', refusal_reason: 'timed_out', reason: 'Send again' },
+            from_agent('too late'),
+          ),
+          row(
+            'settled long ago',
+            'delivered',
+            null,
+            { fate: 'injected' },
+            { digest: 'digest settled long ago' },
+          ),
+        ],
+        queue: [
+          { id: 'sending', reason: 'steer_refused' },
+          { id: 'first in queue', reason: 'steer_refused' },
+          { id: 'later in queue', reason: 'steer_refused' },
+        ],
+        commands: [{ command_id: 'rue-command', id: 'sending', current: 1 }],
+        twice: [],
+        old_tables: [],
+      },
     };
   },
 };
