@@ -1,7 +1,8 @@
 /** The one owner of the threads that read the database. The main line keeps every write. */
-import { Worker } from 'node:worker_threads';
 import { PlannerError } from '../core/contracts.ts';
 import type { CheckpointResult, Database } from '../core/database/contracts.ts';
+import { observe_promise } from '../core/promise_observer.ts';
+import { RequestWorker } from '../core/request_worker.ts';
 import { journal } from '../core/slow_tasks.ts';
 import {
   LOG_CHECK_INTERVAL_MS,
@@ -19,52 +20,24 @@ interface Waiting {
   resolve(body: Buffer): void;
   reject(error: Error): void;
 }
-/** Runs one read at a time. If its thread dies, only that read fails, and a new thread starts. */
+/** Runs one read at a time. If its thread dies, only that read fails, and the next one starts a new
+ * thread. */
 class Reader {
-  readonly #path: string;
-  readonly #heap_mb: number;
+  readonly #thread: RequestWorker<ReadJob | 'ready', ReadReply>;
   readonly #waiting: Waiting[] = [];
-  #thread: Worker | undefined;
-  #running: Waiting | undefined;
+  #current: Promise<void> | undefined;
   #paused = false;
   #closing = false;
-  #on_free: (() => void) | undefined;
 
   constructor(path: string, heap_mb: number) {
-    this.#path = path;
-    this.#heap_mb = heap_mb;
+    this.#thread = new RequestWorker(new URL('./reader_thread.ts', import.meta.url), {
+      workerData: { path },
+      resourceLimits: { maxOldGenerationSizeMb: heap_mb },
+    });
   }
   /** Resolves when the thread can read. */
-  start(): Promise<void> {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    void promise.catch(() => {});
-    const thread = new Worker(new URL('./reader_thread.ts', import.meta.url), {
-      workerData: { path: this.#path },
-      execArgv: [],
-      resourceLimits: { maxOldGenerationSizeMb: this.#heap_mb },
-    });
-    thread.unref();
-    this.#thread = thread;
-    let ready = false;
-    let failure = new Error('A database reader stopped');
-    thread.on('message', (message: 'ready' | ReadReply) => {
-      if (message === 'ready') {
-        ready = true;
-        resolve();
-      } else this.#finish(message);
-    });
-    thread.on('error', (cause) => (failure = new Error('A database reader failed', { cause })));
-    thread.on('exit', () => {
-      this.#thread = undefined;
-      reject(failure);
-      if (!this.#closing) {
-        console.error(failure);
-        // A thread that never got ready starts again only for the next read, not in a loop.
-        if (ready) void this.start();
-      }
-      if (this.#running) this.#finish({ fault: failure });
-    });
-    return promise;
+  async start(): Promise<void> {
+    await this.#thread.ask('ready');
   }
   run(job: ReadJob): Promise<Buffer> {
     if (this.#closing) return Promise.reject(new Error('The database readers are closed'));
@@ -74,37 +47,23 @@ class Reader {
     });
   }
   #next(): void {
-    if (this.#running) return;
-    this.#on_free?.();
-    if (this.#paused) return;
-    this.#running = this.#waiting.shift();
-    if (!this.#running) return;
-    if (!this.#thread) void this.start();
-    this.#thread!.postMessage(this.#running.job);
-  }
-  #finish(reply: ReadReply): void {
-    const { resolve, reject } = this.#running!;
-    this.#running = undefined;
-    if ('body' in reply) resolve(Buffer.from(reply.body.buffer));
-    else if ('refusal' in reply) {
-      const { code, message, detail } = reply.refusal;
-      reject(new PlannerError(code, message, detail));
-    } else reject(reply.fault as Error);
-    this.#next();
+    if (this.#current || this.#paused) return;
+    const next = this.#waiting.shift();
+    if (!next) return;
+    this.#current = this.#thread
+      .ask(next.job)
+      .then((reply) => next.resolve(body_of(reply)))
+      .catch(next.reject)
+      .finally(() => {
+        this.#current = undefined;
+        this.#next();
+      });
   }
   /** Start no new read. True when the current one ended within the limit. */
-  pause(limit_ms: number): Promise<boolean> {
+  async pause(limit_ms: number): Promise<boolean> {
     this.#paused = true;
-    if (!this.#running) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const settle = (free: boolean) => {
-        clearTimeout(timer);
-        this.#on_free = undefined;
-        resolve(free);
-      };
-      const timer = setTimeout(() => settle(false), limit_ms);
-      this.#on_free = () => settle(true);
-    });
+    if (!this.#current) return true;
+    return (await observe_promise(this.#current, limit_ms)).completed;
   }
   resume(): void {
     this.#paused = false;
@@ -115,13 +74,17 @@ class Reader {
     this.#closing = true;
     for (const { reject } of this.#waiting.splice(0))
       reject(new Error('The database readers are closed'));
-    const thread = this.#thread;
-    if (!thread) return;
-    const exited = new Promise<void>((resolve) => thread.once('exit', () => resolve()));
-    thread.ref();
-    thread.postMessage('close');
-    await exited;
+    await this.#current;
+    await this.#thread.stop();
   }
+}
+/** The finished answer, or the error of the read as the main line would throw it. */
+function body_of(reply: ReadReply): Buffer {
+  if (reply === 'ready') throw new Error('A reader answered a read with its start');
+  if ('body' in reply) return Buffer.from(reply.body.buffer);
+  if ('fault' in reply) throw reply.fault;
+  const { code, message, detail } = reply.refusal;
+  throw new PlannerError(code, message, detail);
 }
 
 export class DatabaseReaders {
