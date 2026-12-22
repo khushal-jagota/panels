@@ -96,7 +96,8 @@ export async function follow_move(inv: Invocation): Promise<CommandResult> {
     if (owner && !items.length) return fail_validation(inv, 'This work is no longer visible.');
     if (items.every((item) => item.result !== null)) {
       const results = items.map((item) => item.result!);
-      const data = !owner && operation.everything ? { results } : results[0];
+      const data =
+        !owner && (operation.everything || results.length > 1) ? { results } : results[0];
       const output = emit(
         data,
         as_json,

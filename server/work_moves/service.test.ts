@@ -677,8 +677,14 @@ test('bulk moves require a completed server move and preserve individual refusal
   try {
     await run_operation(services, operation);
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls[0]![0]).toContain('unpushed work');
-    expect(log.mock.calls[0]![0]).not.toMatch(/private|\n/);
+    const line = log.mock.calls[0]!.join(' ');
+    expect(line).not.toMatch(/unpushed work|private|\n/);
+    expect(JSON.parse(line)).toMatchObject({
+      operation_id: operation.operation_id,
+      item: 0,
+      phase: 'verifying',
+      failure_code: 'Error',
+    });
   } finally {
     log.mockRestore();
   }

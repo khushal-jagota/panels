@@ -746,6 +746,17 @@ test('machine move-work sends an explicit owner and reports partial failures', a
       json_body: { machine_id: 'second' },
     });
     expect(batch).toMatchObject({ exit_code: 1, stdout: 'Chief: Push work first.\n' });
+    // Machine removal groups multiple items without setting the everything flag.
+    const results = [
+      { ...result, owner: { kind: 'ticket', id: 't_1' }, title: 'Guide', error: null },
+      result,
+    ];
+    request.mockResolvedValueOnce({
+      operations: [{ everything: false, items: results.map((result) => ({ result })) }],
+    });
+    const removal = await run(['machine', 'follow-move', operation_id, '--json'], environment);
+    expect(removal.exit_code).toBe(1);
+    expect(JSON.parse(removal.stdout)).toEqual({ results });
   } finally {
     request.mockRestore();
   }

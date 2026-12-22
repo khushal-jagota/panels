@@ -68,34 +68,6 @@ export function set_phase(
   const item = operation.items[index]!;
   if (item.phase === phase) return;
   if (phase === 'failed') {
-    // The full result can contain prompts, paths or credentials. Only log fixed causes.
-    const reason = item.result?.error?.split(' The agent stopped and stays on ', 1)[0] ?? '';
-    const cause =
-      [
-        'The server stopped before the move finished',
-        'refused the recovery prompt',
-        'Delivery of the recovery prompt is uncertain',
-        'The recovery prompt was discarded',
-        'uncommitted work',
-        'unpushed work',
-        'remote verification failed',
-        'no origin copy can be verified',
-        'The command did not stop',
-        'Restore this archived Manager',
-        'Update source and destination machine code',
-        'Update the destination machine code',
-        'Update the machine code',
-        'The selected machine cannot run this backend',
-        'The work changed',
-        'The source machine could not verify its work',
-        'did not answer',
-        'too little free disk space',
-        'has no home folder',
-        'These files of the home did not arrive',
-        'Waiting for',
-        'was removed',
-        'this principal does not stand above what it asked to act on',
-      ].find((text) => reason.includes(text)) ?? failure_code;
     console.error(
       JSON.stringify({
         event: 'work_move_failed',
@@ -103,7 +75,7 @@ export function set_phase(
         item: index,
         kind: item.owner.kind,
         phase: item.phase,
-        cause: cause === 'Waiting for' ? 'Machine unavailable' : cause,
+        failure_code,
       }),
     );
   }
@@ -139,7 +111,7 @@ export function interrupt_operations(services: Pick<WorkMoveServices, 'database'
             'The server stopped before the move finished. Check the current machine and conversation, then retry the move or start a new conversation there.',
           ...(moved && item.note !== undefined ? { note: item.note } : {}),
         };
-        set_phase(operation, index, 'failed', now);
+        set_phase(operation, index, 'failed', now, 'server_restart');
       }
       operation.finished_at_ms = now;
       write_operation(tx, operation);
@@ -317,9 +289,9 @@ export class WorkMoveOperationRuntime {
     this.tasks.add(task);
     void task.then(
       () => this.tasks.delete(task),
-      () => {
+      (error) => {
         this.tasks.delete(task);
-        console.error('Work move operation failed', operation.operation_id);
+        console.error('Work move operation failed', operation.operation_id, error);
       },
     );
   }
