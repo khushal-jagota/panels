@@ -60,7 +60,6 @@
   --office-tertiary: #8c8c8c;
   --office-card-secondary: #a7a7a7;
   --office-error: #c97c77;
-  --office-hover: rgb(255 255 255 / 7%);
   --office-dark: rgb(5 6 10 / 64%);
   --setup-column-width: 560px;
   --setup-top-max: 72px;
@@ -1221,7 +1220,6 @@
   --office-tertiary: #4a3826;
   --office-card-secondary: #61584d;
   --office-error: #6b170c;
-  --office-hover: rgb(255 248 238 / 40%);
   --office-dark: rgb(34 22 14 / 60%);
   --desktop-icon-ring: inset 0 0 0 1px rgb(var(--lift-rgb) / 8%);
   --desktop-icon-shadow: 0 8px 24px rgb(var(--lift-rgb) / 14%);

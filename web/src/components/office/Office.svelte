@@ -106,7 +106,6 @@
   .top-line { position: absolute; z-index: 1; left: calc(var(--office-left) - 9px); top: calc(var(--office-top) - 46px); display: flex; align-items: center; gap: var(--space-2); height: 32px; }
   .back { height: 32px; padding: 0 var(--space-3) 0 6px; gap: 3px; color: var(--office-tertiary); }
   .back svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  .back:hover { background: var(--office-hover); }
   .office :global(.office-link) { display: block; width: fit-content; margin: var(--space-3) 0 0; padding: var(--space-1) 0; border: 0; background: none; color: var(--tone-secondary); font: 13px/20px var(--font-ui); text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; cursor: pointer; }
   .office :global(.office-link:hover) { color: var(--tone-strong); }
   .office :global(.office-problem) { margin: 0; color: var(--accent-error); font: 15px/22px var(--font-ui); overflow-wrap: anywhere; text-wrap: pretty; }
