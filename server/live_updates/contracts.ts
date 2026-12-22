@@ -15,6 +15,8 @@ export const LIVE_CLOSE_CODES = {
   update_needed: 4001,
   server_restarting: 4002,
   bad_first_frame: 4003,
+  /** The owner removed this device. Its app erases itself. */
+  device_removed: 4004,
 } as const;
 /** A socket that falls too far behind is closed as a drop, and its client reconnects. */
 export const LIVE_BACKPRESSURE_CLOSE_CODE = 1013;

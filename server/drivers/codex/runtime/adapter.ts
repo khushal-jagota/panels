@@ -172,6 +172,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly client: CodexClient;
   private thread_id: string | null = null;
   private thread_is_ephemeral = false;
+  default_model_ids?: string[];
   private model: string | null;
   private reasoning_effort: string | null;
   private turn: TurnInFlight | null = null;
@@ -259,7 +260,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null; before_thread?: () => Promise<void> },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (resolved_start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new B.BackendSpawnFailed('executor workspace requires native resolution');
@@ -305,9 +306,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       if (options.before_thread) await options.before_thread();
       const parameters = wire({
         cwd: resolved_start.workspace_folder,
-        model: resolved_start.model,
+        model: resolved_start.model || undefined,
         ...CODEX_PERMISSION_DEFAULTS,
-        developerInstructions: resolved_start.role_materials?.role_text,
+        developerInstructions: options.notice
+          ? [resolved_start.role_materials?.role_text, options.notice.text]
+              .filter(Boolean)
+              .join('\n\n')
+          : resolved_start.role_materials?.role_text,
         // Codex pins the request effort when the thread starts or resumes. An effort sent only
         // with a turn reaches the model as a later note and leaves the pinned default in force.
         config: {
@@ -344,6 +349,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.SessionLoadFailed(
           `codex was asked to resume thread ${JSON.stringify(cursor)} and answered with thread ${JSON.stringify(response.thread.id)}, so this conversation's memory is not what came back`,
         );
+      if (!resolved_start.model) {
+        this.model = response.model ?? null;
+        if (this.model) this.default_model_ids = [this.model];
+      }
       this.thread_id = response.thread.id;
       this.thread_is_ephemeral = response.thread.ephemeral;
       if (cursor === null)
@@ -353,6 +362,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         );
       await this.publish_catalog();
       this.coordinator.start();
+      options.notice?.delivered();
     } catch (error) {
       await this.coordinator.close();
       await this.client.stop();

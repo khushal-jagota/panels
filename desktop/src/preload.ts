@@ -38,6 +38,7 @@ const bridge: PanelsBridge = {
   openHomeSharing: (purpose) => call('openHomeSharing', purpose),
   homeSharingStart: () => call('homeSharingStart'),
   shareThisHome: () => call('shareThisHome'),
+  checkDeviceRemoved: () => call('checkDeviceRemoved'),
   useServerAddress: (address) => call('useServerAddress', address),
   shareLink: (link) => call('shareLink', link),
   setUpThisMac: () => call('setUpThisMac'),

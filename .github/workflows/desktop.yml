@@ -55,6 +55,8 @@ jobs:
           npm --prefix desktop run test:links
           npm --prefix desktop run test:tailscale
           npm --prefix desktop run test:this-mac
+          npm --prefix desktop run test:server-setup
+          npm --prefix desktop run test:removal
           npm --prefix tests/e2e run check
       - name: Build the screens and the app
         run: |

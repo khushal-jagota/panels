@@ -16,6 +16,12 @@ const RECONNECT_MS = 5_000;
 const SILENT_STREAM_MS = 45_000;
 
 let connection: AbortController | null = null;
+let removed: () => void = () => {};
+
+/** The home refused this Mac as removed. The app checks again and erases itself. */
+export function onDeviceRemoved(handler: () => void): void {
+  removed = handler;
+}
 // A newer notification with the same tag replaces the older one. Holding each shown one
 // here also keeps its click handler alive.
 const shown = new Map<string, Notification>();
@@ -42,7 +48,9 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
         headers: { accept: 'text/event-stream', ...desktopIdentityHeaders() },
         signal: attempt.signal,
       });
-      if (response.ok && response.body)
+      // The erase restarts this stream with no address, which ends it.
+      if (response.status === 410) removed();
+      else if (response.ok && response.body)
         await readEvents(
           response.body,
           () => {

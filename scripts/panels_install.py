@@ -32,6 +32,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+from datetime import datetime
 from http.client import HTTPMessage
 from pathlib import Path
 from types import FrameType
@@ -68,6 +69,12 @@ def preflight(args: argparse.Namespace, target: str) -> None:
     if not 1 <= args.port <= 65535:
         raise ValueError("Use a --port from 1 through 65535.")
     if args.command == "home":
+        # Match executor_link_socket_path and MAX_SOCKET_PATH_BYTES in server/core/http/executor_link.ts.
+        socket_path = root.resolve() / "data/executor-link/server.sock"
+        if len(str(socket_path).encode("utf-8")) > 103:
+            raise ValueError(
+                "The executor socket path exceeds 103 UTF-8 bytes. Choose a shorter --root."
+            )
         command_link = Path.home() / ".local/bin/panels"
         if not getattr(args, "skip_command_link", False) and (command_link.exists() or command_link.is_symlink()):
             raise ValueError(
@@ -214,8 +221,10 @@ def _api(
     return None
 
 
-def find_release(target: str, command: str, revision: str | None, work: Path) -> dict[str, Any]:
-    """The newest permanent trusted server release for this target and command."""
+def _newest_release(revision: str | None) -> dict[str, Any]:
+    # Match desktop/src/this_mac/release.ts. GitHub pages are not in publication order.
+    newest = None
+    newest_time = 0.0
     page = 1
     while True:
         releases = _api(f"releases?per_page=100&page={page}")
@@ -225,59 +234,76 @@ def find_release(target: str, command: str, revision: str | None, work: Path) ->
                 continue
             if revision is not None and release.get("target_commitish") != revision:
                 continue
-            assets = {item["name"]: item for item in release.get("assets", [])}
-            if "publication.json" not in assets:
+            if not any(item["name"] == "publication.json" for item in release.get("assets", [])):
                 continue
-            original = _api(
-                f"releases/assets/{assets['publication.json']['id']}",
-                accept="application/octet-stream",
-            )
-            source = original.get("source_run", {})
-            repository = source.get("repository")
-            sha = source.get("source_sha")
-            run_id, attempt = source.get("run_id"), source.get("run_attempt")
-            workflow_path = f".github/workflows/{PUBLICATION_WORKFLOW}"
-            if (
-                repository not in (REPOSITORY, PREVIOUS_REPOSITORY)
-                or source.get("event") != "push"
-                or source.get("ref") != "refs/heads/main"
-                or source.get("workflow_path") != workflow_path
-                or source.get("workflow_ref") != f"{repository}/{workflow_path}@refs/heads/main"
-                or not isinstance(sha, str)
-                or re.fullmatch(r"[0-9a-f]{40}", sha) is None
-                or not isinstance(run_id, str)
-                or re.fullmatch(r"[1-9][0-9]*", run_id) is None
-                or not isinstance(attempt, str)
-                or re.fullmatch(r"[1-9][0-9]*", attempt) is None
-                or tag != f"server-{sha}-{run_id}-{attempt}"
-                or release.get("target_commitish") != sha
-                or original.get("publication_run_id") != int(run_id)
-                or original.get("artifact_source") != "github-release"
-                or "expires_at" not in original
-                or original["expires_at"] is not None
-            ):
-                raise ValueError("The release identity differs from its trusted publication.")
-            asset_name = (
-                ("mac.zip" if target == "darwin" else "linux-executor.zip")
-                if command == "join"
-                else "mac-home.zip" if target == "darwin" else "app.zip"
-            )
-            receipt = select_receipt(original, target, command)
-            asset = assets.get(asset_name, {})
-            if (
-                receipt["revision"] != sha
-                or receipt.get("artifact_source") != "github-release"
-                or not isinstance(receipt.get("artifact_id"), int)
-                or isinstance(receipt["artifact_id"], bool)
-                or receipt["artifact_id"] <= 0
-                or receipt["artifact_id"] != asset.get("id")
-            ):
-                raise ValueError("The release identity differs from its trusted publication.")
-            return receipt
+            date = release.get("published_at")
+            if date is None:
+                date = release.get("created_at")
+            try:
+                published = datetime.fromisoformat(date).timestamp()
+            except (TypeError, ValueError):
+                published = 0.0
+            if newest is None or published > newest_time:
+                newest, newest_time = release, published
         if len(releases) < 100:
             break
         page += 1
-    raise ValueError("No supported release exists. Publish a checked release before installation.")
+    if newest is None:
+        raise ValueError("No supported release exists. Publish a checked release before installation.")
+    return newest
+
+
+def find_release(target: str, command: str, revision: str | None, work: Path) -> dict[str, Any]:
+    """The newest permanent trusted server release for this target and command."""
+    release = _newest_release(revision)
+    tag = release["tag_name"]
+    assets = {item["name"]: item for item in release["assets"]}
+    original = _api(
+        f"releases/assets/{assets['publication.json']['id']}",
+        accept="application/octet-stream",
+    )
+    source = original.get("source_run", {})
+    repository = source.get("repository")
+    sha = source.get("source_sha")
+    run_id, attempt = source.get("run_id"), source.get("run_attempt")
+    workflow_path = f".github/workflows/{PUBLICATION_WORKFLOW}"
+    if (
+        repository not in (REPOSITORY, PREVIOUS_REPOSITORY)
+        or source.get("event") != "push"
+        or source.get("ref") != "refs/heads/main"
+        or source.get("workflow_path") != workflow_path
+        or source.get("workflow_ref") != f"{repository}/{workflow_path}@refs/heads/main"
+        or not isinstance(sha, str)
+        or re.fullmatch(r"[0-9a-f]{40}", sha) is None
+        or not isinstance(run_id, str)
+        or re.fullmatch(r"[1-9][0-9]*", run_id) is None
+        or not isinstance(attempt, str)
+        or re.fullmatch(r"[1-9][0-9]*", attempt) is None
+        or tag != f"server-{sha}-{run_id}-{attempt}"
+        or release.get("target_commitish") != sha
+        or original.get("publication_run_id") != int(run_id)
+        or original.get("artifact_source") != "github-release"
+        or "expires_at" not in original
+        or original["expires_at"] is not None
+    ):
+        raise ValueError("The release identity differs from its trusted publication.")
+    asset_name = (
+        ("mac.zip" if target == "darwin" else "linux-executor.zip")
+        if command == "join"
+        else "mac-home.zip" if target == "darwin" else "app.zip"
+    )
+    receipt = select_receipt(original, target, command)
+    asset = assets.get(asset_name, {})
+    if (
+        receipt["revision"] != sha
+        or receipt.get("artifact_source") != "github-release"
+        or not isinstance(receipt.get("artifact_id"), int)
+        or isinstance(receipt["artifact_id"], bool)
+        or receipt["artifact_id"] <= 0
+        or receipt["artifact_id"] != asset.get("id")
+    ):
+        raise ValueError("The release identity differs from its trusted publication.")
+    return receipt
 
 
 def download_release(receipt: dict[str, Any], work: Path) -> Path:

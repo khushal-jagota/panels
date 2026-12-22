@@ -12,7 +12,8 @@ import {
   supported_desktop_bridge,
 } from '../../client_versions/policy.ts';
 import { parse_client_identity } from '../../client_versions/identity.ts';
-import { remember_client_version } from '../../client_versions/data.ts';
+import { client_removed, remember_client_version } from '../../client_versions/data.ts';
+import { DEVICE_REMOVED_CODE } from '../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import type { Database } from '../database/contracts.ts';
 import type { Clock } from '../clock.ts';
@@ -162,6 +163,17 @@ export function installMiddleware(
         reply
           .code(400)
           .send({ error: { code: 'validation', message: (error as Error).message, detail: {} } });
+        return;
+      }
+      // A removed app erases itself on this answer. Its id grants nothing, so this is no lock.
+      if (client && client_versions?.database.read((sql) => client_removed(sql, client!))) {
+        reply.code(410).send({
+          error: {
+            code: DEVICE_REMOVED_CODE,
+            message: 'This device was removed from your Regular Staff.',
+            detail: {},
+          },
+        });
         return;
       }
       // The owner uses the web, desktop and iOS apps. The CLI on the owner's device is an

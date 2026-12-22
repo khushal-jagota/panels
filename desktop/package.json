@@ -15,15 +15,19 @@
     "test:installation": "node scripts/test_updates.mjs application_location.test.cjs",
     "test:links": "node scripts/test_updates.mjs link_routing.test.cjs",
     "test:tailscale": "node scripts/test_updates.mjs tailscale.test.cjs",
-    "test:this-mac": "node scripts/test_updates.mjs this_mac/release.test.cjs"
+    "test:this-mac": "node scripts/test_updates.mjs this_mac/release.test.cjs",
+    "test:server-setup": "node scripts/test_updates.mjs server_setup.test.cjs",
+    "test:removal": "node scripts/test_updates.mjs removal_check.test.cjs"
   },
   "devDependencies": {
     "@types/node": "22.19.3",
+    "@types/ssh2": "1.15.5",
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "ssh2": "1.17.0"
   }
 }

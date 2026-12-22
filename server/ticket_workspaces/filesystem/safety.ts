@@ -10,6 +10,7 @@ import {
   ticket_worktree,
 } from '../../files/logic/ticket_folder.ts';
 import type {
+  CheckoutHeads,
   WorkspaceMarker,
   WorkspaceOptions,
   WorkspaceState,
@@ -250,16 +251,37 @@ async function remote_commits(
   return hashes;
 }
 
+// Read the current branch and every local tip together. A side branch can
+// change between the remote proof and the final check under the start lock.
+export async function checkout_heads(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<CheckoutHeads | null> {
+  const refs = await git(
+    checkout,
+    ['for-each-ref', '--format=%(HEAD)%(objectname) %(refname)', 'refs/heads'],
+    options,
+  );
+  if (refs.returncode) return null;
+  const lines = refs.stdout.split('\n').filter(Boolean);
+  const current = lines.find((line) => line.startsWith('*'));
+  if (!current) return null;
+  const [revision, ref] = current.slice(1).split(' ');
+  if (!revision || !ref?.startsWith('refs/heads/')) return null;
+  const tips = [...new Set(lines.map((line) => line.slice(1).split(' ')[0]!))];
+  return { branch: ref.slice('refs/heads/'.length), revision, tips };
+}
+
 /**
- * Why an ended Ticket's checkout still holds commits that origin lacks, or null when origin
- * has them all. A commit counts as on origin when an origin branch or tag holds it, or a pull
+ * Return the exact branch and commit that passed the publication check, or a reason to keep
+ * the checkout. A commit counts as on origin when an origin branch or tag holds it, or a pull
  * request: GitHub keeps `refs/pull/<n>/head` after it deletes a merged branch. Any doubt is a
  * reason too. The caller keeps only the code and its history, and only until day seven.
  */
-export async function unpublished_work(
+export async function published_checkout(
   root: string,
   options: WorkspaceOptions = {},
-): Promise<string | null> {
+): Promise<string | CheckoutHeads> {
   root = admit(root, options);
   const recorded = await recorded_checkout_problem(root, options);
   if (recorded) return recorded;
@@ -285,21 +307,13 @@ export async function unpublished_work(
       if (!revision || !ref) continue;
       (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
     }
-    // HEAD and every local branch. A commit on any of them that origin lacks is unpushed work.
-    const head = await git(checkout, ['rev-parse', '--verify', 'HEAD^{commit}'], options);
-    const branches = await git(
-      checkout,
-      ['for-each-ref', '--format=%(objectname)', 'refs/heads'],
-      options,
-    );
-    if (head.returncode || branches.returncode) return `Git cannot read the commits in ${checkout}`;
-    const tips = [
-      ...new Set([head.stdout.trim(), ...branches.stdout.trim().split('\n')].filter(Boolean)),
-    ];
+    const published = await checkout_heads(checkout, options);
+    if (!published) return `Git cannot identify the current branch in ${checkout}`;
+    const { tips } = published;
     // A tip that origin advertises is published with all of its history. A pull request head
     // is checked only this way, so the check never downloads every pull request.
     const remaining = tips.filter((tip) => !pull_requests.has(tip) && !branches_and_tags.has(tip));
-    if (!remaining.length) return null;
+    if (!remaining.length) return published;
     const hashes = await remote_commits(checkout, [...branches_and_tags], options);
     if (typeof hashes === 'string') return hashes;
     if (!hashes.size) return `no remote copy can be verified for ${checkout}`;
@@ -309,7 +323,7 @@ export async function unpublished_work(
       options,
     );
     if (unpublished.returncode) return `Git cannot compare remote work for ${checkout}`;
-    return unpublished.stdout.trim() ? `unpushed work in ${checkout}` : null;
+    return unpublished.stdout.trim() ? `unpushed work in ${checkout}` : published;
   } catch (error) {
     return `Git inspection failed for ${checkout}: ${String(error)}`;
   }

@@ -15,7 +15,8 @@ import {
   PromptDeliveryUncertain,
 } from '../contracts.ts';
 import { ShutdownDeadlineExceeded } from '../../lifecycle/contracts.ts';
-import { text_message_content } from '../message_content.ts';
+import type { BackgroundTaskEnded } from '../backends/contracts.ts';
+import { message_content_text, text_message_content } from '../message_content.ts';
 import {
   AUTOMATIC_COMPACTION_AFTER_SECONDS,
   AUTOMATIC_COMPACTION_BEFORE_SECONDS,
@@ -276,6 +277,44 @@ export const TIMER_RUN_STOPPED_NOTICE =
   'scheduled. If it was a one-time timer, check its work, then do the work again or schedule ' +
   'the timer again.';
 
+/** Only a task ending accepted by the record can add a result to this prompt. */
+export function task_completion_notice(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  event: BackgroundTaskEnded,
+  description: string,
+  previous: Message | undefined,
+): Message {
+  const heading = previous
+    ? message_content_text(previous.content)
+    : 'Background tasks finished. Read each result.';
+  const run = event.run_id === undefined ? '' : `, run ${event.run_id}`;
+  const content = text_message_content(
+    `${heading}\n- ${description} (${event.task_id}${run}): ${event.task_status}`,
+  );
+  if (previous) return { ...previous, content };
+  return {
+    content,
+    internal_task_notice: true,
+    system_generated: true,
+    sender_label: 'Background task completed',
+    sender_message_id: `completed-background:${state.record.conversation_id}:${randomUUID()}`,
+    held_prompt_id: `held_${randomUUID().replaceAll('-', '')}`,
+    requested_mode: PromptDeliveryMode.queue,
+    snapshot_sent_at_unix_milliseconds: Math.floor(host.unix_time_now() * 1000),
+    queue_reason: PromptQueueReason.requested,
+    selection_change: null,
+    sent_at_unix_milliseconds: null,
+    sender: null,
+    recipient: null,
+    recovery_references: [],
+    owner_read_through_sequence: null,
+    acknowledge_owner_on_failure: true,
+    recording_receipt: null,
+    delivery_uncertain: false,
+  };
+}
+
 /** One scanner retains Panels' deferred notices to agents and their admission identities. */
 export class AgentNotices {
   readonly #host: SqliteProcessConversationSystem;
@@ -286,22 +325,6 @@ export class AgentNotices {
   #drain_task: Promise<void> | null = null;
   constructor(host: SqliteProcessConversationSystem) {
     this.#host = host;
-  }
-  enqueue_background_tasks(
-    state: ConversationState,
-    descriptions: readonly string[],
-    completed = false,
-  ): void {
-    for (const description of descriptions)
-      this.enqueue(
-        state,
-        `${completed ? 'completed' : 'lost'}-background`,
-        completed
-          ? `Your background task "${description}" finished. Read its result.`
-          : `Your background task "${description}" stopped because your session ended. ` +
-              'It did not finish. Read its output, then start it again or report what happened.',
-        completed ? 'Background task completed' : LOST_BACKGROUND_TASK_SENDER_LABEL,
-      );
   }
   enqueue(
     state: ConversationState,
@@ -414,7 +437,14 @@ export function tell_agent_about_lost_background_tasks(
   state: ConversationState,
   descriptions: readonly string[],
 ): void {
-  host.agent_notices.enqueue_background_tasks(state, descriptions);
+  for (const description of descriptions)
+    host.agent_notices.enqueue(
+      state,
+      'lost-background',
+      `Your background task "${description}" stopped because your session ended. ` +
+        'It did not finish. Read its output, then start it again or report what happened.',
+      LOST_BACKGROUND_TASK_SENDER_LABEL,
+    );
 }
 
 /** A stopped child takes its background tasks and its timer slot with it. */

@@ -426,6 +426,13 @@
   --final-square-3: #f2b705; /* gold, resting on the composer */
   --final-square-4: #0f6b3a; /* green, cut by the right edge */
   --final-square-5: #d8401c; /* vermilion, the bottom-right corner */
+  --poster-base: #121212;
+  --poster-ink: #fff;
+  --poster-hover: #141414;
+  --poster-problem-ink: #ffd2c4;
+  --poster-phone-ink: #ffc2d8;
+  --poster-computer-ink: #ff8a5c;
+  --poster-radius: 14px;
   /* The halftone dots in the bottom-right corner of the update cover. They
    * sit on a 45° diamond lattice --final-dots-pitch px apart. A dot's radius is
    * --final-dots-radius px × f, and a dot under --final-dots-least px is not drawn.

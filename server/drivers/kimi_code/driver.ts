@@ -36,6 +36,14 @@ export const kimi_code_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Kimi Code CLI on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      link: /https:\/\/www\.kimi\.(?:ai|com)\/code\/authorize_device\S*/,
+      code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,
+    },
+    // The CLI has no logout command. Its ACP server offers logout.
+    sign_out: { kind: 'acp', arguments: ['acp'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

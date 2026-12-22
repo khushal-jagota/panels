@@ -1,3 +1,4 @@
+import { user_queue_position } from '../conversation/logic/held_line.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
@@ -100,7 +101,9 @@ async function queue_refused_steer(
       const fate =
         already < 0
           ? host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused })
-          : new PromptDeliveryQueued({ queue_position: already + 1 });
+          : new PromptDeliveryQueued({
+              queue_position: user_queue_position(state.held_prompts, already),
+            });
       finish_recipient_delivery(host.options.store.start_admission_database, row, fate);
     });
     release_admission_leases();

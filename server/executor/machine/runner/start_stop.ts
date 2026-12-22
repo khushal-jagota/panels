@@ -1,6 +1,7 @@
 /** Native starts and stops retain custody independently of command/result retries. */
 import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
+import type { SessionNotice } from '../../../conversation/backends/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -28,6 +29,21 @@ import { workspace_identity } from '../../../ticket_workspaces/filesystem.ts';
 import { same_workspace } from './workspaces.ts';
 import { child_owner, child_owner_start_key, child_ticket_id } from './logic/child_owner.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
+function fresh_copy_notice(child: MachineRunningChild, clear: () => void): SessionNotice {
+  return {
+    text: 'The old Ticket checkout is gone. This is a fresh copy. Check the work against the Ticket artifacts before the next step.',
+    delivered() {
+      delete child.notice;
+      try {
+        clear();
+      } catch (error) {
+        // A failure to clear the marker must not replay an accepted turn.
+        console.warn('Cannot clear the fresh checkout notice', error);
+      }
+    },
+  };
+}
+
 interface Entry {
   reference: ChildReference;
   owner: MachineChildOwner;
@@ -214,6 +230,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const pending = this.options.workspace_git.pending_mirror?.(repository_url);
         if (pending) await pending;
       }
+      let fresh_copy_delivered: (() => void) | undefined;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
         ticket_id &&
@@ -231,6 +248,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           generation,
           {
             ...this.options,
+            on_fresh_copy: (delivered) => {
+              fresh_copy_delivered = delivered;
+            },
             ...(overlap
               ? {
                   defer_clone: (finish) => {
@@ -303,6 +323,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           model: localized_start.model,
           reasoning_effort: localized_start.reasoning_effort,
         };
+        if (fresh_copy_delivered) child.notice = fresh_copy_notice(child, fresh_copy_delivered);
         if (pending.clone) entry.checkout = new AbortController();
         entry.child = child;
         return child;
@@ -315,6 +336,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           invoking();
           await start_session(child.native, child.localized_start, {
             vendor_session_cursor: cursor,
+            ...(child.notice ? { notice: child.notice } : {}),
           });
         } else {
           const root = ticket_folder(this.options.paths.ticket_folders, ticket_id!);

@@ -69,6 +69,7 @@ export interface ThisMacSetupView {
 export interface DesktopClientIdentity {
   kind: 'desktop';
   device_id: string;
+  name: string;
   version: string;
   bridge_version: number;
 }
@@ -131,6 +132,11 @@ export interface PanelsBridge {
    * address. A run that stopped part way continues. Bridge version 7.
    */
   shareThisHome?(): Promise<HomeSharingResult>;
+  /**
+   * The home refused this Mac as removed. The native side asks the home again and, if it says so,
+   * erases the app and returns to setup. Answers whether it erased.
+   */
+  checkDeviceRemoved(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
   /** Open the Mac share menu (AirDrop, Messages) for an iPhone connect link. Shells before this call lack it, so the page checks for it. */

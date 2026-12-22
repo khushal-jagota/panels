@@ -6,6 +6,7 @@
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
   import MachineSettings from "../components/settings/MachineSettings.svelte";
+  import DeviceSettings from "../components/settings/DeviceSettings.svelte";
   import BackendSettings from "../components/settings/BackendSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
@@ -20,6 +21,7 @@
   {:else if section === "agents"}<AgentSettings {detail} />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
+  {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings />
   {:else if section === "backends"}<BackendSettings />
   {:else}<DiagnosticsSettings />{/if}
