@@ -29,7 +29,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
   const a = create('Apple'),
     b = create('Birch', 'project_other'),
     c = create('Cedar');
-  database.write((tx) => delete_manager_rows(tx, b));
+  database.write((tx) => delete_manager_rows(tx, b, now));
   // Birch's toadstool and stern are free again; Apple and Cedar keep theirs.
   const d = create('Daisy', 'project_other');
   database.write((tx) => set_manager_settled(tx, c, { settled: true, principal: OWNER, clock }));

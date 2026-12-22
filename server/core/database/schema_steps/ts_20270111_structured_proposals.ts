@@ -10,7 +10,7 @@ import type { SchemaStepBody } from './contracts.ts';
  * of a stored file are on disk, under the id that its row names.
  */
 export const structured_proposals_step: SchemaStepBody = {
-  revision: 'ts_20270110_structured_proposals',
+  revision: 'ts_20270111_structured_proposals',
   apply(tx) {
     tx.run(`CREATE TABLE ticket_filed_texts (
       ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,

@@ -41,7 +41,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/commands/outcomes` | Current executor's typed command outcomes; stop success still needs exact proof |
 | POST | `/api/executor/conversations/:conversation_id/items` | Ordered durable intake and item receipts |
 | PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
-| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that belongs to this machine |
+| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
@@ -58,6 +58,10 @@ Only the original configured executor can request bootstrap credentials, with no
 `ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route selects the requested destination and keeps the original Mac's native-build generation adjustment exclusive to that destination. The default production backend/environment dependency table remains a supplier-owned gate.
 
 ## Stop and recovery ownership
+
+A delete or an archive does not wait for the proof of a stop. Its write sets `executor_child_assignments.revoked_at_ms` on each open assignment of the owner. `acting_child_owner` then grants a marked child nothing, so its items get a `refused` receipt and the queue of its machine goes on. The proof of its stop still counts and closes the assignment. Each lease calls `stop_revoked_agents`, which puts a new stop when the last one failed, at most once a minute. A stop that waits for its machine stays the only one. An archived Manager and a deleted owner start no child.
+
+Before the machine ends a process, it waits 10 seconds for the open calls of that child. An agent that hangs never ends its call, so the machine then ends the process first. The stop succeeds only when the process is gone.
 
 An ordinary owner kill waits without a deadline for exact Mac stop proof; only that conversation waits. A successful stop result alone does not prove termination. The matching accepted `child_stopped` item or proven process replacement closes exact custody. Rebind waits for that retirement outside the conversation lock before a fresh child takes the same reserved prompt. A safe initial-delivery withdrawal can finish the kill before remote retirement completes.
 

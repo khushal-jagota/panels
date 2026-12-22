@@ -19,7 +19,7 @@ import type {
   ProductionEnvironmentDependencies,
 } from '../environments/production_contracts.ts';
 import { production_notification_delivery, production_stall_checker } from './background.ts';
-import { remember_ticket_choice } from '../runtime/conversation_start.ts';
+import { remember_ticket_choice, replace_saved_model } from '../runtime/conversation_start.ts';
 import { WAITS } from '../stalls/registry.ts';
 import {
   compose_production_backends,
@@ -136,6 +136,14 @@ export function create_production_conversation_core(
         context.database,
         conversation_id,
         { model, reasoning_effort },
+        context.clock.nowUnix(),
+      ),
+    on_model_replaced: (conversation_id, previous_model, selection) =>
+      replace_saved_model(
+        context.database,
+        conversation_id,
+        previous_model,
+        selection,
         context.clock.nowUnix(),
       ),
     publish_event: (event) => context.record.live_tail.publish_event(event),

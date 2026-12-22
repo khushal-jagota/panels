@@ -46,10 +46,12 @@ For steps, it starts each ready Ticket's queued attempt and sends its opener, wi
 For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, and not while its Ticket is backlogged or blocked. A Done Ticket's Worker does not hear it. The [recipient ledger](conversations.md) settles the needs in an agent prompt in the same write. A step opener settles through the ledger too: the ledger names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
-- refused or dropped: the notices open again after a short wait;
+- refused, dropped or failed before anything was sent: the notices open again and wait;
 - held behind a running turn or in a Mac mailbox: they stay in flight until the ledger settles.
 
-If a machine is offline, its notices wait briefly so other recipients can get theirs. If an online machine is busy, the mover tries again on the next pass.
+The recipient waits, not the single notice: each failure in a row makes the wait longer, up to a limit, and a new notice for that recipient joins it. Other recipients carry on. The wait ends early when something the next try depends on changes, such as the recipient's saved model, its conversation or a message that reached it. A step whose opener did not arrive waits by the same rule, one Ticket at a time.
+
+A machine that is offline or busy is no failure. Offline notices wait briefly each time. When every start place is in use, the mover looks again shortly.
 
 When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. Former-holder notices, completion notices and error alerts can still go out.
 
