@@ -538,9 +538,7 @@ function start_move(b: Bench, proof: () => Promise<WorkMoveSource> = async () =>
   return {
     run() {
       b.database.write((tx) => {
-        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='manager_chief'", [
-          HOME_MACHINE_ID,
-        ]);
+        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='manager_chief'", [HOME_MACHINE_ID]);
         seed_machine_lease(tx, HOME_MACHINE_ID);
         const lease = machine_lease_request();
         tx.run('UPDATE machine_presence SET last_lease_at_ms=?,identity_json=?,lease_json=?', [
