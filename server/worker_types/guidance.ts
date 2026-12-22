@@ -8,10 +8,8 @@ import type {
   GuidanceFragment,
 } from './contracts.ts';
 export function stage_owner_label(mode: StageOwnershipMode | null): string {
-  // Workers need the saved value because the display name also names a distinct mode.
   if (mode === 'worker') return 'worker (display name Worker owned)';
   if (mode === 'user') return 'user (display name Paired)';
-  if (mode === 'paired') return 'paired (saved mode)';
   return mode ?? 'terminal';
 }
 export function worker_stage({

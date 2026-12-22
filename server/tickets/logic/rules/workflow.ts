@@ -62,7 +62,7 @@ export function validate_workflow(definition: WorkflowDefinition, source: 'new' 
       fail('terminal stage may not declare ownership', { worker_type, stage: stage.id });
     if (
       stage.ownership_mode !== null &&
-      !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode)
+      !['worker', 'user', 'command'].includes(stage.ownership_mode)
     )
       fail('stage ownership must be a known mode', { worker_type, stage: stage.id });
     if ((stage.ownership_mode === 'command') !== (stage.command !== undefined))

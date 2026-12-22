@@ -108,8 +108,7 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-/** `paired` is an older mode that Panels also shows as Paired. */
-export type StageOwnershipMode = "worker" | "user" | "paired" | "command";
+export type StageOwnershipMode = "worker" | "user" | "command";
 
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
 // and POST /api/worker-types takes it back. The write door replaces the whole record
