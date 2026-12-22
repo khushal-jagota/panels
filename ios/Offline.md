@@ -73,6 +73,16 @@ Failures while the phone has no network do not count. A short flap keeps the cou
 home that is really down is still named. After an offline spell of 1.5 seconds or more,
 an unconfirmed count starts afresh, because those failures were the network dropping.
 
+A read that a lost connection failed says nothing on its own page: the banner gives the
+reason. `ServerReadFailure` holds this one rule for every screen. It covers a dropped live
+socket and a close by the home, for example at its restart, as well as a failed web
+request. A bad certificate still shows. The rule covers notes only, not the evidence above
+or what the outbox sends again. The page keeps its content, offers no second Try again, and
+reads what failed again when the connection returns. A part that the person opened in a
+chat says in plain words that it did not load. The line above the composer keeps the last
+words that the home sent, and its clock continues. It stays blank if the home has said
+nothing yet. "Current activity is unknown" is for a home that answers but does not know.
+
 Under a banner the person keeps reading and writing. Saved Review cards, artifacts and
 drafts stay, and reads earn credit as usual. Writes that the outbox cannot hold fail one
 by one under the banner, with their usual error. Continue offline on the Tailscale cover

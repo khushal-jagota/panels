@@ -91,8 +91,8 @@ struct VPSView: View {
                 if window == .minutes { await loadHistory() }
             }
         }
-        .task(id: window) { history = nil; await loadHistory() }
-        .onChange(of: window) { _, _ in Haptics.play(.selection) }
+        .task(id: "\(window)|\(store.connectionSession)") { await loadHistory() }
+        .onChange(of: window) { _, _ in history = nil; Haptics.play(.selection) }
         .panelsRefreshable { await load(); await loadHistory() }
     }
     private func instruments(_ sample: VPSSample) -> some View {

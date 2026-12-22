@@ -181,6 +181,7 @@ private struct ConversationMediaLoad: View {
     @State private var original: ConversationMediaFile?
     @State private var thumbnail: UIImage?
     @State private var error: String?
+    @State private var readLost = false
     @State private var showing = false
     @State private var loaded = false
     @State private var attemptedIdentity: String?
@@ -212,7 +213,7 @@ private struct ConversationMediaLoad: View {
             .buttonStyle(.plain).disabled(original == nil && (item.kind == .file || url == nil))
             .accessibilityLabel(item.kind == .video ? "Play \(item.name)" : item.kind == .image ? "Open \(item.name) full screen" : "Open \(item.name)")
             .accessibilityIdentifier(item.kind == .video ? "conversation-video" : item.kind == .image ? "conversation-image" : "conversation-file")
-            if item.kind == .file, let error {
+            if item.kind == .file, let error = shownError {
                 HStack(alignment: .firstTextBaseline) {
                     Text(error).foregroundStyle(PanelsTheme.muted)
                     Button("Try again") { Task { await load() } }
@@ -220,7 +221,7 @@ private struct ConversationMediaLoad: View {
             }
         }
         .overlay {
-            if item.kind != .file, let error {
+            if item.kind != .file, let error = shownError {
                 RowLoadError(message: error) { await load() }
                     .padding(.horizontal, 8).background(PanelsTheme.raised)
             }
@@ -233,6 +234,9 @@ private struct ConversationMediaLoad: View {
             }
         }
     }
+
+    /// While the connection is down the banner gives the reason, and the task reads again on return.
+    private var shownError: String? { readLost && !store.followsChanges ? nil : error }
 
     private func load() async {
         guard !Task.isCancelled else { return }
@@ -275,7 +279,9 @@ private struct ConversationMediaLoad: View {
             // The server no longer has this file: its answer replaces the copy.
             if (error as? APIError)?.status == 404 { thumbnail = nil; original = nil }
             if item.folder == nil || thumbnail == nil {
-                self.error = ServerReadFailure.note(error) ?? "This attachment could not load. Try again."
+                let failure = ServerReadFailure(error)
+                readLost = failure.cannotReach
+                self.error = failure.note ?? "This attachment could not load."
             }
         }
     }

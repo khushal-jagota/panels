@@ -325,6 +325,15 @@ import XCTest
                      .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL, .badServerResponse, .cannotDecodeRawData] {
             XCTAssertNotNil(ServerReadFailure.note(NSError(domain: NSURLErrorDomain, code: code.rawValue)), "\(code)")
         }
+        // Risk: a dropped live socket fails below the web request layer, and the page showed its raw system error.
+        let drops: [any Error] = [POSIXError(.ENOTCONN), NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNABORTED)),
+                                  LiveSocketError.closed(code: 4002), LiveSocketError.sequenceGap]
+        for drop in drops {
+            XCTAssertNil(ServerReadFailure.note(drop), "\(drop)")
+            XCTAssertFalse(ServerReadFailure.isPassing(drop), "The outbox's resend rule does not change: \(drop)")
+        }
+        XCTAssertNotNil(ServerReadFailure.note(LiveSocketError.malformed))
+        XCTAssertNotNil(ServerReadFailure.note(POSIXError(.ENOSPC)))
         let failure = ServerReadFailure(APIError(status: 503, message: "Request failed on the reachable server."))
         XCTAssertFalse(failure.isServerUnreachable)
         XCTAssertEqual(failure.message, "Request failed on the reachable server.")

@@ -18,6 +18,8 @@ extension APIClient {
     /// Read live, or from the phone's saved copy while the server cannot be reached.
     private(set) var loaded = false
     var error: String?
+    /// The read got no answer over the connection, and nothing saved stands in for it.
+    private(set) var readLost = false
     /// Chosen labels per question.
     private(set) var selected: [String: [String]] = [:]
     private(set) var editors: [String: ConversationModel] = [:]
@@ -83,7 +85,7 @@ extension APIClient {
         self.owner = owner
         conversationID = id
         server = LocalStore.server(api.baseURL)
-        error = nil
+        error = nil; readLost = false
         if let saved = api.savedReviewAsk(id), let match = saved.value.matching(request) {
             accept(match, knownAt: saved.saved, api: api)
             return
@@ -99,7 +101,7 @@ extension APIClient {
             }
             accept(match, knownAt: .now, api: api)
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { showReadFailure(error) }
         }
     }
 
@@ -146,12 +148,17 @@ extension APIClient {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
             accept(read, knownAt: .now, api: api)
-            error = nil
+            error = nil; readLost = false
         } catch {
             // Offline the saved copy stays; the answer is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
-            if state == nil { self.error = error.localizedDescription }
+            if state == nil { showReadFailure(error) }
         }
+    }
+    private func showReadFailure(_ error: any Error) {
+        let failure = ServerReadFailure(error)
+        readLost = failure.cannotReach
+        self.error = failure.note
     }
     /// When the shown ask was known to wait: a read's time, or the view's ask's raised time.
     private var stateKnownAt: Date?

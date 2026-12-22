@@ -3,12 +3,13 @@ import Foundation
 /// A failed request is not proof that the server itself cannot be reached.
 struct ServerReadFailure: LocalizedError, Sendable {
     let isServerUnreachable: Bool
-    /// A passing transport failure: no network, a dropped connection, a timeout or a
-    /// cancel. TLS, ATS and malformed URL or response errors do not pass by themselves.
+    /// A passing transport failure: no network, a dropped connection, a timeout, a
+    /// cancel or a lost live socket. TLS, ATS and malformed URL or response errors do not
+    /// pass by themselves.
     let cannotReach: Bool
     let message: String
-    /// A failed read emits no local connection note. The shared connection owner
-    /// decides whether sustained loss requires the full-screen cover.
+    /// A read that a lost connection failed emits no local note. The shared connection
+    /// owner decides when a loss shows its banner.
     var note: String? { cannotReach ? nil : message }
     /// The host lookups are here too: the server is reached over Tailscale, and when
     /// Tailscale drops, its MagicDNS name stops resolving. That is the same as offline.
@@ -18,6 +19,20 @@ struct ServerReadFailure: LocalizedError, Sendable {
         if error is CancellationError { return true }
         let error = error as NSError
         return error.domain == NSURLErrorDomain && passingCodes.contains(URLError.Code(rawValue: error.code))
+    }
+    /// The live socket reports a drop below the web request layer: the system's own socket
+    /// errors, a close by the home, for example at its restart, or a skipped frame. These
+    /// leave no note. They are not in `isPassing`, which also decides what the outbox sends again.
+    private static func isLiveSocketLoss(_ error: any Error) -> Bool {
+        switch error as? LiveSocketError {
+        case .closed, .sequenceGap: return true
+        case .malformed: return false
+        case nil: break
+        }
+        let error = error as NSError
+        guard error.domain == NSPOSIXErrorDomain, let code = POSIXErrorCode(rawValue: Int32(clamping: error.code)) else { return false }
+        return [.ENOTCONN, .ECONNRESET, .ECONNABORTED, .ECONNREFUSED, .EPIPE, .ENETDOWN, .ENETUNREACH,
+                .ENETRESET, .EHOSTDOWN, .EHOSTUNREACH, .ETIMEDOUT].contains(code)
     }
     var errorDescription: String? { message }
     static func note(_ error: any Error) -> String? { ServerReadFailure(error).note }
@@ -29,7 +44,7 @@ struct ServerReadFailure: LocalizedError, Sendable {
         } else {
             isServerUnreachable = false
         }
-        cannotReach = Self.isPassing(error)
+        cannotReach = Self.isPassing(error) || Self.isLiveSocketLoss(error)
         message = error.localizedDescription
     }
 }

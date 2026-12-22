@@ -624,7 +624,10 @@ import UniformTypeIdentifiers
 
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
-    private(set) var bodyErrors: [String: String] = [:]
+    /// A part of the chat that did not load. A `lost` read never got its answer over the
+    /// connection, so it runs again by itself when the live stream returns.
+    struct PartFailure: Equatable { var text: String; var lost = false }
+    private(set) var bodyErrors: [String: PartFailure] = [:]
     // The dock and page share the decision. A disconnected tail cannot dismiss a request.
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
@@ -643,9 +646,10 @@ import UniformTypeIdentifiers
     // Even an identical current frame can follow a failed read of the question.
     private func admitStatus(_ next: ConversationStatus, transcript: Bool) {
         if next.authority == "current", let decision = askDecision, !decision.loaded,
-           decision.error != nil || status?.authority != "current" {
+           decision.error != nil || decision.readLost || status?.authority != "current" {
             askReadRevision += 1
         }
+        if next.authority != "current" { lastKnownStatus = nil }
         guard status != next else { return }
         let previous = pendingRequests
         status = next
@@ -653,9 +657,16 @@ import UniformTypeIdentifiers
         if !transcript, previous != pendingRequests { saveDisplay(force: true, withoutRows: true) }
     }
 
+    /// The last status that the home knew, kept while the live stream is down, so the dock
+    /// keeps its words. A saved display never fills it.
+    private(set) var lastKnownStatus: ConversationStatus?
+    /// The home answers but keeps ending this chat's stream with no status in it.
+    func forgetLastKnownStatus() { lastKnownStatus = nil }
+
     var status: ConversationStatus? {
         didSet {
             if status == nil || status?.authority == "current" {
+                lastKnownStatus = status
                 retainRequests(status?.requests ?? [])
             }
             // Requests and connection state update their controls directly.
@@ -1744,7 +1755,9 @@ import UniformTypeIdentifiers
             if notifyTail { scopeRevision += 1 }
         } catch {
             if !Task.isCancelled, generation == readerGeneration, let key = scope.key {
-                bodyErrors[key] = ServerReadFailure.note(error) ?? "This history did not load. Try again."
+                if let note = ServerReadFailure.note(error) { bodyErrors[key] = PartFailure(text: note) }
+                // Work already on screen stays as it is; only a read that the person asked for says so.
+                else if cursor != nil || scopeKeys[scope] == nil { bodyErrors[key] = PartFailure(text: "This history did not load.", lost: true) }
             }
         }
     }
@@ -1805,7 +1818,7 @@ import UniformTypeIdentifiers
                   items.contains(where: { $0.key == item.key && $0.body?.reference == reference }) else { return }
             guard let bytes, bytes <= ConversationRetention.oversizedBodyLimit else {
                 let message = "Message is too large. Open it on the web."
-                bodyErrors[item.key] = message
+                bodyErrors[item.key] = PartFailure(text: message)
                 error = message
                 return
             }
@@ -1820,7 +1833,20 @@ import UniformTypeIdentifiers
             displayByteSizes["expanded:" + item.key] = (body, bytes)
             expandedBodies[item.key] = body
             retainDisplay()
-        } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
+        } catch {
+            guard !Task.isCancelled, generation == readerGeneration else { return }
+            if ServerReadFailure(error).cannotReach { bodyErrors[item.key] = PartFailure(text: "This did not load.", lost: true) }
+            reportReadFailure(error)
+        }
+    }
+    /// Reads again the parts whose read a lost connection failed.
+    func readLostParts(using service: any ConversationServing) async {
+        for key in bodyErrors.filter(\.value.lost).keys {
+            guard let item = items.first(where: { $0.key == key }) else { continue }
+            if item.body?.reference != nil, expandedBodies[key] == nil { await loadBody(item, using: service) }
+            else if let scope = item.historyScope, scopeKeys[scope] != nil { await loadEarlierScope(item, using: service) }
+            else { await loadScope(item, using: service) }
+        }
     }
     /// Counts the User's sends that drew a message, accepted or not yet known. Each is a
     /// deliberate move to the end, as on the web: the thread returns to Latest.

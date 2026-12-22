@@ -133,7 +133,11 @@ struct AgentAskForm: View {
                     }
                 }
             } else if decision.error == nil {
-                ProgressView("Loading request")
+                // While the connection is down the banner gives the reason, and the request reads again on return.
+                if decision.readLost, store.followsChanges {
+                    Text("This request did not load.").foregroundStyle(PanelsTheme.Web.secondary)
+                    Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
+                } else { ProgressView("Loading request") }
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
                 InlineProse(note).textSelection(.enabled).panelsScaledFont(size: 13)
