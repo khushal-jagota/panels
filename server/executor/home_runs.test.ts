@@ -2095,7 +2095,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = await queue_behind_first_prompt();
   f.end_run();
-  const deadline = () => ({ deadline: performance.now() / 1000 + 2 });
+  const two_seconds = () => ({ deadline: performance.now() / 1000 + 2 });
   const notices = (home: typeof first) =>
     home.store
       .read_events_after('core', 0)
@@ -2109,7 +2109,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
   });
   await first.core.interrupt('core', { reason: 'explicit_interrupt' });
   await first.core.wait_until_quiescent();
-  await first.core.shutdown(deadline());
+  await first.core.shutdown(two_seconds());
   const second = f.restore(false);
   resume_recipient_deliveries(second.core);
   await second.core.wait_until_quiescent();
@@ -2127,7 +2127,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
   expect(await second.core.discard_held_prompt('core', discarded.held_prompt_id)).toBe(true);
   expect(await held_ids(second)).toEqual(['third-queued']);
   expect(f.prompts).toHaveLength(1);
-  await second.core.shutdown(deadline());
+  await second.core.shutdown(two_seconds());
   // The same saved session ID is back.
   f.database.write((tx) =>
     tx.run("UPDATE conversations SET vendor_session_cursor='saved' WHERE conversation_id='core'"),
@@ -2140,7 +2140,7 @@ test('a queue waits for a missing saved session with one notice, and its words s
     await f.accept(f.prompts[1]);
     await third.core.wait_until_quiescent();
   } finally {
-    await third.core.shutdown(deadline());
+    await third.core.shutdown(two_seconds());
     await f.close();
   }
 });
