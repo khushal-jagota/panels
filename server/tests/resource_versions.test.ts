@@ -30,10 +30,10 @@ describe('resource revision probe', () => {
     const db = fixture();
     const ticket_id = create(db).id;
     const manager_id = manager(db, 'Orchard');
-    const read = (key: string) =>
+    const read = (key: string, held?: string) =>
       db.read((sql) => {
         const snapshot = capture(providers, sql, {} as FastifyRequest, key);
-        return snapshot && { revision: snapshot.revision, body: snapshot.read() };
+        return snapshot && { revision: snapshot.revision, body: snapshot.read(held) };
       });
     for (const [table, id, key] of [
       ['tickets', ticket_id, `/api/tickets/${ticket_id}/title`],
@@ -47,6 +47,24 @@ describe('resource revision probe', () => {
       expect(after.body).toEqual({ title: 'Renamed' });
       expect(after.revision).not.toBe(before.revision);
     }
+    // Risk (#121): a state change of a large Ticket sends its text again. Risk (#1452): the page and
+    // the sidebar show different states of one Ticket.
+    const page = `/api/tickets/${ticket_id}/workspace`;
+    const full = read(page)!;
+    const text_sha256 = (full.body as { text_sha256: string }).text_sha256;
+    expect(full.body).toMatchObject({ group: 'agent', agent_state: 'idle', worker_setup: null });
+    db.write((tx) =>
+      tx.run(
+        'INSERT INTO ticket_worker_setups(ticket_id,conversation_id,machine_id,step,began_at) SELECT id,?,machine_id,?,1 FROM tickets WHERE id=?',
+        ['setup', 'starting_worker', ticket_id],
+      ),
+    );
+    const started = read(page, text_sha256)!;
+    expect(started.revision).not.toBe(full.revision);
+    expect(started.body).toMatchObject({ agent_state: 'setting_up', text_unchanged: true });
+    expect(started.body).not.toHaveProperty('field_values');
+    expect(started.body).not.toHaveProperty('pending_proposal');
+    expect(read(page, 'old')!.body).toHaveProperty('pending_proposal');
     expect(() => read('/api/tickets/absent/title')).toThrow(PlannerError);
     expect(read(`/api/managers/${manager_id}/workspace`)).toBeNull();
   });

@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from '@tanstack/svelte-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createResourceCoordinator } from '../src/lib/resourceVersions/coordinator';
 import { resourceQuery } from '../src/lib/resourceVersions/query';
+import { queries } from '../src/lib/queryCatalogue';
 import { boundInactiveQueries } from '../src/lib/resourceVersions/cache';
 
 const clients: QueryClient[] = [];
@@ -45,7 +46,22 @@ describe('resource version reconciliation', () => {
     expect(observers[0].getCurrentResult().data).toEqual({ value: '2' });
     calls.length = 0; epoch = 'two'; await coordinator.refresh();
     expect(calls.filter(call => call.startsWith('/api/resource-body'))).toHaveLength(2);
-    unsubscribes.forEach(stop => stop()); coordinator.stop();
+    unsubscribes.forEach(stop => stop());
+    // Risk (#121): a changed state sends the long text of a Ticket again, or the page loses it.
+    const text = { pending_proposal: { body: 'Long text' }, field_values: { plan: 'Long text' } };
+    const held: (string | null)[] = [];
+    let stage = 'needs_plan';
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const query = new URL(input, 'http://panels').searchParams; held.push(query.get('held'));
+      return response({ epoch, key: query.get('key'), revision: stage, body: { stage, text_sha256: 'text-1',
+        ...(query.get('held') === 'text-1' ? { text_unchanged: true } : text) } });
+    }));
+    const ticket = new QueryObserver(qc, queries.workspaceTicket('one')), leave = ticket.subscribe(() => {});
+    await ticket.refetch(); stage = 'needs_build'; held.length = 0;
+    coordinator.readNow(['ticket', 'one', 'workspace']);
+    await vi.waitFor(() => expect(ticket.getCurrentResult().data).toMatchObject({ stage: 'needs_build', ...text }));
+    expect(held).toEqual(['text-1']);
+    leave(); coordinator.stop();
   });
 
   // Risk: A read that failed while the connection was down kept its error after the return,

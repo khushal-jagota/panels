@@ -2,6 +2,8 @@ import type { ReviewChoices } from "../../../../server/tickets/logic/review_choi
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
+import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
+import type { WorkerSetup } from "../../../../server/ticket_workspaces/worker_setup.ts";
 import type { ProposalCard } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 export interface WorkspaceProposal {
@@ -65,7 +67,14 @@ export interface WorkerTypeManifestField {
   label: string;
 }
 
-export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
+/** What the server decided about a Ticket. Its sidebar row carries the same facts. */
+export interface TicketState extends TicketPresentation {
+  awaiting_reply: boolean;
+  awaiting_answer: boolean;
+  worker_setup: WorkerSetup | null;
+}
+
+export interface ValidWorkspaceTicket extends TicketState, Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   id: string;
   title: string;
   worker_type: string | null;
@@ -96,6 +105,8 @@ export interface ValidWorkspaceTicket extends Partial<ReviewChoices>, LaunchConf
   recap_stage_changed?: boolean;
   recap_requested_at?: number | null;
   record_sha256: string;
+  /** Names `field_values` and `pending_proposal` together, so that a read can leave them out. */
+  text_sha256: string;
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
   field_approvals: Record<string, TicketFieldApproval>;

@@ -123,6 +123,27 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await deferredRow.hover();
   await deferredRow.focus();
   await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
+  // Risk (#1912): a page waits for its read before it draws. Risk: a page that opens again shows
+  // the title of its last copy beside a newer one in the sidebar.
+  const renamed = 'Renamed while its page was closed';
+  await api.patch(server, `/api/tickets/${ticketId}`, { title: renamed });
+  await expect(deferredRow).toContainText(renamed);
+  const bodies = (url: URL) => url.pathname === '/api/resource-body' && url.searchParams.get('key') === `/api/tickets/${ticketId}/workspace`;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route(bodies, async (route) => { await held; await route.continue(); });
+  const firstFrame = await deferredRow.evaluate((row: HTMLElement) => new Promise((resolve) => {
+    row.click();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const screen = document.querySelector('[data-screen="ticket"]');
+      resolve({ title: screen?.querySelector('[data-page-title]')?.textContent?.trim(),
+        state: screen?.querySelector('[data-page-state]')?.textContent?.trim(),
+        messageBox: Boolean(screen?.querySelector('[data-conversation-layer-host] :is(textarea, [contenteditable="true"])')) });
+    }));
+  }));
+  expect(firstFrame).toEqual({ title: renamed, state: 'Backlogged', messageBox: true });
+  answer();
+  await page.unroute(bodies);
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
