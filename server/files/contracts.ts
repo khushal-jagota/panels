@@ -18,3 +18,18 @@ export interface FolderListing {
   rows: CatalogEntry[];
   revision: string;
 }
+/**
+ * The bytes in one part. As base64 in JSON they fit an answer of 1 MiB, the most that machine code
+ * relays.
+ */
+export const FILE_PART_BYTES = 704 * 1024;
+export interface FilePart {
+  base64: string;
+  size: number;
+  /** It changes when the file changes, so a reader never joins parts of two versions. */
+  version: string;
+}
+/** Why a part of a Ticket's file is missing. A deleted Ticket has no record. */
+export interface MissingTicketFile {
+  ticket: { title: string; done_at: number | null } | null;
+}

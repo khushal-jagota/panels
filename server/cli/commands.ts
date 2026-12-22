@@ -830,6 +830,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('file', 'Open files that Regular Staff serves.', 'everyone');
+  command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
+    argument('link', '<LINK>', text),
+    json_output(),
+  ]);
   command('recap', 'Write a recap for the current Ticket, Manager, or The Boss.', text_input(), {
     audience: 'everyone',
   });
