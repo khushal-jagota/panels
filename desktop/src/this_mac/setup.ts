@@ -48,6 +48,8 @@ export interface ThisMacSetupHost {
   localAddress(): string;
   /** True when a Regular Staff server answers at the address, also one that removed this Mac. */
   answers(address: string): Promise<boolean>;
+  /** Where the server of the address went, or null if it did not move. */
+  moved(address: string): Promise<{ problem: string; movedTo?: string } | null>;
   fetch(url: string, init: RequestInit): Promise<Response>;
   /** Each change of the view. */
   changed(view: ThisMacSetupView): void;
@@ -117,10 +119,24 @@ export class ThisMacSetup {
     const target = installTarget();
     let work: string | null = null;
     try {
-      if (await this.host.answers(address)) {
-        this.set({ phase: 'found', address });
+      const places = [address, ...installedAddresses(target).filter((installed) => installed !== address)];
+      for (const place of places) {
+        if (!await this.host.answers(place)) continue;
+        this.set({ phase: 'found', address: place });
         return;
       }
+      // After a move back and forth, an older one can name an address that is off by now.
+      let problem: string | null = null;
+      for (const place of places) {
+        const moved = await this.host.moved(place);
+        if (!moved?.movedTo) {
+          problem ??= moved?.problem ?? null;
+          continue;
+        }
+        this.set({ phase: 'found', address: moved.movedTo, moved: true });
+        return;
+      }
+      if (problem) throw new Error(problem);
       if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
         throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
       // Two machine codes in one account would both claim the agents' account skill links.
@@ -269,14 +285,39 @@ export class ThisMacSetup {
  * same rule.
  */
 function numberedServerFolder(root: string): string | null {
+  const [newest] = serverNumbers(root);
+  return newest === undefined ? null : `${root}-${newest}`;
+}
+
+/** The numbers of the server folders next to the first one, the newest first. */
+function serverNumbers(root: string): number[] {
   let names: string[];
-  try { names = readdirSync(dirname(root)); } catch { return null; }
+  try { names = readdirSync(dirname(root)); } catch { return []; }
   const prefix = `${basename(root)}-`;
-  const numbers = names
+  return names
     .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
     .filter((name) => present(join(dirname(root), name, 'data/planner.db')))
-    .map((name) => Number(name.slice(prefix.length)));
-  return numbers.length > 0 ? `${root}-${Math.max(...numbers)}` : null;
+    .map((name) => Number(name.slice(prefix.length)))
+    .sort((one, other) => other - one);
+}
+
+/**
+ * The address of each server that is installed here, the newest first. A server that moved back has
+ * its own port, which only its start file names. A server move gives a folder and its service the
+ * same number.
+ */
+function installedAddresses(target: { root: string; service: string }): string[] {
+  const addresses: string[] = [];
+  for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
+    let file: string;
+    try { file = readFileSync(join(homedir(), 'Library/LaunchAgents', `${target.service}${suffix}.plist`), 'utf8'); } catch { continue; }
+    const value = (name: string) => new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(file)?.[1];
+    const port = value('PLAN_PORT');
+    // The file can belong to a server in another folder.
+    if (port && /^\d+$/.test(port) && value('PLAN_DB_PATH')?.endsWith(`/${basename(target.root)}${suffix}/data/planner.db`))
+      addresses.push(`http://127.0.0.1:${port}`);
+  }
+  return addresses;
 }
 
 /**

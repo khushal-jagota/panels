@@ -151,7 +151,8 @@ describe("contentless change stream refresh", () => {
     stubPage();
     vi.stubGlobal("document", stubPageDocument());
     const probe = vi.fn(async () => { throw new Error("no network path"); });
-    vi.stubGlobal("fetch", probe);
+    // Only this question goes into the connection log. A failed reopen also asks where the server is.
+    vi.stubGlobal("fetch", (...args: Parameters<typeof probe>) => String((args as unknown[])[0]) === "/api/server-link" ? Promise.reject(new Error("no network path")) : probe(...args));
     const first = await startOpen();
     expect(get(connectionStatus)).toBe("connecting");
     first.ready();

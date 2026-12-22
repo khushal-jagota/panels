@@ -1,7 +1,7 @@
 // Distinct risks that no window is needed to prove: a batch of the old server's connection log
 // that is on its way during a change of server, a failure log that a late write brings back, and
 // a change of server or Remove that stops part way, so that a later connection must still clear,
-// and a same-server move that must keep everything.
+// and a same-server move that must keep everything, but only after the new address proved itself.
 // Electron is a small stand-in. The two servers and the data folder are real.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -26,8 +26,10 @@ const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name
 const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
 const { selectFailureLog, startPowerLog } = built('connection_log.js');
-const { reporter } = built('failures/report.js');
-const { forgetServerAddress, serverAddress, storeServerAddress } = built('server_address.js');
+const failures = built('failures/report.js');
+const { reporter, startWorkspace } = failures;
+const { forgetServerAddress, serverAddress, serverScope, storeServerAddress } = built('server_address.js');
+const { compareServer, serverLost, switchServer } = built('server_change.js');
 
 const stored = (name) => (existsSync(join(userData, name)) ? JSON.parse(readFileSync(join(userData, name), 'utf8')) : null);
 
@@ -58,6 +60,22 @@ test('no failure log stays after a change of server or Remove, even if its last 
     await new Promise((done) => setTimeout(done, 200));
     assert.deepEqual(failureLogs(), []);
   }
+
+  // The server moves away and the app follows. The open screens still report, into the same log.
+  const [first, second] = ['http://127.0.0.1:1', 'https://moved.example'];
+  storeServerAddress(first);
+  selectFailureLog();
+  startWorkspace(true);
+  storeServerAddress(second, true);
+  selectFailureLog(true);
+  failures.workspace.fail('render-process-gone', 'crashed');
+  await until(() => failureLogs().some((name) => name.endsWith('.json')));
+  // Another server now runs at the old address. It gets a log of its own.
+  storeServerAddress(first);
+  selectFailureLog();
+  await new Promise((done) => setTimeout(done, 200));
+  assert.deepEqual(failureLogs(), []);
+  assert.notEqual(serverScope(), first);
 });
 
 test('a change of server or Remove that stops part way never skips the next clean-up', async () => {
@@ -90,6 +108,116 @@ test('a change of server or Remove that stops part way never skips the next clea
   void eraseThisMac(() => new Promise(() => {}));
   assert.equal(stored('last_session.json'), null);
   assert.equal(await clears(second), 1, 'Remove stopped part way');
+});
+
+// The rule of the machines, for the app: see `server/server_link/machine.test.ts`.
+test('the app follows its own server with everything, and never a foreign, stale, redirected or late answer', async () => {
+  const [old, next, last] = ['https://old.example', 'https://next.example', 'https://last.example'];
+  const answers = {};
+  const asked = [];
+  let during = () => {};
+  const asks = electron.net.fetch = async (url, init) => {
+    asked.push(url);
+    const { origin, pathname } = new URL(url);
+    assert.equal(pathname, '/api/server-link', 'nothing but the identity question goes out');
+    assert.equal(init.redirect, 'error');
+    const answer = answers[origin];
+    if (!answer) throw new Error('away');
+    during(origin);
+    return Response.json(answer, { status: answer.state === 'moved' ? 503 : 200 });
+  };
+  const active = (move, id = 'own') => ({ server_id: id, move_number: move, server_url: null, state: 'active' });
+  const moved = (move, to, id = 'own') => ({ server_id: id, move_number: move, server_url: to, state: 'moved' });
+  const changes = [];
+  const host = {
+    sharing: () => false, updating: () => false, screensOpen: () => true, leaveScreens: async () => changes.push('left'),
+    changeCounted: () => {}, changed: () => changes.push(serverAddress()), reopen: () => changes.push('reopened'),
+  };
+  const ask = () => { serverLost(); asked.length = 0; changes.length = 0; return compareServer(host); };
+
+  await keepLastSessionFor(old, 'own');
+  storeNextServer(old, null);
+  answers[old] = active(4);
+  assert.equal(await ask(), 'same');
+  cleared.length = 0;
+
+  const stays = async (why) => {
+    assert.notEqual(await ask(), 'same', why);
+    assert.equal(serverAddress(), old, why);
+    assert.deepEqual([cleared, changes], [[], []], why);
+  };
+  answers[old] = moved(4, next);
+  await stays('the new address is away');
+  answers[next] = active(5, 'foreign');
+  await stays('another server');
+  answers[next] = active(4);
+  await stays('the same move number');
+  answers[old] = moved(4, 'http://next.example');
+  await stays('an address without HTTPS');
+  answers[old] = moved(4, next, 'foreign');
+  await stays('a foreign server names an address');
+  assert.deepEqual(asked, [`${old}/api/server-link`], 'its address is not even asked');
+  answers[old] = moved(4, next);
+  answers[next] = active(5);
+  await keepLastSessionFor('https://chosen.example', 'own');
+  during = (origin) => { if (origin === next) storeServerAddress('https://chosen.example'); };
+  assert.equal(await ask(), 'away', 'the person chose another address meanwhile');
+  assert.equal(serverAddress(), 'https://chosen.example');
+  during = () => {};
+  storeServerAddress(old);
+  moveLastSession(old);
+
+  // Two moves while this Mac was off. The screens keep the name of what they saved.
+  const scope = serverScope();
+  answers[next] = moved(5, last);
+  answers[last] = active(6);
+  assert.equal(await ask(), 'same');
+  assert.deepEqual([serverAddress(), serverScope()], [last, scope]);
+  assert.deepEqual([cleared, changes], [[], [last]], 'the screens stay open, and nothing is cleared');
+  assert.deepEqual(stored('last_session.json'), { server: last, id: 'own', move: 6, hash: '' });
+  assert.deepEqual(stored('server.json'), { address: last, scope });
+
+  // The server there answers only a newer app, and names itself in the header. The app follows, and
+  // the update prompt then shows. It sends no write before the update.
+  storeServerAddress(old, true);
+  electron.net.fetch = async (url) => {
+    const { origin } = new URL(url);
+    const answer = answers[origin];
+    if (origin !== last) return Response.json(answer, { status: 503 });
+    const header = Buffer.from(JSON.stringify(answer)).toString('base64url');
+    return Response.json({ error: { message: 'Update the app.' } }, { status: 426, headers: { 'x-panels-server-location': header } });
+  };
+  assert.equal(await ask(), 'update_needed');
+  assert.deepEqual([serverAddress(), cleared], [last, []]);
+  answers[last] = active(6, 'foreign');
+  storeServerAddress(old, true);
+  assert.equal(await ask(), 'unknown');
+  assert.equal(serverAddress(), old);
+  answers[last] = active(6);
+  electron.net.fetch = asks;
+
+  // Sharing and an update hold the address until they end.
+  for (const work of ['sharing', 'updating']) {
+    host[work] = () => true;
+    await stays(work);
+    host[work] = () => false;
+  }
+
+  // The app ended between the two files. It starts at the old address and follows again.
+  storeServerAddress(old, true);
+  assert.equal(await ask(), 'same');
+  assert.deepEqual([serverAddress(), cleared], [last, []]);
+
+  // A restored older copy, which this Mac left behind long ago.
+  storeServerAddress(old, true);
+  answers[next] = active(5);
+  await stays('an older copy than this Mac has seen');
+
+  // The person types an address that a server left. The app names the new one, and does not go.
+  electron.net.fetch = async (url) => Response.json(answers[new URL(url).origin], { status: 503 });
+  answers[next] = moved(5, last);
+  answers[last] = undefined;
+  assert.match((await switchServer(old, host)).problem, /moved to https:\/\/next\.example, but it does not answer/);
 });
 
 test('the connection log follows its server to a new address, and never reaches another server', async (t) => {

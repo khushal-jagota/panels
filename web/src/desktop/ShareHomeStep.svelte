@@ -37,8 +37,19 @@
     finally { running = false; }
   }
 
+  async function openMoved(): Promise<void> {
+    if (running || result?.kind !== "moved") return;
+    running = true;
+    try {
+      const opened = await desktopBridge().useServerAddress(result.address);
+      if (!opened.ok) result = { kind: "problem", problem: opened.problem };
+    }
+    catch { result = { kind: "problem", problem: "The app could not connect. Try again." }; }
+    finally { running = false; }
+  }
+
   $effect(() => {
-    action = { label: started ? "Try again" : "Turn on sharing", busy: running, changed: continuing || (result !== null && "changed" in result && result.changed === true), run: () => void share() };
+    action = result?.kind === "moved" ? { label: "Open it there", busy: running, changed: false, run: () => void openMoved() } : { label: started ? "Try again" : "Turn on sharing", busy: running, changed: continuing || (result !== null && "changed" in result && result.changed === true), run: () => void share() };
   });
   onMount(() => { if (resuming) void share(false); });
   onDestroy(() => { action = null; });
@@ -51,6 +62,8 @@
 <p class="lead">{purpose === "iphone" ? "Your iPhone reaches" : "Your other computers reach"} this Mac through Tailscale. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.</p>
 {#if result?.kind === "https-off"}
   <p class="problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
+{:else if result?.kind === "moved"}
+  <p class="lead" role="status">Regular Staff moved from this Mac to <b>{result.address}</b>. Share it from there.</p>
 {:else if result?.kind === "problem"}
   <p class="problem" role="alert">{result.problem}</p>
 {:else if started}
