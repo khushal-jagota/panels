@@ -1,3 +1,4 @@
+import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -356,6 +357,7 @@ export function archive_manager_rows(
     principal,
     now,
   });
+  pause_schedules(tx, id, 'archived');
   drop_notices_to_manager(tx, id);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
@@ -376,6 +378,7 @@ export function restore_manager(
     options.now,
     id,
   ]);
+  resume_schedules(tx, id, options.now, 'archived');
   return read_manager(tx, id).item;
 }
 export function delete_manager_rows(
@@ -393,6 +396,7 @@ export function delete_manager_rows(
       'Manager cannot be deleted while it holds a Ticket ceiling',
       { manager_id: id, held_ticket_id: held.id },
     );
+  remove_schedules(tx, id);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);
@@ -421,11 +425,14 @@ export function set_manager_settled(
     id,
   ]);
   // The parent changes whether its current conversations need an answer, even without a new event.
-  if (manager.settled !== options.settled)
+  if (manager.settled !== options.settled) {
+    if (options.settled) pause_schedules(tx, id, 'settled');
+    else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(
       "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
       [id],
     ))
       capture_ticket_attention(tx, ticket.id, now);
+  }
   return read_manager(tx, id).item;
 }
