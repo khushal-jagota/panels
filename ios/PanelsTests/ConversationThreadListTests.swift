@@ -328,7 +328,8 @@ import XCTest
     // reader's place for the message box, or the thread stays moved after the keyboard closes.
     func testKeyboardOfAFieldInTheThreadCoversNoneOfItsCard() async throws {
         for follows in [true, false] {
-            var given = rows("r", 60)
+            // At the estimated height, so no row above the card moves it when it is measured.
+            var given = rows("r", 60, height: ConversationThreadListLayout.estimate)
             let card = follows ? 58 : 30
             given[card] = Row(id: "card", height: 160, field: true)
             let thread = try await thread(given)
