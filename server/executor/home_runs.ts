@@ -51,6 +51,7 @@ import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
+import { awaited_home_request, CHIEF_HOME } from '../work_moves/homes_data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 interface Drain {
   reference: ChildReference;
@@ -185,11 +186,22 @@ export class MachineRuns {
     if (owner.kind !== 'ticket') return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
-  /** After a move, each start brings the files until the machine has them all. */
+  /** After a move, each start brings the files or the home until the machine has them all. */
   private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (owner.kind !== 'ticket') return {};
+    if (owner.kind === 'conversation') return {};
+    if (owner.kind !== 'ticket') {
+      const request = this.database.read((sql) =>
+        awaited_home_request(sql, owner.kind === 'chief' ? CHIEF_HOME : owner.id),
+      );
+      // Older machine code would start the agent in an empty home.
+      if (request.home_list !== undefined && !this.presence.brings_homes())
+        throw new BackendSpawnFailed(
+          'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
+        );
+      return request;
+    }
     const request = this.database.read((sql) => moved_files_request(sql, owner.id));
     // Older machine code would start the Worker without the files.
     if (request.bring_ticket_files && !this.presence.brings_ticket_files())

@@ -2,7 +2,7 @@
   "statements": [
     "CREATE TABLE agent_launch_tokens (token_hash TEXT PRIMARY KEY, conversation_id TEXT NOT NULL UNIQUE REFERENCES conversations(conversation_id) ON DELETE CASCADE)",
     "CREATE TABLE agent_reset_ownership (\n      agent_key TEXT PRIMARY KEY,\n      generation INTEGER NOT NULL,\n      conversation_id TEXT\n    )",
-    "CREATE TABLE agents (\n  agent_key       TEXT PRIMARY KEY,\n  conversation_id TEXT\n, machine_id TEXT REFERENCES machines(machine_id))",
+    "CREATE TABLE agents (\n  agent_key       TEXT PRIMARY KEY,\n  conversation_id TEXT\n, machine_id TEXT REFERENCES machines(machine_id), awaited_home_json TEXT)",
     "CREATE TABLE alembic_version (\n\tversion_num VARCHAR(32) NOT NULL, \n\tCONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)\n)",
     "CREATE TABLE \"api_operations\" (ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT NOT NULL, command_json TEXT NOT NULL, receipt_json TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(operation_id))",
     "CREATE TABLE attention_approval_events (id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_id TEXT NOT NULL,field TEXT NOT NULL,actor_kind TEXT NOT NULL,actor_id TEXT NOT NULL,method TEXT NOT NULL,occurred_at INTEGER NOT NULL,destination_json TEXT NOT NULL)",
@@ -349,5 +349,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270201_messages"
+  "alembicRevision": "ts_20270204_messages"
 }

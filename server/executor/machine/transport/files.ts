@@ -1,6 +1,6 @@
 import { counter } from '../../logic/counters.ts';
 /** Streaming HTTP never reopens a transfer path after its worker retains the inode. */
-import type { FileManifest, UnsentTicketFile } from '../../wire.generated.ts';
+import type { FileManifest, HomeList, UnsentTicketFile } from '../../wire.generated.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type { FilesService } from '../files.ts';
 import type { TransferHandle } from '../file_worker_contracts.ts';
@@ -52,11 +52,34 @@ export class MachineFileTransport {
   }
   /** What the home serves for a Ticket that runs here. A list that breaks off fails. */
   async list_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<TicketFileList> {
+    return this.list_files(`/api/executor/tickets/${encodeURIComponent(ticket_id)}/files`, signal);
+  }
+  /** What the home serves of a Manager whose moved home arrives here. */
+  async list_served_artifacts(manager_id: string, signal?: AbortSignal): Promise<TicketFileList> {
+    return this.list_files(
+      `/api/executor/homes/${encodeURIComponent(manager_id)}/served-artifacts`,
+      signal,
+    );
+  }
+  /** The files of a listed home that the server still needs from this machine. */
+  async list_missing_home_files(
+    owner_id: string,
+    list: HomeList,
+    signal?: AbortSignal,
+  ): Promise<readonly FileManifest[]> {
+    return (
+      await this.list_files(
+        `/api/executor/homes/${encodeURIComponent(owner_id)}/missing/${list.sha256}`,
+        signal,
+      )
+    ).files;
+  }
+  private async list_files(path: string, signal?: AbortSignal): Promise<TicketFileList> {
     return this.client.sessions.request(
       {
         loop: 'downloads',
         method: 'GET',
-        path: `/api/executor/tickets/${encodeURIComponent(ticket_id)}/files`,
+        path,
         read_timeout: FILE_TRANSFER_STALL_SECONDS,
         signal,
       },
@@ -83,11 +106,23 @@ export class MachineFileTransport {
     );
   }
   async confirm_ticket_files(ticket_id: string, signal?: AbortSignal): Promise<void> {
+    await this.confirm(
+      `/api/executor/tickets/${encodeURIComponent(ticket_id)}/files/arrived`,
+      signal,
+    );
+  }
+  async confirm_home(owner_id: string, move_id: string, signal?: AbortSignal): Promise<void> {
+    await this.confirm(
+      `/api/executor/homes/${encodeURIComponent(owner_id)}/arrived/${encodeURIComponent(move_id)}`,
+      signal,
+    );
+  }
+  private async confirm(path: string, signal?: AbortSignal): Promise<void> {
     await this.client.sessions.request(
       {
         loop: 'reads',
         method: 'POST',
-        path: `/api/executor/tickets/${encodeURIComponent(ticket_id)}/files/arrived`,
+        path,
         timeout: LIVE_READ_TIMEOUT_SECONDS,
         signal,
       },

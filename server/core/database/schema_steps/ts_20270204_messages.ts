@@ -45,7 +45,7 @@ function agent_digest(record: string): string {
 
 /** One row for each message. Four tables held its words, its place, its state and its receipt. */
 export const messages_step: SchemaStepBody = {
-  revision: 'ts_20270201_messages',
+  revision: 'ts_20270204_messages',
   apply(tx, data) {
     // Home refuses this old format, and nothing reads its rows. A drop loses them.
     if (data!.all('SELECT 1 FROM agent_message_files LIMIT 1').length)
@@ -79,6 +79,7 @@ export const messages_step: SchemaStepBody = {
       'CREATE INDEX messages_with_old_words ON messages(settled_at) WHERE payload IS NOT NULL AND settled_at IS NOT NULL',
     );
     // The queue keeps its order: its first message gets the lowest order of that queue, and so on.
+    // A steer that was refused after a restart left its old entry, with dispatching=1, beside the new one.
     tx.run(`CREATE TEMP TABLE queued AS SELECT h.held_prompt_id,r.delivery_order,
         json_remove(json_set(h.payload,'$.accepted_at_unix_milliseconds',
           json_extract(h.payload,'$.snapshot_sent_at_unix_milliseconds')),
@@ -86,8 +87,9 @@ export const messages_step: SchemaStepBody = {
         COALESCE(json_extract(h.payload,'$.delivery_uncertain'),0) AS uncertain,
         ROW_NUMBER() OVER (PARTITION BY h.conversation_id ORDER BY h.position) AS place,
         ROW_NUMBER() OVER (PARTITION BY h.conversation_id ORDER BY r.delivery_order) AS rank,h.conversation_id
-      FROM conversation_held_prompts h JOIN recipient_deliveries r
-        ON r.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')`);
+      FROM (SELECT *,ROW_NUMBER() OVER (PARTITION BY conversation_id,json_extract(payload,'$.sender_message_id')
+          ORDER BY dispatching,position) AS entry FROM conversation_held_prompts) h JOIN recipient_deliveries r
+        ON h.entry=1 AND r.submission_id=h.conversation_id||':'||json_extract(h.payload,'$.sender_message_id')`);
     tx.run(`INSERT INTO messages(message_order,message_id,conversation_id,recipient_kind,recipient_id,sender_kind,
         sender_id,target,state,queue_order,attempt_id,payload,outcome,settled_at)
       SELECT r.delivery_order,${MESSAGE_ID},r.conversation_id,r.recipient_kind,
@@ -105,7 +107,8 @@ export const messages_step: SchemaStepBody = {
             WHEN 'discarded' THEN 'suppressed' ELSE r.state END)),
             iif(r.state IN ('refused','discarded'),
               json_object('reason',COALESCE(json_extract(r.outcome,'$.reason'),
-                ${last_event(EVENT_REASON, 'r.conversation_id', MESSAGE_ID)})),'{}')) END,
+                ${last_event(EVENT_REASON, 'r.conversation_id', MESSAGE_ID)})),'{}'))
+          WHEN r.state='awaiting_lifecycle' OR (r.state='held' AND q.uncertain IS NOT 0) THEN '{"fate":"uncertain"}' END,
         r.settled_at
       FROM recipient_deliveries r LEFT JOIN queued q USING(delivery_order)`);
     tx.run('DROP TABLE queued');

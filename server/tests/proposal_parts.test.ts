@@ -6,6 +6,7 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { routes as file_routes } from '../files/routes.ts';
+import { OWNER, type Principal } from '../core/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as data from '../tickets/data/index.ts';
 import {
@@ -20,7 +21,7 @@ import {
   sent_files,
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
-import { ticket_json } from '../tickets/views.ts';
+import { ticket_detail, ticket_json } from '../tickets/views.ts';
 import { field_revision } from '../tickets/workspace/views.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
@@ -108,6 +109,14 @@ test('a proposal in parts keeps its content and its own files, and later filings
   expect(plain).toContain(`### Screens\n\n![Today](${picture})`);
   const { html, text } = shown()!;
   expect(text).toContain(picture);
+  // The app of the User draws the card. An agent reads the filed text and not the look.
+  const pending = (reader: Principal) =>
+    database.read((sql) => ticket_detail(sql, id, now, reader)).pending_proposal;
+  expect(pending(OWNER)).toMatchObject({
+    body: plain,
+    card: { structure, values: { screens: [{ caption: 'Today', address: picture }] } },
+  });
+  expect(pending(worker(id))).not.toHaveProperty('card');
 
   const { proposal_id } = read(database, id);
   const back = { decision: 'send_back', field, proposal_id } as const;

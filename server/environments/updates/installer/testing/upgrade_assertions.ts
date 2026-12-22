@@ -611,6 +611,17 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270202_homes_await_machine(tx) {
+    // An agent from before the update has its home on its machine already.
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_m_fern','fern-chat')");
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT conversation_id,awaited_home_json FROM agents WHERE agent_key='manager_m_fern'",
+        ),
+      expected: { conversation_id: 'fern-chat', awaited_home_json: null },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -846,7 +857,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
     };
   },
-  ts_20270201_messages(tx) {
+  ts_20270204_messages(tx) {
     const has = (name: string) =>
       tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [name]) !== undefined;
     if (!has('agent_message_acceptances') || !has('recipient_deliveries'))
@@ -882,9 +893,15 @@ const assertions: Record<string, UpgradeAssertion> = {
           outcome ? Date.now() : null,
         ],
       );
-    const wait = (id: string, position: number, values: object = {}, dispatching = 0) =>
+    const wait = (
+      id: string,
+      position: number,
+      values: object = {},
+      dispatching = 0,
+      entry = `held-${id}`,
+    ) =>
       tx.run('INSERT INTO conversation_held_prompts VALUES(?,?,?,?,?,NULL)', [
-        `held-${id}`,
+        entry,
         'rue',
         position,
         JSON.stringify({
@@ -909,6 +926,8 @@ const assertions: Record<string, UpgradeAssertion> = {
     wait('sending', 0, {}, 1);
     wait('first in queue', 1);
     wait('later in queue', 2);
+    // The agent refused this steer after a restart. It waits again, and its old entry stayed.
+    wait('later in queue', 4, {}, 1, 'held-as-steer');
     tx.run("UPDATE recipient_deliveries SET state='dispatching' WHERE submission_id='rue:sending'");
     tx.run(
       "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES('rue-lease',7,?)",
@@ -1035,7 +1054,7 @@ const assertions: Record<string, UpgradeAssertion> = {
           row('sending', 'sending', 'sending'),
           row('not placed', 'waiting', 'not placed'),
           row('uncertain', 'uncertain', 'uncertain', { fate: 'uncertain' }),
-          row('unsure in queue', 'uncertain', 'unsure in queue'),
+          row('unsure in queue', 'uncertain', 'unsure in queue', { fate: 'uncertain' }),
           row(
             'refused',
             'refused',
@@ -1043,7 +1062,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             { fate: 'refused', refusal_reason: 'backend_rejected_prompt', reason: 'Too long' },
             { digest: 'digest refused' },
           ),
-          row('old cleanup', 'uncertain', 'old cleanup'),
+          row('old cleanup', 'uncertain', 'old cleanup', { fate: 'uncertain' }),
           row(
             'from an agent',
             'delivered',

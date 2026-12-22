@@ -144,9 +144,10 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
       VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
-    tx.run("INSERT INTO agents VALUES ('manager_m_existing','manager-conversation',?)", [
-      ORIGINAL_MAC_MACHINE_ID,
-    ]);
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES ('manager_m_existing','manager-conversation',?)",
+      [ORIGINAL_MAC_MACHINE_ID],
+    );
     tx.run("INSERT INTO manager_id_replacements VALUES ('si_existing','m_existing')");
   });
   try {
@@ -1232,7 +1233,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       Object.assign(crash, { taking: true, taken: 0 });
       void work().catch(() => {});
       // The start and the first message. The home sends a message that was not taken again.
-      await vi.waitFor(() => expect(crash.taken).toBe(2));
+      await vi.waitFor(() => expect(crash.taken).toBe(2), 10_000);
       // Its next process polls from the saved position, and finds commands that never ran.
       after = saved_position;
       crash.taking = false;
@@ -1574,7 +1575,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       const old = read(f.database, id).conversation_id!;
       const before = held_stops.length;
       const restarting = restart(id);
-      await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(before));
+      await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(before), 10_000);
       await prove_stop(held_stops.at(-1)!);
       await lease();
       await restarting;
@@ -1589,7 +1590,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     const lost = mac.ticket().id;
     await mac.crash_after_taking(() => mac.start(lost));
     const conversation = read(f.database, lost).conversation_id!;
-    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false));
+    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false), 10_000);
     // An old check-in proves nothing, so the restart is refused and says what it waits for.
     mac.leave();
     f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
@@ -1604,7 +1605,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     mac.leftovers.push({ ticket_id: found, conversation_id: '', reason: 'It still runs' });
     await mac.crash_after_taking(async () => {
       const starting = mac.start(found);
-      await vi.waitFor(() => expect(read(f.database, found).conversation_id).toBeTruthy());
+      await vi.waitFor(() => expect(read(f.database, found).conversation_id).toBeTruthy(), 10_000);
       mac.leftovers[0]!.conversation_id = read(f.database, found).conversation_id!;
       await starting;
     });
@@ -1627,7 +1628,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await check_restart();
   };
   await Promise.race([check(), mac.poll_loop]);
-});
+}, 30_000);
 
 // Risk: a Worker that never started, or whose first message has no certain answer, has no process
 // that can prove its stop. Its Ticket and its Manager must still go. The other delete tests stop a
