@@ -1,4 +1,3 @@
-/** Export-only proof: real second writer commits at every public backup progress yield. */
 import BetterSqlite3 from 'better-sqlite3';
 import { createDatabase, createReadAccess, onlineBackup } from '../index.ts';
 
@@ -9,8 +8,8 @@ export async function backup_with_interleaved_commits(
   const writer = createDatabase(source);
   const original = BetterSqlite3.prototype.backup;
   let commits = 0;
-  // The public JS API permits undefined to keep its current rate, although its
-  // declaration narrows progress to number. Preserve that actual callback contract.
+  // better-sqlite3's public backup progress callback may return undefined to keep its current
+  // rate, though its declaration narrows progress to number.
   type Backup = (
     this: BetterSqlite3.Database,
     path: string,

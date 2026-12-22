@@ -1,14 +1,5 @@
 /**
- * Prove that a reply sent from a Review message card shows one steady result.
- *
- * A reply used to draw a second copy of itself with "Sending…" and "Sent" under the message,
- * and the page that follows the last card said "1 thing awaits review." for a moment before it
- * said "All clear. Nothing to review.", drawn twice and fading over each other. The copy under
- * the message is a matter of what the live card holds, and the stale count and the double
- * drawing are a matter of the real queue count, layout and animation timing, so only a real
- * browser on a real server can show them. The test reads the page on every frame.
- * A key pressed straight after the send used to make a new draft that held the card in place
- * until it was deleted. The box now holds the sent words, greyed and closed, until the send answers.
+ * Risk: a reply draws a second copy of itself, or the end page counts the card that just left.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,7 +43,6 @@ async function ticketMessage(server: ServerHandle, finishTurn = true, artifact =
   return String(ticket.id);
 }
 
-/** Every frame, from the page's start: what the card and the page after it hold. */
 const WATCH = () => {
   const seen = { outgoing: 0, resultIcons: 0, finalTexts: new Set<string>(), finals: new Set<Element>(), busy: false };
   (window as unknown as { __seen: typeof seen }).__seen = seen;
@@ -77,8 +67,6 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   const nextId: string = queue.entries[1].messages[0].conversation_id;
   const context = await newContext();
   await keepHttpRequests(context);
-  // Gate the second message before Review can prepare it. Only a browser sees
-  // the temporary renders as the footer closes and the next card takes over.
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await context.route(new RegExp(`/conversation/conversations/${nextId}$`), async route => {
@@ -96,10 +84,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
   await expect(page.locator('[data-review-reply-note]')).toContainText('Not sent:');
   await expect(page.locator('[data-review-send]')).not.toHaveClass(/sent|failed|unsure|is-sending/);
-  // The card stays for another try, and the refused reply was never drawn as a copy under the message.
   await expect(page.locator('[data-review-card]')).toBeVisible();
-  // Under the message's file the reply is sent from the file's bar. A refusal there stays with
-  // the file and puts its warning in the bar, not on the card hidden under it.
   await page.locator('a[href*="reply.md"]').first().click();
   const bar = page.locator('[data-review-artifact] [data-artifact-bar]');
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
@@ -111,8 +96,8 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
 
-  // The retry now reaches the server. An abandoned render once kept this card
-  // hidden forever. Its own unfinished read must still hold it until release.
+  // Risk: an abandoned render keeps this card hidden forever. Its own unfinished read must still
+  // hold it until release.
   const front = reviewFront(page);
   const next = front.locator(`[data-review-card][data-conversation-id="${nextId}"]`);
   try {
@@ -131,7 +116,6 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await expect(reply).toHaveValue('Next reply');
 });
 
-// A reply under an artifact uses the same animated field in a separate footer.
 test('a pasted artifact reply stays anchored', async ({ signalServer, newContext }) => {
   await ticketMessage(signalServer, true, true);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
@@ -140,7 +124,6 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     await page.locator('a[href*="reply.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-reply]');
     await input.waitFor();
-    // The artifact layer opens with a slide. Its footer stands still only once that has ended.
     await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in a reply.`).join('\n')));
@@ -158,7 +141,6 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     });
     await page.keyboard.press('Control+V');
     await expect.poll(async () => (await input.inputValue()).length).toBeGreaterThan(1000);
-    // Sample until the reply's change of rows has finished.
     await settleAnimations(page);
     const bottoms = await page.evaluate(() => {
       const state = window as unknown as { replyBottoms: number[]; replyStop: boolean };
@@ -170,10 +152,7 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
   }
 });
 
-// Only the owner's action moves Review. A reply used to bring its card back over the end screen when
-// the agent wrote again while the reply was on its way: a late read cleared the end screen. The race is
-// between the send, the agent's next message and the queue refresh, so only a real browser on a real
-// server orders them. The test reads the front of the deck on every frame.
+// Risk: a late read clears the end screen, so a reply brings its card back over it.
 test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const ticket = await ticketMessage(server, false);
@@ -200,16 +179,12 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   await page.locator('[data-review-reply]').fill('Go ahead.');
   const sent = page.waitForResponse(/\/conversation\/send$/);
   await page.locator('[data-review-send]').click();
-  // The newer message waits as new work: the end screen counts it, so the queue read that carries
-  // it is in. The send's own answer is the last thing that could still move Review: wait for it to
-  // reach the page, then for any move it started to end.
   await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await (await sent).finished();
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
   await settleAnimations(page);
   const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
   expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
-  // The newer message is not lost: Review new opens it.
   await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-review-card]').first()).toContainText('While you typed: one more thing?');
 });

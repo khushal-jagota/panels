@@ -1,4 +1,4 @@
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -21,6 +21,10 @@ import { bodyString, nullableString } from './logic/index.ts';
 import type { CreateProjectBody, UpdateProjectBody } from './contracts.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const warm = (repository_url: string) =>
+    app.executor_registry
+      ?.get(services.database.read(home_machine_id))
+      ?.mailbox.warm_repository(repository_url);
   app.get<{ Querystring: { detail?: string; id?: string; limit?: string; offset?: string } }>(
     '/projects',
     async (request, reply) => {
@@ -76,8 +80,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const project = services.database.write((tx) =>
       createProject(tx, body, services.clock.nowUnix()),
     );
-    if (project.repository_url)
-      app.executor_registry?.get(HOME_MACHINE_ID)?.mailbox.warm_repository(project.repository_url);
+    if (project.repository_url) warm(project.repository_url);
     return project;
   });
   app.patch<{ Params: { project_id: string } }>('/projects/:project_id', async (request, reply) => {
@@ -103,8 +106,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         changed: Boolean(body.repository_url) && previous !== project.repository_url,
       };
     });
-    if (changed && project.repository_url)
-      app.executor_registry?.get(HOME_MACHINE_ID)?.mailbox.warm_repository(project.repository_url);
+    if (changed && project.repository_url) warm(project.repository_url);
     return project;
   });
 };

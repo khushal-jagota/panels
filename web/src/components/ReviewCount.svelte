@@ -1,10 +1,8 @@
 <script lang="ts">
-  /** The count of cards left, behind the card and on its page. */
   import { onMount } from "svelte";
   import { colourStep, PULSE_DELAY_MS, pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, reviewSeams, seamTarget, SEAM_PULSE_STEP, type ReviewSeamView } from "../lib/stage/seams";
 
   let { left, view }: {
-    /** Cards left in this pass, the shown one included. */
     left: number;
     view: ReviewSeamView;
   } = $props();
@@ -33,7 +31,6 @@
 
 <style>
   .review-count { position:absolute; right:22px; top:58px; width:72px; height:104px; }
-  /* Heavy condensed digits with a fine hatch cut into their ink. */
   .review-count-digit { position:absolute; right:0; top:-20px; line-height:1;
     font-family:"Archivo Folio", var(--font-ui); font-weight:900; font-size:132px; letter-spacing:-.02em; font-variant-numeric:tabular-nums;
     background-color:var(--review-count-ink, var(--stage-ground)); background-image:repeating-linear-gradient(-58deg, rgb(0 0 0 / 0) 0 3px, rgb(0 0 0 / .5) 3px 4.5px);

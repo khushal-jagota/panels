@@ -1,12 +1,7 @@
 <script lang="ts">
-  /** The update cover has a field of halftone dots in the bottom-right corner.
-   *  The dots sit on a 45° diamond lattice from the box's top-left corner and grow toward
-   *  the bottom-right corner. The values are the --final-dots-* tokens in tokens.css. */
   import { onMount } from "svelte";
   import { leave } from "../lib/motion/presence";
 
-  /** `reach` scales the field's size and `faint` halves its strength: the update take-over grows
-   *  the field with its progress and drops it when the update fails. */
   let { ink, reach: scale = 1, faint = false }: { ink?: string | null; reach?: number; faint?: boolean } = $props();
   let canvas = $state<HTMLCanvasElement | null>(null);
 
@@ -20,7 +15,6 @@
     const style = getComputedStyle(target), token = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
     const pitch = token("--final-dots-pitch"), radius = token("--final-dots-radius"), least = token("--final-dots-least");
     if (pitch <= 0) return;
-    // f = max(0, 1 − d / R): d from the bottom-right corner, R a share of the box's shorter reach.
     const reach = scaleReach * token("--final-dots-reach") * Math.min(width, token("--final-dots-reach-height") * height);
     const row = pitch / Math.SQRT2;
     context.scale(scale, scale);

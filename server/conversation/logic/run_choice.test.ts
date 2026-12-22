@@ -1,8 +1,6 @@
 /**
- * Risk: a sender's partial choice becomes the wrong whole choice, which is how a Worker ran on
- * an effort nobody picked, and how a send failed with "a start on a different backend has to
- * name that backend's model". Gap: the old rule was copied in eight places with no shared test.
- * Layer: pure. Each row is a body shape that the web or the iPhone sends, or an older peer.
+ * Risk: a sender's partial choice becomes the wrong whole choice, so a Worker runs on an effort
+ * that nobody picked.
  */
 import { expect, it } from 'vitest';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';

@@ -1,4 +1,3 @@
-/** Bounded immutable capture files, read before the startup write transaction. */
 import { is_record } from '../../core/records.ts';
 import {
   closeSync,

@@ -7,7 +7,6 @@
     { size: 210, dye: "colour-5" },
   ];
 
-  /** A tile of monochrome noise, the square's print grain. */
   const grains = new Map<string, string>();
   function grain(rgb: [number, number, number], alpha: number, power: number, size: number, seed: number, fibres = 0): string {
     const key = JSON.stringify([rgb, alpha, power, size, seed, fibres]);
@@ -43,8 +42,6 @@
 </script>
 
 <script lang="ts">
-  /** Review's final page: an upright cut-out square of coloured card, in one of five designed
-   *  spots. It comes and goes with its page. */
   import { onMount } from "svelte";
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
@@ -82,7 +79,7 @@
       fitPortrait(canvas);
       const stop = followPointer(hero, panel);
       cleanup = () => { stop(); releaseAvatar(hero); };
-    }, () => { /* Keep the colored square if the artwork is unavailable. */ });
+    }, () => {});
     return () => { active = false; cleanup?.(); };
   });
 

@@ -1,4 +1,3 @@
-/** The Chief names the Ticket. Agent calls pass through machine code to the same routes. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { send, emit } from '../../cli/http.ts';
 import { scalar_text } from '../../cli/text.ts';

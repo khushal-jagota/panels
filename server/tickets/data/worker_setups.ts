@@ -4,7 +4,7 @@
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { WorkerSetupStep } from '../../ticket_workspaces/worker_setup.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
 
 /** Open the setup for this start, or move it to a later step. A new start replaces an older one. */
 export function declare_worker_setup(
@@ -61,6 +61,6 @@ export function worker_setups_of_conversation(
 export function orphaned_home_worker_setups(sql: ReadSql): OpenWorkerSetup[] {
   return sql.all<OpenWorkerSetup>(
     "SELECT ticket_id,conversation_id FROM ticket_worker_setups WHERE machine_id=? AND NOT EXISTS (SELECT 1 FROM executor_commands c WHERE c.conversation_id=ticket_worker_setups.conversation_id AND c.operation='start' AND c.state IN ('waiting','delivered')) ORDER BY ticket_id",
-    [HOME_MACHINE_ID],
+    [home_machine_id(sql)],
   );
 }

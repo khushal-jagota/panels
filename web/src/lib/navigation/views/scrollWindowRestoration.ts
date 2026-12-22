@@ -1,13 +1,10 @@
-/** Rail actions share a physical scroller, but each action owns its page intent. */
 export interface ScrollWindowRestoration {
   surface: HTMLElement;
   priority: "parent" | "card";
-  /** Check the rendered page and retire an intent whose anchor disappeared. */
   eligible(): boolean;
   restore(): void;
   /** Capture movement before layout changes, then suspend until synchronization. */
   captureBeforePublication?(): void;
-  /** A scripted scroll must not look like user travel to another window. */
   synchronize(): void;
   dispose(): void;
 }
@@ -15,9 +12,7 @@ export interface ScrollWindowRestoration {
 export interface ScrollWindowCoordinator {
   register(entry: ScrollWindowRestoration): () => void;
   captureBeforePublication(): void;
-  /** Temporarily exclude native layout anchoring while explicit intents own this surface. */
   holdNativeAnchoring(surface: HTMLElement): () => void;
-  /** Restore at most one owner per scroller. Return only eligible deferred work. */
   flush(): boolean;
   dispose(): void;
 }
@@ -72,12 +67,9 @@ export function createScrollWindowCoordinator(): ScrollWindowCoordinator {
       for (const owners of ready.values()) {
         const winner = owners.find(entry => entry.priority === "parent") ?? owners[0];
         winner.restore();
-        // The losing intent remains owned by its action. The controller starts
-        // another explicit publication phase after this beat, even without data.
         deferred ||= owners.some(entry => entry !== winner && entry.eligible());
       }
       // Publication itself can clamp any registered surface, even without a winner.
-      // Reset every baseline without changing a deferred intent's held offset.
       for (const entry of entries) entry.synchronize();
       return deferred;
     },

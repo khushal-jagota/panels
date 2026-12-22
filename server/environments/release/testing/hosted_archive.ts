@@ -1,4 +1,3 @@
-/** Hosted-only archive operations on the driver's private real payload. */
 import { lstat, stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,7 +76,6 @@ export async function hosted_archive(request: {
               ? available
               : minimum_available;
           if (spool_path) {
-            // The final capacity call follows validation and sees the complete spool.
             const spool = await stat(spool_path);
             Object.assign(evidence, {
               expanded_bytes: spool.size,

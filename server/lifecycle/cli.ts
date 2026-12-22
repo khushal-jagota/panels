@@ -1,4 +1,3 @@
-/** Operator callbacks have no argv parser or process-output side effects. */
 import type { OperatorHandler } from '../environments/command_contracts.ts';
 export const watchdog: OperatorHandler<'watchdog'> = async (args, deps) => ({
   exit_code: 0,

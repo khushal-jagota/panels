@@ -1,4 +1,3 @@
-/** Frozen source admission and fresh, actual-use credential resolution. */
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { FileCredentialCipher, DatabaseCredentialResolver } from '../credentials/store.ts';

@@ -1,4 +1,3 @@
-/** Readable notification words bounded by code points and complete grapheme clusters. */
 import { markdown_text } from '../../core/markdown_text.ts';
 import { NOTIFICATION_LABEL_MAX_CHARS, NOTIFICATION_PREVIEW_MAX_CHARS } from '../config.ts';
 

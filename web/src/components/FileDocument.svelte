@@ -6,14 +6,6 @@
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileWait from "./FileWait.svelte";
-  /** A managed file in the viewer or the inline artifact tree.
-   *
-   * HTML runs directly from its managed file address. Markdown is fetched as source and
-   * rendered through the ordinary markdown renderer, so managed links inside it keep the
-   * same nested-preview and self-link bounds as everywhere else. Every other kind is the
-   * shared preview at full size, which already knows how to draw an image, a player, or
-   * a download line.
-   */
   import { observeVisibleContent, holdVisibleContentHeight, resetVisibleContentHeight } from "../lib/visibleContent";
   import FilePreview from "./FilePreview.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";

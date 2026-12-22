@@ -1,4 +1,3 @@
-// The window opens where the person last left it, at the size they left it.
 import { screen, type BrowserWindow, type Rectangle } from 'electron';
 import { readJson, writeJson } from './stored_json';
 
@@ -6,14 +5,12 @@ type WindowPlace = { bounds: Rectangle; maximized: boolean };
 
 const DEFAULT_SIZE = { width: 1280, height: 860 };
 
-/** The bounds to open with. A place on a display that is gone falls back to the default size. */
 export function savedWindowBounds(): { bounds: Partial<Rectangle>; maximized: boolean } {
   const saved = readJson<WindowPlace>('window.json');
   if (saved && onSomeDisplay(saved.bounds)) return saved;
   return { bounds: DEFAULT_SIZE, maximized: false };
 }
 
-/** Save the place whenever the window closes, which also happens when the app quits. */
 export function rememberWindowPlace(window: BrowserWindow): void {
   window.on('close', () => {
     writeJson('window.json', {

@@ -1,4 +1,3 @@
-/** Native lifecycle paths and application custody policy. */
 import { lstatSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ServerLifecycleError } from './contracts.ts';

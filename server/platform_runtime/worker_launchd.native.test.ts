@@ -1,4 +1,3 @@
-/** Hosted Darwin proof: service-manager ownership cannot be established by a fake launchctl. */
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -155,7 +154,6 @@ test.skipIf(!admitted)(
       return { supervisor, proxy, output, descendants, identity };
     };
     try {
-      // Real pipes must preserve separate stderr, input, and EOF across launchd's bridge.
       const first = await start(environment.PLAN_TICKET_ID, true);
       first.proxy.stdin.write('ping\n');
       await expect.poll(() => first.output.stdout, { timeout: 5_000 }).toContain('echo:ping\n');
@@ -227,7 +225,6 @@ test.skipIf(!admitted)(
         stopped.descendants.detached,
       ]);
 
-      // A separate process is the executor owner. SIGKILL bypasses all its finally blocks.
       const executor_source = `
 import {ChildProcesses,OneShotChildren} from ${JSON.stringify(owner_module)};
 import {create_worker_supervision_runtime} from ${JSON.stringify(composition_module)};
@@ -295,7 +292,6 @@ setInterval(()=>{},1000);
         restarted.descendants.detached,
       ]);
 
-      // All five marked detached tools must end. The marker-cleared fixture demonstrates the declared limit.
       expect(await runtime.primitives.is_absent(unmarked_descendant!, runtime.clock() + 5)).toBe(
         false,
       );
@@ -318,7 +314,6 @@ setInterval(()=>{},1000);
         } catch (error) {
           cleanup_errors.push(error);
         }
-      // Native test cleanup uses only exact births observed for this fixture's own children.
       for (const descendant of observed_descendants)
         await runtime.primitives.signal(descendant, 9, runtime.clock() + 5);
       if (unmarked_descendant)
@@ -380,7 +375,6 @@ test.skipIf(!admitted)(
       evidence.own_sysctl_birth = own_birth;
       evidence.own_libproc_birth = own_libproc?.birth;
 
-      // PID 1 is the stable root-owned launchd process. All observations below are read-only.
       const owner = await commands.run(['/bin/ps', '-p', '1', '-o', 'uid=', '-o', 'comm='], {
         timeout_seconds: 5,
       });

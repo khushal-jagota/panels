@@ -1,4 +1,3 @@
-/** Fixed timer entry. Public argument parsing remains with the CLI. */
 import { isAbsolute } from 'node:path';
 import { watchdog_handler } from './cli.ts';
 

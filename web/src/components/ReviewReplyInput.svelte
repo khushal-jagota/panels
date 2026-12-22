@@ -32,14 +32,11 @@
     sentText=text; sentAttachments=[...images,...files,...uploads].map(file=>file.fileName); starting=true;
     if(preserveHeight)held={box:Math.max(held?.box??0,root?.getBoundingClientRect().height??0),input:Math.max(held?.input??0,input?.getBoundingClientRect().height??0)};
     try { await onSend(); } finally { starting=false; }
-    // A sent reply clears the draft: let go of the held size so the box shrinks back. A failed send keeps its text and its size.
     if(!text && !files.length && !images.length && !uploads.length)held=null;
   }
 
 </script>
 
-<!-- The composer (DraftComposer): the + attaches pictures and files, the mic speaks a
-     reply, and the arrow sends it, as Enter does (Shift+Enter adds a line). -->
 <div class="review-reply" bind:this={root} data-review-voice={voiceState.phase}>
   <DraftComposer {draftKey} {uploadDestination} bind:uploads bind:value={text} bind:input bind:images bind:files bind:intakeBusy {onError} {placeholder} {label} {attachmentDisabled} {held} disabled={locked}
     sentText={locked && sentText !== undefined ? sentText : null} sentAttachmentNames={locked ? sentAttachments : []}

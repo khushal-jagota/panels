@@ -1,4 +1,3 @@
-/** Observe a real private executor without changing its preview behavior. */
 import assert from 'node:assert/strict';
 import type { Socket } from 'node:net';
 import { run } from '../cli/main.ts';
@@ -9,7 +8,6 @@ const previewChannel = MachineHttpClient.prototype.preview_channel;
 MachineHttpClient.prototype.preview_channel = async function (generation, port) {
   const started = Date.now();
   const socket = await previewChannel.call(this, generation, port);
-  // The ws library keeps the upgraded transport on a private field.
   const transport = (socket as unknown as { _socket: Socket })._socket;
   const idleTimer = this.sessions['session']('reads').idle.get(transport);
   console.info(
@@ -17,7 +15,7 @@ MachineHttpClient.prototype.preview_channel = async function (generation, port) 
     JSON.stringify({ generation, idleTimerArmed: idleTimer !== undefined }),
   );
   if (process.env.PREVIEW_SOAK_CONTROL === 'disarm' && idleTimer !== undefined) {
-    // Control only: what the fix must guarantee, that an upgraded socket leaves the pool's idle timers.
+    // An upgraded socket must leave the pool's idle timers.
     clearTimeout(idleTimer);
     this.sessions['session']('reads').idle.delete(transport);
     console.info('SOAK_CONTROL_DISARMED', JSON.stringify({ generation }));

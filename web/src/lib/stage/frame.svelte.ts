@@ -1,39 +1,26 @@
-/* The Stage: the one frame every page stands in, in a browser and in the desktop app. It holds
- * the sidebar's two cards (the window's own controls at the top, the places outside the list
- * at the foot) and the page, one inset panel whose top line says where the page lives and
- * carries what is on screen's actions. The desktop app's preload marks the page root with
- * `data-desktop-window` (desktop/src/preload.ts) on a Mac, where the window has no title bar:
- * that changes only the room for the window buttons. */
 import { untrack, type Snippet } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import type { PageMenuEntry } from "../pageHeader/contracts";
 
-/** True only inside the desktop app's main frame on a Mac. Read when a component starts, never at import. */
+/** Read when a component starts, never at import. */
 export function isDesktopWindow(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-desktop-window");
 }
 
-/** The wide layout, where the Stage stands. A phone (720px or less) keeps its own bottom bar,
- *  and each page keeps its top line in place. */
 const compactLayout = new MediaQuery(COMPACT_LAYOUT_MEDIA_QUERY, false);
 export const wideLayout = { get current(): boolean { return !compactLayout.current; } };
 
-/** The reader's choice lasts for this run of Panels, across pages and previews. */
 export const stageSidebar = $state({ hidden: false });
 
 export function toggleStageSidebar(): void {
   stageSidebar.hidden = !stageSidebar.hidden;
 }
 
-/** What the open pages hand to the top line. The newest one shows: a page that arrives while
- *  the one before it is still leaving (a Review card) takes the line at once. */
 type Lifted = { id: number; snippet: Snippet };
 let nextLiftId = 0;
 const topLines = $state<Lifted[]>([]);
 
-/** Hand a page's line (its place on the left, its actions on the right) to the top line; the
- *  returned function takes it back. */
 export function liftTopLine(line: Snippet): () => void {
   const id = nextLiftId++;
   // Untracked, so a page that lifts from an effect does not depend on the list.
@@ -50,18 +37,12 @@ export function shownTopLine(): Snippet | null {
   return topLines.at(-1)?.snippet ?? null;
 }
 
-/** The page's name, as its large title says it, and whether that title has passed under the
- *  top line. StageTopLine keeps it; the page's line (PageLine) shows it after the place. */
 export const stageTopLineName = $state({ text: "", titleGone: false });
 
-/** Whether a conversation stands open over the page, and the options it hands the page's •••
- *  menu (PageActionsMenu) while it is open. ConversationPane keeps both. */
 export const stageConversation = $state<{ opened: boolean; options: PageMenuEntry[] }>({ opened: false, options: [] });
 
-/** The name joins the place while the title is out of view, and while a conversation is open. */
 export function stageTopLineNameShown(): boolean {
   return !!stageTopLineName.text && (stageTopLineName.titleGone || stageConversation.opened);
 }
 
-/** What opens in the sidebar's bottom card (StageBottomCard), one at a time. */
 export type StageDrawer = "settled" | "usage" | "settings";

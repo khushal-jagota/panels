@@ -1,0 +1,247 @@
+/**
+ * The servers that this machine held before. A server that moved away leaves its folder here,
+ * because Tickets still live in it. A move back puts the new server in the next free folder.
+ */
+import { randomUUID } from 'node:crypto';
+import { lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { executor_link_socket_path, socket_path_excess } from '../../../core/http/executor_link.ts';
+import { path_is_within } from '../../../core/path_containment.ts';
+import { is_record } from '../../../core/records.ts';
+import { probe_loopback_port } from '../../../core/http/loopback_port.ts';
+import { HOME_COMMAND } from '../../../installation/configuration.ts';
+import { home_command_wrapper } from '../../../installation/logic/home.ts';
+import {
+  SERVER_MOVE_ATTEMPT_FILE,
+  SERVER_MOVE_DEFAULT_SERVICE,
+} from '../../../server_move/contracts.ts';
+import type { ServerMovePlatform } from '../../../server_move/contracts.ts';
+import type { ServerLocation } from '../../../server_link/contracts.ts';
+import { parse_server_location } from '../../../server_link/logic.ts';
+import type { ServerFolders } from '../configuration.ts';
+import { FREE_PORT_SEARCH } from './configuration.ts';
+import { ServerMoveFailure } from './contracts.ts';
+import { server_install_root } from './logic.ts';
+
+const missing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+
+export function old_server_data_folder(folders: ServerFolders): string {
+  return dirname(dirname(folders.tickets));
+}
+/**
+ * Where the server of this data folder says it is, or null without a readable answer. It never
+ * changes the folder. A stopped server left everything in the main file, so SQLite must not make
+ * its side files there. A running server has frames in its log, so the read joins them. A log
+ * without its index, as in a copied folder, is no answer, because a read makes the index.
+ */
+export function read_old_server_location(data_folder: string): ServerLocation | null {
+  const path = join(data_folder, 'planner.db');
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return null;
+  const url = pathToFileURL(path);
+  if (!lstatSync(path + '-wal', { throwIfNoEntry: false })?.size)
+    url.searchParams.set('immutable', '1');
+  else if (!lstatSync(path + '-shm', { throwIfNoEntry: false })) return null;
+  try {
+    const database = new DatabaseSync(url, { readOnly: true });
+    try {
+      return parse_server_location(
+        database
+          .prepare(
+            'SELECT server_id, move_number, server_url, state FROM server_link WHERE singleton = 1',
+          )
+          .get(),
+      );
+    } finally {
+      database.close();
+    }
+  } catch (error) {
+    console.warn(`The server record in ${data_folder} could not be read`, error);
+    return null;
+  }
+}
+function moved_away(root: string, server_id: string): boolean {
+  const location = read_old_server_location(join(root, 'data'));
+  return location?.state === 'moved' && location.server_id === server_id;
+}
+/** This server committed its move, but it stopped before it wrote that it moved. */
+function move_unfinished(root: string, server_id: string): boolean {
+  try {
+    const attempt: unknown = JSON.parse(
+      readFileSync(join(root, 'data', SERVER_MOVE_ATTEMPT_FILE), 'utf8'),
+    );
+    return is_record(attempt) && attempt.phase === 'committing' && attempt.server_id === server_id;
+  } catch {
+    return false;
+  }
+}
+/** Only a folder that this same server left can stay beside the new server. */
+function refuse_other_server(root: string, server_id: string): void {
+  if (moved_away(root, server_id)) return;
+  throw new ServerMoveFailure(
+    move_unfinished(root, server_id)
+      ? `The old server at ${root} stopped before it learned that it moved. Start it once, then move the server again.`
+      : `A server is already installed at ${root}.`,
+  );
+}
+
+export interface ServerPlace {
+  readonly root: string;
+  readonly service: string;
+}
+export interface ServerPlaceOptions {
+  readonly platform: ServerMovePlatform;
+  /** The account home. */
+  readonly home: string;
+  /** The server that moves here. */
+  readonly server_id: string;
+  /** The server folders that this machine works in, when it was installed with its server. */
+  readonly saved_folders: ServerFolders | null;
+}
+/**
+ * Every server folder that this machine knows: the default one, its numbered siblings, and the one
+ * of its first server, which can be anywhere.
+ */
+async function server_roots(options: ServerPlaceOptions): Promise<string[]> {
+  const first = server_install_root(options.platform, options.home);
+  const names = await readdir(dirname(first)).catch((error: unknown) => {
+    if (missing(error)) return [];
+    throw error;
+  });
+  const roots = names
+    .filter(
+      (name) =>
+        name === basename(first) ||
+        (name.startsWith(basename(first) + '-') &&
+          /^[1-9]\d*$/.test(name.slice(basename(first).length + 1))),
+    )
+    .map((name) => join(dirname(first), name));
+  if (options.saved_folders === null) return roots;
+  const own = dirname(old_server_data_folder(options.saved_folders));
+  return roots.includes(own) || !existsSync(own) ? roots : [...roots, own];
+}
+/** The start files of this account whose names begin with a server's service name. */
+async function start_files(options: ServerPlaceOptions, service: string): Promise<string[]> {
+  const directory = start_file_folder(options);
+  const names = await readdir(directory).catch((error: unknown) => {
+    if (missing(error)) return [];
+    throw error;
+  });
+  return names.filter((name) => name.startsWith(service + '.'));
+}
+function start_file_folder(options: ServerPlaceOptions): string {
+  return join(
+    options.home,
+    options.platform === 'darwin' ? 'Library/LaunchAgents' : '.config/systemd/user',
+  );
+}
+/** The server folder of a service, or null when only parts of its start files are left. */
+async function service_root(options: ServerPlaceOptions, service: string): Promise<string | null> {
+  const directory = start_file_folder(options);
+  try {
+    if (options.platform === 'darwin') {
+      // Each LaunchAgent is a link to `<root>/agents/<label>.plist`.
+      const plist = await realpath(join(directory, service + '.plist'));
+      return basename(dirname(plist)) === 'agents' ? dirname(dirname(plist)) : null;
+    }
+    const unit = await readFile(join(directory, service + '.service'), 'utf8');
+    const root = /^WorkingDirectory=(.+)$/m.exec(unit)?.[1]?.replaceAll('%%', '%');
+    return root !== undefined && existsSync(root) ? root : null;
+  } catch (error) {
+    if (missing(error)) return null;
+    throw error;
+  }
+}
+/**
+ * The first free folder and service name. Every server folder that is already here must be one
+ * that this same server left. Any other server stops the move, so one machine never runs two.
+ */
+export async function place_for_server(options: ServerPlaceOptions): Promise<ServerPlace> {
+  const roots = await server_roots(options);
+  for (const root of roots) refuse_other_server(root, options.server_id);
+  const first = server_install_root(options.platform, options.home);
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? '' : `-${number}`;
+    const place = { root: first + suffix, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
+    if ((await start_files(options, place.service)).length > 0) {
+      const user = await service_root(options, place.service);
+      if (user !== null) refuse_other_server(user, options.server_id);
+      continue;
+    }
+    if (roots.includes(place.root)) continue;
+    const excess = socket_path_excess(
+      executor_link_socket_path(join(place.root, 'data/planner.db')),
+    );
+    if (excess > 0)
+      throw new ServerMoveFailure(
+        `The path of the new server folder is ${excess} characters too long for this system: ${place.root}. The server needs an account with a shorter home folder on this machine.`,
+      );
+    return place;
+  }
+}
+/** A busy port is refused before the copy, with a port that is free. */
+export async function require_free_port(port: number): Promise<void> {
+  try {
+    await probe_loopback_port(port);
+    return;
+  } catch {
+    // The person needs a port that works, not the reason of the system.
+  }
+  for (let other = port + 1; other <= Math.min(port + FREE_PORT_SEARCH, 65535); other++) {
+    try {
+      await probe_loopback_port(other);
+    } catch {
+      continue;
+    }
+    throw new ServerMoveFailure(
+      `Port ${port} is busy on this machine. Port ${other} is free, so use that one.`,
+    );
+  }
+  throw new ServerMoveFailure(`Port ${port} is busy on this machine. Use a port that is free.`);
+}
+export interface PanelsCommand {
+  readonly path: string;
+  /** This program wrote the command, so the move can point it at the new server. */
+  readonly ours: boolean;
+}
+/**
+ * The `panels` command of this account, when it opens a server that moved away from here. Null when
+ * there is none, or when it opens something else.
+ */
+export async function old_server_command(
+  options: ServerPlaceOptions,
+  root: string,
+): Promise<PanelsCommand | null> {
+  const path = join(options.home, HOME_COMMAND);
+  let text: string, target: string;
+  try {
+    target = await realpath(path);
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (missing(error)) return null;
+    throw error;
+  }
+  const old_roots = (await server_roots(options)).filter(
+    (old) => old !== root && moved_away(old, options.server_id),
+  );
+  if ((await lstat(path)).isFile() && old_roots.some((old) => text === home_command_wrapper(old)))
+    return { path, ours: true };
+  // A script that a person wrote can name the account folder with a variable.
+  const spelled = text.replace(/\$\{HOME\}|\$HOME\b/g, () => options.home);
+  return old_roots.some((old) => path_is_within(old, target) || spelled.includes(old + '/'))
+    ? { path, ours: false }
+    : null;
+}
+/** The command of an old server opens the new one from now on. */
+export async function point_command_at(command: PanelsCommand, root: string): Promise<void> {
+  const temporary = `${command.path}.${randomUUID()}`;
+  try {
+    await writeFile(temporary, home_command_wrapper(root), { flag: 'wx', mode: 0o755 });
+    await rename(temporary, command.path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}

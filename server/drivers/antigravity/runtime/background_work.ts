@@ -1,4 +1,3 @@
-/** agy tool calls that keep work alive after their prompt: async commands and schedules. */
 import type { SessionNotification } from '@agentclientprotocol/sdk/unstable';
 
 export function antigravity_background_task_description(
@@ -20,7 +19,6 @@ export function antigravity_background_task_description(
   return values.CommandLine;
 }
 
-/** agy's `schedule` tool: a one-shot timer (DurationSeconds) or a cron job (CronExpression). */
 export function antigravity_schedules_native_timer(update: SessionNotification['update']): boolean {
   if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update')
     return false;

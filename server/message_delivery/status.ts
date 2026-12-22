@@ -46,7 +46,6 @@ const EVENT_OUTCOME = {
   message_to_owner: 'recorded',
 } as const;
 
-/** Match the durable sender before reading progress. An ID alone gives no access. */
 export function read_message_status(sql: ReadSql, sender: Principal, message_id: string): Status {
   const unavailable = () =>
     new PlannerError('not_found', 'No message receipt found for this sender');
@@ -102,8 +101,6 @@ export function read_message_status(sql: ReadSql, sender: Principal, message_id:
     return { message_id, outcome: 'pending' };
   }
 
-  // Named HTTP sends keep their sender in the custody row and in each terminal event.
-  // A lifecycle refusal can leave its event in the retired conversation.
   const event = sql.get<{
     kind: keyof typeof EVENT_OUTCOME;
     refusal_reason: string | null;
@@ -120,7 +117,6 @@ export function read_message_status(sql: ReadSql, sender: Principal, message_id:
   const outcome =
     state === 'refused' || state === 'discarded' ? state : event && EVENT_OUTCOME[event.kind];
   if (outcome === undefined) throw unavailable();
-  // A journal entry can settle in the absence of a terminal event.
   const result = JSON.parse(journal?.outcome ?? '{}') as {
     reason?: string;
     refusal_reason?: string;

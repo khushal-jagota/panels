@@ -1,6 +1,4 @@
-/** The desktop window (panels://app) cannot read the HTTPS app's history or keys.
- * Run the existing frame observer on the connected server's own page. Only the
- * viewer commands cross the port. The app keeps its normal HTTP and socket URLs. */
+/** The desktop window (panels://app) cannot read the HTTPS app's history or keys. */
 import { appPreview } from "./appPreview";
 import { EMPTY_FRAME_STATE, frameBack, frameForward, watchArtifactFrame, type FrameState } from "./artifactViewer.svelte";
 import { watchFramePage, type FramePage } from "./framePage";

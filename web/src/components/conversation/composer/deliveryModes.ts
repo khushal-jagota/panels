@@ -1,7 +1,5 @@
 import type { PromptDeliveryMode } from "../../../lib/conversation/wire";
 
-/** The delivery choices while a turn runs. Each is its label alone on screen; what it does to
- *  the running turn is said to assistive technology and in the option's tooltip. */
 export const DELIVERY_MODE_CHOICES: readonly {
   value: PromptDeliveryMode;
   name: string;

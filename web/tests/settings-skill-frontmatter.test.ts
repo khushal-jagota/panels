@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import SettingsSkillSections from "../src/components/settings/SettingsSkillSections.svelte";
 import { splitSkillFrontmatter } from "../src/lib/settings/skillFrontmatter";
 
-// Live skill bodies begin with one or two copies of their frontmatter. Settings must render
-// none of it, and a save that writes the split back must not change what was hidden.
+// Live skill bodies begin with one or two copies of their frontmatter, so every leading copy must
+// be hidden.
 const copy = '---\nname: "panels-manager"\ndescription: "Supervise one Manager."\n---\n';
 
 describe("splitSkillFrontmatter", () => {

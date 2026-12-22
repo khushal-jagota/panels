@@ -23,8 +23,8 @@ describe("a user bubble with attachments", () => {
     expect(draw([csv, { piece: "text", text: "Use this." }])).not.toContain("c2-bubble--one-image");
   });
 
-  // Distinct risk: a picture's box is sized only after it loads, so the message changes
-  // size when a sent picture arrives. The box must be in the markup before any load.
+  // Risk: A picture's box sized only after it loads makes the message change size when a sent
+  // picture arrives.
   it("draws a picture's final box before it loads, and the sent copy makes the same bubble", () => {
     const sized = draw([{ piece: "image", stored_file_id: "i1", file_name: "photo.png", media_type: "image/png", width: 1200, height: 800 }]);
     expect(sized).toContain('data-media-frame="sized"');

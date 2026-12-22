@@ -1,4 +1,3 @@
-/** Execute the normal owner action against the previously installed home and its existing machine. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -99,17 +98,15 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       const response = await fetch(url + '/api/updates', { signal: AbortSignal.timeout(3000) });
       return response.ok ? await response.json() : null;
     } catch {
-      return null; // The listener disappears during the restart.
+      return null;
     }
   };
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
-  // This same build serves the offer and, after the verified rollback, the recovery dialog.
   const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
-  // The installed package decides how its replies stream: a release without the live socket has only the tail.
   const reply_stream = async () =>
     (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
       () => true,
@@ -162,7 +159,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   try {
     const page = await browser.newPage();
     await page.goto(url);
-    // Other journeys make the real candidate fail to bind on this disposable port.
     const fault = createServer((_request, response) => {
       response.writeHead(503, { Connection: 'close' });
       response.end();
@@ -369,8 +365,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       : null;
     if (predecessor_service) {
       assert.ok(predecessor_service.pid > 0);
-      // Only this machine loses the ability to persist its trial readiness.
-      // Its old version can lease and run ordinary work without a trial marker.
       await mkdir(ready, { recursive: true });
       await rename(ready, retained_ready);
       readiness_blocked = true;
@@ -616,7 +610,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       await cards.waitFor({ state: 'detached' });
     };
     await reopen();
-    await reopen(true); // A second visit must not revive a completed update.
+    await reopen(true);
     await rail.screenshot({
       path: join(o.base, 'evidence/sidebar-after-update.png'),
       animations: 'disabled',

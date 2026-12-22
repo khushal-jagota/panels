@@ -1,4 +1,3 @@
-/** Public record encoding and the replay/live HTTP join. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import { PUBLIC_TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS } from './configuration.ts';
 import {
@@ -46,17 +45,13 @@ const live_frame = (event: string, data: unknown): LiveFrame => ({
   event,
   data: JSON.stringify(data),
 });
-/**
- * Opens the committed-event tail of one conversation. A null frame is a quiet keep-alive.
- * The event stream and the socket read the same frames.
- */
 export function open_event_tail(
   runtime: ConversationViewRuntime,
   id: string,
   backend: BackendInstanceId,
   after: number,
 ) {
-  // Subscribe before reading replay. Events queued during replay are suppressed by its high water.
+  // Subscribe before reading replay, so events queued during replay are not lost.
   const subscription = runtime.live_tail.subscribe(id);
   async function* frames(): AsyncGenerator<LiveFrame | null> {
     try {

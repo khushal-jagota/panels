@@ -1,4 +1,3 @@
-/** One authorized pass retires the old aggregate record before modern custody begins. */
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';

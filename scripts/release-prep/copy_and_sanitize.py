@@ -25,7 +25,6 @@ started = time.perf_counter()
 shutil.copytree(f"{LIVE}/files/conversations", os.path.join(data, "files", "conversations"), symlinks=True)
 files_seconds = time.perf_counter() - started
 
-# Metrics sidecar: copied read-only too, so the candidate's CREATE TABLE IF NOT EXISTS runs on a real existing sidecar.
 started = time.perf_counter()
 side_src = sqlite3.connect(f"file:{LIVE}/planner.db.vps-metrics.sqlite3?mode=ro", uri=True)
 side_dst = sqlite3.connect(copy + ".vps-metrics.sqlite3")
@@ -35,8 +34,8 @@ sidecar_tables = [r[0] for r in side_dst.execute("SELECT name FROM sqlite_master
 side_dst.close()
 sidecar_seconds = time.perf_counter() - started
 
-# Recipient recovery starts even with agent dispatch off. No old command or
-# held prompt can be eligible for delivery when the private home first opens.
+# Recovery starts even with dispatch off, so no old command or held prompt can be eligible when
+# the private home first opens.
 SANITIZE = [
     ("recipient_delivery_commands", "DELETE FROM recipient_delivery_commands"),
     ("recipient_deliveries", "DELETE FROM recipient_deliveries"),
@@ -56,8 +55,8 @@ SANITIZE = [
     ("notification_deliveries", "DELETE FROM notification_deliveries"),
     ("notification_web_push_identity", "DELETE FROM notification_web_push_identity"),
     ("notification_apns_devices", "DELETE FROM notification_apns_devices"),
-    # Keep the credential rows so a schema step that rebuilds the table can be checked row by row.
-    # Their secret bytes are replaced by random bytes of the same length, and the copy has no key.
+    # Keep the credential rows so a table rebuild can be checked row by row; their secret bytes
+    # are random and the copy has no key.
     ("credentials", "UPDATE credentials SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
     ("credential_request_delivery_attempts", "DELETE FROM credential_request_delivery_attempts"),
     ("credential_requests", "DELETE FROM credential_requests"),
@@ -66,7 +65,6 @@ SANITIZE = [
     ("deploy_interruption_deliveries", "DELETE FROM deploy_interruption_deliveries"),
     ("deploy_interruptions_closed", "UPDATE deploy_interruptions SET recovery_state='closed' WHERE recovery_state='awaiting_action'"),
 ]
-# Schema step ts_0025 renamed mac_executor_presence. The live copy has whichever name its release used.
 presence = "machine_presence" if dst.execute(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_presence'").fetchone() else "mac_executor_presence"
 SANITIZE.append((presence, f"DELETE FROM {presence}"))

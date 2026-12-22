@@ -3,7 +3,6 @@ import type { SentMessagePiece } from "./wire";
 const MEDIA_TYPE_BY_EXTENSION = new Map<string, string>([
   ["pdf", "application/pdf"],
   ["txt", "text/plain"],
-  // A log is plain text under another name, read and checked exactly like a .txt.
   ["log", "text/plain"],
   ["md", "text/markdown"],
   ["markdown", "text/markdown"],

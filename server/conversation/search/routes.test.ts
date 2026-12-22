@@ -162,8 +162,6 @@ function references(results: SearchResults): string[] {
   return results.messages.map((message) => message.conversation_id + ':' + message.sequence);
 }
 
-// A caller with a real launch credential can regain text from old sessions, but never from
-// moved, deleted, or unrelated work. That boundary crosses HTTP identity, SQLite, and child IPC.
 test('search resolves current scope before filtering and pages equal timestamps by event identity', async () => {
   const f = await fixture();
   try {
@@ -230,7 +228,6 @@ test('search resolves current scope before filtering and pages equal timestamps 
   }
 });
 
-// The timestamp and the exact/stem tier can disagree, and a message can match both indexes.
 test('both orders page the same exact and stemmed hits with original words in excerpts', () => {
   const f = indexed_fixture();
   try {
@@ -344,8 +341,8 @@ test('the search step indexes only text pieces and keeps postings current over e
   }
 });
 
-// Waiting on the request thread or releasing the slot before native exit defeats the bound.
-// A one-millisecond test deadline stops a real Node reader without waiting eight seconds.
+// Waiting on the request thread or releasing the slot before native exit defeats the search time
+// bound.
 test('a concurrent search is refused and a timed-out reader leaves its slot after exit', async () => {
   const f = await fixture(1);
   try {

@@ -1,5 +1,4 @@
 import { ClaudeUsageAdapter } from './runtime/allowance_usage.ts';
-/** Claude on an executor machine: its Agent SDK launch and its model list probe. */
 import { conversation_settings } from '../core/environment.ts';
 import { claude_manifest } from './manifest.ts';
 import type { ExecutorDriver } from '../core/executor.ts';

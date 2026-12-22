@@ -1,4 +1,3 @@
-/** Local metadata remains in the spool wrapper and never enters the submitted event. */
 import type { ItemRow, OutboxDeliveryState } from './contracts.ts';
 
 interface StoredPayload {

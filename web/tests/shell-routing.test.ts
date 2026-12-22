@@ -5,7 +5,6 @@ import { canonicalShellHash } from "../src/lib/shellRouting";
 import { parseSettingsPath, settingsHref } from "../src/lib/settings/address";
 
 describe("historical shell addresses", () => {
-  // Every Settings address from before the redesign lands on its new section or detail page.
   it.each([
     ["#/backlog", "#/workspace"],
     ["#/backlog?project=old", "#/workspace"],

@@ -1,9 +1,4 @@
-/** Risk: a Ticket that an agent creates leaves no entry in its chat, an entry lands for a
- * creation that was refused, or a person's own creation lands in some chat. Gap: the create
- * route was proven only for the Ticket it makes. Reuse the real core and record fixture.
- * The same risk holds for a proposal an agent files and a decision it makes: Team shows them
- * only from these rows, and a replayed decision must not add a second one. A chat that cannot
- * take the row must not stop the decision. */
+/** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. */
 import { expect, test } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
@@ -54,8 +49,8 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       { kind: 'ticket_created', ticket_id: created.json().id, title: 'Named in the chat' },
     ]);
 
-    // The source Ticket owns this chat even after a restart. Only an accepted handoff
-    // can leave a creation event there, and it must not start a step on the new Ticket.
+    // Only an accepted handoff can leave a creation event in the source Ticket's chat, and it
+    // must not start a step on the new Ticket.
     const chat = 'worker-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
@@ -106,8 +101,6 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       { kind: 'ticket_created', ticket_id: delegated.json().id, title: handoff.title },
     ]);
 
-    // The Worker's proposal lands in its own chat. The decision lands in the deciding chat,
-    // once: a replay or a refused decision made nothing new.
     const ticket_id: string = created.json().id;
     const stage = f.database.read((sql) => read_ticket(sql, ticket_id).stage);
     const proposed = await app.inject({
@@ -146,8 +139,6 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     ]);
     expect(f.store.read_events_after(chat, 0)).toHaveLength(3);
 
-    // The row is a courtesy. While the chat refuses writes (sealed for an update here), the
-    // Chief still decides, and no chat gains a row.
     f.core.write_admission.close('update', 'sealed');
     const brief = f.database.read((sql) => read_ticket(sql, delegated.json().id));
     const approved = await app.inject({

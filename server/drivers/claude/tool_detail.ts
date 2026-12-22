@@ -1,4 +1,3 @@
-/** Claude's readable tool-call detail: old rows can hold image blocks with no readable text. */
 import { is_record } from '../../core/records.ts';
 
 function legacy_image_block(value: unknown): boolean {
@@ -20,7 +19,6 @@ function legacy_image_block(value: unknown): boolean {
     Boolean(source.data)
   );
 }
-/** Null when the detail is only base64 image blocks, which hold nothing to show; else as stored. */
 export function claude_readable_tool_call_detail(detail: string): string | null {
   let blocks: unknown;
   try {

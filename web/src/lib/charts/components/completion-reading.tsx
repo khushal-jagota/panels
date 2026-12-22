@@ -2,8 +2,6 @@ import React,{useLayoutEffect,useRef,useState} from 'react';
 import {motion,AnimatePresence,useReducedMotion} from 'motion/react';
 import {motionTokens} from '../lib/motion-tokens';
 const green='var(--accent-done)';
-// The line under the reading says only what the reading does not: Overdue or Due today. It never
-// repeats the reading ('Not done' under 'Not done', 'Completed' under 'Done').
 export function CompletionReading({done,tone,context,className=''}:{done:boolean;tone:string;context:string|null;className?:string}){
  const reduce=useReducedMotion();
  const container=useRef<HTMLDivElement>(null);

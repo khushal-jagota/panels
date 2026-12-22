@@ -12,7 +12,6 @@
   let { element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, messageBusy = $bindable(false) }: {
     element?: HTMLElement | null;
     summary: ReviewSummary | null;
-    /** The queue view is one request behind. With no summary of its own to keep, the hero stays blank. */
     pending?: boolean;
     runningWorkerCount: number | null;
     returnError?: unknown;
@@ -60,7 +59,6 @@
   .review-final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
   .review-final-hero { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
   .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
-  /* The wide layout lifts the top line out of the page flow. */
   @media (min-width:721px) { .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); } }
   h2 { margin:0; font-size:var(--type-review-hero); line-height:1.1; letter-spacing:var(--tracking-review-hero); font-variant-numeric:tabular-nums; }
   h2 span { display:block; }

@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** Review's top line: the shown card's owner on the left, its actions on the right.
-   * In the wide layout the owner stands on the card's own page and moves with it (ReviewDeck). The
-   * actions stand on the Stage's line and keep still, so the next press can follow at once.
-   * Skip and the menu keep their places even when the pass or Open has to fold. */
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -29,12 +25,11 @@
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
 
-  // On a phone the deck draws the actions (ReviewDeck). In the wide layout PageLine lifts them.
+  // PageLine lifts them in the wide layout.
   $effect(() => {
     if (!wideLayout.current) return liftTopLine(phoneLine);
   });
 
-  // Measure the actual labels, including their gaps, even while folded.
   let lineWidth = $state(0);
   let placeWidth = $state(0);
   const width = $derived(wideLayout.current ? lineWidth : placeWidth);
@@ -92,14 +87,11 @@
   .fixed { gap:var(--space-1); }
   .optional { padding-right:var(--space-1); }
   .folded { position:absolute; visibility:hidden; }
-  /* Move machine in the menu still opens the move's current status. */
   .fixed :global([data-work-move]) { display:none; }
   .review-place { display:flex; align-items:center; height:var(--page-band-height); padding-right:calc(var(--review-actions-width) + var(--space-3)); }
   .owner { min-width:0; line-height:var(--page-control-height); }
   .phone-line { display:flex; align-items:center; justify-content:flex-end; height:var(--page-band-height); margin-right:calc((var(--space-4) - var(--button-height)) / 2); }
   .phone-line > :global(*) { pointer-events:auto; }
-  /* At the top of the page (ReviewDeck), outside its scroll. It looks as the Stage's line, which is
-     clear over Review. */
   @media (min-width:721px) {
     .review-place { position:absolute; z-index:1; top:0; left:0; right:0; height:var(--stage-card-height);
       padding:0 calc(var(--stage-line-pad-end) + var(--review-actions-width) + var(--space-3)) 0 var(--stage-line-pad-start); background:var(--surface-1); transition:padding-left var(--timing-move-duration) var(--timing-ease); }

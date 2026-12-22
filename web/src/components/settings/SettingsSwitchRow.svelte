@@ -4,14 +4,11 @@
   import SettingsSwitch from "./SettingsSwitch.svelte";
   import { createOptimisticSwitch, toggleOptimistically } from "../../lib/settings/optimisticSwitch";
 
-  /* A row whose control is a switch that saves at once. The switch moves when pressed; if
-     the save fails it moves back and the error shows under the row. */
   let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
     label: string;
     danger?: boolean;
     description?: string;
     rowId?: string;
-    /** The saved value. The switch follows it whenever no save is in flight. */
     checked: boolean;
     save: (next: boolean) => Promise<unknown>;
     switchLabel?: string;

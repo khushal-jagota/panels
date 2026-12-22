@@ -30,13 +30,9 @@ export type { ServerSetupResult, ServerSetupResultName, ShownServerKey } from '.
 export interface ServerSetupRequest {
   readonly host: string;
   readonly port?: number;
-  /** Absent: sign in with the Mac's own key, from its SSH agent or ~/.ssh. */
   readonly password?: string;
-  /** The person's IANA time zone, for the home's daily attention. */
   readonly timeZone?: string;
-  /** A self-hosted Tailscale control server, such as Headscale. */
   readonly loginServer?: string;
-  /** The text of scripts/panels_server_setup.sh. */
   readonly script: string;
   /** The app's own list of servers, in its data folder. */
   readonly serversFile: string;
@@ -69,7 +65,6 @@ interface Connection {
   close(): void;
 }
 
-/** The script bundled with the app, or the checkout's copy when the app runs from source. */
 export function readSetupScript(): Promise<string> {
   const bundled = process.resourcesPath ? join(process.resourcesPath, 'panels_server_setup.sh') : '';
   return readFile(
@@ -270,7 +265,6 @@ function knownTypesFirst(types: readonly string[]): AlgorithmList<ServerHostKeyA
   return { remove: patterns, prepend: patterns } as unknown as AlgorithmList<ServerHostKeyAlgorithm>;
 }
 
-/** The Mac's first unencrypted default key. The SSH agent covers the others. */
 function ownPrivateKey(): Buffer | undefined {
   for (const name of ['id_ed25519', 'id_ecdsa', 'id_rsa']) {
     const path = join(homedir(), '.ssh', name);
@@ -340,8 +334,8 @@ async function followJob(
   signal: AbortSignal,
   refuseAddress: () => void,
 ): Promise<string> {
-  // Upload first, so that stdin of the run itself carries only the sudo password.
-  // A marker finds the answer even if the login shell prints something of its own.
+  // The upload runs first so stdin carries only the sudo password, and a marker finds the answer
+  // past any login-shell output.
   const upload = await run(
     client,
     'umask 077 && f=$(mktemp) && cat > "$f" && echo "regular-staff-upload $(id -u) $f"',

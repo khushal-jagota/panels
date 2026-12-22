@@ -1,5 +1,4 @@
 import { remove_server_account_skill_links } from './legacy_server_links.ts';
-/** Blocking publication runs only in the owned worker, before provider creation. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   constants,
@@ -93,6 +92,8 @@ function no_linked_state_ancestors(root: string): void {
   let current = '/';
   for (const component of root.split('/').filter(Boolean)) {
     current = join(current, component);
+    // On macOS, /tmp and /var are links, so a state root spelled through them is refused; use the
+    // canonical native path.
     if (stat(current)?.isSymbolicLink())
       invalid(`executor state root contains a linked ancestor: ${current}`);
   }
@@ -262,7 +263,6 @@ export async function install_native_skill_snapshot(
       invalid(`configured native provider home resolves elsewhere: ${native_home}`);
     home_fd = retain(open_directory_descriptor(home));
     try {
-      // Machine code is the only program that links skills, so it makes a missing skills folder.
       target_fd = retain(
         open_directory_components(
           home_fd,
@@ -307,6 +307,8 @@ export async function install_native_skill_snapshot(
           read: (name) => readlink_relative(held_target, name),
           unlink: (name) => unlink_relative(held_target, name),
           symlink: (name, target) => symlink_relative(held_target, name, target),
+          // These rechecks do not coordinate same-user programs writing this folder, because
+          // rename is not an atomic ownership comparison.
           rename: (source, target) => rename_relative(held_target, source, held_target, target),
         },
       },

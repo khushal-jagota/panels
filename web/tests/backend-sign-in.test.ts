@@ -1,8 +1,3 @@
-/** What a backend offers for sign-in, who it is signed in as on each machine, and how a settled
- * sign-in is reported. A sign-in is only offered where Regular Staff can run one, so every other
- * backend keeps the command-line text rather than a button that cannot work.
- */
-
 import { describe, expect, it } from "vitest";
 
 import {

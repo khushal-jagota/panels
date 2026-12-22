@@ -24,7 +24,6 @@
   let starting = $state(false);
   let refreshError = $state<string | null>(null);
   const busy = $derived(starting || limits.data?.refresh.running === true);
-  // Keep the reset countdowns and the age of saved figures current while the card is open.
   let now = $state(Date.now());
   onMount(() => { const timer = setInterval(() => now = Date.now(), 30_000); return () => clearInterval(timer); });
 
@@ -32,7 +31,6 @@
     if (busy) return;
     starting = true;
     refreshError = null;
-    // The refresh answers at once, as its run starts; each account follows as it answers.
     try { await refreshUsageAccounts(); await limits.refetch(); }
     catch (problem) { refreshError = problem instanceof Error ? problem.message : "Usage could not refresh."; }
     finally { starting = false; }
@@ -42,7 +40,6 @@
 <div class="usage-card" data-usage-card>
   <div class="stage-drawer-head">
     <a class="usage-card-title" href={settingsHref("usage")} onclick={onOpenFull} data-usage-card-open>Usage</a>
-    <!-- Its key, faint, as the Review place carries ⌘I. -->
     <span class="usage-card-key"><KeyCaps id="usage" faint /></span>
     <button type="button" class="usage-card-refresh" aria-label="Refresh usage" title="Refresh" aria-busy={busy} disabled={busy} onclick={() => void refresh()} data-usage-card-refresh><RefreshIcon spinning={busy} /></button>
   </div>
@@ -107,13 +104,10 @@
   .usage-card-mark { flex:none; display:block; width:16px; height:16px; margin-right:2px; }
   .usage-card-provider { flex:none; font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); }
   .usage-card-who { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:var(--type-small); color:var(--tone-tertiary); }
-  /* The model: the rail's group heading (as Settings' groups in this same drawer), over its rows.
-     A window with no model sits directly under the name. */
   .usage-card-scope { margin:var(--space-2) 0 2px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); overflow-wrap:anywhere; }
   .usage-card-window { display:grid; grid-template-columns:58px minmax(0,1fr) minmax(62px,auto); align-items:center; gap:10px; height:24px; font-size:var(--type-small); color:var(--tone-secondary); }
   .usage-card-label { white-space:nowrap; }
   .usage-card-window b { text-align:right; font-weight:500; color:var(--tone-strong); font-variant-numeric:tabular-nums; white-space:nowrap; transition:color var(--motion-fast) var(--motion-ease); }
-  /* No reset in the reading: a faint dash, still red when the limit is nearly spent. */
   b.is-none { font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .usage-card-meter { position:relative; height:4px; border-radius:var(--radius-pill); background:var(--surface-recessed); overflow:hidden; }
   .usage-card-fill { position:absolute; inset:0 auto 0 0; border-radius:inherit; background:var(--account-color); transition:opacity var(--motion-base) var(--motion-ease); }

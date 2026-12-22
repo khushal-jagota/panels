@@ -1,4 +1,3 @@
-// The same destinations build push links and tell the browser which ones to accept.
 export const NOTIFICATION_DESTINATIONS = {
   exact: { home: '/#/', chief: '/#/agents/chief-of-staff' },
   // Stored notifications can still carry the old Ticket link.

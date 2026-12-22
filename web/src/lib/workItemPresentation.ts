@@ -8,7 +8,6 @@ export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awa
 };
 
 export type WorkItemTicketFacts = WorkItemAttentionFacts & {
-  /** Where the server placed the Ticket. Screens show it as sent. */
   group: TicketGroup;
   integrity_error?: {reason:string};
   machine_id?: string;
@@ -38,19 +37,15 @@ export type WorkItemTicketFacts = WorkItemAttentionFacts & {
   activity_at?: number;
 };
 
-/** The groups a work list shows. An unread message is a row mark there, never a group. */
 export type WorkItemTicketGroupKey = Exclude<TicketGroup, "awaiting_reply">;
 
 export type WorkItemTicketGroupDefinition = {
   key: WorkItemTicketGroupKey;
   label: string;
-  /** Starts collapsed. */
   quiet: boolean;
-  /** Its rows wait on the owner, so its heading reads in the attention tone. */
   attention: boolean;
 };
 
-/** Each group's label, display order, default and tone. The server decides membership. */
 export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = [
   { key: "awaiting_approval", label: USER_REVIEW, quiet: false, attention: true },
   { key: "awaiting_answer", label: USER_ANSWER, quiet: false, attention: true },
@@ -78,7 +73,6 @@ export function workItemTicketOrder(
   );
 }
 
-/** Work lists place each row in the group the server sent, in the shared order. */
 export function workItemWorkGroups<T extends WorkItemTicketFacts>(
   tickets: readonly T[]
 ): WorkItemTicketGroup<T>[] {

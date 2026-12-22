@@ -36,9 +36,10 @@
   import ComposerCatalogMenu from "./ComposerCatalogMenu.svelte";
   import SystemLine from "./SystemLine.svelte";
   import {
-    orderedComposerAttachments, attachmentByteLabel,
+    orderedComposerAttachments,
     type ComposerAttachmentReference
   } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
   import ComposerRunControls from "./composer/ComposerRunControls.svelte";
   import PermissionAskCard from "./PermissionAskCard.svelte";
   import UserInputQuestionPanel from "./UserInputQuestionPanel.svelte";
@@ -851,7 +852,7 @@
   }
   function uploadProgress(upload: PendingAttachment): string {
     return upload.phase === "uploading" ? `Uploading ${Math.floor(upload.receivedBytes / Math.max(1, upload.byteCount) * 100)}%`
-      : upload.phase === "validating" ? "Checking file…" : upload.phase === "ready" ? attachmentByteLabel(upload.byteCount)
+      : upload.phase === "validating" ? "Checking file…" : upload.phase === "ready" ? byteSizeText(upload.byteCount)
       : upload.error || "Select the file again.";
   }
 

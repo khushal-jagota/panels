@@ -1,4 +1,3 @@
-/** Shared dial geometry. Adapters retain their own value scales and animation. */
 const center = 50, radius = 42, start = -135, span = 270;
 
 export function gaugePoint(fraction: number, atRadius: number) {
@@ -6,7 +5,6 @@ export function gaugePoint(fraction: number, atRadius: number) {
   return { x: center + atRadius * Math.sin(angle), y: center - atRadius * Math.cos(angle) };
 }
 
-/** Optional precision preserves the read-only dial's original path serialization. */
 export function gaugeArc(fraction: number, precision?: 3) {
   const sweep = Math.min(1, Math.max(0, fraction));
   const at = (position: number) => {

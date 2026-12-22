@@ -57,7 +57,7 @@ export class FilesService {
     if (this.closed)
       throw this.failure ?? new ServerLifecycleError('Executor files service is stopped.');
     if (this.worker !== undefined) return this.worker;
-    // Node 22.18+ and 24 run these .ts files directly. No inherited eval or loader is needed.
+    // Node 22.18+ and 24 run these .ts files directly, so no inherited eval or loader is needed.
     const worker = new Worker(new URL('./files_worker.ts', import.meta.url), {
       execArgv: [],
     });

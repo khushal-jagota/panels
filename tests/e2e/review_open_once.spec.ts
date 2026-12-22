@@ -1,11 +1,6 @@
 /**
- * Prove that opening Review draws the screen once.
- *
- * Review draws its deck before its data arrives. If the deck shows a placeholder view first,
- * the real view arrives as a move and both copies stand on screen together. That is a matter
- * of timing between data, layout and animation, so it needs a real browser. The test counts
- * the deck items on every animation frame from the route change from another page. With an empty queue the old code drew three.
- * With waiting work, the same browser journey also checks the actual Review link, including reselection on the same hash.
+ * Risk: a placeholder view first makes the real view arrive as a move, so both copies stand on
+ * screen together.
  */
 import { mkdirSync } from 'node:fs';
 import {
@@ -77,7 +72,6 @@ for (const queue of ['empty', 'items'] as const) {
         await page.screenshot({ path: `${frames}/${step}.png` });
         await page.waitForTimeout(40);
       }
-      // The count is drawn once the queue has arrived. Any move that follows ends with the animations.
       const finalCount = page.locator(`[data-screen="review"] [data-review-final-count="${queue === 'items' ? 2 : 0}"]`);
       await expect(finalCount.first()).toBeVisible();
       await settleAnimations(page);

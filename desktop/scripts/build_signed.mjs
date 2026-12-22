@@ -1,4 +1,3 @@
-// Compile and package outside the checkout. This script never publishes a release.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,8 +23,8 @@ if (proofFeedArgument) {
 }
 mkdirSync(output, { recursive: true });
 const compiled = join(output, 'build');
-// Supply one complete file. electron-builder's implicit merge combines fields from
-// different providers, so a generic proof feed otherwise inherits GitHub fields.
+// electron-builder's implicit merge combines fields from different providers, so a generic proof
+// feed otherwise inherits GitHub fields.
 const { load } = require('js-yaml');
 const configuration = {
   ...load(readFileSync(join(desktop, 'electron-builder.yml'), 'utf8')),
@@ -51,7 +50,6 @@ for (const args of [
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-// A private proof build can declare the next bridge version, so that a test server can raise its floor.
 const raiseBridge = process.env.PANELS_PROOF_RAISE_BRIDGE === '1';
 if (raiseBridge) {
   if (!proofFeed) throw new Error('Only a private proof build can raise its bridge version.');

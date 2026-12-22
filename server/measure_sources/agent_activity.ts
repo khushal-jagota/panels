@@ -1,4 +1,3 @@
-/** Read only aggregate work facts from the home that admitted the source run. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { activity_roles, PROMPT_START, MAINTENANCE } from './activity_sql.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';

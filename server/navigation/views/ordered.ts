@@ -1,4 +1,3 @@
-/** A derived physical order for Intl comparisons. Public anchors retain semantic tuples. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Membership, Position, WindowPosition } from './contracts.ts';
 import { compact } from '../logic/json.ts';
@@ -11,12 +10,13 @@ interface OrderedMember extends Membership {
 function tuple(row: Membership): Position {
   return [row.rank, row.title_key, row.id_key, row.kind, row.id];
 }
-/** Only a changed membership or comparator operand requires replacement of its group. */
 export function reorderGroup(tx: TransactionSql, group: OrderedGroup): void {
   const rows = tx.all<Membership>(
     'SELECT * FROM navigation_view_memberships WHERE section_key=? AND profile=? AND locale=?',
     [...group],
   );
+  // This sorts the whole group again inside the write transaction. It took 313 ms at 10,000
+  // members.
   rows.sort((left, right) => comparePositions(group[2], tuple(left), tuple(right)));
   tx.run('DELETE FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=?', [
     ...group,
@@ -36,11 +36,9 @@ export function reorderGroup(tx: TransactionSql, group: OrderedGroup): void {
 }
 export interface OrderedRows {
   row(index: number): WindowPosition;
-  /** First row strictly greater than the boundary, or greater/equal for before pages. */
   seek(boundary: WindowPosition, after: boolean): number;
   index(row: WindowPosition): number;
 }
-/** Point lookups and binary search bound page reads independently of archive size. */
 export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): OrderedRows {
   const cache = new Map<number, WindowPosition>();
   const indexes = new Map<string, number>();
