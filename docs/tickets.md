@@ -39,7 +39,7 @@ A proposal waits briefly for a busy database before it changes the record. If th
 
 After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
 
-Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
+Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 

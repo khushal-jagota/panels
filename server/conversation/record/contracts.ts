@@ -379,6 +379,11 @@ export interface ConversationRecordStore {
     operation_id: string,
   ): StoredConversationEvent | null;
   permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null;
+  newest_question(
+    conversation_id: string,
+    kind: 'permission_asked' | 'user_input_requested',
+    identities: Iterable<string>,
+  ): StoredConversationEvent | null;
   conversations_with_waiting_permission_asks(): readonly string[];
   dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
@@ -387,6 +392,9 @@ export interface ConversationRecordStore {
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number;
   reserve_turn(conversation_id: string, requests?: readonly StartRequest[]): number;
   lifecycle_facts(conversation_id: string): readonly LifecycleFact[];
+  /** Requests of any turn that wait for an answer or for its delivery. */
+  open_requests(conversation_id: string): readonly LifecycleFact[];
+  has_request(conversation_id: string, identity: string): boolean;
   append_events(
     conversation_id: string,
     payloads: readonly ConversationEventPayload[],
