@@ -7,6 +7,12 @@ struct ServerReadFailure: LocalizedError, Sendable {
     /// cancel, a lost live socket, or an answer from the proxy and not from the home. TLS,
     /// ATS and malformed URL or response errors do not pass by themselves.
     let cannotReach: Bool
+    /// The status that the home answered with.
+    let status: Int?
+    /// The request ran out of time, or the proxy answered for the home.
+    let noAnswer: Bool
+    /// The home answered, and the record moved on again during the read.
+    let changedDuringRead: Bool
     let message: String
     /// A read that a lost connection failed emits no local note. The shared connection
     /// owner decides when a loss shows its banner.
@@ -43,6 +49,9 @@ struct ServerReadFailure: LocalizedError, Sendable {
         // Only a network fault. An answer of the proxy means a home that restarts.
         isServerUnreachable = fault == .unreachable && !(error is APIError)
         cannotReach = fault != nil || Self.isCancel(error) || Self.isLiveSocketLoss(error)
+        noAnswer = (error as? URLError)?.code == .timedOut || (error as? APIError)?.homeDidNotAnswer == true
+        changedDuringRead = error is ResourceAdmissionError
+        status = noAnswer ? nil : (error as? APIError)?.status
         message = error.localizedDescription
     }
 }
@@ -203,13 +212,6 @@ struct APIClient: MessageTransport {
     func ticketField(_ id: String, field: String) async throws -> TicketFieldBody { try await get("/api/tickets/\(id)/workspace/fields/\(field)") }
     func manager(_ id: String) async throws -> ManagerDetail { try await get("/api/managers/\(id)/workspace") }
     func chiefConversation() async throws -> ConversationReference { try await get("/api/chief/conversation") }
-    func artifacts(owner: ArtifactOwner, directory: String = "", offset: Int = 0) async throws -> ArtifactPage {
-        try await get("/api/artifact-catalog/\(owner.kind.rawValue)/\(owner.id)", query: [.init(name: "directory", value: directory), .init(name: "offset", value: String(offset))])
-    }
-    /// The first page of a file list as this phone last read it.
-    @MainActor func cachedArtifacts(owner: ArtifactOwner, directory: String = "") -> ArtifactPage? {
-        cached("/api/artifact-catalog/\(owner.kind.rawValue)/\(owner.id)", query: [.init(name: "directory", value: directory), .init(name: "offset", value: "0")])
-    }
 }
 
 enum TicketFilter: String, CaseIterable, Sendable { case active, backlogged, done }
@@ -218,10 +220,7 @@ enum TicketFilter: String, CaseIterable, Sendable { case active, backlogged, don
 extension APIClient {
     static func cacheable(_ path: String) -> Bool {
         !path.contains("/receipts") && !path.contains("/body") && !path.contains("/pages") &&
-        (path == "/api/workers" || path.hasPrefix("/api/tickets") ||
-         path.hasPrefix("/api/managers") || path.hasPrefix("/api/worker-types") ||
-         path == "/api/workers/chief-of-staff/settings" || path == "/api/chief/conversation" || path == "/api/drivers" ||
-         path.hasPrefix("/api/conversation/conversations/") || path.hasPrefix("/api/artifact-catalog/ticket/"))
+        path.hasPrefix("/api/conversation/conversations/")
     }
     @MainActor func cached<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> T? {
         cachedRead(path, query: query)?.value
@@ -232,9 +231,6 @@ extension APIClient {
               let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: url.absoluteString),
               let value = try? Self.decoder().decode(T.self, from: row.payload) else { return nil }
         return (value, row.updated)
-    }
-    @MainActor func cachedTicket(_ id: String) -> TicketDetail? {
-        cached("/api/tickets", query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)])
     }
 }
 

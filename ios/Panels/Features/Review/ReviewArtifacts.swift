@@ -64,7 +64,7 @@ struct ReviewArtifactDock: ViewModifier {
     /// The home can be a newer one by then.
     private func readAgain() async {
         guard visible, !isMessage, sheet == nil, busyAction == nil, let session, let item, session.notice?.item.id != item.id else { return }
-        await session.decisions.decision(for: item).load(item: item, api: store.client, stamp: { store.ticketStamp(item.ticketId) })
+        await session.decisions.decision(for: item).load(item: item, api: store.client, resources: store.resources, reading: .now)
     }
 
     @ViewBuilder private func dock(_ item: ReviewItem, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {

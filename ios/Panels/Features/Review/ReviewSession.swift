@@ -424,8 +424,14 @@ struct ReviewQueue: Equatable, Sendable {
         refusals = readRefusals()
         returnedDecisions = Dictionary(refusals.compactMap { refusal in refusal.decision.map { (refusal.item.id, $0) } }, uniquingKeysWith: { first, _ in first })
         refusalNotes = Dictionary(refusals.filter { $0.decision == nil }.map { ($0.item.id, $0.note) }, uniquingKeysWith: { first, _ in first })
-        // A refused decision's card acts again on a fresh read of its proposal.
-        for refusal in refusals { decisions.dropResolved(refusal.item.id) }
+        // A refused decision's card acts again on a fresh read of its proposal. A refusal can mean
+        // that this phone holds an old Ticket, so the card reads past the shared copy one time.
+        for refusal in refusals {
+            decisions.dropResolved(refusal.item.id)
+            if let returned = refusal.decision, !returned.gaveUp, knownReturns?.contains(returned.attempt) == false, !refusal.item.isReturned {
+                decisions.decision(for: refusal.item).readsDirectly = true
+            }
+        }
     }
 
     /// A refusal from before this run is already known. One with no card stays silent.

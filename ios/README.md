@@ -125,8 +125,8 @@ Readings retain shared measure and calendar dependencies, including datasets and
 Ticket, Chief, Manager, settings, and deployment details use domain registrations.
 Unversioned reads use their scoped navigation stamps where available. Volatile
 unversioned reads retain a bounded signal fallback. Failed automatic reads back off;
-explicit retry remains immediate. Artifact inventory still reads
-on selection, from its saved list first; previews draw from their
+explicit retry remains immediate. A file list (`ArtifactResources`) has no version on the
+server, so it reads on selection and on each connection, from its saved list first. Previews draw from their
 [saved copy](Offline.md#artifacts) first and retain Reload. Metrics retain their foreground sampling.
 
 Inactive resource responses have count, byte, and age bounds. The serial cache

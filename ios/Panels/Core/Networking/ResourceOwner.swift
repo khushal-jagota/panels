@@ -57,6 +57,8 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var read: (@Sendable (APIClient, String) async throws -> ResourceRead)?
     @ObservationIgnored var lastAttempt = Date.distantPast
     @ObservationIgnored var lastSuccessfulReadStartedAt = Date.distantPast
+    /// The server sent this copy then, or named its version as the current one.
+    @ObservationIgnored var confirmedAt = Date.distantPast
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
     @ObservationIgnored var supportsVersionedRead = true
@@ -68,6 +70,8 @@ fileprivate struct ResourceDecoder: Sendable {
     /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
+    /// This phone knows of a change that came after this copy, so a new screen does not start with it.
+    @ObservationIgnored var outdated = false
     /// The server said that this resource changed after the running read began. Only
     /// `refreshAfterServerChange` sets it; the deadline timer owns its own retry.
     @ObservationIgnored var changedDuringRead = false
@@ -109,6 +113,7 @@ fileprivate struct ResourceDecoder: Sendable {
     /// The read has its body, saved or fresh, or it failed.
     var answered: Bool { value != nil || failure != nil || error != nil }
     var isStale: Bool { entry.isStale }
+    func confirmed(since date: Date) -> Bool { entry.confirmedAt >= date }
     var key: String { entry.key }
     func acquire() {
         guard let owner else { return }
@@ -194,7 +199,7 @@ struct ResourceTransport: Sendable {
     })
 }
 
-private enum ResourceAdmissionError: LocalizedError {
+enum ResourceAdmissionError: LocalizedError {
     case changedDuringRefresh
     var errorDescription: String? { "The response changed during refresh. Try again." }
 }
@@ -426,6 +431,11 @@ struct ResourceDeadlineClock: Sendable {
             if entry.demands > 0 { startRead(entry) }
         }
     }
+    /// For a caller who read past the shared copy, or changed what it holds.
+    func outdate(_ key: String) {
+        entries[server + ":" + key]?.outdated = true
+        invalidate([key])
+    }
     fileprivate func refreshAfterServerChange(_ entry: ResourceEntry) async {
         if entry.task != nil { entry.changedDuringRead = true }
         await refresh(entry)
@@ -490,6 +500,7 @@ struct ResourceDeadlineClock: Sendable {
             if (changed || failed || (entry.versioned && knownRevision == nil)), !entry.isStale { entry.isStale = true }
             // The check names the version this phone holds, so its copy is current without a read.
             else if !changed, knownRevision != nil, entry.data != nil, entry.isStale, !entry.invalidated { entry.isStale = false }
+            if !changed, knownRevision != nil, entry.data != nil, !entry.invalidated { entry.confirmedAt = Date() }
             if let stamp, let revision = stamp.1 { entry.targetStamp = (stamp.0, revision); entry.probeGeneration += 1 }
             let fallback = failed || (entry.versioned && knownRevision == nil)
             let opened = entry.openCheck; entry.openCheck = false
@@ -564,7 +575,9 @@ struct ResourceDeadlineClock: Sendable {
         guard entry.task == nil, entry.server == server, entry.demands > 0, entry.supportsVersionedRead,
               entry.data != nil, entry.epoch != nil, entry.revision != nil else { await refresh(entry); return }
         entry.openCheck = true
-        await reconcile(opening: true)
+        // The check covers every mounted entry. The caller waits for its own read only.
+        await reconcile(waitForReads: false, opening: true)
+        await scheduledReads[entry.key]?.value
     }
     fileprivate func release(_ entry: ResourceEntry) {
         entry.demands = max(0, entry.demands - 1); entry.lastUsed = Date()
@@ -649,6 +662,7 @@ struct ResourceDeadlineClock: Sendable {
                     let stale = revision == nil || entry.changedDuringRead
                     if entry.isStale != stale { entry.isStale = stale }
                     entry.invalidated = entry.changedDuringRead
+                    entry.confirmedAt = Date(); entry.outdated = false
                     if entry.failure != nil { entry.failure = nil }
                     entry.lastUsed = Date()
                     entry.lastSuccessfulReadStartedAt = startedAt

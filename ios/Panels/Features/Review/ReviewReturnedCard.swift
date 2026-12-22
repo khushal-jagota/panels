@@ -69,7 +69,7 @@ struct ReviewReturnedCard: View {
         .task(id: "\(isActive):\(store.connectionSession)") {
             guard isActive, let returned else { return }
             composer.restore(owner: owner, api: store.client, draftID: returned.draftID, recoverConversationID: false)
-            if ticket == nil { ticket = store.client.cachedTicket(item.ticketId) }
+            if ticket == nil { ticket = await store.resources.held(TicketResources.detail(item.ticketId))?.detail }
             await load()
         }
     }

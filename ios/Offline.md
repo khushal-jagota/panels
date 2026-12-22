@@ -15,9 +15,9 @@ Unsent drafts and attachments remain with their owner. Explicit history links
 retain their requested conversation and remain read only when it is no longer current.
 
 Saved responses can supply display while fresh reads run. Review builds its cards
-from the saved view, and a message or ask card whose read cannot reach the server
-uses the phone's saved copy of its last read, so Mark read and an answer still
-save. A card whose detail this phone never read acts on the saved view: its Mark read
+from the saved view, and a card whose read cannot reach the server
+uses the phone's saved copy of its last read, so a decision, Mark read and an answer still
+save. A proposal card uses the saved copy of the Ticket page. A card whose detail this phone never read acts on the saved view: its Mark read
 reads through the conversation's newest message when the view was built, and its ask
 comes from the view ([Review](Review.md#cards)). New responses apply
 immediately, including changes that move rows. A failed refresh keeps the content
@@ -207,8 +207,8 @@ Known limits:
   while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
-recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a
-saved response, so a Ticket page lists its files offline.
+recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. The file lists of a
+Ticket and a Manager are saved responses, so their pages list the files offline.
 
 ## The outbox
 

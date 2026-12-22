@@ -484,7 +484,7 @@ struct ConversationTranscriptRow: View {
             // Only when neither the navigation nor the sender label names the Ticket.
             guard principal?.kind == "ticket", let id = principal?.id, ticketTitle(id) == nil,
                   ConversationItemPresentation.nameFromSenderLabel(body.senderLabel ?? "").isEmpty else { return }
-            await model.readTicketTitle(id, using: store.client)
+            await model.readTicketTitle(id, using: store.resources)
         }
     }
 
@@ -733,7 +733,7 @@ private struct ConversationTicketRow: View {
             .task(id: ticketID) {
                 // The recorded title names the Ticket until the read answers.
                 guard listed == nil else { return }
-                await model.readTicketTitle(ticketID, using: store.client)
+                await model.readTicketTitle(ticketID, using: store.resources)
             }
     }
 }

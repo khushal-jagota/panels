@@ -79,16 +79,6 @@ enum DecisionResponseError: Error, Equatable {
 }
 
 extension APIClient {
-    func reviewManifest(_ workerType: String?) async throws -> ReviewWorkerManifest {
-        guard let workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
-        struct Response: Decodable, Sendable { let workerTypes: [ReviewWorkerManifest] }
-        let response: Response = try await get("/api/worker-types/\(workerType)/manifest")
-        guard let manifest = response.workerTypes.first(where: { $0.workerType == workerType }) else {
-            throw APIError(status: 0, message: "This Worker type is unavailable.")
-        }
-        return manifest
-    }
-
     /// Encode once when the decision is saved. Recovery sends these exact bytes.
     static func encodeReviewDecision(_ command: DecisionCommand) throws -> Data {
         let encoder = JSONEncoder()
