@@ -3,6 +3,7 @@ import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { apply } from '../tickets/core/apply.ts';
+import { canonical_principal } from '../agent_identity/data.ts';
 import type { FastifyInstance } from 'fastify';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { Clock } from '../core/clock.ts';
@@ -124,6 +125,8 @@ export class HomeExecutor {
     this.presence.incarnation_replaced = (replaced, current) =>
       this.runs.incarnation_replaced(replaced, current);
     this.presence.returned = async () => this.catalog.connected();
+    this.presence.cleanup_proved = (conversation_id) =>
+      this.runs.repeat_unproven_stop(conversation_id);
     void this.actual_settlement.catch(() => {});
   }
   private admit(): void {
@@ -241,7 +244,18 @@ export class HomeExecutor {
     return this.presence.health();
   }
   health_payload(): WireValue<'JsonObject'> {
-    return as_object(this.health(), 'ExecutorHealthRead');
+    const health = this.health();
+    const payload = as_object(health, 'ExecutorHealthRead');
+    const records = health.cleanup_uncertainties ?? [];
+    if (records.every((record) => record.ticket_id)) return payload;
+    // The machine names a Ticket or nothing. The home knows The Boss and each Manager.
+    return this.database.read((sql) => ({
+      ...payload,
+      cleanup_uncertainties: records.map((record) => ({
+        ...record,
+        ...(record.ticket_id ? {} : { agent: canonical_principal(sql, record.conversation_id) }),
+      })),
+    })) as unknown as WireValue<'JsonObject'>;
   }
   stall_sources(): readonly StallSource[] {
     return [this.mailbox.stall_source(), this.runs.stall_source(), this.presence.stall_source()];

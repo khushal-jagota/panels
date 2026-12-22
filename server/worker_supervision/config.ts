@@ -4,6 +4,8 @@ export const WORKER_FILE_MASK = 0o022;
 export const NICE = 10;
 export const STOP_SECONDS = 10;
 export const TERM_SECONDS = 5;
+/** After a stop that ended in SIGKILL, a repeat only kills again and looks once more. */
+export const REPEATED_KILL_SECONDS = 1;
 export const NATIVE_STOP_SECONDS = 4;
 export const INSPECTION_SECONDS = 2;
 export const START_SECONDS = 5;

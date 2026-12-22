@@ -35,6 +35,7 @@ export interface WorkerCgroupPrimitives {
   join(identity: CgroupIdentity): Promise<void>;
   kill(identity: CgroupIdentity): Promise<void>;
   empty(identity: CgroupIdentity): Promise<boolean>;
+  members(identity: CgroupIdentity): Promise<readonly number[]>;
   remove(identity: CgroupIdentity): Promise<void>;
 }
 /** One launch attempt in the executor user's launchd domain. Never a PID authority. */
@@ -113,6 +114,8 @@ export interface WorkerProcessRecord {
   cgroup?: CgroupIdentity;
   cgroup_joined?: boolean;
   cgroup_error?: string;
+  /** A stop already sent SIGKILL to every owned process. A repeated stop starts there. */
+  killed?: boolean;
   observation_error?: string;
   unattributed_session_members?: WorkerProcess[];
   launchd?: WorkerJobIdentity;

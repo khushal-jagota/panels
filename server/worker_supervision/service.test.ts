@@ -45,7 +45,7 @@ const process_record = (pid: number, birth = 'birth', parent = 1): WorkerProcess
   zombie: false,
 });
 class Native implements WorkerProcessPrimitives {
-  readonly owns_isolated_session_members = false;
+  owns_isolated_session_members = false;
   requires_containment = false;
   table = new Map<number, WorkerProcess>([[process.pid, process_record(process.pid, 'owner')]]);
   signals: [number, number][] = [];
@@ -80,6 +80,7 @@ class Cgroups implements WorkerCgroupPrimitives {
     root_inode: 9007199254740995n,
   };
   populated = true;
+  pids: number[] = [];
   removed = 0;
   on_join: (() => Promise<void>) | undefined;
   async create() {
@@ -93,6 +94,9 @@ class Cgroups implements WorkerCgroupPrimitives {
   }
   async empty() {
     return !this.populated;
+  }
+  async members() {
+    return this.pids;
   }
   async remove() {
     this.removed += 1;
@@ -274,6 +278,26 @@ test('reused PIDs do not authorize signals and copied journals cannot certify cl
   expect((await stop_record(f.path, { runtime: f.runtime })).complete).toBe(true);
   expect(f.native.signals).toEqual([]);
   expect(f.native.table.has(30)).toBe(true);
+  // Linux used the number of the ended session again, and the new leader left a helper behind.
+  // A repeated stop must not take that helper for an orphan of the agent. The cgroup names a real
+  // orphan. Without a cgroup, only the first stop trusts the session.
+  const cgroups = new Cgroups();
+  const linux = await setup({ cgroups });
+  linux.native.owns_isolated_session_members = true;
+  linux.native.on_signal = (pid) => linux.native.table.delete(pid);
+  linux.native.table.set(31, { ...process_record(31, 'helper'), session: 20 });
+  const contained = { cgroup: cgroups.identity, cgroup_joined: true };
+  for (const evidence of [contained, { killed: true }]) {
+    await records.write(linux.path, { ...linux.record, ...evidence });
+    const deadline = linux.runtime.clock() + 0.2;
+    const stopped = await stop_record(linux.path, { runtime: linux.runtime, deadline });
+    expect(stopped.complete).toBe(false);
+    expect(linux.native.signals).toEqual([]);
+  }
+  cgroups.pids = [31];
+  await records.write(linux.path, { ...linux.record, ...contained, killed: true });
+  expect((await stop_record(linux.path, { runtime: linux.runtime })).complete).toBe(true);
+  expect(linux.native.signals).toEqual([[31, 9]]);
   await records.write(f.path, { ...f.record, host: 'another-machine' });
   expect((await inspect_record(f.path, { runtime: f.runtime })).complete).toBe(false);
   expect(f.native.signals).toEqual([]);

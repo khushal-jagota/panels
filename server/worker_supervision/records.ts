@@ -120,6 +120,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     'boot_ended',
     'launch_failed',
     'cgroup_joined',
+    'killed',
     'worker_priority',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'boolean')

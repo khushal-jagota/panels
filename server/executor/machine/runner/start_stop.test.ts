@@ -223,12 +223,12 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
+test('a stop that is not proved blocks only its own Ticket or Manager until a repeat proves it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const failures: Error[] = [];
-  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c' };
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'child' };
   const scratch = await WorkerScratch.create(
     { PLAN_TICKET_ID: 't_one' },
     { home: root, processes },
@@ -242,7 +242,7 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
   };
   try {
     const report_failure = vi.fn();
-    const stop = vi.fn(() => scratch.close());
+    const ignoring = new Set<string>();
     const owner = new MachineNativeChildren({
       report_failure,
       ...native_fixture_options({
@@ -251,7 +251,7 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
         native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
-        factory: () => () => ({
+        factory: (resolved) => () => ({
           stop_outside_lock: false,
           withdraw_delivery: unexpected,
           detach: unexpected,
@@ -261,14 +261,21 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
           async start() {},
-          stop,
+          async stop() {
+            if (ignoring.has(resolved.conversation_id)) throw new Error('EPERM');
+            await scratch.close();
+          },
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
     });
-    const start = () =>
-      owner.start(
+    const start = (
+      child = 'child',
+      identity: [string, string][] = [['PLAN_TICKET_ID', 't_one']],
+    ) => {
+      const reference = { executor_incarnation: 'inc', child_id: child, conversation_id: child };
+      return owner.start(
         reference,
         {
           canonical_skill_snapshot: { required_skill_names: [], sources: [] },
@@ -280,14 +287,12 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
             access: 'full',
             workspace_folder: root,
             workspace_path_policy: 'absolute',
-            role_materials: {
-              role_text: '',
-              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
-            },
+            role_materials: { role_text: '', identity_environment_variables: identity },
           },
         },
         () => {},
       );
+    };
     await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
@@ -296,21 +301,49 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
     expect(failures).toEqual([]);
     expect(report_failure).not.toHaveBeenCalled();
     owner.retire(reference);
-    stop
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockResolvedValueOnce(undefined);
+
+    const manager: [string, string][] = [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_one'],
+    ];
+    const child = (id: string) => ({ ...reference, child_id: id, conversation_id: id });
     await start();
+    await start('manager', manager);
+    await start('sibling', [['PLAN_TICKET_ID', 't_sibling']]);
+    ignoring.add('child').add('manager');
     for (let attempt = 0; attempt < 2; attempt++)
-      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
-    await owner.stop_child(reference, () => {});
+      for (const id of ignoring)
+        await expect(owner.stop_child(child(id), () => {})).rejects.toThrow('EPERM');
+    // The machine code stays open, and each blocked owner is named once.
+    expect(failures).toEqual([]);
+    expect(owner.admission_stopped).toBe(false);
+    expect(owner.healthy_sources()).toEqual([child('sibling')]);
+    expect(owner.unproven_stops()).toEqual([
+      { ticket_id: 't_one', conversation_id: 'child', reason: 'Permission denied' },
+      { ticket_id: '', conversation_id: 'manager', reason: 'Permission denied' },
+    ]);
+    expect(report_failure.mock.calls).toEqual([
+      ['worker_stop_failed', 'Permission denied'],
+      ['command_failed', 'Stop agent: Permission denied'],
+    ]);
+    // Neither owner gets a second agent. Another Ticket does.
+    await expect(start('child-2')).rejects.toThrow('already has a retained source child');
+    await expect(start('manager-2', manager)).rejects.toThrow('already has retained agent process');
+    await start('other', [['PLAN_TICKET_ID', 't_other']]);
+    expect(await owner.repeat_unproven_stops()).toBe(false);
+    expect(owner.unproven_stops()).toHaveLength(2);
+    ignoring.clear();
+    expect(await owner.repeat_unproven_stops()).toBe(true);
+    expect(owner.unproven_stops()).toEqual([]);
+    for (const id of ['child', 'manager']) {
+      await owner.stop_child(child(id), () => {});
+      owner.retire(child(id));
+    }
+    await start('child-2');
+    await start('manager-2', manager);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toHaveLength(1);
-    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
-      'worker_stop_failed',
-      'Permission denied',
-    );
+    expect(failures).toEqual([]);
   } finally {
     await chmod(locked, 0o700);
     warn.mockRestore();

@@ -705,6 +705,22 @@ export class MachineRuns {
         void this.own(() => conversations.confirm_remote_child_termination(outcome.child), true);
     });
   }
+  /**
+   * The same machine code no longer reports a process of this conversation. Its earlier stop had
+   * no proof, so ask again. The answer then follows the ordinary way of a confirmed stop.
+   */
+  repeat_unproven_stop(conversation_id: string): void {
+    if (this.sealed) return;
+    void this.own(async () => {
+      const run = this.store
+        .retained_runs()
+        .find((run) => run.reference.conversation_id === conversation_id);
+      if (run === undefined || !run.stop_requested || run.retirement_confirmed) return;
+      const child = this.children.get(run.reference.child_id) ?? this.recover(run.reference);
+      if (child !== null)
+        await this.require_conversations().stop_interrupted_remote_child(run.reference, child);
+    }, true);
+  }
   incarnation_replaced(_replaced: string, current: string): Promise<void> {
     return this.own(async () => {
       this.require_conversations();

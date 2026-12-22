@@ -536,7 +536,12 @@ export class MachineRemoteChild implements BackendChild {
         );
       })();
       this.stop_task = task;
-      this.stop_settlement = task;
+      // An answer without proof still ends this work. The machine keeps the process and its block,
+      // so a home that shuts down meanwhile has nothing left to clean up.
+      this.stop_settlement = task.catch((error: unknown) => {
+        if (!(error instanceof backend.RemoteCommandUncertain)) throw error;
+      });
+      void this.stop_settlement.catch(() => {});
       void task.catch(() => {
         if (this.stop_task === task) this.stop_task = null;
       });

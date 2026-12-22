@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { reconcile } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
@@ -151,7 +153,7 @@ export class MachineRunner implements MachineRunnerContract {
       retire_workspace: options.retire_workspace,
       cleanup_refused: (ticket_id) =>
         this.cleanup_notice !== null ||
-        this.uncertainties.some((item) => item.ticket_id === ticket_id),
+        this.cleanup_uncertainties.some((item) => item.ticket_id === ticket_id),
       native_children: native,
       sources,
       commands,
@@ -217,7 +219,23 @@ export class MachineRunner implements MachineRunnerContract {
     return this.retirement.stop_and_publish(command, this.commands);
   }
   get cleanup_uncertainties(): WorkerCleanupUncertainty[] {
-    return [...this.uncertainties];
+    const unproven = this.native_children.unproven_stops();
+    const known = new Set(unproven.map((item) => item.conversation_id));
+    return [...unproven, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
+  }
+  /** One pass over the processes of this machine code and the leftovers of an earlier one. */
+  async repeat_unproven_stops(): Promise<void> {
+    const { native_children, options } = this;
+    const own = new Set(native_children.unproven_stops().map((item) => item.conversation_id));
+    let proved = await native_children.repeat_unproven_stops();
+    if (this.uncertainties.some((item) => !own.has(item.conversation_id))) {
+      const { records } = await reconcile(join(options.native.paths.run, 'worker-processes'), {
+        runtime: options.cleanup.runtime,
+        retained_sources: native_children.retained_children().map((child) => child.reference),
+      });
+      proved ||= records.some((record) => record.result.complete);
+    }
+    if (proved) await this.refresh_worker_cleanup();
   }
   get legacy_cleanup_notice(): string | null {
     return this.cleanup_notice;

@@ -15,6 +15,7 @@ import type {
   ConversationBackendKey,
   StartRun,
   TurnToken,
+  WorkerCleanupUncertainty,
 } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
@@ -103,6 +104,10 @@ export interface MachineNativeChildrenContract {
   stop_child(reference: ChildReference, invoking: () => void): Promise<void>;
   /** Maintenance stops before command locks. Failure propagates without sealing this owner. */
   stop_native(reference: ChildReference): Promise<void>;
+  /** One row for each process whose stop is not proved. A non-Ticket owner has an empty Ticket. */
+  unproven_stops(): readonly WorkerCleanupUncertainty[];
+  /** Stops each of those processes again. True when at least one stop is now proved. */
+  repeat_unproven_stops(): Promise<boolean>;
   /** Called only after the runner's required source work and stop proof settle. */
   retire(reference: ChildReference): void;
   stop(options: StopOptions): Promise<void>;

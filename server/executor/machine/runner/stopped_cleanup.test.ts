@@ -2,10 +2,15 @@
  * Prove stop-only evidence through the real journal and runner command door.
  * No provider, process, or HTTP listener is required for this boundary.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { ChildProcesses, OneShotChildren } from '../../../lifecycle/owned_processes.ts';
+import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
+import * as records from '../../../worker_supervision/records.ts';
 import type { ChildCommand, ChildReference } from '../../wire.generated.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import {
@@ -21,7 +26,7 @@ import { MachineRunner } from './index.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 
-test('stop-only journal evidence releases only the exact source and uncertainty stays blocked', async () => {
+test('a leftover process stays blocked until a repeat ends it, and stop evidence releases only its exact source', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stopped-cleanup-'));
   const failures: Error[] = [];
   const stores = await open_fixture_stores(
@@ -31,7 +36,9 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     stop_options(),
   );
   const paths = new ExecutorPaths(join(root, 'executor'));
-  const cleanup = fixture_cleanup_dependencies(stores.journal);
+  const processes = new ChildProcesses();
+  const supervision = uncontained_worker_supervision(new OneShotChildren(processes));
+  const cleanup = { ...fixture_cleanup_dependencies(stores.journal), runtime: supervision };
   const runner = new MachineRunner({
     ...unexpected_workspaces,
     incarnation: 'inc',
@@ -81,6 +88,44 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     arguments: { kind: 'recheck_cleanup', source: reference, ticket_id: 't_one' },
   });
   try {
+    // An earlier machine process left a real agent process. The first try cannot end it.
+    const leftover = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    const exited = once(leftover, 'exit');
+    const { primitives } = supervision;
+    const { host } = await supervision.context(supervision.clock() + 5);
+    const root_process = (await primitives.snapshot(supervision.clock() + 5)).get(leftover.pid!)!;
+    const folder = join(paths.run, 'worker-processes');
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await records.write(join(folder, 'a'.repeat(32) + '.json'), {
+      version: 1,
+      ticket_id: 't_left',
+      ...host,
+      owner: { ...root_process, birth: '1' },
+      root: root_process,
+      processes: [root_process],
+      isolated: true,
+      killed: true,
+      state: 'not_proven',
+      conversation_id: 'left',
+      source_child_id: 'left-child',
+      source_incarnation: 'old-inc',
+    });
+    const blocked = [
+      { ticket_id: 't_left', conversation_id: 'left', reason: 'Recorded Worker processes remain' },
+    ];
+    await runner.refresh_worker_cleanup();
+    const signal = vi.spyOn(primitives, 'signal').mockResolvedValue(false);
+    await runner.repeat_unproven_stops();
+    expect(signal).toHaveBeenCalled();
+    expect(runner.cleanup_uncertainties).toEqual(blocked);
+    signal.mockRestore();
+    await runner.repeat_unproven_stops();
+    await exited;
+    expect(runner.cleanup_uncertainties).toEqual([]);
+
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({
       disposition: 'uncertain',
@@ -147,4 +192,4 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     await close_fixture_stores(stores, stop_options());
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);

@@ -306,6 +306,7 @@ test('a Worker left not proven is proven after a restart once its process group 
           join: async () => {},
           kill: async () => {},
           empty: async () => !alive,
+          members: async () => [],
           remove: async () => {},
         },
       });

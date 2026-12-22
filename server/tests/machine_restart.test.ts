@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { isDeepStrictEqual } from 'node:util';
+import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import {
@@ -468,6 +470,50 @@ test.each(['socket', 'https'] as const)(
             }),
           ]),
         );
+        // One agent ignores its stop. The machine keeps its other agents, the home shows which
+        // Ticket is blocked, and the proof clears it with no further action.
+        const blocked = await server.create_turn('codex');
+        const working = await server.create_turn('codex');
+        await command('configure', { ignored_stops: [blocked.conversation_id] });
+        await expect(server.core.kill(blocked.conversation_id)).rejects.toThrow('not proven ended');
+        const uncertainties = () => server!.endpoint.health_payload().cleanup_uncertainties;
+        await command('lease');
+        const row = {
+          ticket_id: blocked.ticket_id,
+          conversation_id: blocked.conversation_id,
+          reason: 'Worker stop deadline expired',
+        };
+        await until(
+          async () => uncertainties(),
+          (rows) => isDeepStrictEqual(rows, [row]),
+        );
+        const is_open = () =>
+          server!.endpoint.runs.owns_conversation(blocked.conversation_id) &&
+          server!.core.conversation_state(blocked.conversation_id)!.child_is_quarantined;
+        // The block also survives a restart of the home, whose shutdown stays clean.
+        await server.stop();
+        server = await start_native_server(credential);
+        target = server.address;
+        await server.wait_for_presence();
+        await command('repeat_stops');
+        const during = await command('state');
+        expect(is_open()).toBe(true);
+        expect(during.identity).toEqual(before.identity);
+        expect(during.admission_stopped).toBe(false);
+        expect(server.core.runtime_turn(working.conversation_id)).toBeTruthy();
+        await command('configure', { ignored_stops: [] });
+        await command('repeat_stops');
+        await command('lease');
+        await until(
+          async () => is_open(),
+          (open) => !open,
+        );
+        expect(uncertainties()).toEqual([]);
+        expect(
+          await server.core.send(blocked.conversation_id, text_message_content('Again'), {
+            sender_label: 'owner',
+          }),
+        ).toBeInstanceOf(PromptDeliveryStarted);
         console.log(
           JSON.stringify({
             cancellation_seconds: (performance.now() - cancellation_started) / 1000,

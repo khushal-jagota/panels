@@ -17,7 +17,7 @@ import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { ChildReference, StartRun } from '../../wire.generated.ts';
+import type { ChildReference, StartRun, WorkerCleanupUncertainty } from '../../wire.generated.ts';
 import { localize_start } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
@@ -55,7 +55,8 @@ interface Entry {
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
-  stop_failure_reported?: boolean;
+  /** Why the last stop of this process is not proved. Its owner starts no other agent until then. */
+  unproven?: string;
   native_stop: Promise<void> | undefined;
 }
 export class MachineNativeChildren implements MachineNativeChildrenContract {
@@ -165,6 +166,11 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       [...this.entries.values()].some((entry) => child_ticket_id(entry.owner) === ticket_id)
     )
       return Promise.reject(new BackendSpawnFailed('Ticket already has a retained source child'));
+    const key = child_owner_start_key(owner);
+    if (this.unproven_entries().some((entry) => child_owner_start_key(entry.owner) === key))
+      return Promise.reject(
+        new BackendSpawnFailed('Conversation already has retained agent process custody'),
+      );
     const entry: Entry = {
       reference,
       owner,
@@ -401,7 +407,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         try {
           await this.stop_locked(entry);
         } catch (cleanup) {
-          this.record_failure(cleanup);
           throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
         }
       }
@@ -456,8 +461,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       await this.stop_locked(entry, invoking);
     });
     entry.stop = task;
-    void task.catch((error) => {
-      if (!(error instanceof MachineChildAdmissionRefused)) this.record_failure(error);
+    void task.catch(() => {
       if (entry.stop === task) entry.stop = undefined;
     });
     return entry.stop;
@@ -497,20 +501,53 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       })
       .then(() => {
         entry.stopped = true;
+        if (entry.unproven !== undefined)
+          console.warn(`Agent stop is now proved: conversation=${entry.reference.conversation_id}`);
       });
     entry.native_stop = task;
     void task.catch((error) => {
-      if (!entry.stop_failure_reported && !(error instanceof MachineChildAdmissionRefused)) {
-        entry.stop_failure_reported = true;
-        const worker = entry.owner.kind === 'ticket';
-        this.options.report_failure?.(
-          worker ? 'worker_stop_failed' : 'command_failed',
-          (worker ? '' : 'Stop agent: ') + failure_reason(error),
-        );
-      }
+      if (!(error instanceof MachineChildAdmissionRefused)) this.note_unproven_stop(entry, error);
       if (entry.native_stop === task) entry.native_stop = undefined;
     });
     return entry.native_stop;
+  }
+  /** Only this process's owner is blocked. Every other agent here continues. */
+  private note_unproven_stop(entry: Entry, error: unknown): void {
+    const reason = failure_reason(error);
+    // Repeated stops of one process give one log line and one report.
+    if (entry.unproven === undefined) {
+      const { conversation_id } = entry.reference;
+      console.warn(`Agent stop is not proven: conversation=${conversation_id}`, error);
+      const worker = entry.owner.kind === 'ticket';
+      this.options.report_failure?.(
+        worker ? 'worker_stop_failed' : 'command_failed',
+        (worker ? '' : 'Stop agent: ') + reason,
+      );
+    }
+    entry.unproven = reason;
+  }
+  private unproven_entries(): Entry[] {
+    return [...this.entries.values()].filter(
+      (entry) => entry.unproven !== undefined && !entry.stopped,
+    );
+  }
+  unproven_stops(): readonly WorkerCleanupUncertainty[] {
+    return this.unproven_entries().map((entry) => ({
+      ticket_id: child_ticket_id(entry.owner) ?? '',
+      conversation_id: entry.reference.conversation_id,
+      reason: entry.unproven!,
+    }));
+  }
+  async repeat_unproven_stops(): Promise<boolean> {
+    const proved = await Promise.all(
+      this.unproven_entries().map((entry) =>
+        this.stop_process(entry).then(
+          () => true,
+          () => false,
+        ),
+      ),
+    );
+    return proved.includes(true);
   }
   retire(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);

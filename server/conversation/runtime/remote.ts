@@ -1020,12 +1020,9 @@ export async function stop_interrupted_remote_child(
   const state = host.conversation_state(reference.conversation_id);
   if (state === null) throw new TypeError('remote inventory names an unknown conversation');
   await state.lock.run(() => {
-    if (
-      !same_reference(state.retained_child_reference, reference) ||
-      !state.child_is_quarantined ||
-      state.last_ended_turn_token === null
-    )
-      throw new TypeError('remote inventory lacks an exact interrupted child');
+    // Another stop can settle this child first.
+    if (!same_reference(state.retained_child_reference, reference) || !state.child_is_quarantined)
+      return;
     if (state.retirement_task !== null) {
       if (
         !same_reference(

@@ -135,6 +135,10 @@ An executor restart preserves its journal and outbox. The home separates command
 
 Each executor uses the shared Worker supervisor. It records exact process ownership and retains cleanup fences when termination remains unknown. Each machine stops only its own processes. On Mac, the supervisor can still check and stop its launchd jobs after the executor stops new work.
 
+If machine code cannot prove that an agent process stopped, it blocks only the owner of that process: one Ticket, The Boss, one Manager or one other conversation. That owner gets no second agent, and every other agent continues. Machine code repeats the stop once a minute until it has the proof, also for a process that an earlier machine process left behind. A process number alone never gives the right to stop anything. The record names the machine, its start, and the exact birth time of the process or its launchd job. After a restart of the machine itself, the old process is gone, and the record closes without a signal.
+
+Settings → Machines shows the blocked owner and the reason. When the machine no longer reports the process, the home asks for the stop again and gets the proof. The block ends, and waiting messages continue. Machine code still ends all its work when something that all agents share fails: its saved queue, file worker, skill publisher, model list store, or one of its connection loops.
+
 ## Moving the server
 
 The owner and Chief can move the server to another attached machine. The owner uses Settings → Machines → "Move the server here", with the new server's HTTPS address and its port on that machine. The owner supplies the network route and certificate. Regular Staff checks the address before the switch.
