@@ -124,6 +124,8 @@ export const MACHINE_UPDATE_POLL_SECONDS = 1;
 export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+/** Inside the ready limit, so the update stops with this step's own reason. */
+export const KEEP_RELEASE_AGENTS_TIMEOUT_SECONDS = 45;
 /** The whole stop limit of the machine service, and then its end. */
 export const MACHINE_SERVICE_STOP_TIMEOUT_SECONDS = UNIT_TIMEOUT_STOP_SECONDS + 20;
 export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;

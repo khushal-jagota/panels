@@ -44,7 +44,7 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
     draftKey: 'review-unread-test', attachmentDraftId: 'review-unread-test', owner: { kind: 'chief' as const, id: 'chief' },
     destination: () => 'conversation-1', attemptKey: 'review-unread-attempts', attemptMetadataKey: 'review-unread-meta'
   };
-  const pending = (id: number, fileName: string) => ({ id, fileName, mediaType: 'text/plain', byteCount: 5, data: 'aGVsbG8=' });
+
   const { saveReviewDraft } = await import('../src/lib/review/messages');
   expect(await saveReviewDraft(options.attachmentDraftId,
     [{ piece: 'file', data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'kept.txt' }])).toBe(true);
@@ -68,12 +68,21 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   expect(String(composer.error)).toContain('could not be read');
 
   allow();
-  composer.files = [pending(9, 'one.txt')];
-  composer.files = [...composer.files, pending(10, 'two.txt')];
-  const names = ['kept.txt', 'one.txt', 'two.txt'];
-  await vi.waitFor(() => expect(composer.files.map(entry => entry.fileName)).toEqual(names));
-  await vi.waitFor(async () => expect((await readReviewDraft(options.attachmentDraftId)).map(piece => 'file_name' in piece && piece.file_name)).toEqual(names));
-  expect(await composer.edit(composer.messagesAboveTheBox[0]!)).toBe(true);
+  const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+  const status = (filename: string) => ({ upload_id: filename, filename, state: 'ready' as const, destination: composer.uploadDestination,
+    byte_count: 5, received_bytes: 5, media_type: 'text/plain', expires_at: 999999, error: null });
+  vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(async (_, file) => status(file.name));
+  const transfer = vi.spyOn(attachmentUploadAdapter, 'transfer').mockImplementation(async id => status(id));
+  const reply = composer.messagesAboveTheBox[0]!;
+  // An older refused message can still carry inline image bytes.
+  reply.content = [...reply.content, { piece: 'image', data: 'aGVsbG8=', media_type: 'image/png', file_name: 'proof.png' }];
+  expect(await composer.edit(reply)).toBe(true);
+  await vi.waitFor(() => expect(composer.uploads.map(file => file.phase)).toEqual(['ready', 'ready']));
+  expect(await readReviewDraft(options.attachmentDraftId)).toEqual([]);
   expect([composer.text, composer.messagesAboveTheBox.length]).toEqual(['hello', 0]);
   close();
+  vi.resetModules();
+  const { openAttachmentDraft } = await import('../src/lib/conversation/attachmentUploads/uploads');
+  expect(openAttachmentDraft(composer.textKey).map(file => file.uploadId)).toEqual(['kept.txt', 'proof.png']);
+  expect(transfer).toHaveBeenCalledTimes(2);
 });

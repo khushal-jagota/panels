@@ -1,8 +1,7 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 
 export interface TicketImage {
-  readonly manager_kind: string;
-  readonly manager_id: string | null;
+  readonly manager_id: string;
   readonly conversation_id: string | null;
   readonly linked_conversation_ids: readonly string[];
   readonly field_values: string;
@@ -17,7 +16,7 @@ export interface TicketImage {
 
 export function read_ticket_image(sql: ReadSql, ticket_id: string): TicketImage | null {
   const row = sql.get<Omit<TicketImage, 'linked_conversation_ids'>>(
-    'SELECT manager_kind,manager_id,conversation_id,field_values,pending_proposal,ceiling_holder,ceiling,stage,workflow_json,updated_at,integrity_error_reason FROM tickets WHERE id=?',
+    'SELECT manager_id,conversation_id,field_values,pending_proposal,ceiling_holder,ceiling,stage,workflow_json,updated_at,integrity_error_reason FROM tickets WHERE id=?',
     [ticket_id],
   );
   if (row === undefined) return null;

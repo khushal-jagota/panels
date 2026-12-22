@@ -34,6 +34,9 @@ it('keys the notice of each parked proposal by its field and keeps its state', (
   });
   const db = new BetterSqlite3(path);
   db.prepare(
+    "INSERT INTO chief_settings(employee_id,label,employee_backend,employee_launch_model) VALUES('chief_of_staff','The Boss','codex','m')",
+  ).run();
+  db.prepare(
     "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('m','Home','server','cyan',1)",
   ).run();
   db.prepare(

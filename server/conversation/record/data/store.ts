@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
@@ -401,11 +402,8 @@ export class ConversationStorePrimitives {
       return row === undefined ? null : stored_event(row);
     });
   }
-  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
-  repeats_last_refusal(
-    conversation_id: string,
-    refusal: PromptDeliveryRefusedEventPayload,
-  ): boolean {
+  /** The last answer to a prompt here, when it was a refusal. */
+  last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
     const last = this.database.read((sql) =>
       sql.get<EventRow>(
         `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
@@ -414,9 +412,16 @@ export class ConversationStorePrimitives {
       ),
     );
     const payload = last && stored_event(last).payload;
+    return payload instanceof PromptDeliveryRefusedEventPayload ? payload : null;
+  }
+  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean {
+    const payload = this.last_refusal(conversation_id);
     return (
-      payload instanceof PromptDeliveryRefusedEventPayload &&
-      payload.sender === null &&
+      payload?.sender === null &&
       payload.refusal_reason === refusal.refusal_reason &&
       payload.refusal_detail === refusal.refusal_detail &&
       isDeepStrictEqual(payload.content, refusal.content)
@@ -1264,7 +1269,7 @@ export class ConversationStore
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);
       for (const row of sql.all<{ conversation_id: string; title: string; machine_id: string }>(
-        "SELECT a.conversation_id,m.title,c.machine_id FROM conversations c JOIN agents a ON a.conversation_id=c.conversation_id JOIN managers m ON a.agent_key='manager_' || m.id WHERE c.conversation_id IN (SELECT value FROM json_each(?))",
+        `SELECT a.conversation_id,m.title,c.machine_id FROM conversations c JOIN agents a ON a.conversation_id=c.conversation_id JOIN ${ORDINARY_MANAGERS} m ON a.agent_key='manager_' || m.id WHERE c.conversation_id IN (SELECT value FROM json_each(?))`,
         [ids],
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);

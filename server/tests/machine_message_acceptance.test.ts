@@ -284,7 +284,7 @@ beforeAll(async () => {
   server.context.database.write((tx) =>
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      ['chief_of_staff', chief_conversation],
+      ['manager_chief', chief_conversation],
     ),
   );
 }, 90_000);
@@ -509,6 +509,8 @@ test('an owner message to a machine that can never join is refused and names why
     conversation_id,
     outcome: 'refused',
     refusal_reason: 'machine_unavailable',
+    refusal_code: null,
+    conversation_removed: false,
     reason:
       'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
   });

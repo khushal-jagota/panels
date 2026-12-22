@@ -1,3 +1,4 @@
+import { read_manager } from '../managers/data.ts';
 import { apply } from '../tickets/core/apply.ts';
 import type { Collection, MembershipWrite } from './contracts.ts';
 interface CollectionEntry {
@@ -8,14 +9,14 @@ export const ENTRIES: Record<Collection, CollectionEntry> = {
   manager_tickets: {
     add(write) {
       apply(write.tx, 'classify', write.member_id, {
-        manager_id: write.container_id,
+        manager_id: read_manager(write.tx, write.container_id).item.id,
         principal: write.principal,
         now: write.now,
       });
     },
     remove(write) {
       apply(write.tx, 'unclassify', write.member_id, {
-        manager_id: write.container_id,
+        manager_id: read_manager(write.tx, write.container_id).item.id,
         principal: write.principal,
         now: write.now,
       });

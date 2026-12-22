@@ -1,3 +1,4 @@
+import { supervisor_of_agent_key } from '../managers/supervisors.ts';
 import {
   holds_moved_messages,
   moved_messages,
@@ -8,8 +9,8 @@ import { ConversationMessageFiles } from '../conversation/record/message_files.t
 import {
   conversation_has_open_messages,
   end_messages_without_conversation,
+  mark_conversation_removed,
 } from '../message_delivery/data/messages.ts';
-import { CHIEF_AGENT_KEY, supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -61,7 +62,7 @@ import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
-import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { replace_manager_model } from '../managers/data.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
@@ -194,13 +195,7 @@ export function replace_saved_model(
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     );
-    if (agent?.agent_key === CHIEF_AGENT_KEY)
-      tx.run(
-        'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
-          'WHERE employee_id=? AND employee_launch_model=?',
-        [selection.model, selection.reasoning_effort, CHIEF_SETTINGS_KEY, previous_model],
-      );
-    else if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
+    if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
   });
 }
 function context(database: Database, overrides: Partial<WorkspaceContext> = {}): WorkspaceContext {
@@ -501,8 +496,24 @@ async function send_existing_ticket(
     remember_ticket_choice(database, sending_into, options.pick, options.now);
   return { conversation_id: sending_into, fate };
 }
-/** The first message of a conversation that this send made. Without it, the conversation goes. */
+/** Conversations whose first message is on its way, so home can still remove them. */
+const first_messages_open = new Set<string>();
+export function first_message_is_open(conversation_id: string | null): boolean {
+  return conversation_id !== null && first_messages_open.has(conversation_id);
+}
 async function send_first_message(
+  ...values: Parameters<typeof deliver_first_message>
+): Promise<DeliveredMessage> {
+  const making = values[2];
+  first_messages_open.add(making);
+  try {
+    return await deliver_first_message(...values);
+  } finally {
+    first_messages_open.delete(making);
+  }
+}
+/** The first message of a conversation that this send made. Without it, the conversation goes. */
+async function deliver_first_message(
   system: ConversationSystem,
   database: Database,
   making: string,
@@ -561,7 +572,10 @@ async function let_go_ticket(
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
   });
-  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
+  database.write((tx) => {
+    mark_conversation_removed(tx, conversation_id);
+    apply(tx, 'conversation_start_removed', id, { conversation_id, now });
+  });
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -711,6 +725,7 @@ function unlink_agent(
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
     const recipient = supervisor_of_agent_key(agent_key);
+    if (retirement_generation === undefined) mark_conversation_removed(tx, conversation_id);
     if (recipient !== null && retirement_generation !== undefined)
       finish_recipient_lifecycle(tx, recipient, retirement_generation);
     return tx.run(

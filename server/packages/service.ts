@@ -52,7 +52,8 @@ export async function list_packages(services: AreaServices): Promise<PackageList
   let listed: ListedPackage[] = [];
   let list_error: string | null = null;
   try {
-    listed = await read_list(services.config.package_list_url);
+    if (services.config.package_list_url)
+      listed = await read_list(services.config.package_list_url);
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
     list_error = error.message;
@@ -64,6 +65,7 @@ export async function list_packages(services: AreaServices): Promise<PackageList
       ...entry,
       ...here(entry.id),
     })),
+    list_enabled: Boolean(services.config.package_list_url),
     list_error,
   };
 }

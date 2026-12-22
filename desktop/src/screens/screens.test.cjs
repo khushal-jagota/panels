@@ -77,6 +77,7 @@ function controller(t, overrides = {}) {
   const meta = () => ({ screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
   const dependencies = {
     address: () => address,
+    scope: () => address,
     canActivate: () => hasWindow,
     request: async path => { if (path === '/api/meta') reads.meta++; return new Response(JSON.stringify(path === '/api/meta' ? meta() : copy.value), { headers: { 'content-type': 'application/json' } }); },
     requireBridgeVersion: async floor => { calls.push(floor); return allowed; },
@@ -149,6 +150,45 @@ test('runtime recovery keeps the active copy and waits for manual retry after on
   assert.equal(host.controller.awaitingReady, false);
   await host.controller.check();
   assert.equal(host.store.current.appSha, 'release-b');
+});
+test('an idle check reads no screen file, and a damaged copy is found before a switch or a recovery', async t => {
+  let downloads = 0;
+  const host = controller(t, { request: async path => {
+    if (path !== '/api/meta') { downloads++; return new Response(JSON.stringify(host.copy.value)); }
+    return new Response(JSON.stringify({ screens: { sha256: host.copy.digest }, app_sha: sha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } }));
+  } });
+  let sha = 'release-a';
+  host.allow();
+  await host.controller.connect();
+  host.controller.ready();
+  const page = join(host.store.folder, host.copy.digest, 'web/dist/index.html');
+  const damage = () => writeFileSync(page, 'disk changed');
+  assert.equal(downloads, 1);
+
+  damage();
+  await host.controller.check();
+  assert.equal(downloads, 1, 'nothing changed on the server, so no file is read');
+  sha = 'release-b';
+  await host.controller.check();
+  assert.equal(downloads, 2);
+  assert.equal(readFileSync(page, 'utf8'), 'new');
+  assert.equal(host.store.current.appSha, 'release-b');
+  host.controller.ready();
+
+  damage();
+  host.controller.failed(loadFailure);
+  assert.equal(host.presentations.at(-1).value.root, host.store.baseline, 'the damaged copy does not open again');
+  host.controller.ready();
+  await host.controller.check();
+  assert.equal(downloads, 3);
+  assert.equal(host.store.current.appSha, 'release-b');
+
+  host.controller.ready();
+  damage();
+  const restarted = new ScreenStore(host.store.folder, host.store.baseline);
+  restarted.select('server-a');
+  assert.equal(restarted.current, null);
+  assert.equal(restarted.rejected, null, 'the first check can download it again');
 });
 test('a second crash soon after ready needs Try again, but a stable workspace can retry automatically', async t => {
   const host = controller(t);
@@ -265,7 +305,7 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   assert.equal(canceled, 1);
   const presentations = [];
   const restarted = new ScreenController(first.store, {
-    address: () => 'server-a', canActivate: () => true,
+    address: () => 'server-a', scope: () => 'server-a', canActivate: () => true,
     request: async () => new Response(JSON.stringify({ screens: { sha256: first.copy.digest }, app_sha: 'release-a' })),
     requireBridgeVersion: async () => true,
     present: (value) => presentations.push(value),

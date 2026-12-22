@@ -427,7 +427,7 @@ function recipient_of(reader: ReadAccess, conversation_id: string): Recipient {
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     )?.agent_key;
-    if (agent === 'chief_of_staff') return 'chief';
+    if (agent === 'manager_chief') return 'chief';
     if (agent?.startsWith('manager_')) return `manager:${agent.slice('manager_'.length)}` as const;
     return 'unknown';
   });
@@ -440,11 +440,10 @@ export async function open_world(): Promise<World> {
   seed.write((tx) => {
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'behavior-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'behavior')");
     tx.run(
-      `INSERT INTO manager_launch_defaults SELECT 1,employee_backend,employee_launch_model,
-        employee_launch_reasoning_effort FROM chief_settings`,
+      `INSERT INTO manager_launch_defaults SELECT 1,manager_backend,manager_model,
+        manager_reasoning_effort FROM managers WHERE id='chief'`,
     );
   });
   for (const [key, value] of Object.entries(environment(path))) vi.stubEnv(key, value);
@@ -677,7 +676,7 @@ export async function open_world(): Promise<World> {
   };
   const supervisor_conversation = (supervisor: Supervisor) =>
     agent_conversation(
-      supervisor === 'chief' ? 'chief_of_staff' : manager_agent_key(supervisor.manager),
+      supervisor === 'chief' ? 'manager_chief' : manager_agent_key(supervisor.manager),
     );
   const running = (conversation_id: string | null) =>
     conversation_id === null
@@ -820,7 +819,7 @@ export async function open_world(): Promise<World> {
       return fresh;
     },
     owner: actor(() => null),
-    chief: () => actor(() => token(agent_conversation('chief_of_staff'), 'the Chief')),
+    chief: () => actor(() => token(agent_conversation('manager_chief'), 'the Chief')),
     manager: (id) => actor(() => token(agent_conversation(manager_agent_key(id)), `Manager ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
     async create_manager(title = 'Behavior Manager') {

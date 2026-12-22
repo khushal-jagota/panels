@@ -1,10 +1,10 @@
-/** Manager and Chief avatars: each stored default, the owner's choice, and the colour. */
+/** The avatars of The Boss and the Managers: each stored default, the owner's choice, and the colour. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { update_supervisor } from './data.ts';
+import { CHIEF_ID, ORDINARY_MANAGERS } from './supervisors.ts';
 import {
-  CHIEF_DEFAULT_AVATAR,
   isAvatarCharacter,
   isAvatarEyes,
   next_default_avatar,
@@ -14,8 +14,6 @@ import {
   next_manager_colour,
 } from './logic/avatar.ts';
 import type { AvatarEntry, AvatarsResponse } from './contracts.ts';
-
-const CHIEF_DEFAULT_COLOUR: AvatarColour = 'colour-steel';
 
 function stored_avatar(character: string | null, eyes: string | null): Avatar | null {
   if (character === null && eyes === null) return null;
@@ -32,7 +30,8 @@ export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: Ava
     colour: AvatarColour;
     settled: number;
   }>(
-    'SELECT avatar_default_character AS character, avatar_default_eyes AS eyes, COALESCE(colour, colour_default) AS colour, settled FROM managers',
+    'SELECT avatar_default_character AS character, avatar_default_eyes AS eyes, COALESCE(colour, colour_default) AS colour, settled FROM ' +
+      ORDINARY_MANAGERS,
   );
   const used: AvatarColour[] = rows.filter((row) => !row.settled).map((row) => row.colour);
   used.push(read_chief_avatar(sql).colour);
@@ -42,35 +41,42 @@ export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: Ava
   };
 }
 
-export function read_chief_avatar(sql: ReadSql): AvatarEntry {
-  const row = sql.get<{
-    avatar_character: string | null;
-    avatar_eyes: string | null;
-    colour: AvatarColour | null;
-  }>('SELECT avatar_character, avatar_eyes, colour FROM chief_settings WHERE employee_id=?', [
-    CHIEF_SETTINGS_KEY,
-  ]);
-  if (!row) throw new Error('The Boss settings are missing');
+interface AvatarRow {
+  id: string;
+  settled: number;
+  avatar_default_character: string | null;
+  avatar_default_eyes: string | null;
+  avatar_character: string | null;
+  avatar_eyes: string | null;
+  colour_default: AvatarColour;
+  colour: AvatarColour | null;
+}
+function entry(row: AvatarRow): AvatarEntry {
+  const avatar_default = stored_avatar(row.avatar_default_character, row.avatar_default_eyes);
+  if (!avatar_default) throw new Error(`Manager ${row.id} has no stored avatar default`);
   return {
-    avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? CHIEF_DEFAULT_AVATAR,
-    avatar_default: CHIEF_DEFAULT_AVATAR,
-    colour: current_colour(row.colour ?? CHIEF_DEFAULT_COLOUR),
-    colour_default: CHIEF_DEFAULT_COLOUR,
+    avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? avatar_default,
+    avatar_default,
+    colour: current_colour(row.colour ?? row.colour_default),
+    colour_default: current_colour(row.colour_default),
   };
+}
+function read_avatar(sql: ReadSql, id: string): AvatarEntry {
+  const row = sql.get<AvatarRow>('SELECT * FROM managers WHERE id=?', [id]);
+  if (!row) throw new PlannerError('not_found', 'manager not found', { id });
+  return entry(row);
+}
+export function read_chief_avatar(sql: ReadSql): AvatarEntry {
+  return read_avatar(sql, CHIEF_ID);
 }
 
 export function set_chief_avatar(
   tx: TransactionSql,
   avatar: Avatar | null,
-  colour?: AvatarColour | null,
+  colour: AvatarColour | null | undefined,
+  now: number,
 ): AvatarEntry {
-  if (colour !== undefined)
-    tx.run('UPDATE chief_settings SET colour=? WHERE employee_id=?', [colour, CHIEF_SETTINGS_KEY]);
-  tx.run('UPDATE chief_settings SET avatar_character=?, avatar_eyes=? WHERE employee_id=?', [
-    avatar?.character ?? null,
-    avatar?.eyes ?? null,
-    CHIEF_SETTINGS_KEY,
-  ]);
+  update_supervisor(tx, CHIEF_ID, { edits: {}, avatar, colour, now });
   return read_chief_avatar(tx);
 }
 
@@ -78,37 +84,16 @@ export function read_manager_avatar(
   sql: ReadSql,
   id: string,
 ): { avatar: Avatar; colour: AvatarColour } {
-  const entry = read_avatars(sql).managers.find((manager) => manager.id === id);
-  if (!entry) throw new PlannerError('not_found', 'manager not found', { id });
-  return { avatar: entry.avatar, colour: entry.colour };
+  const { avatar, colour } = read_avatar(sql, id);
+  return { avatar, colour };
 }
 
 export function read_avatars(sql: ReadSql): AvatarsResponse {
-  const rows = sql.all<{
-    id: string;
-    settled: number;
-    avatar_default_character: string | null;
-    avatar_default_eyes: string | null;
-    avatar_character: string | null;
-    avatar_eyes: string | null;
-    colour_default: AvatarColour;
-    colour: AvatarColour | null;
-  }>(
-    'SELECT id, settled, avatar_default_character, avatar_default_eyes, avatar_character, avatar_eyes, colour_default, colour FROM managers ORDER BY sidebar_position, id',
+  const rows = sql.all<AvatarRow>(
+    `SELECT * FROM ${ORDINARY_MANAGERS} ORDER BY sidebar_position, id`,
   );
   return {
     chief: read_chief_avatar(sql),
-    managers: rows.map((row) => {
-      const avatar_default = stored_avatar(row.avatar_default_character, row.avatar_default_eyes);
-      if (!avatar_default) throw new Error(`Manager ${row.id} has no stored avatar default`);
-      return {
-        id: row.id,
-        settled: Boolean(row.settled),
-        avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? avatar_default,
-        avatar_default,
-        colour: current_colour(row.colour ?? row.colour_default),
-        colour_default: current_colour(row.colour_default),
-      };
-    }),
+    managers: rows.map((row) => ({ id: row.id, settled: Boolean(row.settled), ...entry(row) })),
   };
 }

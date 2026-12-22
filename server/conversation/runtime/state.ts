@@ -137,6 +137,8 @@ export class ConversationState {
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;
+  /** Home takes this conversation back, because no agent took its first message. */
+  start_taken_back = false;
   /** From the stop for a move until the move ends. */
   moving = false;
   /** The stop for a move waits for the steers that the agent did not read. */

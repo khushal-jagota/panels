@@ -43,7 +43,6 @@ function stored_hermes() {
   const ticket = create(database, { title: 'Saved Hermes Ticket' });
   const manager = database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'stored-hermes-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'stored-hermes')");
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
     tx.run(
@@ -64,9 +63,7 @@ function stored_hermes() {
       "UPDATE worker_types SET definition_json=json_set(definition_json,'$.profile.default_backend','hermes') WHERE worker_type='coding'",
     );
     tx.run(
-      `INSERT OR REPLACE INTO chief_settings
-        (employee_id,label,employee_backend,employee_launch_model,employee_launch_reasoning_effort,recap)
-        VALUES('chief_of_staff','Chief','hermes',?,NULL,'')`,
+      "UPDATE managers SET manager_backend='hermes',manager_model=?,manager_reasoning_effort=NULL WHERE id='chief'",
       [MODEL],
     );
     tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);

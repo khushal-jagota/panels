@@ -55,7 +55,6 @@ function private_production_environment(
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
   });
   return { path, root, claude_path };

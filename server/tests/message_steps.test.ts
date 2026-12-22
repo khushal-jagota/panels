@@ -146,6 +146,15 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received.join()).toMatch(/^hello,two.*three$/s);
   },
+  async 'loading the saved session before the prompt'(b, how) {
+    const start = await load_session(b);
+    await b.restart(how);
+    await quiet();
+    expect(b.home.commands('write_prompt')).toBe(1);
+    await b.home.accept(start);
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  },
   async 'given to the machine, and not fetched'(b, how) {
     await first_turn(b);
     await b.home.send('two');
@@ -219,7 +228,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     // The recovery waits here until the message is delivered and its turn ended.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const lock = conversation_link_lock('agent:chief_of_staff').run(() => held);
+    const lock = conversation_link_lock('agent:manager_chief').run(() => held);
     resume_recipient_deliveries(b.home.core);
     await b.home.accept(start);
     await b.settle();
@@ -547,9 +556,7 @@ function start_move(b: Bench, proof: () => Promise<WorkMoveSource> = async () =>
   return {
     run() {
       b.database.write((tx) => {
-        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='chief_of_staff'", [
-          HOME_MACHINE_ID,
-        ]);
+        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='manager_chief'", [HOME_MACHINE_ID]);
         seed_machine_lease(tx, HOME_MACHINE_ID);
         const lease = machine_lease_request();
         tx.run('UPDATE machine_presence SET last_lease_at_ms=?,identity_json=?,lease_json=?', [
@@ -955,7 +962,7 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     await wait_in_order(b);
     vi.spyOn(b.home.core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
     await start_move(b).run();
-    await reset_agent_conversation(b.home.core, b.database, 'chief_of_staff');
+    await reset_agent_conversation(b.home.core, b.database, 'manager_chief');
     expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['discarded', 'discarded']);
     await start_move(b).resume();
     await quiet();
@@ -1011,6 +1018,24 @@ test('each choice for a busy agent delivers the message one time and in its orde
     }).catch((error: Error) => {
       error.message = `${choice}: ${error.message}`;
       throw error;
+    });
+  // The home took back a child that still loads its saved session. No prompt left the home.
+  for (const move of [true, false])
+    await bench(async (b) => {
+      await load_session(b);
+      await b.restart('crash');
+      await quiet();
+      if (move) {
+        expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+        expect(await b.home.waiting()).toEqual(['two']);
+        await b.settle();
+        expect(b.machine.received).toEqual(['hello', OPENER, 'two']);
+        expect(b.home.status('two')).toBe('delivered');
+      } else {
+        await working(b, b.home.core.kill('core'));
+        expect(b.machine.received).toEqual(['hello']);
+        expect(b.home.status('two')).toBe('discarded');
+      }
     });
 }, 60_000);
 
@@ -1097,6 +1122,14 @@ test('a dead agent is stopped and replaced one time, and no message passes it', 
     });
 }, 60_000);
 
+async function load_session(b: Bench) {
+  await first_turn(b);
+  b.machine.replace();
+  b.machine.loads_sessions = true;
+  await b.restart('stop');
+  await b.home.send('two');
+  return b.home.take('start');
+}
 /** The machine process ends while it holds a prompt that has no answer. */
 async function replace_machine(b: Bench): Promise<void> {
   b.machine.replace();
@@ -1104,6 +1137,13 @@ async function replace_machine(b: Bench): Promise<void> {
 }
 test('a replaced machine gets a prompt again only if the old one never fetched it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  await bench(async (b) => {
+    await load_session(b);
+    await replace_machine(b);
+    await b.settle();
+    expect(b.home.status('two')).toBe('delivered');
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  });
   // The home learns of the new process now, or only at its next start.
   for (const restart of [false, true])
     await bench(async (b) => {
@@ -1173,17 +1213,6 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
           if (restart) await b.restart('crash');
           if (replace) await replace_machine(b);
           else if (start) await b.home.accept(start);
-          if (loading && restart && !replace) {
-            // The home does not take back an agent that still loads, so the queue waits too long.
-            // That is a fault of its own.
-            await b.home.work();
-            await quiet();
-            expect([b.machine.received, b.home.status('stopped')], row).toEqual([
-              ['hello'],
-              'refused',
-            ]);
-            return;
-          }
           await b.settle();
           expect(b.machine.received, row).toEqual(['hello', 'next']);
           expect(b.home.chat().slice(2), row).toEqual([
@@ -1218,7 +1247,7 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       workspace_root: dirname(fixture_path(b.database)),
     });
     b.database.write((tx) => tx.run('UPDATE agents SET conversation_id=NULL'));
-    const linked = () => read_agent_conversation(b.database, 'chief_of_staff');
+    const linked = () => read_agent_conversation(b.database, 'manager_chief');
     await b.home.send('stopped');
     await until(() => expect(b.home.commands('write_prompt')).toBe(1));
     const started = linked()!;

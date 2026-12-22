@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
 import type { Database } from '../../core/database/contracts.ts';
 
-import { seed_chief_settings, seed_shared_skills } from '../../worker_types/shipped.ts';
+import { seed_the_boss, seed_shared_skills } from '../../worker_types/shipped.ts';
 import { read_work, write_work_destination } from '../../work_moves/data.ts';
 import { awaited_home_request, homes_that_move } from '../../work_moves/homes_data.ts';
 import { ExecutorPaths, HOME_ARRIVING_FOLDER } from '../machine/configuration.ts';
@@ -142,7 +142,7 @@ export async function check_home_moves(options: Options): Promise<void> {
   );
   database.write((tx) => {
     seed_shared_skills(tx);
-    seed_chief_settings(tx);
+    seed_the_boss(tx);
   });
   for (const owner_id of [manager, 'chief']) {
     const owner =

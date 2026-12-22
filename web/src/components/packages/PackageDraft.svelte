@@ -41,7 +41,7 @@
     {#if read.data?.draft}
       {@const draft = read.data.draft}
       <PackageHead id={`draft-${managerId}`} entry={draft} {error}>
-        {#snippet action()}{#if published}<PackageState word="Published" />{:else}<WaitingButton word="Publish" variant="primary" waiting={publishing} onclick={() => void publish()} />{/if}{/snippet}
+        {#snippet action()}{#if published}<PackageState word="Published" />{:else if read.data?.list_enabled}<WaitingButton word="Publish" variant="primary" waiting={publishing} onclick={() => void publish()} />{/if}{/snippet}
       </PackageHead>
       <PackageContent source={draft} />
     {:else}

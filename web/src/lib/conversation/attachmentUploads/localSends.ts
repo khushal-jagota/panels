@@ -7,7 +7,7 @@ const PREFIX = "panels:composer-local-sends:video:";
 
 export function rememberDraftUploads(key: string, uploads: readonly import("./contracts").PendingAttachment[]): boolean {
   try {
-    const value = uploads.map(({file: _file, previewUrl: _previewUrl, localVideoUrl: _localVideoUrl, ...upload}) => upload);
+    const value = uploads.map(({file: _file, previewUrl: _previewUrl, localVideoUrl: _localVideoUrl, ...upload}) => upload.phase === "validating" && !_file ? { ...upload, phase: "ready" } : upload);
     if (!value.length) window.sessionStorage.removeItem(PREFIX + key);
     else window.sessionStorage.setItem(PREFIX + key, JSON.stringify(value));
     return true;
@@ -19,5 +19,17 @@ export function recallDraftUploads(key: string): import("./contracts").PendingAt
     if (!Array.isArray(value)) return [];
     return value.filter(upload => upload && typeof upload.fileName === "string" && typeof upload.destination?.id === "string")
       .map(upload => hydrateAttachmentFile({...upload, phase: upload.phase === "ready" ? "validating" : "interrupted", error: "Select the file again, then press Send."}));
+  } catch { return []; }
+}
+
+export function savedUploadKeys(prefix: string): string[] {
+  try {
+    const storage = window.sessionStorage;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(PREFIX + prefix)) keys.push(key.slice(PREFIX.length));
+    }
+    return keys;
   } catch { return []; }
 }

@@ -28,6 +28,7 @@ import type {
   ComposerCatalogEntry,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
+  RefusalCode,
   ResolvedConversationStart,
 } from '../contracts.ts';
 import type {
@@ -56,6 +57,14 @@ export interface ChildReference {
 }
 export class BackendAdapterError extends Error {}
 export class BackendSpawnFailed extends BackendAdapterError {}
+/** This machine has no program for the agent of the conversation. */
+export class AgentNotInstalled extends BackendSpawnFailed {
+  readonly refusal_code: RefusalCode;
+  constructor(message: string, refusal_code: RefusalCode) {
+    super(message);
+    this.refusal_code = refusal_code;
+  }
+}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */

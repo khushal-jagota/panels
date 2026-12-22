@@ -111,8 +111,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   starting_branch: string | null;
   project_id: string | null;
   project_name: string | null;
-  manager_id: string | null;
-  manager_kind: string;
+  /** A row in `managers`: The Boss or a Manager. */
+  manager_id: string;
   manager_title: string | null;
   recap: string;
   recap_updated_at: number | null;

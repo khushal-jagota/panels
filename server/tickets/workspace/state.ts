@@ -32,12 +32,9 @@ export function worker_facts(sql: ReadSql, ticket_id: string, conversation_id: s
 export function ticket_state(sql: ReadSql, ticket: Ticket, blocked: boolean) {
   const { attention, worker_setup } = worker_facts(sql, ticket.id, ticket.conversation_id);
   const stage = ticket.workflow.stages.find((s) => s.id === ticket.stage);
-  const manager =
-    ticket.manager_id === null
-      ? undefined
-      : sql.get<{ settled: number }>('SELECT settled FROM managers WHERE id=?', [
-          ticket.manager_id,
-        ]);
+  const manager = sql.get<{ settled: number }>('SELECT settled FROM managers WHERE id=?', [
+    ticket.manager_id,
+  ]);
   const { need: _need, ...state } = decide_ticket_presentation(
     {
       stage: ticket.stage,

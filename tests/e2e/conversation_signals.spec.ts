@@ -75,7 +75,7 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   }
   await bindConversation(server, 'ticket', ticket.id, 'proof-worker');
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
-  await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
+  await bindConversation(server, 'agent', 'manager_chief', 'proof-chief');
   const context = await newContext();
   await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
