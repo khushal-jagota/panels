@@ -213,6 +213,8 @@ private struct WorkerErrorCard: View {
     @Environment(AppStore.self) private var store
     @State private var expanded = false
     @State private var rerunFailure: String?
+    /// Lives as long as this error, so a press after Cancel still checks for a lost answer first.
+    @State private var action = ConfirmedAction()
 
     var body: some View {
         let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
@@ -245,10 +247,10 @@ private struct WorkerErrorCard: View {
                     Button("Cancel") { expanded = false }
                     Spacer()
                     if command != nil {
-                        WorkerRestartButton(ticketID: ticket.id, label: "Rerun", rerunFailure: $rerunFailure)
+                        WorkerRestartButton(ticketID: ticket.id, label: "Rerun", cardAction: action, rerunFailure: $rerunFailure)
                             .buttonStyle(.bordered)
                     } else {
-                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
+                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", cardAction: action)
                             .buttonStyle(.bordered)
                     }
                 }
@@ -262,12 +264,15 @@ private struct WorkerErrorCard: View {
 struct WorkerRestartButton: View {
     let ticketID: String
     let label: String
+    /// The card's own, which outlives the button.
+    var cardAction: ConfirmedAction? = nil
     /// Set for the Rerun of a command, whose failure the card shows itself.
     var rerunFailure: Binding<String?>? = nil
     private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store
     @State private var failure: String?
-    @State private var action = ConfirmedAction()
+    @State private var ownAction = ConfirmedAction()
+    private var action: ConfirmedAction { cardAction ?? ownAction }
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
 
     var body: some View {
