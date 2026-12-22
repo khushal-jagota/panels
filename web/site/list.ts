@@ -1,5 +1,7 @@
 import { AVATAR_CHARACTERS, AVATAR_COLOURS, AVATAR_EYES, current_colour, type AvatarColour } from "../../server/managers/logic/avatar";
 import type { ListedPackage, Package } from "../../server/packages/contracts";
+import type { ProposalStructure, StageDesign } from "../../server/tickets/logic/proposal_parts/contracts";
+import { proposalText } from "../src/lib/packages/proposal";
 import { EXAMPLE_GUIDES } from "./example_guides";
 import { EXAMPLES, type Example } from "./examples";
 import type { Look } from "./characters";
@@ -15,7 +17,7 @@ export interface Card extends Look {
   workers: readonly string[];
   example: Example | null;
 }
-export interface Stage { name: string; text: string; paired: boolean; ends: boolean; questions: readonly string[]; }
+export interface Stage { proposal?: string; name: string; text: string; paired: boolean; ends: boolean; questions: readonly string[]; }
 export interface Worker { name: string; line: string; model: string; guidance: string; stages: readonly Stage[]; }
 export interface Inside {
   how_it_works: string;
@@ -67,11 +69,12 @@ function text(value: unknown): string {
   return value;
 }
 const optional_text = (value: unknown) => value === undefined || value === null ? "" : text(value);
-interface LiveStage { label: unknown; is_terminal: unknown; ownership_mode: unknown; instructions?: unknown; review_questions?: unknown[]; }
+interface LiveStage { structure?: ProposalStructure; design?: StageDesign; label: unknown; is_terminal: unknown; ownership_mode: unknown; instructions?: unknown; review_questions?: unknown[]; }
 function live_stage(stage: LiveStage): Stage {
   return {
     name: text(stage.label), text: optional_text(stage.instructions), ends: stage.is_terminal === true,
     paired: stage.ownership_mode === "user" || stage.ownership_mode === "paired",
+    ...(stage.structure ? { proposal: proposalText(stage.structure, stage.design) } : {}),
     questions: (stage.review_questions ?? []).map(text),
   };
 }

@@ -30,10 +30,11 @@ export function card_values(
       ? o.text(value)
       : (value as string[][]).map((row) => row.map(o.text));
   };
-  return Object.fromEntries(
-    parts.flatMap((part) => {
-      const value = values[part.id];
-      return value === undefined ? [] : [[part.id, card_value(part, value)] as const];
-    }),
-  );
+  const card: Record<string, CardValue> = Object.create(null);
+  for (const part of parts) {
+    if (!Object.hasOwn(values, part.id)) continue;
+    const value = values[part.id];
+    if (value !== undefined) card[part.id] = card_value(part, value);
+  }
+  return card;
 }

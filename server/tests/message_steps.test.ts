@@ -30,6 +30,7 @@ import { send_message } from '../message_delivery/service.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { begin_message_attempt, decode_message } from '../message_delivery/data/messages.ts';
+import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
@@ -630,6 +631,11 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
     await b.settle();
     expect([b.home.here(), b.machine.received]).toEqual(['core', ['hello', TWO_THREE]]);
+    // That move cut a turn, but the agent went on since. The next move quotes nothing old.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received.slice(2)).toEqual([OPENER]);
+    expect(b.machine.received[2]).not.toContain('when the move stopped it');
   },
   async 'a prompt that no machine fetched goes along'(b) {
     await b.home.end();
@@ -802,37 +808,155 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
       b.database.read((sql) => sql.all("SELECT 1 FROM messages WHERE message_id='two'")),
     ).toHaveLength(1);
   },
-  async 'a start that is taken back keeps the messages with the link'(b) {
+  async 'a message whose start is refused leaves the moved ones in sight'(b) {
     await wait_in_order(b);
     const { core } = b.home;
     vi.spyOn(core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
     await start_move(b).run();
-    const rows = () =>
-      b.database.read((sql) =>
-        sql.all<{ conversation_id: string | null }>(
-          "SELECT DISTINCT conversation_id FROM messages WHERE message_id IN ('two','three')",
-        ),
-      );
-    expect(rows()).toEqual([{ conversation_id: null }]);
-    const refuse = () =>
-      vi
-        .spyOn(core, 'send')
-        .mockResolvedValueOnce(
-          new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
-        );
-    // The stop of the refused conversation fails, so its link and its messages stay.
-    refuse();
-    const kill = core.kill.bind(core);
-    vi.spyOn(core, 'kill').mockImplementationOnce(async (...stop) => {
-      await kill(...stop);
-      throw new Error('No proof.');
-    });
-    await b.home.send('lost').catch(() => {});
-    const linked = b.home.here();
-    expect(linked).not.toBe('core');
-    expect(rows()).toEqual([{ conversation_id: linked }]);
+    vi.spyOn(core, 'send').mockResolvedValueOnce(
+      new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
+    );
+    await b.home.send('refused');
+    expect(b.home.here()).not.toBe('core');
+    expect(await b.home.waiting()).toEqual(['two', 'three']);
     await start_move(b).resume();
     await start_move(b).resume();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
+  async 'a Steer that the old agent did not read goes along, and what it worked on is quoted'(b) {
+    for (const id of ['unread', 'read']) {
+      await b.home.send(id, 'steer');
+      const steer = await b.home.take('steer');
+      await b.home.answer(steer, STEER_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+      if (id === 'unread') b.machine.unread_steers = [steer.command_id];
+    }
+    await b.home.send('two');
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    b.machine.unread_steers = [];
+    await b.settle();
+    const [, , , opener, rest] = b.machine.received;
+    expect(opener).toMatch(
+      /worked on this when the move stopped it[^]*hello[^]*read[^]*End of the messages/,
+    );
+    expect(opener).not.toContain('unread');
+    expect(rest).toMatch(/^unread[^]*two$/);
+    expect(b.machine.received).toHaveLength(5);
+    // The next move cuts nothing, so its first message quotes nothing.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received.at(-1)).not.toContain('when the move stopped it');
+  },
+  async 'what one agent finished is no unfinished work of the next one'(b) {
+    // The unread steer has turn 3 in the old conversation. The move then cuts turn 3 of the new one.
+    for (const id of ['a', 'b']) {
+      await b.home.end();
+      await b.home.send(id);
+      await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+    }
+    await b.home.send('steer', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('steer')).toBe('delivered'));
+    b.machine.unread_steers = [steer.command_id];
+    await start_move(b).run();
+    b.machine.unread_steers = [];
+    await b.settle();
+    expect(b.machine.received.at(-1)).toBe('steer');
+    await b.home.send('later');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('later')).toBe('delivered'));
+    await start_move(b).run();
+    await b.settle();
+    const opener = b.machine.received.at(-1)!;
+    expect(opener).toMatch(/when the move stopped it[^]*later[^]*End of the messages/);
+    expect(opener).not.toContain('steer');
+  },
+  async 'a quote goes on until an agent finished the turn that had it'(b) {
+    const quotes = /when the move stopped it[^]*hello[^]*End of the messages/;
+    const move = async () => {
+      expect(await start_move(b).run()).toMatchObject({ moved: true });
+      await until(async () => {
+        await b.home.work();
+        expect(b.machine.received.at(-1)).toContain('This is a fresh conversation');
+      });
+      return b.machine.received.at(-1);
+    };
+    expect(await move()).toMatch(quotes);
+    // The wrong machine: the next move cuts the turn that had the quote.
+    expect(await move()).toMatch(quotes);
+    // The agent refuses the first message.
+    b.machine.refuses_prompts = true;
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: expect.any(String) });
+    b.machine.refuses_prompts = false;
+    expect(b.machine.received).toHaveLength(4);
+    // A machine process that ends before it answers leaves the first message uncertain.
+    b.machine.silent_prompts = true;
+    void start_move(b)
+      .run()
+      .catch(() => {});
+    await until(() => expect(b.machine.received).toHaveLength(5));
+    b.machine.silent_prompts = false;
+    b.machine.replace();
+    await b.restart('crash');
+    await quiet();
+    expect(await move()).toMatch(quotes);
+    await b.settle();
+    // This agent finished its turn, so the quote ends here.
+    const last = await move();
+    expect(last).not.toMatch(quotes);
+  },
+  async 'a steer that is named too late gets a visible end'(b) {
+    const { core } = b.home;
+    await b.home.send('late', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('late')).toBe('delivered'));
+    const state = core.conversation_state('core')!;
+    const failed = async () => {
+      // The answer comes when the stop waits no more.
+      expect([state.moving, state.stop_waits_for_steers]).toEqual([true, false]);
+      await settle_cancelled_steers(core, { ...steer, command_id: 'late-answer' }, {
+        result: { unread_steers: [steer.command_id] },
+      } as never);
+      throw new Error('not pushed');
+    };
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    expect(await b.home.waiting()).toEqual([]);
+    expect(b.home.status('late')).toBe('discarded');
+    // The agent that stays starts again.
+    await b.home.send('next');
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'late', 'next']);
+  },
+  async 'a queue behind a missing session waits after a failed move, and goes along with a move'(
+    b,
+  ) {
+    b.machine.loads_sessions = true;
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    await b.home.close();
+    b.database.write((tx) => tx.run('UPDATE conversations SET vendor_session_cursor=NULL'));
+    b.machine.replace();
+    await b.restart('stop');
+    // The first one is refused with that reason, and the ones behind it wait.
+    for (const id of ['refused', 'two', 'three']) await b.home.send(id);
+    const holds = async () => {
+      await b.home.work();
+      await quiet();
+      expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
+      expect(b.home.status('refused')).toBe('refused');
+    };
+    await holds();
+    const failed = async () => {
+      throw new Error('not pushed');
+    };
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    await holds();
+    // The next conversation needs no old session.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
     await b.settle();
     expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
   },

@@ -139,8 +139,8 @@ export class ConversationState {
   being_killed = false;
   /** From the stop for a move until the move ends. */
   moving = false;
-  /** A conversation whose start is taken back gives its moved messages to the next one. */
-  keeps_moved_messages = false;
+  /** The stop for a move waits for the steers that the agent did not read. */
+  stop_waits_for_steers = false;
   restart_retired = false;
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;

@@ -149,7 +149,9 @@ async function add_one(
       'revision_conflict',
       'This package changed. Read it again before you add it.',
     );
-  const { fitted, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  // Renaming a reference can make two choices or column names identical.
+  const fitted = parse_package(renamed);
   validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types

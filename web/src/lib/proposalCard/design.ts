@@ -1,7 +1,7 @@
 /** Fill the HTML that an author wrote for a card. Its marks are the names of the parts:
  *  `{{reason}}`, `{{#risk}}…{{/risk}}`, `{{^risk}}…{{/risk}}` and `<part name="demo"></part>`. */
 import { TEMPLATE_MARK, TEMPLATE_PART } from "../../../../server/tickets/logic/proposal_parts/settings.ts";
-import { numberText, type CardValue, type CardValues, type ImageValue, type ProposalCard, type ProposalPart } from "./layout";
+import { cardValue, numberText, type CardValue, type CardValues, type ImageValue, type ProposalCard, type ProposalPart } from "./layout";
 
 const escaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -32,13 +32,13 @@ export function fillDesign(html: string, card: Pick<ProposalCard, "structure" | 
         const name = [...piece.matchAll(TEMPLATE_PART)][0]?.[1];
         if (name !== undefined) {
           const part = find(name);
-          const value = values[name];
+          const value = cardValue(values, name);
           return part && value !== undefined ? pieces.part(part, value) : "";
         }
         return piece.replace(TEMPLATE_MARK, (_mark, _sign, id: string) => {
-          if (id in names) return escaped(names[id]!);
+          if (Object.hasOwn(names, id)) return escaped(names[id]!);
           const part = find(id);
-          const value = values[id];
+          const value = cardValue(values, id);
           return part && value !== undefined ? escaped(plainText(part, value)) : "";
         });
       })
@@ -64,8 +64,8 @@ export function fillDesign(html: string, card: Pick<ProposalCard, "structure" | 
     return done + fillLeaf(text.slice(at), scope);
   };
   const section = (inside: string, id: string, filled: boolean, scope: Scope): string => {
-    const value = scope.values[id];
-    const there = value !== undefined || Boolean(scope.names[id]);
+    const value = cardValue(scope.values, id);
+    const there = value !== undefined || (Object.hasOwn(scope.names, id) && Boolean(scope.names[id]));
     if (filled !== there) return "";
     const part = scope.parts.find((one) => one.id === id);
     const each = (names: Record<string, string>, at: number) =>
