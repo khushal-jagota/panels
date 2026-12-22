@@ -2,11 +2,14 @@
 // shared home's new address, and another server that took over the address the app holds. The
 // main process supplies the window and its other parts.
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
-import { keepLastSessionFor, lastSessionIsFor, moveLastSession } from './last_session';
+import { forgetHomeSharing } from './home_sharing_mac';
+import { lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession } from './last_session';
 import { checkServerAddress, isLoopbackAddress, serverAddress, storeServerAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
 
 export interface ServerChangeHost {
+  /** Whether sharing a home on this Mac runs now. */
+  sharing(): boolean;
   /** Whether the window shows the screens, not setup or an update. */
   screensOpen(): boolean;
   /** Show setup in place of the screens, which can write their data back while they are open. */
@@ -47,6 +50,8 @@ async function addressThatSaves(address: string): Promise<ServerAddressResult> {
 
 /** Use a typed address. A different server's session is deleted before the address is stored. */
 export async function switchServer(typed: string, host: ServerChangeHost): Promise<ServerAddressResult> {
+  if (host.sharing())
+    return { ok: false, problem: 'Sharing is still running. Wait for it to finish, then change the server.' };
   changing = true;
   try {
     const answered = await checkServerAddress(typed);
@@ -58,6 +63,7 @@ export async function switchServer(typed: string, host: ServerChangeHost): Promi
     if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
     if (!await changeSession(result.address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
+    forgetHomeSharing();
     storeServerAddress(result.address);
     compared = result.address;
     host.changed();
@@ -105,11 +111,14 @@ async function compare(address: string, host: ServerChangeHost): Promise<'same' 
     compared = address;
     return 'same';
   }
+  // Without a session that names another server, nothing says that the sharing plan is not this home's.
+  const another = lastSessionNamesServer();
   const reopen = host.screensOpen();
   changing = true;
   try {
     if (!await changeSession(address, id, host)) return 'away';
   } finally { changing = false; }
+  if (another) forgetHomeSharing();
   compared = address;
   host.changed();
   if (reopen) host.reopen();

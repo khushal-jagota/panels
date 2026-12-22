@@ -425,6 +425,7 @@ async function openingPage(screen: () => string): Promise<string> {
 
 /** How a change of server reaches the window and the other parts of the app. */
 const serverChangeHost: ServerChangeHost = {
+  sharing: () => sharingRun !== null,
   screensOpen: () => isScreensDocument(mainWindow?.webContents.getURL() ?? ''),
   leaveScreens: () => leaveScreens(),
   changed: () => {
@@ -437,10 +438,10 @@ const serverChangeHost: ServerChangeHost = {
 };
 
 /** Share the home on this Mac through Tailscale. The app then uses the new address. */
-async function shareHomeOnThisMac(purpose: HomeSharingPurpose): Promise<HomeSharingResult> {
+async function shareHomeOnThisMac(purpose: HomeSharingPurpose, asked: boolean): Promise<HomeSharingResult> {
   const home = serverAddress();
   if (!home || !isLoopbackAddress(home)) return { kind: 'problem', problem: 'Regular Staff does not run on this Mac.' };
-  const result = await shareHome(macSharingSteps(home, purpose, (origin) => moveToSharedAddress(origin, serverChangeHost)));
+  const result = await shareHome(macSharingSteps(home, purpose, (origin) => moveToSharedAddress(origin, serverChangeHost)), asked);
   if (result.kind === 'shared') sharingPurpose = null;
   return result;
 }
@@ -628,11 +629,12 @@ function answerBridgeCalls(): void {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the sharing purpose.');
     return sharingPurpose ? { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null } : null;
   });
-  ipcMain.handle(bridgeChannel('shareThisHome'), async (event) => {
+  ipcMain.handle(bridgeChannel('shareThisHome'), async (event, asked: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can share the home.');
     if (!sharingPurpose) throw new Error('Open sharing from Add iPhone or Add a machine.');
     if (updateRun.current()) throw new Error('Finish the update before sharing.');
-    sharingRun ??= shareHomeOnThisMac(sharingPurpose).finally(() => { sharingRun = null; });
+    if (changingServer()) throw new Error('Wait for the change of server to finish.');
+    sharingRun ??= shareHomeOnThisMac(sharingPurpose, asked === true).finally(() => { sharingRun = null; });
     const result = await sharingRun;
     if (result.kind === 'shared' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
     return result;

@@ -2,6 +2,7 @@
 import { net, session } from 'electron';
 import { desktopIdentityHeaders, forgetDesktopIdentity } from './client_identity';
 import { forgetConnectionLog } from './connection_log';
+import { forgetHomeSharing } from './home_sharing_mac';
 import { forgetLastSession } from './last_session';
 import { forgetNotifications } from './notifications';
 import { forgetServerAddress } from './server_address';
@@ -21,6 +22,7 @@ export function homeRemovedThisMac(address: string): Promise<boolean> {
  */
 export async function eraseThisMac(leaveScreens: () => Promise<void>): Promise<void> {
   forgetServerAddress();
+  forgetHomeSharing();
   forgetDesktopIdentity();
   await leaveScreens();
   forgetLastSession();

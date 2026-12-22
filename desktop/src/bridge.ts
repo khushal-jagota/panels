@@ -32,11 +32,13 @@ export type TailscaleHomeSearch =
  * How sharing this Mac's home over Tailscale ended. `https-off`: the Tailscale account has no
  * HTTPS certificates or MagicDNS yet, which `settings` turns on. A problem with `changed` came
  * after the home took its new settings: the app can no longer go back to it at its loopback
- * address, and a new run continues where this one stopped.
+ * address, and a new run continues where this one stopped. `ask`: a stopped run never changed
+ * the home, so the person decides again.
  */
 export type HomeSharingResult =
   | { kind: 'shared'; address: string }
-  | { kind: 'https-off'; settings: string }
+  | { kind: 'ask' }
+  | { kind: 'https-off'; settings: string; changed?: true }
   | { kind: 'problem'; problem: string; changed?: true };
 
 /** What the person was adding when the workspace sent them to share the home. */
@@ -130,9 +132,10 @@ export interface PanelsBridge {
   homeSharingStart?(): Promise<HomeSharingStart | null>;
   /**
    * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
-   * address. A run that stopped part way continues. Bridge version 7.
+   * address. A run that stopped part way continues. `asked`: the person pressed the button for
+   * this run. Without it, only a run that already changed the home continues. Bridge version 7.
    */
-  shareThisHome?(): Promise<HomeSharingResult>;
+  shareThisHome?(asked: boolean): Promise<HomeSharingResult>;
   /**
    * The home refused this Mac as removed. The native side asks the home again and, if it says so,
    * erases the app and returns to setup. Answers whether it erased.

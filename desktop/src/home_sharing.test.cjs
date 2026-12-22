@@ -1,0 +1,284 @@
+// Sharing and changing servers through the app's real steps: the Tailscale tool, the home's API
+// and the data folder. Each case can lose a person's own Tailscale entry, their way into the home
+// or their drafts. Electron and the Tailscale tool are stand-ins, and the homes are fictional
+// servers of this test. Nothing here reaches the real Tailscale or a real home.
+const assert = require('node:assert/strict');
+const { test, after, beforeEach } = require('node:test');
+const { once } = require('node:events');
+const { createServer } = require('node:http');
+const Module = require('node:module');
+const { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const folder = mkdtempSync(join(tmpdir(), 'panels-home-sharing-'));
+const SHARED = 'https://mira-air.tail3f9c2.ts.net';
+const LOGIN = 'mira@example.com';
+/** Which local server answers at a Tailscale address. Tailscale adds the login there. */
+const tailnet = new Map();
+const cleared = [];
+const electron = {
+  app: { getPath: () => folder, getVersion: () => '0.0.0' },
+  net: {
+    fetch: (url, init = {}) => {
+      const { origin, pathname } = new URL(url);
+      if (!origin.endsWith('.ts.net')) return fetch(url, init);
+      const home = tailnet.get(origin);
+      if (!home) return Promise.reject(new Error('net::ERR_CONNECTION_REFUSED'));
+      return fetch(`${home}${pathname}`, { ...init, headers: { ...init.headers, 'tailscale-user-login': LOGIN } });
+    },
+  },
+  netLog: {}, powerMonitor: { on() {} }, Notification: class {},
+  session: { defaultSession: { clearStorageData: async (options) => { cleared.push(options); } } },
+};
+const load = Module._load;
+Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
+const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
+// The waits of a real run take minutes. Here each one ends at once.
+const timers = require('node:timers/promises');
+timers.setTimeout = async () => {};
+
+// The stand-in Tailscale tool answers from a file, and writes down each command.
+const toolState = join(folder, 'tailscale-state.json');
+const toolCalls = join(folder, 'tailscale-calls.txt');
+const tool = join(folder, 'tailscale');
+writeFileSync(tool, `#!${process.execPath}
+const fs = require('node:fs');
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(toolState)}, 'utf8'));
+const args = process.argv.slice(2).join(' ');
+fs.appendFileSync(${JSON.stringify(toolCalls)}, args + '\\n');
+if (state.warning) console.error(state.warning);
+if (args === 'status --json') console.log(JSON.stringify(state.status));
+else if (args === 'serve status --json') { process.stdout.write(state.serve); process.exitCode = state.serveCode ?? 0; }
+else if (!args.startsWith('serve --bg --https=443 http://127.0.0.1:')) process.exitCode = 9;
+`, { mode: 0o700 });
+process.env.PANELS_TAILSCALE_CLI = tool;
+
+const { shareHome } = built('home_sharing.js');
+const { macSharingSteps } = built('home_sharing_mac.js');
+const { storeServerAddress, serverAddress } = built('server_address.js');
+const { forgetLastSession } = built('last_session.js');
+const { switchServer, moveToSharedAddress, compareServer, serverLost } = built('server_change.js');
+
+const status = {
+  BackendState: 'Running',
+  Self: { DNSName: 'mira-air.tail3f9c2.ts.net.', UserID: 7 },
+  User: { 7: { LoginName: LOGIN } },
+  CertDomains: ['mira-air.tail3f9c2.ts.net'],
+  CurrentTailnet: { MagicDNSEnabled: true },
+};
+const tailscale = (state) => { writeFileSync(toolState, JSON.stringify({ status, serve: 'null', ...state })); writeFileSync(toolCalls, ''); };
+const served = () => readFileSync(toolCalls, 'utf8').split('\n').filter((line) => line.startsWith('serve --bg')).length;
+const entry = (proxy) => ({ TCP: { 443: { HTTPS: true } }, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: proxy } } } } });
+const stored = (name) => (existsSync(join(folder, name)) ? JSON.parse(readFileSync(join(folder, name), 'utf8')) : null);
+
+const servers = [];
+/** A home as the Mac app sees it: who the owner is, its shared address and its identity. */
+async function home({ id, trusts = null, onSettings } = {}) {
+  const state = { id, trusts, asked: 0 };
+  const server = createServer(async (request, response) => {
+    let text = '';
+    for await (const part of request) text += part;
+    const answer = (code, body) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    const refuse = (code, message) => answer(400, { error: { code, message } });
+    if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
+    if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
+    const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
+    if (request.url === '/api/machines/home-address' && request.method === 'GET') return answer(200, { home_address: state.trusts?.origin ?? null });
+    if (!owner) return refuse('agent_forbidden', 'Only the owner can do this');
+    if (request.url === '/api/machines/join-command') return refuse('validation', 'A join command requires a machine name');
+    if (request.url !== '/api/machines/home-address') return answer(404, {});
+    state.asked += 1;
+    if (state.trusts) return refuse('validation', 'This home already trusts a Tailscale login. Change it in its config file.');
+    const wanted = JSON.parse(text);
+    if (onSettings) return onSettings({ state, wanted, response, refuse });
+    state.trusts = wanted;
+    answer(200, { restarting: true });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  servers.push(server);
+  return { address: `http://127.0.0.1:${server.address().port}`, state };
+}
+after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } rmSync(folder, { recursive: true, force: true }); });
+
+let reopened = 0;
+const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
+beforeEach(() => { tailnet.clear(); cleared.length = 0; reopened = 0; rmSync(join(folder, 'home_sharing.json'), { force: true }); tailscale({}); });
+
+/** Share the home at `address`, which the app holds, and which Tailscale then reaches. */
+const share = (address, asked = true) => {
+  storeServerAddress(address);
+  tailnet.set(SHARED, address);
+  return shareHome(macSharingSteps(address, 'iphone', (origin) => moveToSharedAddress(origin, host)), asked);
+};
+
+test('sharing runs on an empty Tailscale configuration, also with a warning on the error output', async () => {
+  for (const state of [{}, { serve: '{}', warning: 'Warning: client version differs from the server' }]) {
+    tailscale(state);
+    const mac = await home({ id: 'home' });
+    assert.deepEqual(await share(mac.address), { kind: 'shared', address: SHARED });
+    assert.equal(served(), 1);
+    assert.equal(serverAddress(), SHARED);
+    assert.deepEqual(mac.state.trusts, { login: LOGIN, origin: SHARED });
+  }
+});
+
+test("sharing never replaces the person's own Tailscale entry, and stops when it cannot read it", async () => {
+  const other = 'http://127.0.0.1:3000';
+  for (const state of [
+    { serve: JSON.stringify(entry(other)), warning: 'Warning: client version differs from the server' },
+    { serve: JSON.stringify({ Foreground: { session1: entry(other) } }) },
+    { serve: '', serveCode: 1, warning: 'failed to connect to local Tailscale service' },
+    { serve: '{}', serveCode: 1 },
+    { serve: 'not JSON' },
+  ]) {
+    tailscale(state);
+    rmSync(join(folder, 'home_sharing.json'), { force: true });
+    const mac = await home({ id: 'home' });
+    const result = await share(mac.address);
+    assert.equal(result.kind, 'problem', JSON.stringify(state));
+    assert.equal(served(), 0, JSON.stringify(state));
+    assert.equal(mac.state.trusts, null, 'the home did not change');
+    assert.equal(stored('home_sharing.json'), null);
+
+    // A run that continues after the home changed reads the entries again.
+    mac.state.trusts = { login: LOGIN, origin: SHARED };
+    writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: mac.address, purpose: 'iphone' }));
+    const resumed = await share(mac.address, false);
+    assert.equal(resumed.kind, 'problem', JSON.stringify(state));
+    assert.equal(resumed.changed, true);
+    assert.equal(served(), 0, JSON.stringify(state));
+    assert.notEqual(stored('home_sharing.json'), null, 'the plan stays for the next try');
+  }
+});
+
+test('a lost answer keeps the plan, and sharing continues once the home shows that it took the settings', async () => {
+  const lost = await home({ id: 'home', onSettings: ({ state, wanted, response }) => { state.trusts = wanted; response.destroy(); } });
+  assert.deepEqual(await share(lost.address), { kind: 'shared', address: SHARED });
+
+  // The home took the settings before, and refuses the second request for that reason only.
+  const again = await home({ id: 'home', onSettings: ({ state, wanted, refuse }) => { state.trusts = wanted; refuse('validation', 'This home already trusts a Tailscale login.'); } });
+  assert.deepEqual(await share(again.address), { kind: 'shared', address: SHARED });
+
+  // No answer and no sign of the settings: say so, and keep the plan for the next try.
+  const silent = await home({ id: 'home', onSettings: ({ response }) => response.destroy() });
+  assert.deepEqual(await share(silent.address), { kind: 'problem', problem: 'Regular Staff did not confirm the change. Try again.' });
+  assert.equal(served(), 2);
+  assert.notEqual(stored('home_sharing.json'), null);
+
+  const refused = await home({ id: 'home', onSettings: ({ refuse }) => refuse('validation', 'The Tailscale login is not valid') });
+  assert.deepEqual(await share(refused.address), { kind: 'problem', problem: 'The Tailscale login is not valid' });
+  assert.equal(stored('home_sharing.json'), null, 'a real refusal forgets the plan');
+});
+
+test('a kept plan never shares a home that still accepts this Mac directly without a new question', async () => {
+  const mac = await home({ id: 'new home' });
+  writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: mac.address, purpose: 'iphone' }));
+  assert.deepEqual(await share(mac.address, false), { kind: 'ask' });
+  assert.equal(mac.state.asked, 0);
+  assert.equal(served(), 0);
+  assert.equal((await share(mac.address, true)).kind, 'shared');
+});
+
+test('sharing moves the app only while it still uses the same home', async () => {
+  // Remove, or another way out of this home, while the home restarts.
+  const left = await home({ id: 'home', onSettings: ({ state, wanted, response }) => {
+    state.trusts = wanted;
+    storeServerAddress('https://other.tail3f9c2.ts.net');
+    response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+  } });
+  assert.equal((await share(left.address)).kind, 'problem');
+  assert.equal(served(), 0);
+  assert.equal(serverAddress(), 'https://other.tail3f9c2.ts.net');
+
+  // Another server answers this Mac as the owner at the Tailscale address.
+  const mac = await home({ id: 'home' });
+  const stranger = await home({ id: 'another home' });
+  storeServerAddress(mac.address);
+  tailnet.set(SHARED, stranger.address);
+  const result = await shareHome(macSharingSteps(mac.address, 'iphone', (origin) => moveToSharedAddress(origin, host)), true);
+  assert.equal(result.kind, 'problem');
+  assert.equal(serverAddress(), mac.address);
+});
+
+test('a change of server waits while sharing runs', async () => {
+  const [first, second] = [await home({ id: 'first' }), await home({ id: 'second' })];
+  await switchServer(first.address, host);
+  const result = await switchServer(second.address, { ...host, sharing: () => true });
+  assert.deepEqual(result, { ok: false, problem: 'Sharing is still running. Wait for it to finish, then change the server.' });
+  assert.equal(serverAddress(), first.address);
+});
+
+test('a home on this Mac that trusts only Tailscale is used at the address it gives', async () => {
+  const mac = await home({ id: 'home', trusts: { login: LOGIN, origin: SHARED } });
+  const problem = 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.';
+  const before = serverAddress();
+  assert.deepEqual(await switchServer(mac.address, host), { ok: false, problem }, 'its address does not answer');
+  const stranger = await home({ id: 'another home' });
+  tailnet.set(SHARED, stranger.address);
+  assert.deepEqual(await switchServer(mac.address, host), { ok: false, problem }, 'another home answers there');
+  assert.equal(serverAddress(), before);
+  tailnet.set(SHARED, mac.address);
+  assert.deepEqual(await switchServer(mac.address, host), { ok: true, address: SHARED });
+  assert.equal(serverAddress(), SHARED);
+});
+
+test('drafts follow the server, not its address', async () => {
+  const mac = await home({ id: 'home', trusts: null });
+  await switchServer(mac.address, host);
+  cleared.length = 0;
+
+  tailnet.set(SHARED, mac.address);
+  assert.equal((await switchServer(SHARED, host)).ok, true);
+  assert.equal(cleared.length, 0, 'the same home at a new address keeps its drafts');
+
+  const next = await home({ id: 'another home' });
+  tailnet.set(SHARED, next.address);
+  assert.equal((await switchServer(SHARED, host)).ok, true);
+  assert.equal(cleared.length, 1, 'a new home at the same address gets none of them');
+
+  // Homes with no identity to compare: the address decides, as before.
+  const [old, older] = [await home(), await home()];
+  await switchServer(old.address, host);
+  cleared.length = 0;
+  await switchServer(old.address, host);
+  assert.equal(cleared.length, 0);
+  await switchServer(older.address, host);
+  assert.equal(cleared.length, 1);
+});
+
+test('a new home that takes over the address gets no session, and a home that is away loses none', async () => {
+  const first = await home({ id: 'home' });
+  tailnet.set(SHARED, first.address);
+  await switchServer(SHARED, host);
+  cleared.length = 0;
+  serverLost();
+  tailnet.clear();
+  assert.equal(await compareServer(host), 'away');
+  assert.equal(cleared.length, 0);
+
+  // A restored backup keeps its identity, so it is the same home.
+  const restored = await home({ id: 'home' });
+  tailnet.set(SHARED, restored.address);
+  assert.equal(await compareServer(host), 'same');
+  assert.equal(cleared.length, 0);
+
+  const next = await home({ id: 'another home' });
+  serverLost();
+  tailnet.set(SHARED, next.address);
+  writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: SHARED, purpose: 'iphone' }));
+  assert.deepEqual(await Promise.all([compareServer(host), compareServer(host)]), ['replaced', 'replaced']);
+  assert.equal(cleared.length, 1);
+  assert.equal(reopened, 1);
+  assert.equal(stored('home_sharing.json'), null);
+  assert.equal(await compareServer(host), 'same');
+  assert.equal(stored('last_session.json').id, 'another home');
+
+  // A lost session file names no other server. Without the plan, a half-shared home is out of reach.
+  forgetLastSession();
+  serverLost();
+  writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: SHARED, purpose: 'iphone' }));
+  assert.equal(await compareServer(host), 'replaced');
+  assert.equal(stored('home_sharing.json').home, SHARED);
+});

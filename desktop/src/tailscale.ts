@@ -57,10 +57,13 @@ function statusOutput(): Promise<string> {
   });
 }
 
-/** What one Tailscale command printed and whether it succeeded. A tool that cannot run fails. */
+/** What one Tailscale command answered and whether it succeeded. A tool that cannot run fails. */
 export interface TailscaleCommandResult {
   ok: boolean;
+  /** Standard output alone. Tailscale prints warnings on the error output, also when it succeeds. */
   output: string;
+  /** What to tell the person when it fails. */
+  reason: string;
 }
 
 /** Run the Tailscale command-line tool, with the same stand-in rule as the status read. */
@@ -70,7 +73,10 @@ export function runTailscale(args: string[], timeout: number): Promise<Tailscale
       process.env.PANELS_TAILSCALE_CLI ?? TAILSCALE_CLI,
       args,
       { env: { ...process.env, TAILSCALE_BE_CLI: '1' }, timeout, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => resolve({ ok: !error, output: `${String(stdout ?? '')}${String(stderr ?? '')}`.trim() }),
+      (error, stdout, stderr) => {
+        const output = String(stdout ?? '').trim();
+        resolve({ ok: !error, output, reason: String(stderr ?? '').trim() || output || 'Tailscale gave no reason.' });
+      },
     );
   });
 }

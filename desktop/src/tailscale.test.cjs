@@ -80,18 +80,21 @@ const running = {
   CurrentTailnet: { MagicDNSEnabled: true },
 };
 const plan = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
+const reading = (config) => ({ config });
 const servingHome = { TCP: { 443: { HTTPS: true } }, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home } } } } };
 
 test('the plan takes the login and address from Tailscale, and says what must change first', () => {
-  assert.deepEqual(sharingPlan(running, {}, home), plan);
-  assert.deepEqual(sharingPlan(running, servingHome, home), plan);
-  assert.deepEqual(sharingPlan({ ...running, CertDomains: null }, {}, home), { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS });
-  assert.deepEqual(sharingPlan({ ...running, CurrentTailnet: { MagicDNSEnabled: false } }, {}, home).kind, 'https-off');
+  assert.deepEqual(sharingPlan(running, reading({}), home), plan);
+  assert.deepEqual(sharingPlan(running, reading(servingHome), home), plan);
+  assert.deepEqual(sharingPlan({ ...running, CertDomains: null }, reading({}), home), { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS });
+  assert.deepEqual(sharingPlan({ ...running, CurrentTailnet: { MagicDNSEnabled: false } }, reading({}), home).kind, 'https-off');
   for (const status of [null, { ...running, BackendState: 'NeedsLogin' }, { ...running, Self: { ...running.Self, Tags: ['tag:server'] } }, { ...running, User: {} }])
-    assert.equal(sharingPlan(status, {}, home).kind, 'problem', JSON.stringify(status));
+    assert.equal(sharingPlan(status, reading({}), home).kind, 'problem', JSON.stringify(status));
   const otherProxy = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } };
   const extraPath = { ...servingHome, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: home }, '/files': { Path: '/tmp' } } } } };
-  for (const serve of [otherProxy, extraPath]) assert.equal(sharingPlan(running, serve, home).kind, 'problem');
+  const open = { ...servingHome, AllowFunnel: { 'mira-air.tail3f9c2.ts.net:443': true } };
+  for (const serve of [otherProxy, extraPath, open, { Foreground: { session: servingHome } }]) assert.equal(sharingPlan(running, reading(serve), home).kind, 'problem');
+  assert.equal(sharingPlan(running, null, home).kind, 'problem');
 });
 
 function fakeSteps(overrides = {}) {
@@ -101,10 +104,11 @@ function fakeSteps(overrides = {}) {
   const steps = {
     home,
     status: async () => running,
-    serveStatus: async () => ({}),
+    inUse: () => true,
+    serveStatus: async () => reading({}),
     pending: () => pending,
     remember: (value) => { calls.push(value ? 'remember' : 'forget'); pending = value; },
-    setHome: async () => { calls.push('setHome'); restarted = true; return null; },
+    setHome: async () => { calls.push('setHome'); restarted = true; return { kind: 'taken' }; },
     loopbackOwner: async () => { calls.push('owner?'); return restarted ? 'refused' : 'owner'; },
     serve: async () => { calls.push('serve'); return null; },
     ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
@@ -130,7 +134,7 @@ test('Serve starts only after loopback stops being the owner, and the app moves 
 });
 
 test('a home that refuses keeps nothing, and a stopped run continues without asking the home again', async () => {
-  const refused = fakeSteps({ setHome: async () => 'This home already trusts a Tailscale login.' });
+  const refused = fakeSteps({ setHome: async () => ({ kind: 'refused', problem: 'This home already trusts a Tailscale login.' }) });
   assert.deepEqual(await shareHome(refused.steps), { kind: 'problem', problem: 'This home already trusts a Tailscale login.' });
   assert.equal(refused.pendingNow(), null);
 
