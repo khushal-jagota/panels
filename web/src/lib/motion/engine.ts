@@ -119,6 +119,10 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
       channel.end += shift;
     }
   }, () => {});
+  // A hidden window draws nothing, so no move ends there by itself.
+  setTimeout(() => {
+    if (typeof document !== "undefined" && document.hidden && current.animation === animation) rest(node, pseudoElement, current);
+  }, duration);
   if ([...current.channels.values()].some((channel) => channel.before)) {
     // The next frame can be slow, and the browser moves on through it, so the turn waits for one more.
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -139,6 +143,7 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
 
 function rest(node: Element, pseudoElement: string, current: Track): void {
   for (const [property, channel] of current.channels) {
+    channel.before = null;
     if (!channel.hold) current.channels.delete(property);
   }
   current.animation?.cancel();
