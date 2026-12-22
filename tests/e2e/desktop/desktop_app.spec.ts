@@ -369,8 +369,9 @@ test('the screens reach the server through the app, and links leave it', async (
       (parent as unknown as { panels: { useServerAddress(address: string): Promise<unknown> } }).panels
         .useServerAddress(address).then(() => 'answered', (error: Error) => error.message), server.base);
     expect(bridgeAnswer).toContain('Only the address page can change the server address.');
-    // A server setup takes a password and reports its progress, so only the setup page can reach it.
-    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer'])
+    // A server setup takes a password, and a join installs machine code on this Mac. So only the
+    // setup page can start or read them.
+    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer', 'thisMacQuestion', 'leaveThisMac', 'joinThisMac'])
       .map((method) => (parent as unknown as { panels: Record<string, (value: unknown) => Promise<unknown>> }).panels[method]!({ address: '127.0.0.1', password: '' })
         .then(() => 'answered', (error: Error) => error.message)));
     for (const answers of [await page.frame({ name: 'artifact' })!.evaluate(reachSetup), await page.evaluate(reachSetup)])
