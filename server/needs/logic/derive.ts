@@ -16,6 +16,7 @@ export interface TicketNeedFacts {
     readonly attempt_id: number;
     readonly state: string;
     readonly error_reason: string | null;
+    readonly error_detail?: string | null;
     /** The attempt is a run of a command stage's command. */
     readonly runs_command: boolean;
     /** The Ticket's Worker asked for this run. */
@@ -82,7 +83,9 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       // A command's reason ends with a path, so no full stop follows it.
       summary: attempt.runs_command
         ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`panels ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}`
-        : `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
+        : attempt.error_detail
+          ? `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}. ${attempt.error_detail}`
+          : `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
     });
   // The Worker that asked for a rerun hears of its fail too. No other fail wakes it.
   if (attempt?.state === 'errored' && attempt.rerun_by_worker)

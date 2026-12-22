@@ -72,6 +72,7 @@ export class ChatPreviews {
     }
 
     const original = await this.source(path);
+    if (reply.raw.destroyed) return;
     if (!original) return this.missing(key, reply);
     const current = file_version(original);
     let entry = this.cache.get(key);
@@ -144,7 +145,7 @@ export class ChatPreviews {
       );
       try {
         const info = await input.stat({ bigint: true });
-        if (!info.isFile() || file_version(info) !== current) return null;
+        if (abandoned.aborted || !info.isFile() || file_version(info) !== current) return null;
         return await this.render(input, mime, format, abandoned);
       } finally {
         await input.close();
