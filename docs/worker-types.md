@@ -50,11 +50,13 @@ An author works with commands, so a new card needs no release:
 
 1. `panels structure schema` prints how to write both.
 2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
-3. `panels structure save` puts the file on one stage of a saved Worker type. A Manager can save a Worker type, but only after the User says yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
+3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
+
+A Manager can save a whole Worker type, not only the parts and the card of a stage: also its stages, instructions, models and the skill that comes from them. The Manager must first get the User's yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
 
 `panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
 
-A [package](managers.md#packages) carries complete types to another home and saves them through this same path. The New worker type is how new types are made. Changes to an existing type go to the Chief, or to a Manager for the parts and the card of a stage. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The New worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 

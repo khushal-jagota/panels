@@ -919,7 +919,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'worker-type show':
       data = await send(inv, 'GET', `/api/worker-types/${v.worker_type}`);
       if (v.out != null) {
-        const files = await write_design_files(data, v.out, (sha256) => read_design(inv, sha256));
+        const files = await write_design_files(
+          data,
+          v.out,
+          (sha256) => read_design(inv, sha256),
+          (message) => fail_validation(inv, message),
+        );
         return emit({ files }, as_json, files.join('\n'));
       }
       return emit(data, as_json, json(data, { indent: 2, ensure_ascii: false }));

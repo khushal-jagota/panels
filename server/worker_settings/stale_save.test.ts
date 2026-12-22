@@ -209,9 +209,20 @@ test('preset saves keep independent model and workflow edits and reject competin
     });
     expect((await with_card()).card).toEqual(card);
     const folder = join(dirname(fixture_path(database)), 'copy');
-    const [file] = await write_design_files((await with_card()).now, folder, async (sha256) =>
-      database.read((sql) => read_stage_design(sql, sha256)!),
-    );
+    const write_copy = (record: Record<string, any>) =>
+      write_design_files(
+        record,
+        folder,
+        async (sha256) => database.read((sql) => read_stage_design(sql, sha256)!),
+        (message) => {
+          throw new Error(message);
+        },
+      );
+    const { now: kept_type } = await with_card();
+    await expect(
+      write_copy({ ...kept_type, stages: [{ id: '../x', design: card.design }] }),
+    ).rejects.toThrow('cannot be the name of a file');
+    const [file] = await write_copy(kept_type);
     const copy = JSON.parse(readFileSync(file!, 'utf8'));
     expect(copy.stages[1].design).toEqual({ html: `@${copy.stages[1].id}.html` });
     await app.inject({ method: 'DELETE', url: '/api/worker-types/invented' });

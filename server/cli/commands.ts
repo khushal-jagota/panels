@@ -1305,15 +1305,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
   const save_worker_type =
-    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. For edits, include the original worker-type show record as edited_from.';
+    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. To edit a saved type, first run worker-type show NAME without --out, and put that whole output in your JSON as the object edited_from. Do this also for a copy from --out, before you change it. The save is refused if somebody changed the type after that.';
   command(
     'worker-type save',
-    `${save_worker_type} A design can name an HTML file beside the JSON file: {"html": "@card.html"}. ${worker_type_save_help}`,
+    `${save_worker_type} A design can name an HTML file beside the JSON file: {"html": "@card.html"}. To change only the structure and the design of one Stage, use structure save. ${worker_type_save_help}`,
     [json_input(), json_output()],
   ).summary(save_worker_type);
   command(
     'worker-type show',
-    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
+    'Print a Worker type. To edit it, keep this output, without --out, for the key edited_from of worker-type save.',
     [
       argument('worker_type', '<WORKER_TYPE>', text, {}),
       option('out', '--out <DIR>', text, {

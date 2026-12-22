@@ -52,7 +52,10 @@ export async function write_design_files(
   record: Record<string, any>,
   out: string,
   read_design: (sha256: string) => Promise<string>,
+  refuse: (message: string) => never,
 ): Promise<string[]> {
+  for (const id of [record.worker_type, ...record.stages.map((stage: { id: string }) => stage.id)])
+    if (/[/\\]/.test(id)) refuse(`"${id}" cannot be the name of a file. Nothing was written.`);
   const folder = resolve(out);
   await mkdir(folder, { recursive: true });
   const files: string[] = [];

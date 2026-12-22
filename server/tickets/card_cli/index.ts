@@ -26,7 +26,11 @@ import {
 } from '../logic/proposal_parts/filing.ts';
 import { is_items } from '../logic/proposal_parts/kinds.ts';
 import { sample_filing } from '../logic/proposal_parts/sample.ts';
-import { read_stage_settings, type StageSettings } from '../logic/proposal_parts/settings.ts';
+import {
+  names_saved_design,
+  read_stage_settings,
+  type StageSettings,
+} from '../logic/proposal_parts/settings.ts';
 import { draw_card, type DrawnFile } from './draw.ts';
 
 const SHAPE = 'structure file';
@@ -94,6 +98,11 @@ async function read_content(inv: Invocation, structure: ProposalStructure) {
 
 async function preview_structure(inv: Invocation): Promise<CommandResult> {
   const { structure, design = null } = await read_shape(inv);
+  if (design && 'html' in design && names_saved_design(design.html))
+    fail_validation(
+      inv,
+      'design.html names HTML that Panels keeps, and a preview needs the HTML itself. Get it with panels worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.',
+    );
   const content = await read_content(inv, structure);
   // The check asks for each file at once, so they are read first.
   const files = new Map<string, Buffer>();
@@ -161,7 +170,7 @@ async function save_structure(inv: Invocation): Promise<CommandResult> {
   const { worker_type, stage: stage_id, as_json } = inv.values;
   const settings = await read_shape(inv);
   const record = await send(inv, 'GET', `/api/worker-types/${encodeURIComponent(worker_type)}`);
-  const stages = record.stages as { id: string; gating_field: string | null }[];
+  const stages = record.stages as { id: string; gating_field: string | null; design?: unknown }[];
   const stage = stages.find((one) => one.id === stage_id || one.gating_field === stage_id);
   if (!stage)
     return fail_validation(
@@ -183,7 +192,14 @@ async function save_structure(inv: Invocation): Promise<CommandResult> {
   return emit(
     saved,
     as_json,
-    `${worker_type} saved. New Tickets get the structure at ${stage.id}. Existing Tickets keep what they have.`,
+    [
+      `${worker_type} saved. New Tickets get the structure at ${stage.id}. Existing Tickets keep what they have.`,
+      ...(stage.design && !settings.design
+        ? [
+            `This removed the design that ${stage.id} had, because your file has none. The card now has the standard look.`,
+          ]
+        : []),
+    ].join('\n'),
   );
 }
 

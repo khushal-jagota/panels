@@ -24,7 +24,7 @@ export function sample_filing(structure: ProposalStructure): {
         const limit = Math.min(part.max_characters ?? LONGEST_TEXT, LONGEST_TEXT);
         if (limit < 60) return 'Sample title'.slice(0, limit);
         const text = SENTENCES.repeat(2).slice(0, limit);
-        return text.slice(0, text.lastIndexOf('.') + 1);
+        return text.slice(0, text.lastIndexOf('.') + 1 || text.lastIndexOf(' '));
       }
       case 'number':
         return '128';

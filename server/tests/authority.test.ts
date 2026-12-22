@@ -81,6 +81,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/review-skips', async () => ({ ok: true }));
         scope.post('/worker-types', async () => ({ ok: true }));
         scope.delete('/worker-types/:worker_type', async () => ({ ok: true }));
+        scope.patch('/skills/:name', async () => ({ ok: true }));
         scope.get('/identity-proof', async (request) => services.identity(request));
         scope.post('/measures/read', async () => ({ ok: true }));
         scope.post('/datasets/read', async () => ({ ok: true }));
@@ -117,13 +118,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         headers === otherHeaders || headers === workerHeaders ? 400 : 200,
       );
     }
-    // Risk: a Manager that may save a Worker type can also remove one, or a Worker can save one.
+    // Risk: a Manager that may save a Worker type can also remove one or edit a skill, or a Worker
+    // can save one.
     for (const [method, url, headers, status] of [
       ['POST', '/api/worker-types', managerHeaders, 200],
       ['POST', '/api/worker-types', chiefHeaders, 200],
       ['POST', '/api/worker-types', workerHeaders, 400],
       ['DELETE', '/api/worker-types/coding', managerHeaders, 400],
       ['DELETE', '/api/worker-types/coding', chiefHeaders, 200],
+      ['PATCH', '/api/skills/panels-worker', managerHeaders, 400],
     ] as const)
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,

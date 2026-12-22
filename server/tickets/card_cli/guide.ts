@@ -98,7 +98,11 @@ COMMANDS
       Without --content it fills the parts with sample content.
   panels ticket create --input-json ticket.json
       Put "structure" and "design" on any Stage of a custom workflow.
+  panels worker-type show NAME --out DIR
+      Start here to change the card of a saved Worker type. NAME.json holds the "structure" and the "design" that each
+      Stage has now, and each HTML design is a file beside it. Copy both keys of your Stage to shape.json, in that folder.
   panels structure save --worker-type NAME --stage STAGE --input-json shape.json
-      Puts both on a saved Worker type. New Tickets get them. Existing Tickets keep what they have.
+      Puts shape.json in place of both keys of that Stage. If shape.json has no design, the Stage loses the one that it had.
+      New Tickets get the new card. Existing Tickets keep what they have.
       First show the User the images and say what changes. Save only after the User says yes. If the file changes
       after that yes, ask again.`;
