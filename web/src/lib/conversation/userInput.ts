@@ -234,20 +234,14 @@ function sameUpload(one: PendingAttachment, other: PendingAttachment): boolean {
   return one.fileKey === other.fileKey && one.uploadId === other.uploadId && one.id === other.id && one.fileName === other.fileName;
 }
 
-/** The held files and those of `more` that they lack, each once and with its own local number. */
-export function withMissingUploads(held: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
-  const all = [...held];
+/** The files and those of `more` that they lack, each once and with its own local number. */
+export function withMissingUploads(files: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
+  const all = [...files];
   for (const file of more) {
     if (all.some((each) => sameUpload(each, file))) continue;
     all.push(all.some((each) => each.id === file.id) ? { ...file, id: Math.max(...all.map((each) => each.id), ...more.map((each) => each.id)) + 1 } : file);
   }
-  return all.length === held.length ? held : all;
-}
-
-/** An unsent message's held files after Edit gave that message another one. The message's stored draft can
- *  also list a file of an answer, so only a file that Edit put there is added. */
-export function withFilesFromEdit(held: PendingAttachment[], messageDraft: readonly PendingAttachment[]): PendingAttachment[] {
-  return withMissingUploads(held, messageDraft.filter((file) => file.restoredByEdit));
+  return all.length === files.length ? files : all;
 }
 
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
