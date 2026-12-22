@@ -52,10 +52,12 @@ import {
   tell_a_worker_it_lost_its_memory,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
-import { NOTICE_SUBMISSION_PREFIX, type NoticeRecipient } from './contracts.ts';
+import type { NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
 export const NOTICE_SENDER_LABEL = 'Panels';
+/** Each try has a new submission. The recipient keeps one place in the line of starts. */
+const NOTICE_PREPARATION_PREFIX = 'notice_preparation:';
 
 export interface MoverOptions {
   database: Database;
@@ -229,6 +231,7 @@ async function send_submission(
     throw error;
   }
   const starts = conversation_system.start_admission;
+  const preparation = NOTICE_PREPARATION_PREFIX + recipient_key(submission.recipient);
   let admitted_start = false;
   let offered = false;
   return observe_conversation_operation(
@@ -254,16 +257,18 @@ async function send_submission(
             work_class: route.work_class,
             destination,
           };
-          const running =
+          const program_runs =
             current !== null &&
             (await observe_conversation_operation(
-              () => conversation_system.is_running(current),
+              () => conversation_system.agent_program_runs(current),
               signal,
             ));
           check();
-          if (running) starts.register_queued(request);
-          else if (!starts.try_start(request)) {
+          // It needs no place now. If the program stops before delivery, the message asks for one.
+          if (program_runs) starts.register_queued(request);
+          else if (!starts.try_start({ ...request, identity: preparation })) {
             const offline = !starts.is_reachable(destination);
+            if (offline) starts.finish_unbound(preparation);
             database.write(
               (tx) =>
                 needs.return_submission(
@@ -275,7 +280,7 @@ async function send_submission(
               { changeSignal: 'silent' },
             );
             return offline ? 'not_sent' : 'no_start_place';
-          }
+          } else starts.transfer(preparation, request);
           admitted_start = true;
         }
         const delivered = await route.send(current);
@@ -570,8 +575,10 @@ export class Mover {
       remaining_starts -= 1;
     }
     starts?.retain_deferred(
-      NOTICE_SUBMISSION_PREFIX,
-      new Set(submissions.map((submission) => submission.submission_id)),
+      NOTICE_PREPARATION_PREFIX,
+      new Set(
+        submissions.map(({ recipient }) => NOTICE_PREPARATION_PREFIX + recipient_key(recipient)),
+      ),
     );
     for (const submission of submissions) {
       const delivery = this.deliver(submission);

@@ -11,7 +11,6 @@ import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configurati
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
-import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
 import { create_manager } from '../managers/data.ts';
@@ -1169,8 +1168,11 @@ async function home_with_a_mac() {
       });
       return ticket;
     },
-    start: (ticket_id: string) =>
-      explicit_start(() => start_ready_worker_step(ticket_id, step_options)),
+    start(ticket_id: string) {
+      // The line of starts is not under test here, and its pause would hold the second start.
+      Object.assign(f.core.start_admission, { try_start: () => true, transfer: () => true });
+      return start_ready_worker_step(ticket_id, step_options);
+    },
   };
 }
 

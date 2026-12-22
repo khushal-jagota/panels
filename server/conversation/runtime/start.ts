@@ -1,6 +1,7 @@
 /** Conversation starts and automatic start admission. */
 import type { StartRequest } from '../start_admission/contracts.ts';
-import { ConversationState } from './state.ts';
+import { ConversationState, has_agent_program } from './state.ts';
+import type { Message } from './contracts.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import type { ConversationStartRequest } from '../contracts.ts';
 import { resolve_conversation_start_request } from '../logic/conversation_start_resolution.ts';
@@ -13,6 +14,54 @@ export async function automatic_start_request(
 ): Promise<StartRequest> {
   host.require_runtime_ownership();
   return host.options.store.automatic_start_request(identity, conversation_id);
+}
+
+/** The User wrote this message, or decided what it tells the agent. */
+function comes_from_the_user(message: Message): boolean {
+  return (
+    message.sender?.kind === 'owner' ||
+    message.step_decisions?.some((decision) => decision.decided_by.kind === 'owner') === true
+  );
+}
+
+/**
+ * A place is only for the start of an agent program, and a program that runs needs none. What the
+ * User writes or decides never waits behind an automatic message of the same conversation.
+ */
+export function admit_messages(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  messages: readonly Message[],
+): boolean {
+  const identities = messages.map((message) => message.sender_message_id);
+  if (!has_agent_program(state)) {
+    if (host.start_admission.begin_queued(identities)) return true;
+    if (![...messages, ...state.held_prompts].some(comes_from_the_user)) return false;
+  }
+  host.start_admission.pass_without_place(identities);
+  return true;
+}
+
+/** After a restart, held automatic messages ask for a place again. No sender means automatic. */
+export function register_held_automatic(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  messages: readonly Message[],
+): void {
+  for (const message of messages) {
+    const id = message.sender_message_id;
+    if (
+      id === null ||
+      message.sender !== null ||
+      comes_from_the_user(message) ||
+      host.start_admission.has_requests([id])
+    )
+      continue;
+    host.start_admission.register_queued(
+      host.options.store.automatic_start_request(id, state.record.conversation_id),
+    );
+    host.start_admission.handoff(id);
+  }
 }
 
 export function accept_automatic_start(

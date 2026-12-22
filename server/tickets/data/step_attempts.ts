@@ -251,6 +251,19 @@ export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[]
   return notes_of(sql, attempt_id);
 }
 
+/** When the User made the latest decision that this Ticket's opener still has to bring. */
+export function user_decision_to_deliver_at(sql: ReadSql, ticket: Ticket): number | null {
+  if (ticket.step_attempt === null) return null;
+  return (
+    sql.get<{ decided_at: number | null }>(
+      'SELECT MAX(o.created_at) AS decided_at FROM ticket_step_attempts a,json_each(a.decision_notes) n ' +
+        "JOIN api_operations o ON o.operation_id=json_extract(n.value,'$.operation_id') AND o.ticket_id=a.ticket_id " +
+        "WHERE a.attempt_id=? AND o.actor_kind='owner' AND json_extract(n.value,'$.received') IS NULL",
+      [ticket.step_attempt.attempt_id],
+    )?.decided_at ?? null
+  );
+}
+
 /**
  * The notes the next attempt must carry, taken from the latest attempt that holds notes, whether
  * it is still open or already closed (a filed proposal or a recovery closes one). They move only

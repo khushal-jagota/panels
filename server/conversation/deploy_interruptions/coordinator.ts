@@ -78,7 +78,10 @@ export async function recover_conversations(
       starts?.finish_unbound(identity);
       return true;
     }
-    if (starts && request && !starts.try_start(request)) return false;
+    if (starts && request) {
+      if (await system.agent_program_runs(conversation_id)) starts.register_queued(request);
+      else if (!starts.try_start(request)) return false;
+    }
     let offered = false;
     try {
       const fate = await system.send(conversation_id, text_message_content(RECOVERY_PROMPT), {
@@ -160,7 +163,10 @@ export async function recover_conversations(
     }
     if (pending.length) {
       try {
-        await pause(delay * 1000, undefined, { signal: options.signal });
+        // A recovery that waits for a start place keeps its turn only while it still asks.
+        await pause((system.start_admission?.poll_delay(delay) ?? delay) * 1000, undefined, {
+          signal: options.signal,
+        });
       } catch (error) {
         if (options.signal?.aborted)
           throw new DOMException('The operation was aborted', 'AbortError');

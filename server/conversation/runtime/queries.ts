@@ -1,6 +1,7 @@
 /** Questions about live conversation state, and workspace activity. */
 import { is_task_notice } from '../logic/held_line.ts';
-import { state_holds_work_in_flight } from './state.ts';
+import { has_agent_program, same_turn, state_holds_work_in_flight } from './state.ts';
+import type { TurnToken } from '../backends/contracts.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import { backend_supports_active_steering, HeldPrompt } from '../contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -92,6 +93,23 @@ export async function sender_message_ids_awaiting_outcome(
     ...state.admitted_sender_messages.keys(),
     ...state.sender_messages_being_delivered.keys(),
   ]);
+}
+
+/** No reserved or running turn of its conversation is this one any more. */
+export function turn_is_over(host: SqliteProcessConversationSystem, turn: TurnToken): boolean {
+  const state = host.conversations.get(turn.conversation_id);
+  return (
+    !same_turn(state?.reserved_turn?.token ?? null, turn) &&
+    !same_turn(state?.running_turn?.token ?? null, turn)
+  );
+}
+
+export async function agent_program_runs(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+): Promise<boolean> {
+  const state = host.conversations.get(conversation_id);
+  return state !== undefined && (state.running_turn !== null || has_agent_program(state));
 }
 
 export async function is_running(

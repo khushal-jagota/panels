@@ -523,6 +523,10 @@ export class InMemoryConversationSystem implements ConversationSystem {
       this._observe_message(state!, 'prompt_discarded', held);
   }
   /** The in-memory system keeps no recipient delivery journal. */
+  /** This system has no programs, so only a running turn shows one. */
+  agent_program_runs(conversation_id: string): Promise<boolean> {
+    return this.is_running(conversation_id);
+  }
   async is_running(conversation_id: string): Promise<boolean> {
     return this._conversations.get(conversation_id)?.running_turn != null;
   }

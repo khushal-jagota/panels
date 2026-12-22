@@ -548,6 +548,7 @@ export async function deliver_prompt(
     }
     reservation.prompt_write_attempted = false;
     host.start_admission.bind_source(reservation.token, null);
+    host.start_admission.count_replaced_program(reservation.token);
     rebound = true;
     await state.lock.run(() => {
       owned(host, state, reservation);

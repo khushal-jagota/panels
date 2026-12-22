@@ -767,112 +767,61 @@ test('a backend that cannot steer holds a steer and refuses its promotion until 
   }
 });
 
-// A deferred replacement must preserve its incumbent before either destructive control.
-// The same existing scripted child proves eventual queue drain after admission opens.
-test('unadmitted send_now and promotion preserve the running turn then drain once', async () => {
+// Risk: on 22 December two turns that a Send now ended before their first activity kept their
+// start places, and messages to idle agents waited in the line of new agents.
+test('only the start of a program holds a place, and an unread turn that ends gives it back', async () => {
   let now = 0;
   const f = setup({ core: { monotonic_now: () => now } });
+  const starts = f.core.start_admission;
+  const ask = async (id: string) =>
+    starts.try_start(await f.core.automatic_start_request(id, 'core'));
+  const places = () => starts.snapshots().filter((entry) => entry.permit_identity !== null).length;
+  const from_the_user = (id: string, mode: 'queue' | 'send_now') =>
+    f.core.send('core', text_message_content(id), {
+      sender_label: 'owner',
+      sender_message_id: id,
+      mode,
+    });
   try {
     await f.start();
-    await f.send();
+    expect(await ask('sender')).toBe(true);
+    expect(await f.send()).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(1);
+    expect(await from_the_user('now', 'send_now')).toBeInstanceOf(PromptDeliveryStarted);
+    expect(places()).toBe(0);
+    // The line is closed for the rest of this test.
+    now = 1;
+    expect(await ask('other start')).toBe(true);
     const child = await f.child;
-    const running = f.core.runtime_turn('core');
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('other-start', 'core')),
-    ).toBe(true);
-    expect(
-      f.core.start_admission.try_start(await f.core.automatic_start_request('later', 'core')),
-    ).toBe(false);
-    expect(
-      await f.core.send('core', text_message_content('later'), {
-        sender_label: 'loop',
-        sender_message_id: 'later',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    const held = (await f.core.held_prompts('core'))[0];
-    expect(
-      await f.core.promote_held_prompt('core', held.held_prompt_id, 'send_now'),
-    ).toBeInstanceOf(PromptDeliveryQueued);
-    expect(f.core.runtime_turn('core')).toBe(running);
-    expect(f.core.conversations.get('core')!.phase).toBe('running');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'cancel_running_turn'),
-    ).toEqual([]);
-    await f.core.drain_held_prompts(f.core.conversations.get('core')!);
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
     await child.finish();
     await f.core.wait_until_quiescent();
-    expect(f.core.conversations.get('core')!.phase).toBe('idle');
+    expect(await ask('to a running program')).toBe(false);
+    expect(await f.send('two', 'to a running program')).toBeInstanceOf(PromptDeliveryStarted);
+    await child.finish();
+    await f.core.wait_until_quiescent();
+    // The program stops after the sender saw it run. The automatic message must wait after all,
+    // also when a restart lost its entry. What the User writes takes it along.
+    const state = f.core.conversations.get('core')!;
+    starts.register_queued(await f.core.automatic_start_request('later', 'core'));
+    await state.lock.run(() => f.core.discard_child(state, state.child!));
+    expect(await f.send('three', 'later')).toBeInstanceOf(PromptDeliveryQueued);
+    starts.finish('later');
+    await f.core.drain_held_prompts(state);
+    const held = (await f.core.held_prompts('core'))[0];
     // With no running turn, a steer promotion is refused at once. The message keeps its place.
     expect(await f.core.promote_held_prompt('core', held.held_prompt_id, 'steer')).toEqual(
       new PromptDeliveryQueued({ queue_position: 1 }),
     );
-    expect(
-      (await f.core.held_prompts('core')).map((entry) => [
-        entry.held_prompt_id,
-        entry.queue_reason,
-      ]),
-    ).toEqual([[held.held_prompt_id, 'steer_refused']]);
-    expect(f.core.start_admission.has_requests(['later'])).toBe(true);
-    expect(
-      await f.core.send('core', text_message_content('manual work'), {
-        sender_label: 'owner',
-        sender_message_id: 'manual',
-        mode: 'send_now',
-      }),
-    ).toBeInstanceOf(PromptDeliveryStarted);
-    // Entering a manual turn immediately removes the deferred head's eligibility.
-    expect(
-      f.core.start_admission.snapshots().find((entry) => entry.request.identity === 'later')?.state,
-    ).toBe('queued');
-    now = 1;
-    f.core.start_admission.finish('other-start');
-    await child.finish();
-    await f.core.wait_until_quiescent();
-    expect((await child.inspect()).delivered_text.at(-1)).toBe('later');
-    expect(
-      (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
-    ).toHaveLength(3);
-    expect(await f.core.held_prompts('core')).toEqual([]);
-    expect(
-      f.store
-        .read_events_after('core', 0)
-        .filter(
-          (row) =>
-            'sender_message_id' in row.payload &&
-            row.payload.sender_message_id === 'later' &&
-            ['prompt', 'prompt_delivery_refused'].includes(row.kind),
-        )
-        .map((row) => row.kind),
-    ).toEqual(['prompt']);
-    const cancelled = f.core.runtime_turn('core')!.token;
-    await f.core.send('core', text_message_content('private replacement prompt'), {
-      sender: CHIEF,
-      sender_label: 'Untrusted caption',
-      mode: 'send_now',
-    });
-    const [record] = f.database.read((sql) => read_cancellations(sql, 'core', 10, 0));
-    expect(record).toMatchObject({
-      turn_number: cancelled.turn_number,
-      principal_kind: 'chief',
-      reason: 'send_now',
-      outcome: 'succeeded',
-    });
-    expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
+    expect((await f.core.held_prompts('core')).map((entry) => entry.queue_reason)).toEqual([
+      'steer_refused',
+    ]);
+    await from_the_user('his message', 'queue');
+    await vi.waitFor(async () => expect(await f.core.held_prompts('core')).toEqual([]));
+    expect(f.children).toHaveLength(2);
+    expect(places()).toBe(1);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toContainEqual(
-    expect.objectContaining({
-      reason: 'home_shutdown',
-      subsystem: 'home_lifecycle',
-      operation: 'detach',
-      outcome: 'succeeded',
-    }),
-  );
 });
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during

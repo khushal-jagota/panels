@@ -5,7 +5,6 @@ import type { DecisionCommand, Ticket } from '../tickets/contracts.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
-import { manual_start_exempt } from '../conversation/start_admission/index.ts';
 /**
  * The per-Ticket start of a Worker step: conversation busy check, one guarded write that makes the
  * queued Step Attempt active, start or reuse the Ticket's conversation, compose the opener with
@@ -43,7 +42,7 @@ import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
-import { can_execute_machine } from '../tickets/locale_configuration.ts';
+import { can_execute_machine, machine_was_away_since } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
 import {
   compose_worker_step_prompt,
@@ -171,7 +170,7 @@ async function _admitted_start_ready_worker_step(
   // The connection capability is borrowed. Its application owner closes it.
   const database = options.connect_database();
   const system = options.conversation_system;
-  const starts = manual_start_exempt() ? undefined : system.start_admission;
+  let starts = system.start_admission;
   let automatic_identity: string | null = null;
   let automatic_sent = false;
   try {
@@ -181,11 +180,27 @@ async function _admitted_start_ready_worker_step(
         database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
       )
         return new WorkerStepStartResult({ started: false });
+      // A decision of the User asks for no place, as his chat messages do. One that waited for its
+      // machine does ask, so a machine that comes back does not start all of them at once.
+      const decided_at = database.read((sql) =>
+        step_attempts.user_decision_to_deliver_at(sql, ticket),
+      );
+      if (
+        decided_at !== null &&
+        !database.read((sql) => machine_was_away_since(sql, decided_at * 1000, ticket.machine_id))
+      )
+        starts = undefined;
       let conversation_id = ticket.conversation_id;
       const conversation_is_running =
         conversation_id !== null &&
         (await observe_conversation_operation(
           () => system.is_running(conversation_id!),
+          options.signal,
+        ));
+      const program_runs =
+        conversation_id !== null &&
+        (await observe_conversation_operation(
+          () => system.agent_program_runs(conversation_id!),
           options.signal,
         ));
       // Only a send-back reopens work in a turn that is already running.
@@ -209,7 +224,7 @@ async function _admitted_start_ready_worker_step(
         )
       )
         return new WorkerStepStartResult({ started: false });
-      if (starts && !conversation_is_running) {
+      if (starts && !program_runs) {
         automatic_identity = `worker-preparation:${ticket.id}`;
         if (
           !starts.try_start({
@@ -241,8 +256,8 @@ async function _admitted_start_ready_worker_step(
         destination: claimed.machine_id,
       };
       let dispatch_admitted = true;
-      if (starts && conversation_is_running) {
-        // A steer needs no new start slot. If it queues, the opener still uses launch admission.
+      if (starts && program_runs) {
+        // A program that runs needs no place. If it stops before delivery, the opener asks for one.
         starts.register_queued(request);
         automatic_identity = sender_message_id;
       } else if (starts && automatic_identity !== null) {
