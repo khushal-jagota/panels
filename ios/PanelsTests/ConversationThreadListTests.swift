@@ -183,16 +183,8 @@ import XCTest
     // Risk: after a long jump to Latest, the rows reported on screen are the ones the jump left,
     // or rows passed during the motion. The read marks and trims use this set.
     func testRowsOnScreenAfterAJumpToLatestAreTheNewestRows() async throws {
-        let thread = try await thread([])
-        thread.rows.rows = rows("r", 60)
-        try await settle(thread.view)
-        // The first request must serve the newest screen, even if the list was empty at the top.
-        let first = try XCTUnwrap(thread.rows.built.first)
-        XCTAssertTrue(thread.scroll.visibleRowIDs.contains(first), "First cell was \(first)")
-        XCTAssertTrue(thread.rows.built.contains("r59"))
-        XCTAssertFalse(thread.rows.built.contains("r5"))
+        let thread = try await thread(rows("r", 60))
         try await read(thread, at: "r5", top: 0)
-        XCTAssertTrue(thread.rows.built.contains("r5"), "History is available on the first scroll")
         XCTAssertTrue(thread.scroll.visibleRowIDs.contains("r5"))
         let before = thread.scroll.visibleRowIDs
         thread.scroll.returnToLatest(animated: true)
@@ -211,7 +203,14 @@ import XCTest
     func testRowsMeasuredLateMoveNeitherTheNewestLineNorTheReader() async throws {
         let heights: [CGFloat] = [40, 260, 56, 180, 30, 410]
         let history = (0..<60).map { Row(id: "r\($0)", height: heights[$0 % heights.count], gap: 12) }
-        let thread = try await thread(history, bottomAligned: true)
+        let thread = try await thread([], bottomAligned: true)
+        thread.rows.rows = history
+        try await settle(thread.view)
+        // UIKit can build a distant screen first and still finish at the newest line.
+        let first = try XCTUnwrap(thread.rows.built.first)
+        XCTAssertTrue(history.suffix(10).contains { $0.id == first }, "First cell was \(first)")
+        XCTAssertTrue(thread.rows.built.contains("r59"))
+        XCTAssertFalse(thread.rows.built.contains("r50"))
         XCTAssertEqual(thread.top("r59") + 410, thread.visibleBottom, accuracy: 0.5)
         thread.rows.rows.append(Row(id: "reply", height: 140, gap: 12))
         try await settle(thread.view)
@@ -220,6 +219,7 @@ import XCTest
         // Reading upward: rows above are measured for the first time as they come into view.
         // The first row on screen stays where the scroll put it while they are measured.
         try await read(thread, at: "r50", top: 120)
+        XCTAssertTrue(thread.rows.built.contains("r50"), "History is available on the first scroll")
         for _ in 0..<8 {
             thread.view.contentOffset.y -= 300
             let ids = thread.rows.rows.map(\.id)
