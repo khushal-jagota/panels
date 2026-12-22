@@ -371,7 +371,11 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             setMoving(true)
         }
 
-        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool { beginMove(); return true }
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+            // Already at the top, the thread does not move and must not stop following.
+            if scrollView.contentOffset.y > -scrollView.adjustedContentInset.top { beginMove() }
+            return true
+        }
 
         func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { endGesture() }
 

@@ -304,6 +304,11 @@ import XCTest
         try await settle(view)
         XCTAssertEqual(thread.top("r0"), 0, accuracy: 0.5, "A new row does not pull the reader back down")
         XCTAssertTrue(thread.scroll.policy.showLatest, "and Latest shows")
+
+        // Content shorter than the screen is at its top already: a tap does not stop following.
+        let short = try await self.thread(rows("s", 2))
+        _ = short.view.delegate?.scrollViewShouldScrollToTop?(short.view)
+        XCTAssertTrue(short.scroll.policy.shouldFollowContent)
     }
 
     // Replaces testFocusSendUsesSpaceFreedByComposerBeforeTheClockArrives.

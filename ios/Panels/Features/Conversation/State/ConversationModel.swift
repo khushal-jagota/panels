@@ -53,7 +53,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; clearedMessageDrafts = [:]; refusedSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
         sendFailure = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -111,7 +111,7 @@ import UniformTypeIdentifiers
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; error = nil; loadingOlder = false
-        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
@@ -441,13 +441,14 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
     /// Where a receipt said a settled message's row is.
     @ObservationIgnored private var settledSequences: [String: Int] = [:]
-    /// The newest page reaches past a settled message's row without holding it: more rows came
-    /// after it than one page holds. The row is in the history and will not arrive, so the
-    /// bubble must not wait for it.
+    /// Where the newest page on screen starts.
+    @ObservationIgnored private var newestPageStart: Int?
+    /// The newest page starts after a settled message's row: more rows came after it than one
+    /// page holds. The row is in the history and will not arrive, so the bubble must not wait
+    /// for it. A later row alone proves nothing: an opened turn can load one before the page does.
     private func passedWithoutRow(_ id: String) -> Bool {
-        guard let sequence = settledSequences[id], !hasNewerHistory, loadedConversationID == conversationID,
-              let newest = items.compactMap(\.sourceSequence).max() else { return false }
-        return newest >= sequence
+        guard let sequence = settledSequences[id], let newestPageStart else { return false }
+        return newestPageStart > sequence
     }
     static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
     private static let settledKind = "settled-messages"
@@ -1407,6 +1408,7 @@ import UniformTypeIdentifiers
                 }
             }
             if items != scopedItems { items = scopedItems }
+            newestPageStart = snapshot.page.items.first.flatMap { $0.order?.sequence ?? $0.sourceSequence }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
             admitHistoryScope(snapshot.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(snapshot.page.items.map(\.key)))
             retainDisplay(openingAtLatest: !sameWindow || previous.isEmpty)

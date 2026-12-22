@@ -767,6 +767,7 @@ import XCTest
         model.syncOutbox()
         XCTAssertEqual(model.rows.map(\.id), ["sent"])
         OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["sent": 3]
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(model.rows.map(\.id), ["sent"], "The receipt came first: the bubble stays")
         model.syncOutbox()
@@ -809,12 +810,12 @@ import XCTest
             await model.refresh(using: api, transcript: true)
             try await Task.sleep(for: .milliseconds(200))      // the receipt read that follows
         }
-        OfflineProtocol.state.viewItems = [reply(2)]
+        OfflineProtocol.state.viewItems = [reply(2), reply(9)]
         try await send("sent")
         OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
         OfflineProtocol.state.viewReceiptSequences = ["sent": 3]
         try await refresh()
-        XCTAssertEqual(model.outgoing.map(\.id), ["sent"], "The page ends before its row: the bubble waits")
+        XCTAssertEqual(model.outgoing.map(\.id), ["sent"], "The page starts before its row: the bubble waits, though a later row is here")
         OfflineProtocol.state.viewItems = [reply(9)]
         await model.refresh(using: api, transcript: true)
         XCTAssertTrue(model.outgoing.isEmpty, "The page starts after its row: the bubble leaves")
