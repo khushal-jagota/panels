@@ -10,7 +10,7 @@ enum ConnectionWait: Equatable, Sendable {
         case .offline: self = .network
         case .tailscaleOff: self = .tailscale
         case .homeUnreachable: self = .home
-        case .backOnline, .homeBack, nil: return nil
+        case .liveStopped, .backOnline, .homeBack, nil: return nil
         }
     }
     /// The end of a sentence: "Your approval goes when you’re back."
