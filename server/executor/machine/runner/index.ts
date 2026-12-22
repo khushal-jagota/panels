@@ -247,18 +247,20 @@ export class MachineRunner implements MachineRunnerContract {
     await this.cleanup_refresh_lock.run(async () => {
       const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
         ...options,
-        healthy_sources: this.native_children.healthy_sources(),
-        preparing_sources: this.commands
-          .records()
-          .filter(
-            (record) =>
-              record.command.arguments.kind === 'start' &&
-              record.outcome === null &&
-              record.task !== null &&
-              !this.state.is_retiring(record.command.child.child_id) &&
-              !this.native_children.is_retiring(record.command.child.child_id),
-          )
-          .map((record) => record.command.child),
+        live_sources: () => [
+          ...this.native_children.healthy_sources(),
+          ...this.commands
+            .records()
+            .filter(
+              (record) =>
+                record.command.arguments.kind === 'start' &&
+                record.outcome === null &&
+                record.task !== null &&
+                !this.state.is_retiring(record.command.child.child_id) &&
+                !this.native_children.is_retiring(record.command.child.child_id),
+            )
+            .map((record) => record.command.child),
+        ],
       });
       this.cache_cleanup(snapshot, options.ticket_id);
     });

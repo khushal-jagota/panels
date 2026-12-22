@@ -441,7 +441,7 @@ export function cleanup_uncertainties(
     runtime: WorkerSupervisionRuntime;
     revoke_pending?: boolean;
     ticket_id?: string;
-    healthy_sources?: ReadonlySet<string>;
+    live?: (source: { executor_incarnation: string; child_id: string }) => boolean;
   },
 ): Promise<readonly CleanupUncertainty[]> {
   return options.runtime.operation(async () => {
@@ -464,9 +464,10 @@ export function cleanup_uncertainties(
       if (
         record.source_incarnation &&
         record.source_child_id &&
-        options.healthy_sources?.has(
-          JSON.stringify([record.source_incarnation, record.source_child_id]),
-        )
+        options.live?.({
+          executor_incarnation: record.source_incarnation,
+          child_id: record.source_child_id,
+        })
       )
         continue;
       let result: CleanupResult;
