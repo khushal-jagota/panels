@@ -108,10 +108,10 @@ struct ReviewFailedRead: Equatable {
     init(_ error: Error, contact: Int?) {
         let noAnswer = (error as? URLError)?.code == .timedOut || (error as? APIError)?.homeDidNotAnswer == true
         message = noAnswer ? Self.timeoutMessage : error.localizedDescription
-        self.contact = contact
+        self.contact = ServerReadFailure(error).cannotReach ? contact : nil
     }
-    /// Until the home answers anything after that read began, it can be a loss, which the
-    /// connection banner explains.
+    /// Until the home answers anything after that read began, a loss stays silent: the
+    /// connection banner explains it. Any other fault, such as a bad certificate, shows at once.
     func note(contact: Int?) -> String? { self.contact == nil || self.contact != contact ? message : nil }
 }
 
