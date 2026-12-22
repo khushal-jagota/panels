@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// What the reader opened in this thread. A row that leaves the screen loses its cell, so the
-/// thread keeps this, and the row comes back as the reader left it.
+/// A row that leaves the screen loses its cell, so the thread keeps what the reader opened.
 @MainActor @Observable final class ConversationOpenedRows {
-    /// Rows that the reader changed from how they arrive. A key request arrives open, all others closed.
     private var changed: Set<String> = []
     func isOpen(_ row: ConversationRow) -> Binding<Bool> {
         let id = row.id, arrivesOpen = row.presentation == .credential
@@ -12,17 +10,14 @@ import UIKit
                        set: { if $0 != arrivesOpen { self.changed.insert(id) } else { self.changed.remove(id) } })
     }
 
-    /// Full tool outputs the reader asked for, by the sequence that names each one.
     private(set) var fullOutputs: [Int: String] = [:]
-    /// The list row that shows each output, oldest output first.
     @ObservationIgnored private var outputRows: [(sequence: Int, row: String?)] = []
     func keepOutput(_ text: String, sequence: Int, row: String?) {
         outputRows.removeAll { $0.sequence == sequence }
         outputRows.append((sequence, row))
         fullOutputs[sequence] = text
     }
-    /// Over the limit, the oldest outputs off screen leave memory. Their rows stay open at the
-    /// shortened output. A row on screen keeps its output, so nothing changes size under the reader.
+    /// A row on screen keeps its output, so nothing changes size under the reader.
     func trimOutputs(visible: Set<String>) {
         // A page that covers the thread reports no rows, and the reader comes back to these.
         guard !visible.isEmpty else { return }
@@ -38,24 +33,17 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var conversationOpenedRows: ConversationOpenedRows? = nil
-    /// The list row that holds this view: a step's run, or the row itself.
     @Entry var conversationListRow: String? = nil
 }
 
-/// The server chooses each row's kind, mode and position. This view gives each one its
-/// native form in the conversation items' design: a message, a turn's line, or one item
-/// (icon · label · preview) that opens into a card.
 struct ConversationTranscriptRow: View {
     let row: ConversationRow
     @Bindable var model: ConversationModel
     let activityUnknown: Bool
     var answerNote: String? = nil
     var readOnly = false
-    /// A run’s steps or a subagent’s tasks, drawn inside the open card.
     var steps: [ConversationRow] = []
-    /// A step inside a run's card.
     var nested = false
-    /// Opens the composer's model choice ("Choose another model").
     var chooseModel: (() -> Void)? = nil
     @Environment(AppStore.self) private var store
     @Environment(\.conversationOpenedRows) private var openedRows
@@ -110,7 +98,6 @@ struct ConversationTranscriptRow: View {
             let folded = model.lens == .team && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
                 if folded {
-                    // The one place to open what this turn said before its answer.
                     Button { Task { await model.toggleScope(item, using: store.client) } } label: {
                         ConversationStatusLineView(line: .init(mark: head.mark, words: head.words + " · " + ConversationItemPresentation.earlierMessages(item.foldedMessageCount ?? 0)))
                             .contentShape(Rectangle())
@@ -186,8 +173,6 @@ struct ConversationTranscriptRow: View {
 
     @ViewBuilder private var tool: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil, row.body == nil || row.body?.kind != "tool_call" {
-            // A deferred step: its words load when it is read. Nobody asked for them, so a lost
-            // connection says nothing here.
             let failure = model.bodyErrors[item.key]
             ConversationItemRow(line: .init(mark: .icon(.info), label: "Step", preview: failure?.lost == false ? failure?.text ?? "Loading" : "Loading"))
                 .task { await model.loadBody(item, using: store.client) }
@@ -197,7 +182,6 @@ struct ConversationTranscriptRow: View {
             let line = ConversationItemLine(mark: presented.mark, status: presented.running ? .running : .done, label: presented.label,
                 preview: presented.preview, previewLiteral: presented.previewIsLiteral, ended: presented.ended)
             let shown = toolOutput(presented)
-            // A running subagent with nothing to show yet stays closed.
             let opens = !(presented.subagent && presented.running && (shown ?? "").isEmpty) && (shown?.isEmpty == false || presented.previewInFull != nil || row.body?.cappedDetailSequence != nil || row.item?.body?.reference != nil)
             ConversationItemRow(line: line, focusBubble: model.lens == .focus && presented.subagent, turning: !activityUnknown, nested: nested, opens: opens, open: $open,
                                 copyText: shown.map { text in { wholeDetail ?? text } }) {
@@ -247,8 +231,6 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// What a step opens onto: its own list (to-dos), live progress, or its output. A search
-    /// that found nothing opens onto nothing.
     private func toolOutput(_ presented: ConversationToolLine) -> String? {
         if case .some(let own) = presented.ownDetail { return own }
         if presented.ended == "No matches" { return nil }
@@ -352,8 +334,6 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// "This turn failed · <reason>" in the failure's red. The line opens onto the backend's
-    /// own words, and Choose another model stands under it when that is the next step.
     @ViewBuilder private func turnFailed(_ body: ConversationBody) -> some View {
         let focus = model.lens == .focus
         let failure = ConversationItemPresentation.turnFailure(body.errorSummary, focus: focus, savedSessionMissing: body.savedSessionMissing == true)
@@ -411,8 +391,6 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// A Worker step opener: each decision as its own line with its note under it, then the
-    /// Worker brief folded behind one line. A failed step keeps all decisions in Focus.
     @ViewBuilder private func workerStep(_ opener: ConversationBody.WorkerStep) -> some View {
         let shown = ConversationItemPresentation.workerStep(opener, lens: model.lens, failed: row.drawnNote != nil)
         VStack(alignment: .leading, spacing: 0) {
@@ -448,7 +426,6 @@ struct ConversationTranscriptRow: View {
         }
     }
 
-    /// A Ticket's title: the navigation's copy, else the one this conversation read.
     private func ticketTitle(_ id: String) -> String? {
         if let ticket = store.presentation?.ticketsById[id] { return ticket.title }
         if case .title(let title) = model.ticketTitles[id] { return title }
@@ -481,14 +458,12 @@ struct ConversationTranscriptRow: View {
         }
         .accessibilityIdentifier("conversation-agent-message")
         .task(id: principal?.kind == "ticket" ? principal?.id : nil) {
-            // Only when neither the navigation nor the sender label names the Ticket.
             guard principal?.kind == "ticket", let id = principal?.id, ticketTitle(id) == nil,
                   ConversationItemPresentation.nameFromSenderLabel(body.senderLabel ?? "").isEmpty else { return }
             await model.readTicketTitle(id, using: store.resources)
         }
     }
 
-    /// The message's own words and pictures.
     @ViewBuilder private var pieces: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
             Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
@@ -586,7 +561,6 @@ struct ConversationTranscriptRow: View {
     }
 }
 
-/// A failed turn expands in place to include the backend’s words.
 private struct ConversationFailedCard<Words: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var open: Bool
@@ -625,7 +599,6 @@ private struct ConversationFailedCard<Words: View>: View {
     }
 }
 
-/// The copy button of an open card: 32 points on touch, a check after a copy.
 struct ConversationCopyButton: View {
     let text: String
     @State private var copied = false
@@ -643,7 +616,6 @@ struct ConversationCopyButton: View {
     }
 }
 
-/// "Working for 2m 14s" with the ring, counting from the moment the prompt landed.
 struct ConversationElapsedLine: View {
     let startedAt: Int64?
     var body: some View {
@@ -657,9 +629,6 @@ struct ConversationElapsedLine: View {
     }
 }
 
-/// A turn's clock: "Working for 2m 14s" with the ring while the turn runs, or while its
-/// background work runs after the turn ended (the server's backgroundWork); then "Worked
-/// for 7m", from the work's own duration when the server gives one.
 struct ConversationTurnClock: View {
     let model: ConversationModel
     let key: String
@@ -691,7 +660,6 @@ struct ConversationTurnClock: View {
             Text(head.words).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system)
                 .frame(maxWidth: .infinity, alignment: .center)
         } else if live, !activityUnknown, waitingFor == nil {
-            // Counts from the moment the prompt landed.
             ConversationElapsedLine(startedAt: startedAt)
         } else {
             ConversationStatusLineView(line: head, accent: false)
@@ -699,7 +667,6 @@ struct ConversationTurnClock: View {
     }
 }
 
-/// A timed native label stays truthful when the server supplies no start time.
 struct ConversationElapsedLabel: View {
     let prefix: String
     let startedAt: Int64?
@@ -713,9 +680,6 @@ struct ConversationElapsedLabel: View {
     }
 }
 
-/// A Ticket the agent created in this chat: "Ticket created" and its title, one item that
-/// opens the Ticket. The row records the title from the creation, and the read of the Ticket
-/// gives its title now. A deleted Ticket keeps the recorded title and does not open.
 private struct ConversationTicketRow: View {
     let ticketID: String
     let createdTitle: String
@@ -723,7 +687,6 @@ private struct ConversationTicketRow: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        // The navigation's Ticket answers at once; else the conversation reads it once.
         let listed = store.presentation?.ticketsById[ticketID]?.title
         let read = model.ticketTitles[ticketID]
         let deleted = listed == nil && read == .deleted
@@ -732,7 +695,6 @@ private struct ConversationTicketRow: View {
                             focusBubble: model.lens == .focus, link: deleted ? nil : AppRoute.ticket(ticketID))
             .accessibilityIdentifier("conversation-ticket-created")
             .task(id: ticketID) {
-                // The recorded title names the Ticket until the read answers.
                 guard listed == nil else { return }
                 await model.readTicketTitle(ticketID, using: store.resources)
             }

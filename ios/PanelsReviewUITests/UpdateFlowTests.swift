@@ -1,6 +1,5 @@
 import XCTest
 
-/// One-off review of the update UI. All writes and connection loss use the loopback fixture.
 final class UpdateFlowTests: XCTestCase {
     @MainActor func testUpdateCardAndTargetedRetry() async throws {
         continueAfterFailure = false
@@ -94,7 +93,6 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertTrue(app.readableText("Studio didn't update").exists)
         capture("updates-native-machine-failure")
         retry.tap()
-        // The refusal appears before the status refresh finishes. Retry stays disabled until then.
         let deadline = Date().addingTimeInterval(10)
         XCTAssertTrue(app.descendants(matching: .any)["updates.error"].waitForExistence(timeout: 10))
         XCTAssertTrue(retry.wait(for: \.isEnabled, toEqual: true, timeout: max(0, deadline.timeIntervalSinceNow)))

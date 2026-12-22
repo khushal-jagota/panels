@@ -1,10 +1,6 @@
 import SwiftUI
 
 extension View {
-    /// Lays a file's wait over the place of the file. `place` is nil once the file is there.
-    /// Only the wait fades, so the file below it is never held back or moved. With `covers`, a
-    /// message hides an old page below it. With `quietInLoss`, the place stays empty while the
-    /// connection banner explains a loss.
     func fileWait(_ wait: Binding<FileWait>, place: FileWait.Place?, name: String, covers: Bool = false, quietInLoss: Bool = false,
                   again: @escaping () -> Void) -> some View {
         overlay { FileWaitView(wait: wait, loadPlace: place, name: name, covers: covers, quietInLoss: quietInLoss, again: again) }
@@ -54,13 +50,11 @@ private struct FileWaitView: View {
             }
         }
         .onChange(of: store.connectionSession) { wait.returned() }
-        // The same words are not said again when the banner takes over the reason.
         .onChange(of: place.map { FileWait.spoken($0, name: name) }) { _, words in
             if let words { AccessibilityNotification.Announcement(words).post() }
         }
     }
 
-    /// A small box has room for the title and the button.
     private func message(_ title: String, _ lines: [String], retry: Bool) -> some View {
         ViewThatFits(in: .vertical) {
             text(title, lines, retry: retry)

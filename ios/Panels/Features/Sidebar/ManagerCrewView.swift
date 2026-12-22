@@ -1,17 +1,13 @@
 import SwiftUI
 
-/// Working crew standing on the ground of a Manager or The Boss card, below the name.
-/// Always drawn in full color on iPhone; background only, never intercepts touches or VoiceOver.
 struct ManagerCrewView: View {
     let cardId: String
     let look: AvatarLook?
-    /// Working Ticket IDs for this card, or nil when an older home does not send the list.
+    /// Nil when an older home does not send the list.
     let tickets: [String]?
     let placement: CrewPlacement
     let clock: SidebarCrewClock
-    /// True while this card is inside the visible scroll viewport.
     let visible: Bool
-    /// True while scrolling or while the sidebar is opening, so arriving crews show at once.
     let suppressMotion: Bool
 
     @Environment(\.colorScheme) private var colorScheme

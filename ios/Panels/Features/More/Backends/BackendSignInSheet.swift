@@ -33,7 +33,6 @@ struct BackendSignInSheet: View {
         }
     }
 
-    /// The machines whose install failed. A person can try them again without the others.
     private var notInstalled: Set<String> { Set((run?.steps ?? []).filter(\.installFailed).map(\.id)) }
 
     var body: some View {
@@ -109,8 +108,7 @@ struct BackendSignInSheet: View {
     }
 }
 
-/// The page to open and the code to enter there, or the field for what that page gives back. A
-/// code and a return address stay in this view: nothing stores them or writes them to a log.
+/// A code and a return address stay in this view: nothing stores them or writes them to a log.
 private struct BackendSignInFields: View {
     let signIn: BackendSignIn
     let run: BackendSignInRun

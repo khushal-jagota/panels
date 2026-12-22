@@ -4,8 +4,7 @@ import SwiftUI
 
 struct SidebarScene: View {
     let place: ScenePlace
-    /// The card's own color, until its first picture is ready. A dark picture is
-    /// translucent, so the color never stays under it.
+    /// A dark picture is translucent, so the card's color never stays under it.
     let ground: Color
     let print: StoryPrint?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -20,7 +19,6 @@ struct SidebarScene: View {
                 ground.transition(.opacity)
             }
         }
-        // Only the first picture fades in. A replacement swaps at once.
         .animation(still ? nil : PanelsTiming.state.animation, value: image != nil)
         .task(id: print) {
             guard let print, print.width > 0, print.height > 0 else { return }
@@ -31,21 +29,17 @@ struct SidebarScene: View {
     }
 }
 
-/// One card in one appearance.
 struct ScenePlace: Codable, Hashable, Sendable {
     let card: String
     let light: Bool
 }
 
 struct ScenePicture: Sendable {
-    /// `StoryPrint.key` of the drawn print.
     let print: String
     /// Nil when the print could not be drawn, so the character does not wait for it.
     let image: CGImage?
 }
 
-/// The last picture of each card. A card reads it while it builds its first frame. The files
-/// bring the pictures back after a new start.
 @MainActor @Observable final class ScenePictures {
     static let shared = ScenePictures(files: SceneFiles(
         folder: URL.cachesDirectory.appendingPathComponent("SidebarPictures", isDirectory: true), stamp: StoryPainter.stamp))
@@ -57,12 +51,10 @@ struct ScenePicture: Sendable {
 
     init(files: SceneFiles) { self.files = files }
 
-    /// After a change of appearance, the card's other picture stays until the new one is ready.
     func picture(_ place: ScenePlace) -> ScenePicture? {
         pictures[place] ?? pictures[ScenePlace(card: place.card, light: !place.light)]
     }
 
-    /// Reads the files once.
     func load() async {
         if loading == nil {
             loading = Task {
@@ -73,7 +65,6 @@ struct ScenePicture: Sendable {
         await loading?.value
     }
 
-    /// The last picture stays until the new one is drawn.
     func draw(_ print: StoryPrint, for place: ScenePlace) async {
         let key = print.key
         wanted[place] = key
@@ -91,7 +82,6 @@ struct ScenePicture: Sendable {
         await files.write(picture, for: place)
     }
 
-    /// Forgets the pictures of cards that left the Sidebar.
     func keep(_ cards: Set<String>) async {
         await load()
         pictures = pictures.filter { cards.contains($0.key.card) }
@@ -106,8 +96,7 @@ struct ScenePicture: Sendable {
     }
 }
 
-/// One file for each place, with the raw pixels, so nothing decodes while the Sidebar slides.
-/// A new picture replaces the old file.
+/// The files hold raw pixels, so nothing decodes while the Sidebar slides.
 actor SceneFiles {
     private struct Stored: Codable {
         let stamp: String
@@ -121,7 +110,6 @@ actor SceneFiles {
     private let makeStamp: @Sendable () -> String
     private lazy var stamp = makeStamp()
 
-    /// `stamp` names the drawing code. A file with another stamp is thrown away.
     init(folder: URL, stamp: @autoclosure @escaping @Sendable () -> String) {
         self.folder = folder
         makeStamp = stamp
@@ -178,12 +166,10 @@ actor SceneFiles {
     }
 }
 
-/// Makes the Sidebar's pictures and characters ready while it is closed.
 struct SidebarPictures: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.displayScale) private var scale
 
-    /// The Sidebar's cards, once the home's list is known.
     private var cards: Set<String>? {
         guard store.workspaceView?.window("rail_parents") != nil, store.workspaceView?.mode == "current" else { return nil }
         return Set(["chief"] + store.managers.map(\.id))
@@ -205,7 +191,6 @@ struct SidebarPictures: ViewModifier {
                 let (looks, scale) = (looks, scale)
                 await Task.detached(priority: .userInitiated) {
                     for look in looks {
-                        // Beside the name, then above it. Every size over 80 points shares one painting.
                         for points: CGFloat in [104, 72] {
                             _ = try? FeltPainter.shared.image(FeltPainter.Look(look, markStep: .lit), points: points,
                                                               scale: scale, role: .mini)
@@ -244,7 +229,6 @@ struct StoryPrint: Equatable, Sendable {
     let colours: [String]
     let day: SceneByDay?
 
-    /// Every value that changes the pixels.
     var key: String {
         "\(String(describing: day)):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
     }
@@ -260,21 +244,17 @@ struct StoryPrint: Equatable, Sendable {
         height = Int(card.height.rounded())
         self.stacked = stacked
 
-        // The inline label is centered vertically. A screen-resolved anchor also includes
-        // pixel alignment during the slide, even when neither local size changes.
         let x = direction == .rightToLeft ? card.width - leading - label.width : leading
         let bounds = CGRect(origin: CGPoint(x: x, y: (card.height - label.height) / 2), size: label)
         title = !stacked && (label.height > lineHeight || bounds.maxX >= card.width - 80) ? bounds : nil
     }
 }
 
-/// Run only the bundled, DOM-free generator. Reuse one context off the main thread.
 private actor StoryPainter {
     static let shared = StoryPainter()
     /// Raise this number when the Swift drawing code or the colors change a picture.
     private static let drawing = 2
     private static let folder = Bundle.main.resourceURL!.appendingPathComponent("storybook")
-    /// Names the shapes, the grain and the drawing code that make a stored picture.
     static var stamp: String {
         var hash = SHA256()
         for name in ["scene.js", "grain.png"] {
@@ -295,8 +275,7 @@ private actor StoryPainter {
         images.totalCostLimit = 24 * 1024 * 1024
     }
 
-    // The horizontal and vertical gradients match the SVG mask. Cut their intersection
-    // out of the illustration layer before it meets the background and grain.
+    // These gradients must match the web SVG mask, or the illustration fade misaligns.
     private func fadeIllustration(_ context: CGContext, behind title: CGRect) {
         func fade(from start: CGPoint, to end: CGPoint, edge: CGFloat) {
             let stops: [CGFloat] = [0, edge, 1 - edge, 1]
@@ -340,7 +319,6 @@ private actor StoryPainter {
         if let title = print.title { fadeIllustration(context, behind: title) }
         context.endTransparencyLayer()
 
-        // The same 240-pixel tile covers 120 points, at the Richer opacity.
         context.setBlendMode(.softLight)
         context.setAlpha(print.day?.grain ?? 0.20)
         context.scaleBy(x: 1, y: -1)
@@ -351,7 +329,7 @@ private actor StoryPainter {
     }
 }
 
-/// Only the elements emitted by scene.js. The Richer palette follows WorkspaceRailCard.
+/// The Richer palette must track the web WorkspaceRailCard colours.
 private final class StorySVG: NSObject, XMLParserDelegate {
     let context: CGContext
     let paint: CGColor
@@ -401,7 +379,6 @@ private final class StorySVG: NSObject, XMLParserDelegate {
         context.saveGState()
         context.setAlpha(number("opacity"))
         if name == "g" {
-            // The selected print holds the web animation at its endpoint.
             if a["class"] == "drift" { context.translateBy(x: -9, y: 2) }
             if let transform = a["transform"], !transform.isEmpty {
                 let v = transform.split(whereSeparator: { "() ".contains($0) }).compactMap { Double($0) }

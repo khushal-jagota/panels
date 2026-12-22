@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The remote branch for new checkouts. An empty field saves the Project default.
 struct StartingBranchSheet: View {
     let current: String?
     let save: (String?) async throws -> Void

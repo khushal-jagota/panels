@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One persistent row per result. Only a change to this field's current status resets its disclosure.
 struct TicketStepRow: View {
     let field: TicketWorkerType.Field
     let presentation: TicketPresentation
@@ -49,7 +48,6 @@ struct TicketStepRow: View {
                             .padding(.leading, 20)
                         if field.id == "brief" { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
-                            // The buttons come to rest a little above the message box, inside the card's own margin.
                             .padding(.bottom, 8).id(TicketNoteInSight.target).padding(.bottom, -8)
                     } else if current {
                         if presentation.runsCommand {

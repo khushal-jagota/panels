@@ -1,16 +1,12 @@
 import Foundation
 import Observation
 
-// The requests that send a message to the server. The app's APIClient and the share
-// sheet's client both conform, so a message from either one uses the same code.
-
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
     /// The proxy answered in place of the home, or the home said that it stops or starts. It is
     /// a lost connection.
     var homeDidNotAnswer = false
-    /// The check failed before sending, or the home explicitly declined to admit the write.
     var beforeSend = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
@@ -36,28 +32,25 @@ extension APIError {
 }
 
 extension HTTPURLResponse {
-    /// Tailscale Serve stands before the home. While the home restarts, it answers 502, 503 or
-    /// 504 itself. The home writes its own errors as JSON, and its one empty 503 has a
-    /// Cache-Control header. The headers alone tell, so uploads, downloads and streams can ask too.
+    /// Tailscale Serve stands before the home and answers 502, 503 or 504 itself while the home
+    /// restarts. The home writes its own errors as JSON, and its one empty 503 has a
+    /// Cache-Control header.
     var homeDidNotAnswer: Bool {
         guard [502, 503, 504].contains(statusCode), value(forHTTPHeaderField: "Cache-Control") == nil else { return false }
         return value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("json") != true
     }
 }
 
-/// The one rule for which errors are only a passing network fault. The connection banner, the
-/// read notes, the Review cards and the share sheet all ask it. TLS, ATS and malformed URL or
-/// response errors do not pass by themselves, so they are no fault here.
+/// TLS, ATS and malformed URL or response errors do not pass by themselves, so they are no
+/// passing network fault.
 enum ServerConnectionFailure {
-    /// The request did not reach the home.
     case unreachable
     /// The home gave no answer, so it can hold what the request sent.
     case uncertain
 
-    /// The host lookups are here too: the server is reached over Tailscale, and when
-    /// Tailscale drops, its MagicDNS name stops resolving. That is the same as offline.
+    /// The server is reached over Tailscale, and when Tailscale drops, its MagicDNS name stops
+    /// resolving. That is the same as offline.
     init?(_ error: any Error) {
-        // The proxy answered at once and the home did not, so this is as sure as a refused port.
         if (error as? APIError)?.homeDidNotAnswer == true { self = .unreachable; return }
         let error = error as NSError
         guard error.domain == NSURLErrorDomain else { return nil }
@@ -70,7 +63,6 @@ enum ServerConnectionFailure {
     }
 }
 
-/// What a message send needs from a connection to the server.
 protocol MessageTransport: Sendable {
     var baseURL: URL { get }
     var session: URLSession { get }
@@ -108,7 +100,6 @@ extension MessageTransport {
         return url
     }
 
-    /// Every native transport goes through this factory, including uploads and streams.
     func request(_ target: URL) throws -> URLRequest {
         guard !NativeBuildGate.requiresUpdate(baseURL) else {
             throw APIError(status: 426, message: NativeBuildGate.message)
@@ -219,7 +210,6 @@ private struct UploadReservation: Encodable {
     let byteCount: Int64
 }
 
-/// A server-scoped latch survives relaunch. A new build automatically gets a fresh key.
 /// UserDefaults is thread-safe, so API adapters can use this outside the main actor.
 enum NativeBuildGate {
     static let message = "Update Regular Staff from TestFlight"
@@ -227,8 +217,8 @@ enum NativeBuildGate {
     private static func key(_ url: URL) -> String {
         "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
     }
-    /// The home needs a newer app. Streaming transports have no error body until after headers.
-    /// 426 is reserved for the native gate on this server, including stream admission.
+    /// Streaming transports have no error body until after headers. 426 is reserved for the
+    /// native gate on this server, including stream admission.
     static func isRefusal(_ response: URLResponse, data: Data) -> Bool {
         guard (response as? HTTPURLResponse)?.statusCode == 426 else { return false }
         return data.isEmpty || (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code == "ios_update_required"
@@ -237,20 +227,14 @@ enum NativeBuildGate {
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
 }
 
-/// What one action needs from the home. An action that an older home cannot take has its need
-/// here, and its screen asks for the reason before it offers the action. Only that action is
-/// off. A home that the app cannot use at all is `HomeCompatibility`'s cover.
 enum HomeNeed: Equatable, Sendable {
     static let message = "Update Regular Staff on your home first"
 
-    /// The home's level in `/api/meta`, which `HomeCompatibility.level` holds.
     case level(Int)
     /// Home level 2 added one upload address for every kind of file.
     static let attachmentUploads = HomeNeed.level(2)
-    /// Something that each newer home sends, for a change that raised no level.
     case sent(Bool)
 
-    /// Why the action is off. Nil when the home takes it, and while the level is not known.
     func reason(homeLevel: Int?) -> String? {
         switch self {
         case .level(let needed): homeLevel.map { $0 < needed } == true ? Self.message : nil
@@ -261,20 +245,16 @@ enum HomeNeed: Equatable, Sendable {
     /// The home that first sent a review plan with each Ticket also takes an approval that names
     /// no Reviewer. The one before it takes such an approval only where nobody is left to choose.
     static func approval(reviewPlanSent: Bool, nobodyToChoose: Bool) -> HomeNeed { .sent(reviewPlanSent || nobodyToChoose) }
-    /// The choice of a Reviewer changes the review plan.
     static func reviewerChoice(reviewPlanSent: Bool) -> HomeNeed { .sent(reviewPlanSent) }
 }
 
-/// One compatibility decision per selected home. The app and its socket share it.
 @MainActor @Observable final class HomeCompatibility {
     nonisolated static let message = "Update your Regular Staff home"
     private nonisolated static let legacyLevel = 1
     // Every home supports the original level. Raise this only when the app needs a newer contract.
     private nonisolated static let minimumHomeLevel = 1
 
-    /// What the home last reported, for `HomeNeed.level`. Nil until the first answer.
     private(set) var level: Int?
-    /// The home is below the level that the whole app needs.
     var requiresUpdate: Bool { level.map { $0 < minimum } == true }
     private let minimum: Int
     @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
@@ -343,8 +323,8 @@ extension MessageTransport {
     func requireCompatibleHome(_ compatibility: HomeCompatibility, session: URLSession, fresh: Bool = false) async throws {
         try await compatibility.require(fresh: fresh) { try await homeMetadata(session: session) }
     }
-    /// For the actions that need a level. The app stays open below it. A failure is read once
-    /// more, because the call can have joined a read that a lost connection left behind.
+    /// A failure is read once more, because the call can have joined a read that a lost
+    /// connection left behind.
     func readHomeLevel(_ compatibility: HomeCompatibility, session: URLSession) async throws {
         do { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
         catch { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
@@ -362,9 +342,7 @@ extension MessageTransport {
     }
 }
 
-/// Names for the hardware identifiers that Apple reports, such as "iPhone16,1". Apple gives an
-/// app no model name, so this table goes stale with each new phone. An identifier it does not
-/// know is shown as plain "iPhone" or "iPad", never as the identifier itself.
+/// Apple gives an app no model name, so this table goes stale with each new phone.
 enum DeviceModelName {
     static func name(_ identifier: String) -> String {
         if let known = names[identifier] { return known }
@@ -387,11 +365,9 @@ enum DeviceModelName {
     ]
 }
 
-/// An installation identifier, independent of notification permission and credentials.
-/// The app and its share extension read one id from the keychain group they share, so one
-/// iPhone is one row on the Devices list. Only the app creates it: it moves the id that
-/// earlier builds kept in the app's own defaults, or makes a new one when there is none.
-/// The share extension uses the shared id, or its own earlier id until the app has run.
+/// The app and its share extension share one id, so one iPhone is one row on the Devices list.
+/// Only the app creates it, and it moves the id that earlier builds kept in the app's own
+/// defaults.
 enum NativeClientIdentity {
     struct Keychain: Sendable {
         /// Nil only when there is no item. Any other failure throws.
@@ -399,7 +375,6 @@ enum NativeClientIdentity {
         var store: @Sendable (Data) throws -> Void
         var remove: @Sendable () throws -> Void
 
-        /// An item in memory, for tests.
         static func memory() -> Keychain {
             let box = Box()
             return Keychain(read: { box.lock.withLock { box.data } },
@@ -431,8 +406,8 @@ enum NativeClientIdentity {
 #endif
     private static let inExtension = Bundle.main.bundlePath.hasSuffix(".appex")
 
-    /// Throws when the keychain cannot be read or written, as before the first unlock. The
-    /// request then fails, and a later one tries again. A new id is made only for no item.
+    /// Throws when the keychain cannot be read or written, as before the first unlock. A new id
+    /// is made only for no item.
     static func deviceID() throws -> String {
         try lock.withLock {
             if let cached { return cached }
@@ -442,13 +417,11 @@ enum NativeClientIdentity {
         }
     }
 
-    /// The ID that this iPhone has now, or nil when it has none or cannot read it. It never
-    /// makes one, so after an erase a late answer cannot bring an ID back.
+    /// It never makes an ID, so after an erase a late answer cannot bring an ID back.
     static func current() -> String? {
         lock.withLock { cached ?? ((try? keychain.read()) ?? nil).map { String(decoding: $0, as: UTF8.self) } }
     }
 
-    /// The ID that a request carries.
     static func deviceID(in request: URLRequest) -> String? {
         struct Sent: Decodable { let device_id: String }
         guard let header = request.value(forHTTPHeaderField: headerField) else { return nil }
@@ -458,7 +431,6 @@ enum NativeClientIdentity {
     static func resolve(keychain: Keychain, defaults: UserDefaults, inExtension: Bool) throws -> String {
         let earlier = defaults.string(forKey: legacyKey)
         if let shared = try keychain.read() {
-            // The app's id now lives in the keychain. The extension's own earlier id is no longer used.
             if earlier != nil { defaults.removeObject(forKey: legacyKey) }
             return String(decoding: shared, as: UTF8.self)
         }
@@ -472,7 +444,6 @@ enum NativeClientIdentity {
         return id
     }
 
-    /// A home that removed this iPhone before accepts it again under a new id.
     static func adopt(_ id: String) throws {
         try lock.withLock {
             try keychain.store(Data(id.utf8))
@@ -489,7 +460,6 @@ enum NativeClientIdentity {
         DeviceRemoval.startAgain()
     }
 
-    /// After Remove: the next request comes from a new installation. Throws while the id stays.
     static func forget() throws {
         try forget(keychain: keychain, defaults: .standard)
     }
@@ -502,7 +472,6 @@ enum NativeClientIdentity {
         }
     }
 
-    /// What the Devices list calls this phone, from its hardware identifier.
     static let name: String = {
         // A simulator reports the Mac's processor here, and names the phone it plays in its environment.
         if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return DeviceModelName.name(simulated) }

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// One Worker type: its model, its stages and the skill that Panels makes from them. Each change
-/// saves by itself.
 struct WorkerTypeView: View {
     let workerType: String
     @Environment(AppStore.self) private var store
@@ -40,7 +38,6 @@ struct WorkerTypeView: View {
     private func model(_ configuration: EmployeeConfiguration) -> some View {
         let words = store.modelWords(configuration, in: catalog.value)
         let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
-        // The mark shows the backend. VoiceOver and Copy say its name.
         let said = [backend, words.model == backend ? nil : words.model, words.effort].compactMap { $0 }
         return Button { choosingModel = true } label: {
             SettingsModelValue(words: words, backend: configuration.employeeBackend)
@@ -58,7 +55,6 @@ struct WorkerTypeView: View {
     }
 }
 
-/// Reads one Worker type while a page shows it, and gives each new record to its editor.
 struct WorkerTypeReading: ViewModifier {
     let workerType: String
     @Environment(AppStore.self) private var store

@@ -2,14 +2,14 @@ import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
-/// Every photo, video and file of a message is a file on disk until its upload.
 enum FileAttachments {
     static let maximumBytes: Int64 = 250 * 1024 * 1024
     static let tooLarge = "Choose a file up to 250 MiB."
     static let phoneIsFull = "This iPhone is full. Free some space, then try again."
     private static let longestName = 255
 
-    /// The name is from builds that kept only videos on disk. Saved drafts name files in it.
+    /// The folder name is from builds that kept only videos on disk. Saved drafts name files in
+    /// it.
     static func folder(in root: URL) -> URL { root.appendingPathComponent("videos", isDirectory: true) }
 
     /// Refuses a file that is too large before it copies a byte.
@@ -83,7 +83,6 @@ enum FileAttachments {
         return ["", ".", ".."].contains(plain) ? "File" : plain
     }
 
-    /// The system's own words for a full disk do not say what to do.
     static func explained(_ error: any Error) -> any Error {
         var next: NSError? = error as NSError
         while let error = next {
@@ -98,10 +97,8 @@ enum FileAttachments {
         return error
     }
 
-    /// Moves the bytes that an older build saved inside the pieces to files. The ID of a file
-    /// comes from its place and its content, so a draft and the message that it became still
-    /// have equal pieces, and two equal photos in one message stay two uploads. `question` tells
-    /// the questions of one answer apart.
+    /// The ID of a file comes from its place and its content, so a draft and the message that it
+    /// became still have equal pieces, and two equal photos in one message stay two uploads.
     static func moveInlineBytes(_ pieces: [ConversationSend.Piece], question: String = "", in root: URL) throws -> [ConversationSend.Piece] {
         var place = 0
         return try pieces.map { piece in
@@ -122,14 +119,11 @@ enum FileAttachments {
     }
 }
 
-/// The file is no longer on the phone, so no attempt can upload it.
 struct MissingSavedFile: LocalizedError {
     var errorDescription: String? { "The file is gone." }
 }
 
 extension MessageTransport {
-    /// Uploads each saved file and names it by its upload. The app's outbox and the share sheet
-    /// both send through here. `uploads` has the upload of each file by the file's ID.
     /// `checkpoint` runs before the bytes of a new upload go, so a restart finds the upload.
     func uploadFiles(_ pieces: [ConversationSend.Piece], in root: URL, destination: UploadDestination,
                      uploads: inout [String: String], now: Date = .now,

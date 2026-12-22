@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// The skills that belong to a member of the staff, not to one Worker type.
 private enum StaffSkill {
     static let manager = "panels-manager"
     static let worker = "panels-worker"
 }
 
-/// Settings › Staff: The Boss, the Managers and the skill of every Worker, then Dangerous mode.
 struct StaffView: View {
     @Environment(AppStore.self) private var store
     @State private var dangerousModeEditor = DangerousModeEditor()
@@ -21,7 +19,6 @@ struct StaffView: View {
             if let boss = workersResource.value?.chiefOfStaff {
                 Section {
                     member(.boss, title: InlineMarkdown.label(boss.label), configuration: boss.launchDefaults) {
-                        // As wide as the icons below it, so the titles line up.
                         FeltAvatarView(owner: .chief, size: 28, role: .settled).padding(.horizontal, -2)
                     }
                     if has(StaffSkill.manager) {
@@ -71,7 +68,6 @@ struct StaffView: View {
     private static let dangerousModeWarning = "All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
 }
 
-/// The Boss, the Managers or the shared Worker skill: the model it starts with, then its skill.
 struct StaffMemberView: View {
     let member: StaffMember
     @Environment(AppStore.self) private var store
@@ -182,7 +178,6 @@ struct StaffMemberView: View {
         let words = store.modelWords(configuration, in: catalog.value)
         let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
         let detail = member == .manager ? "Applies to new Managers." : nil
-        // The mark shows the backend. VoiceOver and Copy say its name.
         let said = ["Model", backend, words.text == backend ? nil : words.text, detail].compactMap { $0 }
         return Button { choosingModel = true } label: {
             SettingsRow("Model", detail: detail) {
@@ -261,7 +256,6 @@ private struct SkillDescriptionFields: View {
     }
 }
 
-/// The text of one skill, to read.
 struct SettingsSkillView: View {
     let name: String
     @Environment(AppStore.self) private var store
@@ -285,7 +279,6 @@ struct SettingsSkillView: View {
 }
 
 extension AppStore {
-    /// A launch's model in words. Every settings page uses the home's own model list.
     func modelWords(_ configuration: EmployeeConfiguration, in catalog: TicketBackendCatalog?) -> SettingsModelWords {
         let backend = catalog?.backends.first { $0.id == configuration.employeeBackend }
         return SettingsModelWords(configuration, in: backend, backendLabel: backend?.label(in: drivers) ?? backendLabel(configuration.employeeBackend))

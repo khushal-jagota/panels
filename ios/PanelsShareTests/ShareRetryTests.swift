@@ -3,9 +3,7 @@ import Network
 import XCTest
 @testable import Panels
 
-/// The share sheet sends without the app's outbox, so it holds its own retry rule: Try Again
-/// after a lost reply sends the exact first message, and new text makes a new message.
-/// The extension's model builds on macOS, so this runs in the offline host package.
+/// Try Again after a lost reply sends the exact first message, and new text makes a new message.
 @MainActor final class ShareRetryTests: XCTestCase {
     override func tearDown() { ShareRequestStub.reset() }
 
@@ -66,7 +64,6 @@ import XCTest
         await manual.load([])
         XCTAssertEqual(manual.destination, .chief)
 
-        // The list of this home is there at once at the next share. Another home never shows it.
         XCTAssertEqual(ShareModel(client: client, saved: saved) {}.managers, [manager])
         XCTAssertEqual(ShareModel(client: ShareClient(baseURL: URL(string: "https://elsewhere.example")!, session: session), saved: saved) {}.managers, [])
 
@@ -89,7 +86,6 @@ import XCTest
         var finished = false
         let (model, session) = await model { finished = true }
         defer { session.invalidateAndCancel(); ShareFiles.clear() }
-        // A shared video: once the server records the message, its upload is linked, not ready.
         let folder = ShareFiles.directory.appendingPathComponent("videos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("clip.mp4"))
@@ -102,13 +98,11 @@ import XCTest
             piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", savedFile: video)),
             ShareItem(kind: .photo, name: "photo.png", piece: photo), ShareItem(kind: .file, name: "note.pdf", piece: file)]
         model.message = "Look at this"
-        // The home moves before it accepts the bytes. The reservation survives at the new home.
         ShareRequestStub.breakTransfer = true
         await model.send()
         guard case .failed = model.phase else { return XCTFail("A broken transfer must wait for Try Again") }
         XCTAssertTrue(ShareRequestStub.sends.isEmpty)
         XCTAssertEqual(ShareRequestStub.reservations, 1)
-        // The server records the first send, but its reply is lost.
         ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
         guard case .failed = model.phase else { return XCTFail("A lost reply must show a failure") }
@@ -126,7 +120,6 @@ import XCTest
             "The chat keeps the place of the video and the photo before they load")
     }
 
-    /// One black frame.
     private nonisolated static func writeClip(to url: URL, width: Int, height: Int) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -167,7 +160,6 @@ import XCTest
         let new = await words(after: .notConnectedToInternet)
         XCTAssertEqual(new, "Not sent. Your home could not be reached.", "New text is a new message")
 
-        // The check before the send gets no answer, so the message did not leave.
         let guarded = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session,
                                                      homeCompatibility: HomeCompatibility(minimum: 2)),
                                  saved: .memory()) { XCTFail("Nothing was delivered") }
@@ -181,7 +173,6 @@ import XCTest
         XCTAssertEqual(ShareRequestStub.sends.count, sends)
         ShareRequestStub.loseCheck = false
 
-        // A lost upload never carried the message.
         defer { ShareFiles.clear() }
         let file = ShareItem(kind: .file, name: "note.pdf",
             piece: try FileAttachments.piece(Data("file".utf8), type: .pdf, fileName: "note.pdf", in: ShareFiles.directory))
@@ -191,7 +182,6 @@ import XCTest
         let upload = await words(after: .badURL)
         XCTAssertEqual(upload, "Not sent. Your home could not be reached.")
 
-        // An older home takes a message, and no file.
         ShareRequestStub.loseUploads = false
         ShareRequestStub.level = 1
         let (old, other) = await self.model { XCTFail("Nothing was delivered") }
@@ -276,7 +266,6 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         } else if path.hasSuffix("/bytes") {
             body = Self.upload(path.split(separator: "/")[3].description, state: "ready")
         } else if path.hasPrefix("/api/conversation/attachment-uploads/") {
-            // The server linked the upload to the message it recorded.
             body = Self.upload(path.split(separator: "/")[3].description, state: Self.sends.isEmpty ? "reserved" : "linked")
         } else {
             body = try! JSONEncoder().encode(["managers": Self.active])
@@ -357,7 +346,6 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     }
 }
 
-/// A home on this machine that counts the bytes of each upload and keeps none.
 private final class DiscardingHome: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "discarding-home")

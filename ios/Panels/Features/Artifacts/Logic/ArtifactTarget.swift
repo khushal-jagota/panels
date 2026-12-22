@@ -1,6 +1,5 @@
 import Foundation
 
-/// A managed file's real owner can differ from the catalog it was linked from.
 struct ArtifactTarget: Hashable, Identifiable, Sendable {
     let owner: ArtifactOwner
     let path: String
@@ -33,7 +32,6 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
         return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? url.lastPathComponent)
     }
 
-    /// The file that the web names in the query of an address.
     fileprivate static func from(query: [URLQueryItem], title: String?) -> Self? {
         func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
         guard let path = value("path"), isSafePath(path) else { return nil }
@@ -75,13 +73,9 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
     var kind: FileOpening { FileOpening(path: path) }
 }
 
-/// Where a link from an artifact goes. Pages on the Panels server stay in the viewer, as in
-/// a browser. Outside web pages go to Safari; email, phone and app links go to the system.
 enum ArtifactLink {
-    /// Schemes a page uses for its own content, including its saved copy's `panels-artifact`.
     private static let pageSchemes: Set<String> = ["about", "data", "blob", "javascript", "panels-artifact"]
 
-    /// True when the link leaves the viewer for Safari or another app.
     static func leavesViewer(_ url: URL, baseURL: URL) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
         if isWeb(url) { return !sameServer(url, baseURL) }
@@ -90,9 +84,6 @@ enum ArtifactLink {
 
     enum Route: Equatable { case stay, outside, blocked }
 
-    /// What the web view does with a navigation. `inPage` is the page itself or a new window,
-    /// not a frame inside the page. Only a tap opens an app, email or phone link; a script
-    /// cannot. An outside web page goes to Safari, but a frame keeps its outside content.
     static func route(_ url: URL, baseURL: URL, inPage: Bool, tapped: Bool) -> Route {
         guard leavesViewer(url, baseURL: baseURL) else { return .stay }
         if isWeb(url) { return inPage ? .outside : .stay }
@@ -111,7 +102,6 @@ enum ArtifactLink {
         return NotificationRouting.linkDestination("#" + fragment)
     }
 
-    /// The open file in a link to a Ticket or The Boss, such as `/#/workspace/<ticket>?source=ticket&ticket=<ticket>&path=…`.
     static func pageFile(_ url: URL, baseURL: URL) -> ArtifactTarget? {
         let owner: ArtifactOwner
         switch screen(url, baseURL: baseURL) {
@@ -129,14 +119,13 @@ enum ArtifactLink {
         url.scheme?.lowercased() == baseURL.scheme?.lowercased()
             && url.host?.lowercased() == baseURL.host?.lowercased() && port(url) == port(baseURL)
     }
-    /// `https://host:443` and `https://host` are the same server.
     private static func port(_ url: URL) -> Int? {
         url.port ?? ["https": 443, "http": 80][url.scheme?.lowercased() ?? ""]
     }
 }
 
-/// A link to an attachment can name a different conversation. Only the server
-/// pathname identifies it, even when the author added a query or fragment.
+/// Only the server pathname identifies an attachment link, even when the author added a query or
+/// fragment, and it can name a different conversation.
 struct ConversationFileLink: Identifiable, Hashable, Sendable {
     let id: String
     let conversation: String
@@ -163,7 +152,6 @@ struct ConversationFileLink: Identifiable, Hashable, Sendable {
                      mediaType: media.kind + "/*", width: media.width, height: media.height)
     }
 
-    /// Streamed text and page prose have no row metadata yet.
     func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? {
         var request = try client.request(client.conversationFileURL(conversation, storedFileID: file))
         request.httpMethod = "HEAD"
@@ -175,7 +163,7 @@ struct ConversationFileLink: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Mirrors web/src/lib/fileTypes.ts. Ticket SVGs use the page viewer.
+/// Mirrors web/src/lib/fileTypes.ts.
 enum FileOpening: Equatable, Sendable {
     case html, markdown, image, systemImage, text, pdf, video, audio, unsupportedMedia, file
 
@@ -197,7 +185,7 @@ enum FileOpening: Equatable, Sendable {
         }
     }
 
-    /// A message must never run a page. Its audio is download only.
+    /// A message must never run a page.
     var inChat: Self {
         switch self {
         case .systemImage: .image

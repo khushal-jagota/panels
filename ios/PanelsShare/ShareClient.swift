@@ -1,6 +1,5 @@
 import Foundation
 
-/// The share sheet's connection to the home. It sends with the app's message requests.
 struct ShareClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared
@@ -40,8 +39,8 @@ struct ShareClient: MessageTransport {
         self.baseURL = baseURL; self.session = session; self.homeCompatibility = homeCompatibility
     }
 
-    /// The check before a send, on its own. A fault here comes before the message left, and a
-    /// fault of the client that this returns is a fault of the send itself.
+    /// A fault here comes before the message left, and a fault of the client that this returns is
+    /// a fault of the send itself.
     func checkedForSend() async throws -> ShareClient {
         try await requireCompatibleHome(homeCompatibility, session: session, fresh: true)
         var client = self

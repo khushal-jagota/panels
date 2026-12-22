@@ -20,7 +20,6 @@ private struct PickedVideo: Transferable, Sendable {
     }
 }
 
-/// Which picker is open, and the draft where the User opened it.
 struct AttachmentPicking {
     var draft: ConversationModel?
     var photos = false, camera = false, files = false
@@ -48,8 +47,8 @@ struct AttachmentMenu<Trigger: View>: View {
             trigger()
         }
         .menuOrder(.fixed)
-        // A hardware query can block a scroll when the transcript refreshes.
-        // Check on entry and when the app returns from Settings.
+        // A camera hardware query can block a scroll when the transcript refreshes, so check only
+        // on entry and on return from Settings.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
         }
@@ -147,7 +146,6 @@ struct AttachmentPickers: ViewModifier {
         }
     }
 
-    /// A picker failure can appear on a tile. The box or note plays the haptic of its own line.
     private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
         model.composerError = nil
         let failures = model.attachments.filter { $0.preparationError != nil }.count

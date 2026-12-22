@@ -2,8 +2,8 @@ import XCTest
 import os
 @testable import Panels
 
-/// Archive, restore and delete of a Manager against an in-process server. The rules are in
-/// docs/managers.md, and the words are those of web/src/components/ManagerRetirementDialog.svelte.
+/// The rules are in docs/managers.md, and the words are those of
+/// web/src/components/ManagerRetirementDialog.svelte.
 @MainActor final class ManagerRetirementTests: XCTestCase {
     private var home: ManagerHome { ManagerHomeProtocol.home }
     private var api: APIClient!
@@ -83,20 +83,17 @@ import os
     }
 
     func testAnErrorShowsOnlyAfterTheManagerWasReadAgain() async throws {
-        // The answer is an error, but the Manager went. Another device can have deleted it.
         home.state.withLock { $0.answer = .refusedButDone }
         var model = model(.delete)
         await model.open()
         await model.submit()
         XCTAssertEqual(model.phase, .finished(.init(deleted: true)))
 
-        // A delete that still runs ends while the new question waits for its numbers.
         home.state.withLock { $0 = ManagerHome.State(); $0.goesDuringPreview = true }
         model = self.model(.delete)
         await model.open()
         XCTAssertEqual(model.phase, .gone)
 
-        // The error arrives, and then the connection drops before the read.
         home.state.withLock { $0 = ManagerHome.State(); $0.answer = .refusedThenOffline }
         model = self.model(.delete)
         await model.open()
@@ -138,7 +135,7 @@ import os
                        "This removes a block on “A”, “B”, “C” and 2 more. Work can start if all other checks pass.")
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/London")!
-        let day = Date(timeIntervalSince1970: 1_783_180_800) // 4 July 2026, 17:00 in London
+        let day = Date(timeIntervalSince1970: 1_783_180_800)
         func archived(_ now: Date, _ done: Int) -> String {
             Words.archived(day.timeIntervalSince1970, done: done, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
@@ -161,16 +158,12 @@ private final class ManagerHome: Sendable {
     static let no = "The Manager could not be changed."
     enum Answer {
         case works, refused, refusedButDone, refusedThenOffline
-        /// The connection ends without an answer.
         case dropped, droppedButDone
-        /// Something in front of the home answers in its place.
         case proxy
     }
     struct State {
         var exists = true, archived = false, offline = false
-        /// A delete from elsewhere ends while the preview waits for it.
         var goesDuringPreview = false
-        /// The delete takes the Tickets with it. Otherwise they moved.
         var ticketsGo = false
         var open = 2, done = 1
         var code = "code-1"

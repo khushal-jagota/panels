@@ -1,38 +1,29 @@
 import Foundation
 import Observation
 
-/// The two ways that a Manager leaves the sidebar, each with its own question.
 enum ManagerRetirement: String, Identifiable, Sendable {
     case archive, delete
     var id: String { rawValue }
 }
 
-/// What the question shows, from one round of reads.
 struct ManagerRetirementFacts: Equatable, Sendable {
     struct Holder: Equatable, Identifiable, Sendable { let id: String; let title: String }
     let title: String
     let archived: Bool
     let open: Int
     let done: Int
-    /// The active Managers that can take the Tickets.
     let others: [Holder]
-    /// Open Tickets outside the Manager that lose their last blocker.
     let blocks: [String]
-    /// The server's code for the Tickets and blocks of these numbers.
     let confirmation: String?
-    /// The Tickets of a delete, for the pages that must leave when the answer is lost.
     var ticketIDs: [String] = []
     var total: Int { open + done }
 }
 
-/// Where the open Tickets of an archive go, or all Tickets of a delete.
 enum ManagerTicketFate: Equatable, Sendable {
-    /// `chief`, or a Manager's ID.
     case move(to: String)
     case delete(confirmation: String)
 }
 
-/// The words of the web's dialog.
 enum ManagerRetirementWords {
     static let holderLeft = "The chosen Manager is no longer available."
     static let lostConnection = "Regular Staff lost the connection. Check the Manager before you try again."
@@ -83,13 +74,11 @@ enum ManagerRetirementWords {
     }
 }
 
-/// A Manager that this phone deleted, and the Tickets that went with it.
 struct DeletedManager: Equatable, Sendable {
     let id: String
     let ticketIDs: [String]
 }
 
-/// The archived Managers, the last archived first.
 struct ArchivedManagers: Decodable, Sendable {
     struct Row: Decodable, Identifiable, Sendable {
         let id: String
@@ -124,7 +113,7 @@ extension APIClient {
     private static let managerList = "/api/managers"
     private struct OwnManager: Decodable { let title: String; let archivedAt: Double?; let ticketNeeds: [String: Int] }
 
-    /// Reads the Manager and nothing else. It does not wait for an archive or a delete that runs.
+    /// It does not wait for an archive or a delete that runs.
     func readManager(_ id: String) async -> ManagerRead {
         do { return .exists(archived: try await ownManager(id).archivedAt != nil) }
         catch let refusal as ManagerRefusal { return refusal.code == "not_found" ? .gone : .refused(refusal.message) }
@@ -176,7 +165,6 @@ extension APIClient {
                                               body: JSONEncoder().encode(["tickets_to": holder]), timeout: RequestLimits.transfer)
     }
 
-    /// The IDs of the Tickets that went with it.
     func deleteManager(_ id: String, tickets fate: ManagerTicketFate) async throws -> [String] {
         struct Receipt: Decodable { let deletedTicketIds: [String] }
         let query: [URLQueryItem] = switch fate {
@@ -187,7 +175,6 @@ extension APIClient {
         return receipt.deletedTicketIds
     }
 
-    /// Nil when the Manager is back. A lost answer is checked with a read before it counts as a failure.
     func restoreManager(_ id: String) async -> String? {
         struct Done: Decodable {}
         let failure: String
@@ -230,11 +217,10 @@ extension APIClient {
     }
 }
 
-/// One archive or delete, from the first read to its proof. It sends one request for each press,
-/// and it never says that a request failed without an answer of the server.
+/// It sends one request for each press, and it never says that a request failed without an answer
+/// of the server.
 @MainActor @Observable final class ManagerRetirementModel {
     enum Phase: Equatable {
-        /// The first read. `unavailable` is its failure.
         case reading, unavailable(String), gone
         case question, working, checking, unknown
         case finished(Outcome)
@@ -245,9 +231,7 @@ extension APIClient {
     let managerID: String
     private(set) var phase: Phase = .reading
     private(set) var facts: ManagerRetirementFacts?
-    /// The server's reason for the last refusal.
     private(set) var refusal: String?
-    /// Whether a delete takes the Tickets with it.
     var deletesTickets = false
     private(set) var holder = "chief"
     private let client: APIClient
@@ -261,7 +245,6 @@ extension APIClient {
         self.action = action; self.managerID = managerID; self.client = client; self.pause = pause; self.finish = finish
     }
 
-    /// A choice of who takes the Tickets also chooses to move them.
     func move(to holder: String) { self.holder = holder; deletesTickets = false }
 
     var busy: Bool { phase == .working || phase == .checking }
@@ -309,7 +292,8 @@ extension APIClient {
         if phase == .gone { finish(Outcome(deleted: true)) }
     }
 
-    /// A read found no Manager. One write removes it with its Tickets, so one missing Ticket proves that all went.
+    /// One write removes the Manager with its Tickets, so one missing Ticket proves that all
+    /// went.
     private func endAsGone() async {
         let tickets = facts?.ticketIDs ?? []
         var gone = false

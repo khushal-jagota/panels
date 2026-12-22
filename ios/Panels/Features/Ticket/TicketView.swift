@@ -57,7 +57,6 @@ struct TicketView: View {
                         LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
-                    // The row that opened the page already names it; the rest arrives together.
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                         mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
                     }
@@ -149,9 +148,7 @@ struct TicketView: View {
         }
     }
 
-    /// The masthead's first lines, which the opening row already knows.
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
-        // The owner's 20-point avatar leads its name, which opens its page, as on the web.
         HStack(spacing: 8) {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
@@ -256,7 +253,6 @@ struct WorkerRestartButton: View {
     let label: String
     /// The card's own, which outlives the button.
     var cardAction: ConfirmedAction? = nil
-    /// Set for the Rerun of a command, whose failure the card shows itself.
     var rerunFailure: Binding<String?>? = nil
     private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store

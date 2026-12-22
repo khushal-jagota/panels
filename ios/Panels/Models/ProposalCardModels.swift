@@ -1,11 +1,9 @@
 import Foundation
 
-/// A proposal in parts: what a card draws. `web/src/components/proposalCard` draws the same data.
+/// `web/src/components/proposalCard` draws the same data.
 struct ProposalCard: Codable, Hashable, Sendable {
     let structure: [ProposalPart]
-    /// `layout` is a list of parts. `html` is the address of the author's own HTML.
     let design: PageJSON?
-    /// By part id. Files and HTML have the address that opens them.
     let values: [String: PageJSON]
     /// After an edit, the HTML parts are from before it.
     let editedAt: Double?

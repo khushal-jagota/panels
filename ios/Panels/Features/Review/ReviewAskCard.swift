@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// An ask card: a worker's question, answered with Send answer, or a permission ask,
-/// answered with one of its own options. The answer is saved in the outbox and the card
-/// leaves at once. A key request shows the form Chat shows, which saves and declines
-/// straight to the server. An ask answered elsewhere leaves when the queue drops it.
+/// A key request saves and declines straight to the server.
 struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
@@ -67,7 +64,7 @@ struct ReviewAskCard: View {
     }
 }
 
-/// Send answer, from either screen. The decision itself also runs in the host tests, which have no haptics.
+/// The decision itself also runs in the host tests, which have no haptics.
 extension ReviewAskDecision {
     func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
         Task {
@@ -78,13 +75,11 @@ extension ReviewAskDecision {
     }
 }
 
-/// The same offered choices and question editors appear in Review and in the chat.
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
     var refusal: String? = nil
     var review = false
     var textLimit: CGFloat = 180
-    /// The chat box records, or turns speech into text.
     var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
@@ -142,7 +137,6 @@ struct AgentAskForm: View {
                         let question = input.questions[decision.chatQuestionIndex]
                         requestText { questionView(question) }.id(question.questionId)
                         filesNote(question)
-                        // A listed choice can complete the answer without a draft in the box.
                         if decision.canDecline || !question.takesWords {
                             ReviewButtonRow {
                                 if decision.canDecline { declineButton(input) }

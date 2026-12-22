@@ -2,12 +2,10 @@ import Intents
 import SwiftUI
 import UIKit
 
-/// The share extension's entry point. It hosts the SwiftUI sheet.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         NativeClientIdentity.readAgain()
-        // The extension owns this controller. Its host app keeps its own appearance.
         overrideUserInterfaceStyle = switch PanelsAppearance.shared {
         case .system: .unspecified
         case .light: .light
@@ -15,7 +13,6 @@ final class ShareViewController: UIViewController {
         }
         let inputs = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let providers = inputs.flatMap { $0.attachments ?? [] }
-        // A host app can name what it shares; a link uses that as its title.
         let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in input.attributedTitle?.string } }
         let intent = extensionContext?.intent as? INSendMessageIntent
         let model = ShareModel(client: SharedServerAddress.selection().map { ShareClient(home: $0) },

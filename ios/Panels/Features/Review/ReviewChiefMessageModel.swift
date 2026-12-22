@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// The final Review page uses Chief's ordinary draft and the existing durable outbox.
 @MainActor @Observable final class ReviewChiefMessageModel {
     static let attemptDraftID = "review-chief-attempt"
     static let chiefDraftID = "conversation:" + ConversationOwner.chief.path
@@ -33,7 +32,6 @@ import Observation
         let changedServer = self.api?.baseURL != api.baseURL
         if changedServer { generation += 1; busy = false; attempt = nil; error = nil; storageError = nil }
         self.api = api
-        // The shared composer only needs its draft. Review reads delivery from the index.
         composer.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
         composer.deliveryMode = "steer"
         refreshAttempt()
@@ -48,8 +46,8 @@ import Observation
             let previous = attempt
             attempt = latest
             storageError = nil
-            // Only reload a draft the outbox actually restored. In particular, a
-            // refusal cannot replace a newer draft or an edit still in the editor.
+            // Reload a draft only when the outbox restored it, since a refusal must not replace
+            // newer edits.
             if let latest, latest.refused, !latest.gaveUp, let completed = latest.completed,
                latest.refusalAttempt != previous?.refusalAttempt,
                (try? outgoing.captureDraft(server: server, id: Self.chiefDraftID))?.text?.updated == completed {

@@ -50,12 +50,10 @@ enum TicketActionState {
 }
 
 extension TicketDetail {
-    /// Panels runs a command at this stage, and no Worker needs to exist.
     var isCommandStage: Bool { workflow?.stages.first { $0.id == stage }?.ownershipMode == "command" }
-    /// A send back needs the Worker's conversation, or the next run of the command, which takes the note.
     var canSendBack: Bool { conversationId != nil || isCommandStage }
-    /// Whether the home recorded a restart or rerun after `earlier` was read. A restart ends the
-    /// errored conversation. A rerun keeps it, but each run's reason names its own files.
+    /// A restart ends the errored conversation. A rerun keeps it, but each run's reason names its
+    /// own files.
     func restarted(since earlier: TicketDetail?, rerun: Bool) -> Bool {
         if workerErrorReason == nil { return true }
         return rerun ? stage != earlier?.stage || workerErrorReason != earlier?.workerErrorReason
@@ -65,7 +63,6 @@ extension TicketDetail {
     func reviewerRole(_ principal: Principal) -> String {
         RoleName.title(principal.kind, fallback: RoleName.worker)
     }
-    /// The Reviewer of the current stage.
     var currentReviewer: Principal { (stageReviewers?[stage] ?? nil) ?? ceilingHolder }
     /// A note goes only with a move from the User to another Reviewer, and only to a home that knows it.
     var canNoteReview: Bool { reviewNote != .unsupported && currentReviewer.kind == "owner" }
@@ -79,9 +76,7 @@ struct CommandErrorPresentation {
     struct File: Equatable { let label: String; let href: String }
     let line = "The command failed."
     let explanation: String
-    /// The last lines that the command wrote.
     let ends: String?
-    /// The file that keeps the rest.
     let file: File?
 
     init(reason: String) {

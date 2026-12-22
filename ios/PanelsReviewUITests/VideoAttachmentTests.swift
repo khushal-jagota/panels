@@ -1,7 +1,5 @@
 import XCTest
 
-/// One-off review: Photos supplies an image and a video to the outbox across an offline relaunch.
-/// Reuses the conversation loopback host. Camera capture needs a physical device.
 final class VideoAttachmentTests: XCTestCase {
     @MainActor func testOfflineVideoSurvivesRelaunchAndLandsOnce() async throws {
         continueAfterFailure = false
@@ -36,7 +34,6 @@ final class VideoAttachmentTests: XCTestCase {
             if kind == "Photo" { capture("attachment-popover") }
             photos.tap()
 
-            // The owned Simulator library includes a short video alongside photos.
             let media = app.descendants(matching: .any)
                 .matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind + ",")).firstMatch
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
@@ -77,7 +74,6 @@ final class VideoAttachmentTests: XCTestCase {
         let content = try XCTUnwrap(sends.first?["content"] as? [[String: Any]])
         XCTAssertEqual(content.filter { $0["piece"] as? String == "attachment_upload" }.count, 2)
         XCTAssertTrue(content.allSatisfy { $0["data"] == nil })
-        // The stub turns the accepted send into the conversation's own row; wait for that row.
         var landed: [String: Any] = [:]
         for _ in 0..<40 {
             landed = try JSONSerialization.jsonObject(with: await proof("/proof/videos")) as! [String: Any]

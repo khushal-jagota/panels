@@ -28,7 +28,6 @@ final class VideoPreparationTests: XCTestCase {
         let root = try directory()
         let source = root.appendingPathComponent("large.bin")
         FileManager.default.createFile(atPath: source.path, contents: nil)
-        // The file is empty, so it takes almost no disk space.
         func resize(_ size: Int64) throws {
             let handle = try FileHandle(forWritingTo: source)
             try handle.truncate(atOffset: UInt64(size))

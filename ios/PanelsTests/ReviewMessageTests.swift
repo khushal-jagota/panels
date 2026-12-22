@@ -72,8 +72,8 @@ import XCTest
         XCTAssertEqual(stub.bodies.filter { $0["sender_message_id"] != nil }.count, 1)
     }
 
-    /// An artifact can reply to a loaded run even if the card never showed it.
-    /// Zero must survive into the request and keep its refusal eligible for Review.
+    /// An artifact can reply to a run the card never showed; zero must survive into the request
+    /// and keep its refusal eligible for Review.
     func testArtifactReplyUsesLastPresentationOrZeroAndKeepsRefusal() async throws {
         let api = makeAPI()
         let stub = ReviewMessageProtocol.state
@@ -195,9 +195,8 @@ import XCTest
         XCTAssertTrue(marked, "Mark read is saved and counts at once")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["through_sequence"] as? Int, 66)
-        // The view carries no sequence that moves when a message joins the run, so the
-        // read-ahead looks current. The shown card reads again, so a reply or Mark read
-        // never stops at a run that has since grown.
+        // The view carries no sequence that moves when a message joins the run, so the read-ahead
+        // looks current.
         let reads = ReviewMessageProtocol.state.unreadReads
         await decision.load(item: item(), api: api)
         XCTAssertEqual(decision.through, 66, "A read-ahead with unchanged view facts reads nothing")
@@ -337,7 +336,6 @@ import XCTest
         XCTAssertEqual(decision.markReadThrough, 5)
         XCTAssertEqual(decision.skipThrough, 5)
 
-        // The saved text ends at 5, but the saved queue already knows about 7.
         let session = ReviewSession()
         let app = AppStore(baseURL: api.baseURL)
         let work = ReviewSavedWork()
@@ -436,7 +434,6 @@ import XCTest
         let restored = ReviewMessageDecision()
         await restored.load(item: item(), api: api)
         XCTAssertEqual(restored.attemptID, original)
-        // A relaunch has no foreground retry delay.
         await Outbox(store: .shared).drain(api: api)
         restored.refreshAttempt()
         XCTAssertEqual(restored.attempt?.state, .sent)
@@ -444,8 +441,8 @@ import XCTest
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original, original])
         XCTAssertEqual(posts.last?["owner_read_through_sequence"] as? Int, 66)
     }
-    /// Risk: Try Again on a reply that gave up sends the card's text under a new ID, so a
-    /// reply the server already saved lands twice. It must go again as it was, under its own ID.
+    /// Try Again must resend a given-up reply under its own ID, or a reply the server already
+    /// saved lands twice.
     func testGivenUpReplyTryAgainKeepsItsIdentity() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -485,7 +482,6 @@ import XCTest
             message: ConversationSend(conversationId: "c", content: [.init(text: "First words")], senderMessageId: "upload",
                                       sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 66))
         try LocalStore.shared.outgoing.enqueue(work, server: server)
-        // The upload runs before the send begins, so its failure has no attempt.
         _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: work.id, bound: 1, note: Outbox.droppedUploadNote)
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
@@ -790,16 +786,14 @@ import XCTest
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.first.map { Set($0.keys) }, ["request_id", "operation_id"])
     }
 
-    /// Risk: offline, a card whose detail this run never read shows a spinner forever, so
-    /// Mark read and an ask answer cannot be saved. The phone's saved copy of the last read
-    /// stands in; the actions are saved and land when the server answers.
+    /// Risk: offline, a card whose detail this run never read shows a spinner forever, so Mark
+    /// read and ask answers cannot be saved.
     func testOfflineCardsActOnTheirSavedCopy() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
         ReviewMessageProtocol.state.ask = true
         defer { clean(api) }
         let ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
-        // An earlier read on this phone, such as the read-ahead before the connection dropped.
         await ReviewMessageDecision().load(item: item(), api: api)
         await ReviewAskDecision().load(item: ask, api: api, viewFreshAt: Date())
         await LocalStore.shared.flushCache()
@@ -819,7 +813,6 @@ import XCTest
         let sentAnswer = await answer.sendAnswer(api: api)
         XCTAssertTrue(sentAnswer)
         ReviewMessageProtocol.state.offline = false
-        // Saving each one woke the outbox; wait for both to land.
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.count < 2, ContinuousClock.now < deadline {
             await Outbox.shared.drain(api: api)
@@ -849,16 +842,12 @@ import XCTest
         await message.load(item: item(), api: api, shownAt: .now)
         XCTAssertNil(message.error)
     }
-    /// Risk: offline, a card this phone never read has no saved copy, so it waits and
-    /// cannot act. The saved view's bound and ask stand in: Mark read reaches only the
-    /// newest message the view knew, so a later one stays unread, and the ask is answered
-    /// with the view's own IDs. A run the card did read always wins over the bound.
+    /// Risk: offline, a card this phone never read has no saved copy, so it waits and cannot act.
     func testOfflineCardsNeverReadActOnTheSavedView() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
         defer { clean(api) }
         ReviewMessageProtocol.state.offline = true
-        // The server has message 67 since the view was saved with 66 as its newest.
         ReviewMessageProtocol.state.newMessage = true
         var unread = item(); unread.latestOwnerMessageSequence = 66
         let message = ReviewMessageDecision()
@@ -889,7 +878,6 @@ import XCTest
         let sent = try XCTUnwrap(bodies.first { $0["ask_id"] != nil })
         XCTAssertEqual(sent["ask_id"] as? String, "ask-1")
         XCTAssertEqual(sent["option_id"] as? String, "allow")
-        // Once read, the displayed run bounds Mark read, even below a higher window bound.
         unread.latestOwnerMessageSequence = 70
         ReviewMessageProtocol.state.newMessage = false
         let read = ReviewMessageDecision()
@@ -897,9 +885,7 @@ import XCTest
         read.present(through: read.through)
         XCTAssertEqual(read.markReadThrough, 66)
     }
-    /// Risk: the view's ask is older than a read, for example one answered on the web while
-    /// another now waits, and replaces it, so the card answers a dead ask. The view's ask
-    /// stands in only for a read made before it was raised, or for no read at all.
+    /// Risk: a view's ask older than a read replaces it, so the card answers a dead ask.
     func testWindowAskStandsInOnlyForAnOlderRead() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -912,7 +898,6 @@ import XCTest
             return item
         }
         let stale = ask(raisedAt: Date().timeIntervalSince1970 - 3600)
-        // A live read after the view's ask was raised wins, online and offline after it.
         let live = ReviewAskDecision()
         await live.load(item: stale, api: api, viewFreshAt: Date())
         XCTAssertEqual(live.userInput?.requestId, "request-1")
@@ -920,18 +905,14 @@ import XCTest
         ReviewMessageProtocol.state.offline = true
         await live.load(item: stale, api: api, viewFreshAt: Date())
         XCTAssertEqual(live.userInput?.requestId, "request-1")
-        // A saved read newer than the view's ask wins too.
         let saved = ReviewAskDecision()
         await saved.load(item: stale, api: api, viewFreshAt: Date())
         XCTAssertEqual(saved.userInput?.requestId, "request-1")
-        // An ask raised after the saved read replaces it.
         let newer = ReviewAskDecision()
         await newer.load(item: ask(raisedAt: Date().timeIntervalSince1970 + 60), api: api, viewFreshAt: Date())
         XCTAssertEqual(newer.permission?.askId, "ask-window")
     }
-    /// Risk: a view kept for hours offline, in memory or saved, still offers its ask after
-    /// the turn moved on. The view's ask stands in only while its last fresh snapshot is
-    /// under an hour old, both when the card takes it and when it is answered later.
+    /// Risk: a view kept for hours offline still offers its ask after the turn moved on.
     func testWindowAskWaitsOnceTheViewIsAnHourOld() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -949,11 +930,9 @@ import XCTest
         await recent.load(item: item, api: api, viewFreshAt: now.addingTimeInterval(-10 * 60), now: now)
         XCTAssertEqual(recent.permission?.askId, "ask-window")
         XCTAssertTrue(recent.available)
-        // The same card shown again two hours later, with no fresh view since.
         await recent.load(item: item, api: api, viewFreshAt: now.addingTimeInterval(-10 * 60), now: now.addingTimeInterval(2 * 60 * 60))
         XCTAssertNil(recent.permission)
         XCTAssertFalse(recent.loaded)
-        // A tap past the hour on a card still showing the view's ask puts it back to waiting.
         let shown = ReviewAskDecision()
         await shown.load(item: item, api: api, viewFreshAt: now, now: now)
         let allow = try XCTUnwrap(shown.permission?.options.first)
@@ -962,8 +941,8 @@ import XCTest
         XCTAssertFalse(shown.loaded)
         XCTAssertTrue(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").isEmpty, "Nothing was saved to send")
     }
-    /// Risk: a key request waits outside the conversation read. A card that takes a read with
-    /// no ask as answered removes itself, so the screen shows fewer cards than the badge.
+    /// A key request waits outside the conversation read, so a card that treats a read with no
+    /// ask as answered wrongly removes itself.
     func testReadWithNoAskLeavesTheCardWaiting() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -980,7 +959,6 @@ import XCTest
         ReviewMessageProtocol.state.reset()
         defer { clean(api) }
         let decision = ReviewMessageDecision()
-        // The view reports that the owner's current address has moved to another conversation.
         await decision.load(item: item(current: false), api: api)
         XCTAssertTrue(decision.historical)
         XCTAssertEqual(decision.composer.conversationID, "c")
@@ -989,7 +967,6 @@ import XCTest
         XCTAssertFalse(sent)
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
 
-        // The address can become historical while a restored photo prepares off actor.
         let probe = PhotoPreparationProbe()
         let active = ReviewMessageDecision(composer: ConversationModel(imageWorkStarted: { probe.observe() }))
         await active.load(item: item(), api: api)
@@ -1062,7 +1039,6 @@ import XCTest
         XCTAssertEqual(decision.attempt?.state, state, file: file, line: line)
     }
     private func clean(_ api: APIClient) {
-        // Unique server partitions isolate durable drafts and the shared outbox in these tests.
         let server = LocalStore.server(api.baseURL)
         for kind in ["outbox", "draft", "attachments", "cache"] {
             for record in (try? LocalStore.shared.records(server: server, kind: kind)) ?? [] {
@@ -1107,9 +1083,7 @@ final class ReviewMessageState: @unchecked Sendable {
             return nil
         }
     }
-    /// The next message gets an unreadable reply, which gives up at once.
     var garble: Bool { get { lock.withLock { _garble } } set { lock.withLock { _garble = newValue } } }
-    /// Reads fail as they do without a network; writes and uploads still land when it returns.
     var offline: Bool { get { readFailure != nil } set { readFailure = newValue ? .notConnectedToInternet : nil } }
     var readFailure: URLError.Code? { get { lock.withLock { _readFailure } } set { lock.withLock { _readFailure = newValue } } }
     var ask: Bool { get { lock.withLock { _ask } } set { lock.withLock { _ask = newValue } } }

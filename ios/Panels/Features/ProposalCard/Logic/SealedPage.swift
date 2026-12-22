@@ -1,8 +1,8 @@
 import Foundation
 
-/// The sealed page that holds HTML of an agent or an author. It has no login, no storage, no
-/// address, and no way to the home. The page inside is the one that the web card makes
-/// (`web/src/lib/proposalCard/frame.ts`), with the same script and styles.
+/// The sealed page has no login, no storage, no address, and no way to the home. The page inside
+/// is the one that the web card makes (`web/src/lib/proposalCard/frame.ts`), with the same script
+/// and styles.
 struct SealedPage: Sendable {
     static let seal = "allow-scripts allow-forms"
     /// HTML on a card loads only from https, and it sends no form.
@@ -11,10 +11,9 @@ struct SealedPage: Sendable {
 
     enum Holds: Sendable { case part, design }
 
-    /// The colors of the app. The names are the ones that the guide gives a writer.
+    /// The color names are the ones that the guide gives a writer.
     struct Theme: Equatable, Sendable {
         let isDark: Bool
-        /// CSS colors by name: strong, text, quiet, line, fill, page, accent, good, bad, series-1 to series-4.
         let colors: [String: String]
         var scheme: String { isDark ? "dark" : "light" }
         var css: String {
@@ -26,14 +25,12 @@ struct SealedPage: Sendable {
     let baseCSS: String
     let script: String
 
-    /// The page inside the seal.
     func frame(_ html: String, theme: Theme, holds: Holds) -> String {
         "<!doctype html><html\(holds == .design ? " data-panels-design" : "")><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
             + "<style id=\"panels-theme\">\(theme.css)</style><style>@layer panels{\(baseCSS)}</style><script>\(script)</script>\(html)"
     }
 
-    /// Our own page around it. It holds one sealed frame and nothing else. The pictures of a design are
-    /// in its text, so this runs away from the main thread.
+    /// The pictures of a design are in its text, so this runs away from the main thread.
     func document(_ html: String, title: String, theme: Theme, holds: Holds) async -> String {
         "<!doctype html><html style=\"color-scheme:\(theme.scheme)\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,user-scalable=no\">"
             + "<style>html,body{margin:0;height:100%;background:transparent}iframe{display:block;width:100%;height:100%;border:0;background:transparent}</style>"
@@ -48,7 +45,7 @@ struct SealedPage: Sendable {
         case link(Pressed)
         case close
 
-        /// Nil for anything else. The writer of the HTML can send any height.
+        /// The writer of the HTML can send any height.
         init?(_ body: Any) {
             guard let body = body as? [String: Any] else { return nil }
             switch body["kind"] as? String {
@@ -65,17 +62,16 @@ struct SealedPage: Sendable {
         }
     }
 
-    /// The link under a press of a person. `whole` is how the web engine reads it from the home, so
-    /// no odd spelling gets past the rule.
+    /// `whole` is how the web engine reads the link from the home, so no odd spelling gets past
+    /// the rule.
     struct Pressed: Equatable {
         let written: String
         let whole: URL
-        /// In a design: the press was in HTML of an agent, inside a part.
         var inPart = false
     }
 
-    /// What a press on a link opens. HTML of an agent leads only to other sites. An author's design
-    /// stands in place of the whole card, so it also opens the files that the card names.
+    /// HTML of an agent leads only to other sites. An author's design stands in place of the
+    /// whole card, so it also opens the files that the card names.
     static func target(of link: Pressed, home: URL, files: Set<String>) -> URL? {
         // The same name on another port or scheme is still the home.
         if host(link.whole) == host(home) {
@@ -91,7 +87,7 @@ struct SealedPage: Sendable {
 
     // MARK: What the web view may load
 
-    /// The first page, and pages from other sites inside a frame. The app opens every link itself.
+    /// The app opens every link itself.
     static func mayLoad(_ url: URL?, inMainFrame: Bool, home: URL) -> Bool {
         guard let url else { return false }
         // HTML can use the part after # for its own tabs.
@@ -114,8 +110,8 @@ struct SealedPage: Sendable {
 
     // MARK: The app's own scripts
 
-    /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its door
-    /// to the app. It takes the messages of the one frame.
+    /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its
+    /// door to the app.
     static func relay(home: URL) -> String {
         let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)
         return """
@@ -158,9 +154,7 @@ struct SealedPage: Sendable {
     for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) delete globalThis[name];
     """
 
-    /// Runs in every frame, in the app's own script world. At each touch it says whether the thing
-    /// under the finger moves sideways, so the card knows if the drag is its own. A frame inside
-    /// another one asks the frame around it too.
+    /// A frame inside another one asks the frame around it too.
     static let touches = """
     (() => {
       if (parent === window) return;

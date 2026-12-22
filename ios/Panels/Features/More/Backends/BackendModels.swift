@@ -2,7 +2,6 @@ import Foundation
 
 struct BackendCard: Decodable, Sendable {
     struct Identity: Decodable, Sendable {
-        /// `authenticated`, `unauthenticated` or `unknown`.
         let status: String
         let accountLabel: String?
         let detail: String?
@@ -27,16 +26,14 @@ struct BackendCard: Decodable, Sendable {
     var refreshFailure: ReadFailure? = nil
     var canSignIn: Bool? = nil
     var canInstall: Bool? = nil
-    /// What to do before this machine can install the agent.
     var installNote: String? = nil
-    /// Why the last install failed. Only a refreshed read asks the machine.
+    /// Only a refreshed read asks the machine.
     var installFailure: String? = nil
     var pendingUpdate: BackendUpdate? = nil
 }
 struct BackendCards: Decodable, Sendable { let backends: [BackendCard] }
 
 struct BackendUpdate: Decodable, Sendable, Equatable {
-    /// `succeeded`, `unchanged`, `failed`, `queued` or `cancelled`.
     let outcome: String
     var updateId: String? = nil
     var workers: Int? = nil
@@ -72,7 +69,6 @@ enum BackendWords {
         PanelsUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
-    /// Nil for an agent that no machine has: then an away machine says nothing about it.
     static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)]) -> String? {
         guard machines.contains(where: { $0.card?.installed == true }) else { return nil }
         var groups: [(text: String, names: [String])] = []
@@ -113,7 +109,6 @@ extension BackendCard {
         }
     }
     var canBeSignedIn: Bool { canSignIn == true && installed }
-    /// The sign-in can start with an install.
     var canBeInstalled: Bool { canSignIn == true && canInstall == true && !installed }
 }
 
@@ -132,7 +127,6 @@ struct BackendRowActions {
     let needSignIn: Set<String>
     let notSignedOut: Set<String>
     let missing: Set<String>
-    /// No machine has the agent, so Sign in installs it first.
     let nowhere: Bool
     let menu: [Item]
 
@@ -155,13 +149,11 @@ struct BackendRowActions {
 
 struct BackendSignIn: Decodable, Sendable, Equatable {
     let sessionId: String
-    /// `pending`, `awaiting_return_url`, `confirmed`, `unconfirmed` or `ended`.
     var state: String
     var verificationUrl: String?
     var userCode: String?
     var detail: String?
     let accountLabel: String?
-    /// What the person pastes back: `code` or `address`.
     var paste: String? = nil
 
     var isPending: Bool { state == "pending" || state == "awaiting_return_url" }
@@ -174,8 +166,7 @@ struct BackendSignIn: Decodable, Sendable, Equatable {
 extension APIClient {
     private struct SignInAnswer: Decodable, Sendable { let signIn: BackendSignIn? }
 
-    /// These routes say why in `detail`, which the ordinary check does not read. Nothing of a
-    /// request or an answer goes into an error, because it can hold a code.
+    /// Nothing of a request or an answer goes into an error, because it can hold a code.
     private func backendData(_ path: String, machineID: String, query: [URLQueryItem] = [], method: String = "GET",
                              body: [String: String]? = nil, timeout: TimeInterval = RequestLimits.standard) async throws -> Data {
         var request = try self.request(url("/api/conversation/backends" + path, query: query + [.init(name: "machine_id", value: machineID)]))
@@ -208,7 +199,7 @@ extension APIClient {
         let data = try await backendData("/\(key)/update/\(updateID)", machineID: machineID, method: cancel ? "DELETE" : "GET", timeout: RequestLimits.backendOperation)
         return try Self.decoder().decode(BackendUpdate.self, from: data)
     }
-    /// Starts the install with this number. Asked again, the machine says how that one goes.
+    /// Asked again with the same number, the machine says how that install goes.
     func installBackend(_ key: String, machineID: String, installID: String) async throws -> BackendUpdate {
         let data = try await backendData("/\(key)/install", machineID: machineID, method: "POST", body: ["install_id": installID], timeout: RequestLimits.backendOperation)
         return try Self.decoder().decode(BackendUpdate.self, from: data)

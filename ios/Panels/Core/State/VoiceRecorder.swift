@@ -2,16 +2,11 @@ import AVFoundation
 import Foundation
 import Observation
 
-/// One recorder for chat composers and Review notes. Recordings are saved on the phone
-/// before they are sent, and their words join the draft where the User spoke.
 @MainActor @Observable final class VoiceRecorder {
-    /// `saved`: the recording is on disk and waits for its words.
     enum Phase { case idle, recording, saved, failed }
     var phase = Phase.idle
     var starting = false
-    /// Shows the compact ring bar for the first ~3 seconds after Stop while waiting online.
     var showingRing = false
-    /// A saved recording is transcribing only while the outbox's request for it is in flight.
     var transcribing: Bool { phase == .saved && work.map { outbox.transcriptionsInFlight.contains($0.id) } == true }
     var startedAt = Date()
     var level: Float = 0
@@ -19,12 +14,11 @@ import Observation
     var error: String?
     private var recorder: AVAudioRecorder?
     private var fixtureRecording = false
-    /// The recording this app is making now. Two boxes on the same draft must not take
-    /// a live recording for an interrupted one.
+    /// Two boxes on the same draft must not take a live recording for an interrupted one.
     private static var recordingID: String?
     private var work: PendingWork?
     private var api: APIClient?
-    /// The client bound when this recorder started or restored, so Stop can proceed without reading the view environment.
+    /// Stop can proceed without reading the view environment.
     var boundAPI: APIClient? { api }
     private var restoredDraftID: String?
     private var recordedDuration: TimeInterval = 0
@@ -32,9 +26,8 @@ import Observation
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private var meterTask: Task<Void, Never>?
     @ObservationIgnored private var ringTask: Task<Void, Never>?
-    /// The composers that show this recorder now. The page and its own full conversation
-    /// share one recorder, so it keeps going while either shows it. When the last composer
-    /// goes, the recording is preserved and sent.
+    /// The page and its own full conversation share one recorder, so it keeps going while either
+    /// shows it. When the last composer goes, the recording is preserved and sent.
     @ObservationIgnored private var shownBy = Set<UUID>()
     @ObservationIgnored private var tracksVisibility = false
 
@@ -82,7 +75,6 @@ import Observation
             return
         }
         if saved.state == .recording, saved.id != Self.recordingID {
-            // An interrupted recording is kept and transcribed like any other.
             saved.state = .waiting
             if saved.audioDuration == nil { saved.audioDuration = Self.fileDuration(saved.audioFile) }
             do { try outbox.save(saved, server: LocalStore.server(api.baseURL)); work = saved }
@@ -90,7 +82,6 @@ import Observation
             Task { await outbox.drain(api: api) }
         }
         savedDuration = saved.audioDuration ?? Self.fileDuration(saved.audioFile) ?? 0
-        // A saved recording waits for its words. Only a refusal or exhausted retries offers Retry.
         if saved.state == .failed {
             endRing()
             phase = .failed
@@ -206,8 +197,6 @@ import Observation
         return await transcribe(api: api)
     }
 
-    /// Synchronous first half of Stop for callers that need the saved/ring state immediately,
-    /// followed by `transcribe(api:)` in an async task.
     func finishRecordingForStop() {
         preserve()
         beginRing()
@@ -238,7 +227,6 @@ import Observation
             }
             return ""
         }
-        // Still waiting: the outbox transcribes it when the server answers.
         if current?.state == .failed {
             endRing()
             phase = .failed
@@ -313,7 +301,6 @@ import Observation
     }
 
 #if DEBUG
-    /// Marks a saved `.recording` item as live in this recorder for unit tests without a microphone.
     func simulateRecording(work: PendingWork, api: APIClient) {
         self.work = work; self.api = api; self.fixtureRecording = true
         Self.recordingID = work.id; startedAt = work.created; phase = .recording; error = nil

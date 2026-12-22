@@ -1,8 +1,7 @@
 import Foundation
 import Observation
 
-/// The app session owns unfinished edits and reads shared accepted holder-page data.
-/// Page writes stay outside the message outbox: no automatic replay.
+/// Page writes stay outside the message outbox, so they are never replayed automatically.
 @MainActor @Observable final class PageSession {
     static func holder(_ holder: PageHolder, api: APIClient, resources: ResourceOwner? = nil) -> PageSession {
         PageSession(holder: holder, api: api, resources: resources)
@@ -14,7 +13,6 @@ import Observation
     var revision: Int { holderPage?.pageRevision ?? 0 }
     var statusDate: String? { readings?.statusDate }
     var hasContent: Bool { holderPage != nil }
-    /// A holder page's parts, as one answer. Views read it often, so it is kept until a part changes.
     var readings: PageReadings? {
         let handles = [readingsHandle] + partHandles
         let key = handles.map { $0.entry.publication } + [page?["blocks"].array.count ?? -1, revision]
@@ -23,7 +21,6 @@ import Observation
         merged = (key, value)
         return value
     }
-    /// Moves whenever the page or its readings do, so a chart can keep what it works out from them.
     var chartKey: [Int] {
         [holderHandle.entry.publication] + ([readingsHandle] + partHandles).map { $0.entry.publication } + [revision]
     }
@@ -49,7 +46,6 @@ import Observation
     let resources: ResourceOwner
     private let holderHandle: ResourceHandle<HolderPage>
     private let readingsHandle: ResourceHandle<PageReadings>
-    /// The other parts of a holder page's charts read. They follow part 0, so a switch draws at once.
     private var partHandles: [ResourceHandle<PageReadings>] = []
     @ObservationIgnored private var merged: (key: [Int], value: PageReadings?)?
     private var mounted = 0
@@ -95,15 +91,12 @@ import Observation
         async let detail: () = read(holderHandle, afterServerChange)
         async let observations: () = read(readingsHandle, afterServerChange)
         _ = await (detail, observations)
-        // Let the first view draw, then read the rest of the page.
         await Task.yield()
         await refreshParts(afterServerChange: afterServerChange)
     }
     private func read<Value>(_ handle: ResourceHandle<Value>, _ afterServerChange: Bool) async {
         if afterServerChange { await handle.refreshAfterServerChange() } else { await handle.refresh() }
     }
-    /// For content whose page already holds the first reads: waits for any that have no answer
-    /// yet, a read still running included, and then reads the other chart parts.
     func readAfterFirst() async {
         let holder = holderHandle, readings = readingsHandle
         await withTaskGroup(of: Void.self) { group in
@@ -143,7 +136,6 @@ import Observation
         guard let patch = pendingPatch else { return }
         await showSaved(try await api.saveHolderPage(holder, patch: patch))
     }
-    /// The home holds this save if its page moved on from the revision the edit began with and reads the same.
     private func recorded() async throws -> Bool {
         guard let patch = pendingPatch else { return false }
         let accepted = try await api.holderPage(holder)
@@ -155,7 +147,7 @@ import Observation
         if next.pageRevision >= revision { holderHandle.accept(next) }
         pendingPatch = nil; saveError = nil
         resources.invalidate([holderHandle.key, readingsHandle.key] + partHandles.map(\.key))
-        // Read failure after acceptance must never become Retry save.
+        // A read failure after the server accepted a save must never become a Retry save.
         await refresh()
     }
     func retry() async {
@@ -170,8 +162,6 @@ import Observation
     func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; saveAction = ConfirmedAction(); await refresh() }
 }
 
-/// AppStore owns this object across route and document recreation. Clean previous
-/// selections disappear immediately; unfinished edits stay until Save or discard.
 @MainActor @Observable final class PageSessionRoute {
     private var sessions: [String: PageSession] = [:]
     private var selected: String?

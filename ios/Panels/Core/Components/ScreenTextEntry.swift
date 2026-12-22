@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A visible screen owns focus. Draft content remains with its existing model.
 struct ScreenTextEntryScope<Content: View>: View {
     @ViewBuilder let content: (ScreenTextEntryContext) -> Content
     @FocusState private var focusedInput: UUID?

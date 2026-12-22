@@ -4,8 +4,8 @@ import Foundation
 struct SavedFile: Codable, Equatable, Sendable {
     let id: String
     let fileName: String
-    /// Relative to the directory that holds it: the phone store in the app, whose
-    /// container prefix can change on update, or a temporary folder in the share sheet.
+    /// Store paths relative to their directory, because the phone store's container prefix can
+    /// change on update.
     let filePath: String
     let byteCount: Int64
     var preparationError: String? = nil
