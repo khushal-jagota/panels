@@ -82,6 +82,10 @@ export async function createApp(config: Config, services: AppServices): Promise<
     forceCloseConnections: false,
   });
   services.own_app?.(app);
+  // Register the route with compatibility and identify even an early demo refusal.
+  initialize_server_location(services.database);
+  installCompatibility(app);
+  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   const exposure = services.httpExposure;
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
@@ -107,9 +111,6 @@ export async function createApp(config: Config, services: AppServices): Promise<
   const clock = services.clock ?? buildClock(config);
   const request_lifetime = install_request_lifetime(app, services.request_lifetime);
   const changes = services.changes ?? new ChangeSignal();
-  initialize_server_location(services.database);
-  installCompatibility(app);
-  install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   installMiddleware(
     app,
     config,
