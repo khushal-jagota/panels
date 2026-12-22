@@ -17,8 +17,8 @@ A package lets a stranger start with your way of work. They have another product
 4. If a rule needs a value that differs for each person, write a question for it in \`questions\`. Do not write the old value.
 5. Leave out logs and the state of current work. Keep a lesson from them only if it passes step 2.
 6. Choose the types of Ticket that this work needs. Only a type starts as a copy. For each one, run \`panels worker-type show NAME --json > package/types/FILE.json\`. Read the guidance, each instruction and each review question in that file. Write again each line that fails step 2 or step 3. Your own type does not change.
-7. Name only types that are in the package, because another Panels can have different ones. The shared \`panels\` skills are in every Panels.
-8. Write the name of a type or of its skill in backticks. If the other Panels already uses the name for a different type, yours gets a new name there. Panels then changes the name of its skill and each mention in backticks.
+7. Name only types that are in the package, because another Regular Staff installation can have different ones. The shared \`panels\` skills are in every Regular Staff installation.
+8. Write the name of a type or of its skill in backticks. If the other Regular Staff installation already uses the name for a different type, yours gets a new name there. Regular Staff then changes the name of its skill and each mention in backticks.
 
 ## The files
 
@@ -57,7 +57,7 @@ File names use lowercase letters, digits and hyphens. A file name, and the name 
 ## Check it
 
 9. Read the package again as a stranger. If you can tell who wrote it, what they sell or what happened to them, repair it.
-10. In your home, run \`panels package draft package\`. It saves the draft in this Panels, and nobody else sees it. If it refuses, it names the part to repair.
+10. In your home, run \`panels package draft package\`. It saves the draft in this Regular Staff installation, and nobody else sees it. If it refuses, it names the part to repair.
 11. Tell the User that the draft is ready. List what you left out and what you were not sure about, one line each.
 12. When the User asks for a change, edit the files and do step 10 again. Only the User can publish.
 `;

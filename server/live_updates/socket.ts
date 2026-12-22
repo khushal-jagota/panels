@@ -1,4 +1,5 @@
 /** The live-updates WebSocket: admission, one session for each socket, and its close record. */
+import { named_work } from '../core/slow_tasks.ts';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
@@ -21,6 +22,8 @@ import { client_removed, remember_client_version } from '../client_versions/data
 import type { ClientIdentity } from '../client_versions/contracts.ts';
 import { parse_client_identity } from '../client_versions/identity.ts';
 import { client_update_required } from '../client_versions/policy.ts';
+import { read_server_location } from '../server_link/data.ts';
+import { refuse_moved_upgrade } from '../server_link/http.ts';
 import { coalesced_change_pings, type ChangePings } from './change_pings.ts';
 import {
   LIVE_BACKPRESSURE_CLOSE_CODE,
@@ -35,6 +38,7 @@ import {
   type LiveSink,
   type LiveSubscriptionHandle,
 } from './contracts.ts';
+import type { ServerLocation } from '../server_link/contracts.ts';
 import { live_requests } from './requests.ts';
 import type { LiveSubscriptions } from './registry.ts';
 
@@ -59,6 +63,11 @@ function failure_of(error: unknown): { status: number; detail: unknown } {
   if (error instanceof PlannerError) return { status: error.statusCode, detail: error.toPayload() };
   console.error('live subscription failed to open', error);
   return { status: 500, detail: 'internal error' };
+}
+
+function moved_location(database: Database): ServerLocation | null {
+  const location = database.read(read_server_location);
+  return location?.state === 'moved' ? location : null;
 }
 
 class LiveSession {
@@ -135,6 +144,9 @@ class LiveSession {
   }
 
   #send(sub: string | null, kind: string, data?: string): void {
+    named_work('live socket', () => this.#send_text(sub, kind, data));
+  }
+  #send_text(sub: string | null, kind: string, data?: string): void {
     if (this.#socket.readyState !== this.#socket.OPEN) return;
     if (this.#socket.bufferedAmount > LIVE_MAX_BUFFERED_BYTES) {
       this.#close(LIVE_BACKPRESSURE_CLOSE_CODE, 'client too slow');
@@ -166,7 +178,9 @@ class LiveSession {
       (this.#client.kind === 'browser' || this.#client.kind === 'desktop')
     ) {
       void this.#requests(this.#client, frame)
-        .then((result) => this.#send(null, 'response', JSON.stringify(result)))
+        .then((result) =>
+          named_work('live socket', () => this.#send(null, 'response', JSON.stringify(result))),
+        )
         .catch(() => this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'request failed'));
       return;
     }
@@ -207,6 +221,11 @@ class LiveSession {
       // Remove commits, and the signal reaches every open socket. The removed one closes at once.
       if (this.#services.database.read((sql) => client_removed(sql, client))) {
         this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
+        return true;
+      }
+      // The switch signals a change too. A client that stays here sees old data and looks connected.
+      if (moved_location(this.#services.database)) {
+        this.#close(LIVE_CLOSE_CODES.server_restarting, 'server moved');
         return true;
       }
       this.#send(null, 'change');
@@ -384,6 +403,8 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
       );
       return;
     }
+    const moved = moved_location(services.database);
+    if (moved) return refuse_moved_upgrade(moved, socket);
     try {
       if (is_executor_link_connection(request.socket))
         throw new PlannerError(

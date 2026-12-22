@@ -52,6 +52,8 @@ export interface ServerMoveAttempt extends ServerMoveView {
   readonly move_number: number;
   readonly package: ServerMovePackage | null;
   readonly trusted_ingress: ServerMoveIngress | null;
+  readonly settings: Readonly<Record<string, string>>;
+  readonly local_settings: readonly string[];
   /** When writes closed. The phase is still copying until the copy is complete. */
   readonly paused_at_ms: number | null;
 }
@@ -65,11 +67,22 @@ export interface ServerMoveInstruction {
   readonly move_number: number;
   readonly package: ServerMovePackage | null;
   readonly trusted_ingress: ServerMoveIngress | null;
+  /** The old server's own settings, by the names in `core/moved_settings.ts`. */
+  readonly settings: Readonly<Record<string, string>>;
+  /** The names of the settings that stay behind, because they name a service on the old machine. */
+  readonly local_settings: readonly string[];
 }
 
+/** Links and special files below `files/` stay on the old machine. */
+export interface ServerMoveLeftOut {
+  readonly count: number;
+  /** The first ones. */
+  readonly names: readonly string[];
+}
 export interface ServerMoveFiles {
   readonly complete: boolean;
   readonly manifest: ChecksumManifest;
+  readonly left_out?: ServerMoveLeftOut;
 }
 
 export type ServerMoveReport =
@@ -104,8 +117,9 @@ export interface ServerMoveProbeAnswer {
   readonly answered: true;
 }
 /**
- * `POST /api/executor/server-move/held/commit` with `{ move_id, old_command }`. `old_command` is the
- * path of a `panels` command that goes on to open the old server, or null.
+ * `POST /api/executor/server-move/held/commit` with
+ * `{ move_id, old_command, left_out, local_settings }`. `old_command` is the path of a `panels` command that goes on to open the old server, or null. `left_out` is
+ * absent when the move left nothing out.
  */
 export interface ServerMoveCommitReply {
   readonly server_id: string;
@@ -122,6 +136,7 @@ export interface ServerMoveInstallRequest {
   readonly revision: string;
   readonly data_directory: string;
   readonly trusted_ingress: ServerMoveIngress | null;
+  readonly settings: Readonly<Record<string, string>>;
   readonly held: ServerMoveHeldMarker;
 }
 export interface ServerMoveInstallResult {

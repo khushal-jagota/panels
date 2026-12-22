@@ -31,6 +31,8 @@ export const TRANSFER_CHUNK_BYTES = 64 * 1024;
 export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
+// Above the time that the CLI waits, so an agent that still waits never gets this refusal.
+export const RELAYED_COMMAND_LIMIT_SECONDS = 600;
 export const CLI_READ_RETRY_SECONDS = 1;
 export const CLI_TRANSPORT_RESERVE_SECONDS = 5;
 export const REQUEST_TIMEOUT_SECONDS = 30;
@@ -44,6 +46,10 @@ export const MOVE_QUESTION_GAP_SECONDS = 10;
 export const MAX_ARTIFACT_UPLOADS = 2;
 /** Tries to bring a moved Ticket's files in one start. The next start tries again. */
 export const TICKET_FILES_MAX_ATTEMPTS = 4;
+/** Where a moved home is built, below the home itself. */
+export const HOME_ARRIVING_FOLDER = '.arriving-files/home';
+/** The longest name of one file on Linux and macOS. */
+export const MAX_NAME_BYTES = 255;
 /** A moved Ticket's files leave at least this much disk free on the new machine. */
 export const TICKET_FILES_FREE_BYTES = 1024 ** 3;
 // Contact with the home that one bad item can use before later items pass it.

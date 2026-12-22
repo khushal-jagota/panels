@@ -1,5 +1,5 @@
 /** Retained native custody. Command outcomes and event retirement stay with the runner. */
-import type { WorkerSetupReport } from '../../wire.generated.ts';
+import type { HomeList, WorkerSetupReport } from '../../wire.generated.ts';
 import type { AccountSkillHome } from '../skills/legacy_server_links.ts';
 import type {
   BackendChild,
@@ -75,6 +75,14 @@ export interface MachineNativeChildrenOptions {
     move: TicketMove,
     signal: AbortSignal,
   ) => Promise<void>;
+  /** Ends when the moved home of a Manager or of The Boss is in `folder`. */
+  readonly bring_home?: (
+    owner_id: string,
+    folder: string,
+    list: HomeList,
+    move: TicketMove,
+    signal: AbortSignal,
+  ) => Promise<void>;
   readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;
   readonly native_skill_home: (backend: ConversationBackendKey) => AccountSkillHome;
   readonly event_sink: (reference: ChildReference) => BackendEventSink;
@@ -88,7 +96,7 @@ export interface MachineNativeChildrenOptions {
   /** Ticket starts only. */
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;
-    uncertain(ticket_id: string): boolean;
+    uncertainty(ticket_id: string): string | undefined;
   };
   /** True once the system accepted the kill of this child's processes. */
   readonly kill_accepted?: (child_id: string) => boolean;

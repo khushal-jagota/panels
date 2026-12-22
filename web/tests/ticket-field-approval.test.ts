@@ -13,7 +13,7 @@ function field(approval?: TicketFieldApproval): string {
 describe('Ticket field approval presentation', () => {
   it('keeps each approval visible in the collapsed field summary and keeps UI managers generic', () => {
     const approvals: TicketFieldApproval[] = [
-      {method: 'explicit_accept', principal: {kind: 'owner', id: 'owner'}, display_label: 'Approved by Khushal'},
+      {method: 'explicit_accept', principal: {kind: 'owner', id: 'owner'}, display_label: 'Approved by Owner'},
       {method: 'explicit_accept', principal: {kind: 'chief', id: 'chief'}, display_label: 'Approved by Chief'},
       {method: 'explicit_accept', principal: {kind: 'manager', id: 'item-private-id'}, display_label: 'Approved by Project release'},
       {method: 'auto_accept', principal: null, display_label: 'Auto-accepted'},

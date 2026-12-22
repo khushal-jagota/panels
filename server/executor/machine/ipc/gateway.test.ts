@@ -27,98 +27,58 @@ vi.mock('node:timers/promises', async (importOriginal) => {
   return { ...real, setTimeout: vi.fn(real.setTimeout) };
 });
 
-test('unavailable, unsupported and forbidden Home capabilities never enter the outbox', async () => {
+// Risk: a command that Home cannot take now is lost, or its refusal does not reach the agent.
+test('a command is saved without a question to Home, and the agent reads a refusal of Home', async () => {
   const child = {
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
     active_turn: null,
     owner: { kind: 'ticket', id: 't_one' },
   } as unknown as MachineRunningChild;
-  const add = vi.fn();
-  const source_work_called = vi.fn();
-  const source_work: GatewayOptions['runner']['source_work'] = async (_reference, work) => {
-    source_work_called();
-    return work();
-  };
   const read = vi.fn();
-  const options: GatewayOptions = {
-    runner: {
-      admission_stopped: false,
-      authenticate: () => child,
-      source_work,
-      seal_admission() {},
-      async quiesce() {
-        throw new Error('No quiescence request');
+  const add = vi.fn(async (..._arguments: unknown[]) => ({}));
+  const wait_confirmed = vi.fn<GatewayOutbox['wait_confirmed']>();
+  const send = (client: GatewayOptions['client']) =>
+    new AgentGateway({
+      runner: {
+        authenticate: () => child,
+        admission_stopped: false,
+        source_work: (async (_reference, work) =>
+          work()) as GatewayOptions['runner']['source_work'],
+      } as unknown as GatewayOptions['runner'],
+      outbox: { add, wait_confirmed } as unknown as GatewayOutbox,
+      presence: {} as GatewayOptions['presence'],
+      client,
+      request_exit() {},
+      async settle_catalogs() {},
+      on_failure: (error) => {
+        throw error;
       },
-    },
-    outbox: { add } as unknown as GatewayOutbox,
-    presence: {
-      identity: {} as ExecutorIdentity,
-      status: () => {
-        throw new Error('No status request');
+    }).handle({
+      request_id: 'command',
+      operation: 'write',
+      child_id: 'child',
+      capability: 'capability',
+      payload: {
+        operation: 'cli.request',
+        arguments: { method: 'POST', path: '/api/managers/m_one/settle', body: {} },
       },
-    },
-    client: { read },
-    request_exit() {},
-    async settle_catalogs() {},
-    on_failure: (error) => {
-      throw error;
-    },
-  };
-  const writes: { operation: string; arguments: JsonObject; capability: string }[] = [
-    {
-      operation: 'ticket.send_back',
-      arguments: { ticket_id: 't_one', body: { message: 'Revise', expected_proposal_revision: 7 } },
-      capability: 'ticket_send_back',
-    },
-    {
-      operation: 'cli.request',
-      arguments: { method: 'POST', path: '/api/managers/m_one/settle', body: {} },
-      capability: 'cli_request',
-    },
-  ];
-  for (const write of writes)
-    for (const scenario of [
-      { client: null, error: null, support: {}, code: 'connection' },
-      {
-        client: { read },
-        error: new ExecutorHttpError(400, 'validation', 'unsupported executor read'),
-        support: {},
-        code: 'validation',
-      },
-      { client: { read }, error: null, support: { [write.capability]: false }, code: 'validation' },
-      { client: { read }, error: null, support: { ticket_send_back: true }, code: 'validation' },
-      {
-        client: { read },
-        error: new ExecutorHttpError(403, 'agent_forbidden', 'denied'),
-        support: {},
-        code: 'agent_forbidden',
-      },
-    ]) {
-      if (write.capability === 'ticket_send_back' && 'ticket_send_back' in scenario.support)
-        continue;
-      read.mockReset();
-      if (scenario.error) read.mockRejectedValue(scenario.error);
-      else read.mockResolvedValue(scenario.support);
-      const gateway = new AgentGateway({ ...options, client: scenario.client });
-      const response = await gateway.handle({
-        request_id: 'gated-write',
-        operation: 'write',
-        child_id: 'child',
-        capability: 'capability',
-        payload: { operation: write.operation, arguments: write.arguments },
-      });
-      expect(response.error?.code).toBe(scenario.code);
-      if (scenario.code === 'validation')
-        expect(response.error?.message).toContain('update Home before retrying');
-      expect(add).not.toHaveBeenCalled();
-      expect(source_work_called).not.toHaveBeenCalled();
-      if (scenario.client)
-        expect(read.mock.calls[0]?.[0]).toEqual({
-          child: child.reference,
-          path: '/api/executor/capabilities',
-          params: {},
-        });
-    }
+    });
+  wait_confirmed.mockResolvedValueOnce(null);
+  expect(await send(null)).toMatchObject({
+    error: null,
+    unconfirmed: { submission_id: 'command', publication: 'queued' },
+  });
+  expect(add).toHaveBeenCalledTimes(1);
+  const error = { code: 'validation', message: 'Update Home', detail: {} };
+  wait_confirmed.mockResolvedValueOnce({
+    submission_id: 'command',
+    sender_id: 'sender',
+    disposition: 'refused',
+    accepted_at_vps_ms: 1,
+    result: { error },
+  });
+  expect((await send({ read })).error).toEqual(error);
+  expect(read).not.toHaveBeenCalled();
 });
 
 // Risk: a locally refused read, such as an oversize reply, reached the CLI as a bare class name,
@@ -213,8 +173,8 @@ test('a command run can only read credentials, and an agent cannot read one', as
   expect(authenticate).not.toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
 });
-// Risk: reads and capability probes fail immediately during a server pause.
-test('reads and write capability probes wait through a temporary server failure', async () => {
+// Risk: reads fail immediately during a server pause.
+test('reads wait through a temporary server failure, and a write keeps its uncertain result', async () => {
   const child = {
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
     active_turn: null,
@@ -268,7 +228,11 @@ test('reads and write capability probes wait through a temporary server failure'
   vi.mocked(retry_wait).mockResolvedValueOnce(undefined);
   read
     .mockRejectedValueOnce(new ExecutorHttpError(503, 'retry_later'))
-    .mockResolvedValueOnce({ cli_request: true });
+    .mockResolvedValueOnce({ answer: true });
+  expect(await gateway.handle(request('read', { path: '/api/probe' }))).toMatchObject({
+    result: { answer: true },
+  });
+  expect(read).toHaveBeenCalledTimes(2);
   expect(
     await gateway.handle(
       request('write', {
@@ -298,8 +262,6 @@ test('reads and write capability probes wait through a temporary server failure'
   expect(read).toHaveBeenCalled();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    read.mockReset();
-    read.mockResolvedValue({ cli_request: true });
     wait_confirmed.mockImplementationOnce(
       (_submission, seconds) =>
         new Promise((resolve) => setTimeout(() => resolve(null), seconds * 1000)),
