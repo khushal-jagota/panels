@@ -53,12 +53,12 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
   const outcomes = commands.map((command) => ({
     command,
     outcome: JSON.parse(command.outcome_json ?? '{}').child_outcome as
-      { disposition: string; result: { kind?: string } } | undefined,
+      WireValue<'CommandOutcome'> | undefined,
   }));
   const accepted = outcomes.find(
     ({ outcome }) =>
       outcome?.disposition === 'succeeded' &&
-      ['prompt_accepted', 'steer_accepted'].includes(outcome.result.kind ?? ''),
+      ['prompt_accepted', 'steer_accepted'].includes(String(outcome.result.kind)),
   );
   if (accepted) {
     const { child_command } = decode_json(accepted.command.command_json, 'MailboxCommand');

@@ -35,7 +35,12 @@ import * as decision_messages from './decision_messages.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
-import { has_current_filed_text, keep_filed_text, stage_structure } from './filed_texts.ts';
+import {
+  filed_card,
+  has_current_filed_text,
+  keep_filed_text,
+  stage_structure,
+} from './filed_texts.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
@@ -494,7 +499,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       launch.employee_launch_reasoning_effort,
       stage,
       o.deadline ?? null,
-      m === null ? context.project_id : null,
+      context.project_id,
       m,
       kind,
       JSON.stringify(plan),
@@ -884,6 +889,32 @@ function write_ticket_edit(
   );
   return load_ticket_for_write(tx, t.id);
 }
+/** Keep the new parts of a settled result. Returns their plain text. */
+function edit_filed_text(
+  tx: TransactionSql,
+  t: Ticket,
+  field: string,
+  body: string,
+  e: TicketEdit,
+  now: number,
+): string {
+  const filed = filed_card(tx, t, field);
+  if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
+  if (e.replaced_filed_texts?.[field] !== filed.editable_text)
+    throw new PlannerError('validation', 'the field changed since you read it; read it again', {
+      field,
+    });
+  return keep_filed_text(tx, {
+    ticket_id: t.id,
+    ticket: t,
+    field,
+    structure: filed.card.structure,
+    body,
+    files: null,
+    no_files: 'An edit cannot bring a new file.',
+    edited_at: now,
+  }).plain;
+}
 export function edit_ticket(
   tx: TransactionSql,
   id: string,
@@ -910,26 +941,19 @@ export function edit_ticket(
     manager_kind = e.manager.kind;
     manager_id = e.manager.kind === 'manager' ? e.manager.id : null;
   } else if ('manager_id' in e) manager_kind = manager_id === null ? 'chief' : 'manager';
-  const old = tx.get<{
-    project_id: string | null;
-  }>('SELECT project_id FROM tickets WHERE id=?', [id])!.project_id;
-  let effective: string | null, stored: string | null;
+  let project_id: string | null;
   if (manager_id !== null) {
     const m = tx.get<{
       project_id: string;
     }>('SELECT project_id FROM managers WHERE id=?', [manager_id]);
     if (!m) throw new PlannerError('not_found', 'manager not found', { manager_id });
-    effective = m.project_id;
-    if ('project_id' in e && e.project_id !== effective)
+    project_id = m.project_id;
+    if ('project_id' in e && e.project_id !== project_id)
       throw new PlannerError('validation', 'ticket placement does not match manager');
-    stored = null;
-  } else {
-    effective = 'project_id' in e ? e.project_id! : t.project_id;
-    stored = effective;
-  }
+  } else project_id = 'project_id' in e ? e.project_id! : t.project_id;
   if (title !== t.title) admission.validate_title(title, o.title_max_chars);
   admission.validate_deadline(deadline);
-  placement(tx, effective, manager_id);
+  placement(tx, project_id, manager_id);
   const changes: Record<string, SqlValue> = {};
   for (const [key, before, after] of [
     ['title', t.title, title],
@@ -939,7 +963,7 @@ export function edit_ticket(
       t.starting_branch,
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
-    ['project_id', old, stored],
+    ['project_id', t.project_id, project_id],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -949,16 +973,21 @@ export function edit_ticket(
     changes.recap_stage_changed = 0;
     changes.recap_requested_at = o.recap_requested ? o.now : null;
   }
-  if (e.field_values && Object.keys(e.field_values).length) {
+  const edited = [
+    ...Object.entries(e.field_values ?? {}).map(([field, body]) => ({ field, body, parts: false })),
+    ...Object.entries(e.filed_texts ?? {}).map(([field, body]) => ({ field, body, parts: true })),
+  ];
+  if (edited.length) {
     let d = t;
-    for (const [field, body] of Object.entries(e.field_values)) {
+    for (const { field, body, parts } of edited) {
+      const plain = parts ? edit_filed_text(tx, t, field, body, e, o.now) : null;
       // The result would lose its parts, and with them its card.
-      if (has_current_filed_text(tx, t, field))
+      if (!parts && has_current_filed_text(tx, t, field))
         throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: body,
-        replaced_body: e.replaced_field_values?.[field],
+        new_body: plain ?? body,
+        replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };
@@ -987,14 +1016,16 @@ export function classify_ticket(
   },
 ): Ticket {
   const t = load_ticket_for_write(tx, id);
-  if (!tx.get('SELECT project_id FROM managers WHERE id=?', [o.manager_id]))
-    throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
+  const m = tx.get<{ project_id: string }>('SELECT project_id FROM managers WHERE id=?', [
+    o.manager_id,
+  ]);
+  if (!m) throw new PlannerError('not_found', 'manager not found', { manager_id: o.manager_id });
   if (t.manager_id === o.manager_id) return t;
   return write_ticket_edit(
     tx,
     t,
     o.now,
-    { project_id: null },
+    { project_id: m.project_id },
     { manager_kind: 'manager', manager_id: o.manager_id },
   );
 }
@@ -1449,13 +1480,17 @@ export function hand_over_tickets(
 ): void {
   const manager_id = o.to.kind === 'manager' ? o.to.id : null;
   if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
+  const manager_project = tx.get<{ project_id: string }>(
+    'SELECT project_id FROM managers WHERE id=?',
+    [manager_id],
+  )?.project_id;
   for (const id of ticket_ids) {
     const t = load_ticket_for_write(tx, id);
     write_ticket_edit(
       tx,
       t,
       o.now,
-      { project_id: manager_id === null ? t.project_id : null },
+      { project_id: manager_project ?? t.project_id },
       { manager_kind: o.to.kind, manager_id },
       reviews_passed_on(t, t.manager_id, o.to),
     );
@@ -1492,9 +1527,12 @@ export function return_reviews_to_supervisor(
     write_ticket_edit(tx, t, o.now, {}, { manager_kind, manager_id }, edit);
   }
 }
-/** A Manager's project decides its Tickets' project, so their reads change with it. */
-export function touch_manager_tickets(tx: TransactionSql, manager_id: string, now: number): void {
-  tx.run('UPDATE tickets SET updated_at=? WHERE manager_id=?', [now, manager_id]);
+/** The Tickets of a Manager take its project. */
+export function follow_manager_project(tx: TransactionSql, manager_id: string, now: number): void {
+  tx.run(
+    'UPDATE tickets SET project_id=(SELECT project_id FROM managers WHERE id=?),updated_at=? WHERE manager_id=?',
+    [manager_id, now, manager_id],
+  );
 }
 export function start_queued_step(
   tx: TransactionSql,

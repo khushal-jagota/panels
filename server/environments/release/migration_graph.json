@@ -322,6 +322,9 @@
       "ts_20270120_ticket_files_await_machine"
     ],
     "ts_20270201_messages": [
+      "ts_20270201_ticket_own_project"
+    ],
+    "ts_20270201_ticket_own_project": [
       "ts_20270131_old_queued_messages"
     ],
     "worker_cleanup_recheck": [

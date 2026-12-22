@@ -4858,10 +4858,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :where([data-key="down"], :not(:disabled, [aria-disabled="true"], .locked, .dim, .is-selected, [aria-current], :has(> [aria-current]), [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]:not(.command-row), [aria-haspopup][aria-expanded="true"], .is-open, .stage-place[aria-expanded="true"])) {
     /* The gray keys. */
     :is(#key,
+      /* proposal card */
+      .sp-full, .sp-close,
       /* sidebar */
       .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
-      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .usage-card-refresh, .clear[data-clear],
+      .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */

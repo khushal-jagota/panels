@@ -58,6 +58,7 @@ import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
 import { await_unread_steers, release_unread_steers } from './interrupted_steers.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
+import { admit_messages } from './start.ts';
 import type { LockLease } from './synchronization.ts';
 import {
   child_factory_for,
@@ -432,7 +433,7 @@ export async function send_now(
         (state.running_turn !== null && message.recovery_references.length > 0)
       )
         return host.hold_prompt(state, message);
-      if (!host.start_admission.begin_queued([message.sender_message_id])) {
+      if (!admit_messages(host, state, [message])) {
         const fate = host.hold_prompt(state, message);
         host.defer_start_drain(state);
         return fate;
@@ -759,8 +760,7 @@ export async function steer(
       steers = true;
       return await steer_into_turn(host, state, message, lease, 'send');
     }
-    if (!host.start_admission.begin_queued([message.sender_message_id]))
-      return host.hold_prompt(state, message);
+    if (!admit_messages(host, state, [message])) return host.hold_prompt(state, message);
     reservation = await host.reserve_turn(state, false, [message.sender_message_id]);
   } finally {
     if (!steers) lease.release();
@@ -903,7 +903,7 @@ export async function promote_held_prompt(
       start_sends(host, state, [message]);
       steers = true;
     } else {
-      if (!host.start_admission.begin_queued([message.sender_message_id])) {
+      if (!admit_messages(host, state, [message])) {
         host.defer_start_drain(state);
         return still_queued();
       }

@@ -49,7 +49,10 @@ export class TicketWorkspaceResources implements ResourceProvider {
     if (match[2] !== undefined) {
       const field = decodeURIComponent(match[2]),
         revision = field_revision(sql, ticket_id, field);
-      return { revision, read: () => workspace_field(sql, ticket_id, field) };
+      return {
+        revision,
+        read: () => workspace_field(sql, ticket_id, field, requestContext(request, sql).principal),
+      };
     }
     const row = sql.get<{ manager_id: string | null; project_id: string | null }>(
       `SELECT t.manager_id, ${TICKET_PROJECT_ID} AS project_id

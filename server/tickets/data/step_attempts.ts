@@ -11,7 +11,9 @@
  * travel with the next attempt if they still apply.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { read_machine } from '../../machines/data.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
+import { read_start_failure } from '../../ticket_workspaces/start_failures.ts';
 import type { StepAttempt, StepAttemptState, Ticket } from '../contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
 import { is_blocked } from './blocks.ts';
@@ -254,6 +256,19 @@ export function decision_notes(sql: ReadSql, attempt_id: number): DecisionNote[]
   return notes_of(sql, attempt_id);
 }
 
+/** When the User made the latest decision that this Ticket's opener still has to bring. */
+export function user_decision_to_deliver_at(sql: ReadSql, ticket: Ticket): number | null {
+  if (ticket.step_attempt === null) return null;
+  return (
+    sql.get<{ decided_at: number | null }>(
+      'SELECT MAX(o.created_at) AS decided_at FROM ticket_step_attempts a,json_each(a.decision_notes) n ' +
+        "JOIN api_operations o ON o.operation_id=json_extract(n.value,'$.operation_id') AND o.ticket_id=a.ticket_id " +
+        "WHERE a.attempt_id=? AND o.actor_kind='owner' AND json_extract(n.value,'$.received') IS NULL",
+      [ticket.step_attempt.attempt_id],
+    )?.decided_at ?? null
+  );
+}
+
 /**
  * The notes the next attempt must carry, taken from the latest attempt that holds notes, whether
  * it is still open or already closed (a filed proposal or a recovery closes one). They move only
@@ -378,6 +393,13 @@ export function unresolved_notes(
     }));
 }
 
+export function is_step_opener(sql: ReadSql, sender_message_id: string | null): boolean {
+  return (
+    sql.get('SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=?', [sender_message_id]) !==
+    undefined
+  );
+}
+
 /** The open attempt holds notes that have not reached the agent. */
 export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
   const row = open_row(sql, ticket_id);
@@ -470,7 +492,7 @@ export function settle_opener(
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
-    return fail(tx, row, `could not start (${outcome.reason})`, now);
+    return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
   if (outcome.kind === 'refused' && resume_count(tx, attempt_id) > 0)
     return fail(
@@ -480,6 +502,23 @@ export function settle_opener(
       now,
     );
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
+}
+
+function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
+  const code = `could not start (${reason})`;
+  if (reason !== 'backend_did_not_start') return code;
+  const refused = sql.get<{ detail: string | null; machine_id: string }>(
+    "SELECT json_extract(e.payload,'$.refusal_detail') AS detail,t.machine_id " +
+      'FROM tickets t JOIN conversation_events e ON e.conversation_id=t.conversation_id ' +
+      "WHERE t.id=? AND e.kind='prompt_delivery_refused' " +
+      "AND json_extract(e.payload,'$.sender_message_id')=? ORDER BY e.sequence DESC LIMIT 1",
+    [row.ticket_id, row.opener_message_id],
+  );
+  if (!refused?.detail) return code;
+  const known = read_start_failure(refused.detail, read_machine(sql, refused.machine_id).name);
+  return known === null
+    ? `${code}: ${refused.detail}`
+    : `could not start (${known.cause}): ${known.sentence}`;
 }
 
 /** The opener was never handed to the conversation. The step is due again. */

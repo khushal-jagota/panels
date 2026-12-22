@@ -13,6 +13,7 @@ import { conversation_waits_for_deletion } from '../../message_delivery/data/lif
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
 /** Sends, held prompts, and the drain that delivers them. */
 import { ConversationState, own_settlement, set_phase } from './state.ts';
+import { admit_messages, brings_user_decision, register_held_automatic } from './start.ts';
 import {
   HeldPromptsChangedFrame,
   MessageToAgentEventPayload,
@@ -48,11 +49,7 @@ import { ConversationRecord, type AppendOptions } from '../record/contracts.ts';
 import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
-import {
-  leading_run_that_can_share_a_turn,
-  user_queue_position,
-  is_task_notice,
-} from '../logic/held_line.ts';
+import { leading_run_that_can_share_a_turn, user_queue_position } from '../logic/held_line.ts';
 import { contention_only_write } from './synchronization.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
@@ -435,7 +432,7 @@ export async function queue(
       state.waits_for_steer
     )
       return host.hold_prompt(state, message);
-    if (!host.start_admission.begin_queued([message.sender_message_id])) {
+    if (!admit_messages(host, state, [message])) {
       const fate = host.hold_prompt(state, message);
       host.defer_start_drain(state);
       return fate;
@@ -468,6 +465,9 @@ export function hold_prompt(
   );
   if (message.dispatch_memory_note) return queued_fate(state, message);
   host.start_admission.queue(message.sender_message_id);
+  // The line must know a decision before it asks, because only a few conversations ask at once.
+  if (brings_user_decision(message))
+    host.start_admission.user_decided(message.sender_message_id, { waited_for_machine: false });
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
   return queued_fate(state, message);
@@ -637,17 +637,9 @@ export async function drain_held_prompts(
       }
       const batch = leading_run_that_can_share_a_turn(state.held_prompts);
       // Task notices enter the held line at event commit, also after a restart.
-      for (const message of batch) {
-        const id = message.sender_message_id;
-        if (id && is_task_notice(message) && !host.start_admission.has_requests([id])) {
-          host.start_admission.register_queued(
-            host.options.store.automatic_start_request(id, state.record.conversation_id),
-          );
-          host.start_admission.handoff(id);
-        }
-      }
+      register_held_automatic(host, state, batch);
       host.mark_eligible_held(state);
-      if (!host.start_admission.begin_queued(batch.map((message) => message.sender_message_id))) {
+      if (!admit_messages(host, state, batch)) {
         set_phase(state, 'idle');
         host.defer_start_drain(state);
         return null;

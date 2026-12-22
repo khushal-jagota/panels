@@ -35,6 +35,7 @@ import {
 } from '../conversation/routes.ts';
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { create_github_routes } from '../github/routes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -52,6 +53,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
+import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -480,6 +482,12 @@ export class ServerServices {
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
+          prefix: '/api',
+          routes: create_github_routes({
+            machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createBackendRoutes(backendServices, {
             available: conversationSystem !== undefined,
@@ -534,6 +542,7 @@ export class ServerServices {
     const { core, uploads } = conversation;
     if (!core) return;
     uploads.recover_and_cleanup();
+    context.database.write(remove_unused_stage_designs);
     this.assert_startup_open();
     const clean_proposal_files = () =>
       remove_unnamed_proposal_files(

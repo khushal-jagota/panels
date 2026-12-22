@@ -1,3 +1,4 @@
+import type { MessageContent } from '../message_content.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
 /** The durable record boundary used by the conversation core. */
@@ -186,7 +187,7 @@ export interface RecordParticipants {
     turn_number: number,
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
     sender_message_ids: readonly (string | null)[],
-  ) => string | null;
+  ) => MessageContent | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
   readonly settle_delivery?: (
@@ -276,7 +277,7 @@ export interface WorkerStepMemoryNote {
 
 export interface PromptAdmission {
   readonly decisions: readonly PromptDispatchDecision[];
-  readonly interruption_notice: string | null;
+  readonly interruption_notice: MessageContent | null;
 }
 
 /** One append owner, synchronous source effects, and publication after successful return. */

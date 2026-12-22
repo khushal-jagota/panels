@@ -8,7 +8,7 @@ import type { Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import { MODEL_NOTICE_IDENTITY } from '../record/data/model_notice.ts';
-import { own_settlement } from './state.ts';
+import { has_agent_program, own_settlement } from './state.ts';
 import {
   PromptDeliveryMode,
   PromptQueueReason,
@@ -376,7 +376,8 @@ export class AgentNotices {
         const conversation_id = state.record.conversation_id;
         if (conversation_waits_for_deletion(conversation_id)) continue;
         const request = await host.automatic_start_request(identity, conversation_id);
-        if (!host.start_admission.try_start(request)) continue;
+        if (has_agent_program(state)) host.start_admission.register_queued(request);
+        else if (!host.start_admission.try_start(request)) continue;
         this.#pending.delete(identity);
         try {
           const fate = await host.send(conversation_id, text_message_content(text), {

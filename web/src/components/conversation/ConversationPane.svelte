@@ -294,6 +294,8 @@
   // the bar is not drawn: the dock's status line says the same there.
   let headTitle = $derived(paneTitleFor(title, roleLabel));
   const headElapsed = elapsedTurnTime(() => (running || activity === "background") && !activityUncertain ? turnStartedAt : null);
+  // Only the first copy of the code has a clock. The other setup steps take seconds.
+  const setupElapsed = elapsedTurnTime(() => workerSetup?.first_copy && !activityUncertain ? workerSetup.began_at * 1000 : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
@@ -314,6 +316,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null,
+      firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
@@ -325,7 +328,8 @@
   let dockStatus = $derived(dockStatusFrom({
     conversation: stateFacts(),
     offline: activityUncertain,
-    turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds)
+    turnClock: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
+    setupClock: setupElapsed.seconds === null ? null : formatDuration(setupElapsed.seconds)
   }));
   let jump = $state<ConversationJump | null>(null);
   let workspaceCopied = $state(false);

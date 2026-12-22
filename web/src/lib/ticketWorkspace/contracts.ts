@@ -2,10 +2,13 @@ import type { ReviewChoices } from "../../../../server/tickets/logic/review_choi
 // Maintained by hand. It mirrors server/tickets/contracts.ts.
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
+import type { ProposalCard } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 export interface WorkspaceProposal {
   field: string;
   body: string;
+  /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
+  card?: ProposalCard;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -118,6 +121,9 @@ export interface WorkspaceFieldBody {
   field: string;
   value: string;
   revision: string;
+  /** Both are present when the result has parts. */
+  card?: ProposalCard;
+  editable_text?: string;
 }
 
 export interface BrokenTicketProjection {

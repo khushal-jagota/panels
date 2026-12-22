@@ -4,6 +4,7 @@ import type { MachinePresenceService } from './home_presence.ts';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
 import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
+import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -55,6 +56,11 @@ export class HomeBackendControlRelay implements MachineBackendControls {
       return Promise.reject(new ServerLifecycleError('Machine backend controls are stopped.'));
     if (!this.available)
       return Promise.reject(new HttpError(503, 'The selected machine is unavailable.'));
+    if (
+      request.backend_key === GITHUB_CONTROL_KEY &&
+      !this.presence.supports_backend_controls('github_status')
+    )
+      return Promise.reject(new HttpError(503, 'Update machine code before you connect GitHub.'));
     if (!this.presence.supports_backend_controls(request.operation))
       return Promise.reject(
         new HttpError(
@@ -107,7 +113,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
         command.command_id,
         request.operation === 'update_backend'
           ? null
-          : request.operation === 'read_usage_summary'
+          : ['read_usage_summary', 'github_repositories'].includes(request.operation)
             ? USAGE_SUMMARY_LIMIT_SECONDS
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },

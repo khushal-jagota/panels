@@ -78,6 +78,8 @@ export type TicketFieldValues = Record<string, string>;
 export type PendingTicketProposal = {
   field: string;
   body: string;
+  /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
+  card?: import("../../../server/tickets/logic/proposal_parts/contracts.ts").ProposalCard;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
