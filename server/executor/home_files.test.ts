@@ -120,7 +120,7 @@ function world() {
       ['c', identity.executor_incarnation, 'child'],
     );
     tx.run(
-      "INSERT INTO executor_child_assignments VALUES (?,?,?,'ticket','ticket-1',1760000000000,NULL)",
+      "INSERT INTO executor_child_assignments VALUES (?,?,?,'ticket','ticket-1',1760000000000,NULL,NULL)",
       [identity.executor_incarnation, 'child', 'c'],
     );
   });

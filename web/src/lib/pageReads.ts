@@ -46,8 +46,10 @@ function fetched(options: Read): Promise<unknown> {
   const kept = typeof options.staleTime === "number" ? options.staleTime : 0;
   return queryClient.prefetchQuery({ ...(options as Parameters<typeof queryClient.prefetchQuery>[0]), staleTime: Math.max(10_000, kept) });
 }
-function artifactReads(kind: "ticket" | "manager", id: string): Read[] {
-  return [queries.artifactCatalogSummary(kind, id), queries.artifactCatalogCount(kind, id)];
+/** The closed Artifacts row. No page waits for it: its number comes in a place that is already there. */
+function warmArtifacts(kind: "ticket" | "manager", id: string): void {
+  void fetched(queries.artifactCatalogSummary(kind, id));
+  void fetched(queries.artifactCatalogCount(kind, id));
 }
 
 /** The Tickets card of a Manager's or the Chief's page, as ManagerChildren first asks for it:
@@ -107,15 +109,16 @@ export function readPage(opening: Pick<WorkspaceOpening, "markedTicketId" | "ope
     const id = opening.markedTicketId;
     module(ticketView, "./TicketRoute.svelte");
     reads.push(queries.workspaceTicket(id));
-    // Warm the composer and file band without holding the stage behind either.
+    // Warm the composer without holding the stage behind it.
     void fetched(queries.ticketConversationStartValues(id));
-    for (const read of artifactReads("ticket", id)) void fetched(read);
+    warmArtifacts("ticket", id);
   } else if (opening.openManagerId) {
     const id = opening.openManagerId;
     module(managerView, "../components/ManagerWorkspace.svelte");
     // The composer names the model it will send to, from the backends list.
     reads.push(queries.managerWorkspaceContent(id), holderPageQuery({ kind: "manager", id }),
-      queries.managerConversationStartValues(id), queries.backends(), ...artifactReads("manager", id));
+      queries.managerConversationStartValues(id), queries.backends());
+    warmArtifacts("manager", id);
     waits.push(ticketsCardRead(navigation, { kind: "manager", id }));
   } else if (opening.chiefMarked) {
     reads.push(queries.chiefSettings(), holderPageQuery({ kind: "chief", id: "chief" }), queries.chiefConversationStartValues(), queries.backends());

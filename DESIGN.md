@@ -7,12 +7,20 @@ principles those tokens serve. Warm near-black surfaces, one accent — the soft
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
 
-**Two themes.** Dark is the default look; the one light theme is warm paper in the spirit of Claude's
-light mode (owner, 19 Dec), with no variants. `tokens.css` gives every colour token its dark value in
+**Two themes.** Dark is the default look; the one light theme is near-white paper, close to
+Claude's light mode with a little of its warmth (owner, 22 Dec), with no variants. `tokens.css` gives every colour token its dark value in
 `:root` and its light value under `:root[data-theme="light"]`; a token that reads the same on both
 grounds (the bright set, chart series, media overlays) is written once. Lifts, tracks and hairlines
-over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper. On paper the colour
-steps turn round: deep is a pale wash of the fill, light is darker than the fill, and the fill is shared.
+over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper.
+
+On paper, **nearer is lighter**. The ground (the gutter) is the darkest, the page stands on it, and a card
+stands on the page. A well goes back down. Each lower level is also a little warmer. The levels are the
+`--paper-*` tokens at the top of the light block, each written once, and every light surface takes one of
+them. Every card wears one thin edge, `--page-card-lift`, which is `none` in dark. A card inside a card has
+no edge of its own.
+
+On paper the colour steps turn round: deep is the palest, and light is darker than the fill. Each step has
+one lightness for every colour, so no Manager is louder than another. The fill is shared by both themes.
 Pages take a step through `colourStep`, which reads the light step first. The Felt 2 avatars always use
 the dark steps and fixed ink, so a character looks the same on either ground.
 
@@ -22,11 +30,12 @@ recessed composer).
 ## Surface roles
 
 - `--surface-1` is the main neutral plane; `--surface-2` is the contained neutral
-  plane for cards, controls, and the human message bubble. A page card has no edge: its
-  fill alone separates it. The workspace rail's column takes the page's colour with no line
+  plane for cards, controls, and the human message bubble. In dark a page card has no edge: its
+  fill alone separates it. In light it is lighter than the page and wears `--page-card-lift`. The workspace rail's column takes the page's colour with no line
   between them, and `--surface-rail` fills its bubbles, one close step from the page.
   `--surface-raised` is the plane of the command menu, the shortcut sheet and the phone layout's
-  menus, with a 1px `--border-raised` ring. The composer field is `--surface-input` with a 1px `--border-input` edge one step lighter.
+  menus, with a 1px `--border-raised` ring. The composer field is `--surface-input` with a 1px
+  `--border-input` edge one step lighter.
 - `--surface-recessed` is for wells, editors, code, and persistent selections.
 - **The popover** is one container on desktop, for every menu, picker, preview and pop-up: the
   sidebar's own fill, a 12px corner and one shadow, whose first layer is the edge. What stands
@@ -37,6 +46,7 @@ recessed composer).
   rest from the `--popover-*` tokens. The phone layout keeps its own menus.
 - **The tooltip** is the same thing in small, with the shortcut in a recessed box. One tooltip
   serves every control that has a `title`, so the browser's own box never shows.
+- `--surface-chip` is a small quiet fill that stands on a card: a pill, a chip, an attachment.
 - `--surface-ink` is the cool near-black conversation band and human-input panel;
   it also supplies dark foreground ink on bright fills.
 - **The key** is the one desktop hover. A thing that gets a fill under the pointer rises 1px like a
@@ -99,7 +109,8 @@ recessed composer).
    rail title 16/600, row 13.5/400 (500 when it needs the person), and Small 12.5/450 for
    eyebrows, group headings, meta, dates, counts, axes and table heads. Tones are strong
    (92%), primary (84%, body and recaps), secondary (62%, dimmed rows, secondary button
-   labels), tertiary (45%, Small text) and faint (32%, placeholders and disabled). The older
+   labels), tertiary (45%, Small text) and faint (32%, disabled). Faint words
+   that must still be read, such as a placeholder, use `--tone-faint-words`, which is darker on paper. The older
    `--text-*` and `--type-*` names land on these, so no screen can reach a seventh size.
    Hierarchy comes from tone, not from more sizes and weights. Nothing marks a
    selected or current state with a left-edge line: selection is a fill. Every page has one
@@ -210,6 +221,9 @@ starts at speed and slows to a stop on its target.
   past the new target.
 - **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a timing. Moves use
   transform and opacity where they can, so they run on the compositor at the display's rate.
+- **A swiped page follows the fingers.** In the Mac app, two fingers move the page itself, and the page
+  beneath moves by 30% of the width under a shade (`--page-swipe-*`). After the lift it ends on the move
+  timing, from where it is. With no copy of the other page, it moves 56 px and fades.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.

@@ -225,6 +225,7 @@ strong {
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
 .sheet-item svg { width:18px; height:18px; flex:none; }
 .count-badge { position:absolute; top:-2px; right:-2px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--radius-pill); background:var(--accent-bright); color:var(--surface-ink); box-shadow:0 0 0 2px var(--surface-1); font-size:var(--type-small); font-weight:var(--weight-needs-you); line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+:root[data-theme="light"] .count-badge { color:var(--paper-card); }
 .count-badge.hidden { display:none; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
@@ -2089,7 +2090,7 @@ select {
   align-items: center;
   font-size: var(--type-xs);
   color: var(--text-muted);
-  background: var(--surface-2);
+  background: var(--surface-chip);
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
@@ -2728,7 +2729,7 @@ a.artifact-chip:hover,
   min-width: 0;
   max-width: 100%;
   padding: 2px 5px 2px var(--space-2);
-  background: var(--surface-2);
+  background: var(--surface-chip);
   border-radius: var(--radius-sm);
 }
 
@@ -3331,7 +3332,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-region--inline > .skeleton{display:flex;align-items:center;mask-image:none;-webkit-mask-image:none}
 .skeleton-region--inline .skeleton-inline{width:72px}
 .skeleton-status{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-.skeleton-rows-head{height:35px;background:var(--surface-2);border-radius:var(--radius-md)}
+.skeleton-rows-head{height:35px;background:var(--surface-chip);border-radius:var(--radius-md)}
 .skeleton-rows-body{padding:var(--space-1) 0}
 .skeleton-list-row{height:38px;display:flex;align-items:center;gap:var(--space-3);padding:7px var(--space-3);box-sizing:border-box}
 .skeleton-list-row > .skeleton-row{flex:1}
@@ -3462,6 +3463,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border: var(--border-hairline) solid var(--page-card-edge);
   border-radius: var(--page-card-radius);
   background: var(--page-card-fill);
+  box-shadow: var(--page-card-lift);
   padding: var(--page-card-pad);
 }
 
@@ -4357,7 +4359,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   min-width: 0;
   border: var(--border-hairline) solid var(--border-color);
   border-radius: var(--radius-md);
-  background: var(--surface-2);
+  background: var(--surface-chip);
 }
 .chat-att.img { width: 96px; }
 .chat-att.img img {
@@ -4370,7 +4372,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-att-kind {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px;
-  border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-faint);
+  border-radius: var(--radius-sm); background: var(--surface-chip); color: var(--text-faint);
   font-family: var(--font-ui); font-size: var(--type-xs);
 }
 .chat-att-words { min-width: 0; display: grid; gap: 1px; }
@@ -4390,7 +4392,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   position: absolute; top: -5px; right: -5px; width: 18px; height: 18px;
   display: grid; place-items: center; padding: 0;
   border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-pill);
-  background: var(--surface-2); color: var(--text-strong); cursor: pointer;
+  background: var(--surface-chip); color: var(--text-strong); cursor: pointer;
   font-size: var(--type-md); line-height: 1;
 }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-att-x:hover { background-image: var(--interaction-hover); } }
@@ -4929,7 +4931,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .stage-review):hover:not([aria-current]) { overflow:visible; }
   :is(#key, .stage-review):hover:not([aria-current])::before { box-shadow:var(--key-bright-shadow); }
   :is(#key, .stage-review):is(:active:not([aria-current]), [data-key="down"])::before { box-shadow:var(--key-bright-press-shadow); transition-duration:var(--motion-fast); }
-  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:var(--key-held); box-shadow:var(--key-held-shadow); }
+  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:var(--key-held-card); box-shadow:var(--key-held-shadow); }
   /* The places also fade after the drawer moves. */
   :is(#key, .stage-place) { transition:var(--key-motion), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
 

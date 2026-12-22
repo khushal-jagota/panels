@@ -71,7 +71,7 @@ On a Staff owned stage the agent runner reports each turn in the Ticket's conver
 
 The first turn includes the shared skills, the specialist skill and the Ticket’s saved guide. Regular Staff sends matching instructions once. If a specialist rule differs, the Worker sees both versions and follows the saved guide where they conflict. Codex receives the Worker role in its session instructions. Other drivers keep the role in the first message.
 
-Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Consequences carries the completion rule and any returned report. The Worker checks existing results before it repeats a side effect.
+Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Each step tells the Worker to do the work of the stage before it proposes, and not to repeat an external action that is already complete.
 
 ## Where it shows up
 
