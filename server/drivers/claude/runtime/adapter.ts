@@ -114,7 +114,6 @@ type Base64ImageSource = Extract<
   { type: 'base64' }
 >;
 export class ClaudeAgentSdkBackendChild implements B.BackendChild {
-  readonly stop_outside_lock = false;
   private readonly launch: ClaudeAgentSdkChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;

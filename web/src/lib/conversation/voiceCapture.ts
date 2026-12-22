@@ -1,15 +1,18 @@
 import { clientFetch } from "../clientIdentity";
-/** A failed transcription keeps its recording, and only an explicit cancel may discard it. */
+/** One recording: the microphone, its states and its transcription. A failed transcription keeps
+ *  the recording, and only an explicit cancel may discard it. `voiceNotes` gives it its draft. */
 
 import { mutationHeaders } from "../releaseMonitor";
 import { VOICE_TRANSCRIPTION_LIMIT_MS } from "../requestLimit/config";
+import { RequestLimitError } from "../requestLimit/limit";
+import { errorMessage } from "../ui";
 import { CONVERSATION_BASE } from "./wire";
 
 export type VoiceCaptureState =
   | { phase: "idle"; startError?: "denied" | "unavailable" }
   | { phase: "recording"; elapsedMs: number; levels?: readonly number[] }
   | { phase: "transcribing"; keptMs: number }
-  | { phase: "failed"; keptMs: number };
+  | { phase: "failed"; keptMs: number; reason: string; canRetry: boolean };
 
 export type VoiceTranscriptionBody = { audio: string; media_type: string };
 
@@ -17,9 +20,18 @@ export type VoiceTranscriptionResult = {
   transcript: string;
 };
 
+/** The server refuses the same recording again: too large, an unknown sound format, or no key. */
+const FINAL_REFUSAL_STATUSES = [413, 422, 501];
+/** After an error the recorder can still hand over its sound and stop. Wait this long for that. */
+const RECORDER_ERROR_WAIT_MS = 1_000;
+/** A recorder that is asked to stop hands over its sound first, and a long recording can need a moment. */
+const RECORDER_STOP_WAIT_MS = 5_000;
+
 export class VoiceTranscriptionError extends Error {
-  constructor(message: string) {
+  readonly canRetry: boolean;
+  constructor(message: string, canRetry = true) {
     super(message);
+    this.canRetry = canRetry;
     this.name = "VoiceTranscriptionError";
   }
 }
@@ -44,8 +56,13 @@ export async function postVoiceTranscription(
     );
     raw = await response.text();
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new VoiceTranscriptionError("The server could not be reached.");
+    if (signal?.aborted) throw error;
+    // Browsers give a plain AbortError when the time limit ends an answer part-way.
+    const timedOut = error instanceof RequestLimitError
+      || (error instanceof DOMException && error.name === "AbortError");
+    throw new VoiceTranscriptionError(
+      timedOut ? new RequestLimitError().message : "The server could not be reached."
+    );
   }
   if (response.ok) {
     try {
@@ -64,13 +81,41 @@ function failureFrom(raw: string, status: number): VoiceTranscriptionError {
   let message = `The server answered ${status}.`;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail !== "") message = detail;
-    }
+    const answer = parsed as { detail?: unknown; error?: { message?: unknown } | null } | null;
+    const reason = [answer?.detail, answer?.error?.message].find(value => typeof value === "string" && value !== "");
+    if (reason) message = reason as string;
   } catch {
   }
-  return new VoiceTranscriptionError(message);
+  return new VoiceTranscriptionError(message, !FINAL_REFUSAL_STATUSES.includes(status));
+}
+
+export function voiceFailureText(failure: { reason: string; canRetry: boolean }): string {
+  const reason = failure.reason.charAt(0).toUpperCase() + failure.reason.slice(1);
+  const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
+  return `Transcription failed. ${sentence}${failure.canRetry ? " The recording is kept." : ""}`;
+}
+
+/** One space joins them. After a closed code block a space would open the block again. */
+export function joinSpokenWords(draft: string, spoken: string): string {
+  const typed = draft.trim();
+  return [typed, spoken].filter(Boolean).join(endsWithClosedCodeBlock(typed) ? "\n" : " ");
+}
+
+function endsWithClosedCodeBlock(text: string): boolean {
+  let open: string | null = null;
+  let closedHere = false;
+  for (const line of text.split("\n")) {
+    closedHere = false;
+    const [, fence, rest] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (fence === undefined) continue;
+    if (open === null) {
+      if (fence.startsWith("~") || !rest.includes("`")) open = fence;
+    } else if (fence.startsWith(open) && rest.trim() === "") {
+      open = null;
+      closedHere = true;
+    }
+  }
+  return closedHere;
 }
 
 export function formatVoiceTime(milliseconds: number): string {
@@ -88,19 +133,13 @@ export function voiceCaptureSupported(): boolean {
   );
 }
 
-export function voiceCaptureAvailable(
-  supported: boolean,
-  transcriptAccepted: boolean
-): boolean {
-  return supported && transcriptAccepted;
-}
-
 export type VoiceRecorderLike = {
   mimeType?: string;
   start: () => void;
   stop: () => void;
   ondataavailable: ((event: { data: Blob }) => void) | null;
   onstop: (() => void) | null;
+  onerror: (() => void) | null;
 };
 
 export type VoiceStreamLike = {
@@ -220,19 +259,28 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+/** A finished recording that waits for its words. */
+export type VoiceRecording = { blob: Blob; mediaType: string; keptMs: number };
+
 export type VoiceCapture = {
   state: () => VoiceCaptureState;
   startRecording: () => Promise<void>;
   stopRecording: () => void;
   cancel: () => void;
   retry: () => void;
-  dispose: () => void;
+  /** The person left: a recording ends and keeps its words, and a microphone that is still
+   *  asked for does not open. */
+  leave: () => void;
+  /** A recording from before a reload waits here for Retry or Cancel. */
+  restore: (recording: VoiceRecording, reason: string) => void;
 };
 
 export function createVoiceCapture(
   options: {
     onState: (state: VoiceCaptureState) => void;
     onTranscript: (transcript: string) => void;
+    /** The recording ended, and its sound now waits for its words. */
+    onRecorded?: (recording: VoiceRecording) => void;
   },
   overrides: Partial<VoiceCaptureDeps> = {}
 ): VoiceCapture {
@@ -240,18 +288,14 @@ export function createVoiceCapture(
   let state: VoiceCaptureState = { phase: "idle" };
   let stream: VoiceStreamLike | null = null;
   let recorder: VoiceRecorderLike | null = null;
-  let chunks: Blob[] = [];
   let startedAt = 0;
-  let recordingCancelled = false;
+  /** Goes up on every cancel, so a permission that arrives late finds its request is gone. */
+  let cancellations = 0;
   let stopTicker: (() => void) | null = null;
   let meter: VoiceLevelMeter | null = null;
   let levels: number[] = [];
   let releaseWakeLock: (() => void) | null = null;
-  let kept: {
-    blob: Blob;
-    mediaType: string;
-    keptMs: number;
-  } | null = null;
+  let kept: VoiceRecording | null = null;
   let abort: AbortController | null = null;
 
   function setState(next: VoiceCaptureState): void {
@@ -276,30 +320,40 @@ export function createVoiceCapture(
 
   async function startRecording(): Promise<void> {
     if (state.phase !== "idle") return;
+    const askedAt = cancellations;
+    const unwanted = (): boolean => askedAt !== cancellations || state.phase !== "idle";
     let opened: VoiceStreamLike;
     try {
       opened = await deps.getStream();
     } catch (error) {
-      if (state.phase === "idle") {
+      if (!unwanted()) {
         const denied = error instanceof DOMException && error.name === "NotAllowedError";
         setState({ phase: "idle", startError: denied ? "denied" : "unavailable" });
       }
       return;
     }
-    if (state.phase !== "idle") {
+    if (unwanted()) {
       for (const track of opened.getTracks()) track.stop();
       return;
     }
     stream = opened;
-    chunks = [];
-    recordingCancelled = false;
+    const chunks: Blob[] = [];
     try {
-      recorder = deps.makeRecorder(opened);
-      recorder.ondataavailable = (event) => {
+      const made = deps.makeRecorder(opened);
+      recorder = made;
+      made.ondataavailable = (event) => {
         if (event.data) chunks.push(event.data);
       };
-      recorder.onstop = () => onRecorderStopped();
-      recorder.start();
+      // A cancelled recorder can end after the next recording has started.
+      const ended = (): void => { if (recorder === made) onRecorderStopped(chunks); };
+      made.onstop = ended;
+      made.onerror = () => {
+        if (recorder !== made) return;
+        if (state.phase === "recording") finishRecording();
+        stopTracks();
+        setTimeout(ended, RECORDER_ERROR_WAIT_MS);
+      };
+      made.start();
     } catch {
       stopTracks();
       recorder = null;
@@ -325,21 +379,26 @@ export function createVoiceCapture(
     });
   }
 
-  function stopRecording(): void {
-    if (state.phase !== "recording" || recorder === null) return;
+  function finishRecording(): void {
     const keptMs = deps.now() - startedAt;
     endRecordingMachinery();
-    recordingCancelled = false;
     setState({ phase: "transcribing", keptMs });
-    recorder.stop();
   }
 
-  function onRecorderStopped(): void {
+  function stopRecording(): void {
+    if (state.phase !== "recording" || recorder === null) return;
+    finishRecording();
+    const stopping = recorder;
+    stopping.stop();
+    // A recorder that never says that it stopped must not keep the microphone.
+    setTimeout(() => stopping.onstop?.(), RECORDER_STOP_WAIT_MS);
+  }
+
+  function onRecorderStopped(taken: Blob[]): void {
+    // The recorder also ends by itself, for example when a headset disconnects.
+    if (state.phase === "recording") finishRecording();
     stopTracks();
-    const taken = chunks;
-    chunks = [];
     recorder = null;
-    if (recordingCancelled) return;
     if (state.phase !== "transcribing") return;
     const mediaType = taken[0]?.type || "audio/webm";
     kept = {
@@ -347,6 +406,7 @@ export function createVoiceCapture(
       mediaType,
       keptMs: state.keptMs
     };
+    options.onRecorded?.(kept);
     void transcribeKept();
   }
 
@@ -376,23 +436,35 @@ export function createVoiceCapture(
     } catch (error) {
       if (controller.signal.aborted) return;
       abort = null;
-      setState({ phase: "failed", keptMs: holding.keptMs });
+      setState({
+        phase: "failed",
+        keptMs: holding.keptMs,
+        reason: errorMessage(error),
+        canRetry: !(error instanceof VoiceTranscriptionError) || error.canRetry
+      });
     }
   }
 
+  /** Let the recorder go before it stops, so its end signal finds that it is not wanted. */
+  function dropRecorder(): void {
+    const dropped = recorder;
+    recorder = null;
+    if (state.phase === "recording") dropped?.stop();
+    stopTracks();
+  }
+
   function cancel(): void {
+    cancellations += 1;
     if (state.phase === "recording") {
-      recordingCancelled = true;
       endRecordingMachinery();
-      recorder?.stop();
-      stopTracks();
+      dropRecorder();
       setState({ phase: "idle" });
       return;
     }
     if (state.phase === "transcribing") {
       abort?.abort();
       abort = null;
-      recordingCancelled = true; // A recorder still flushing after cancel must not restart the flow, so stop callbacks check the cancelled flag.
+      dropRecorder(); // A recorder can still hand over its sound after Cancel.
       kept = null;
       setState({ phase: "idle" });
       return;
@@ -404,7 +476,7 @@ export function createVoiceCapture(
   }
 
   function retry(): void {
-    if (state.phase !== "failed" || kept === null) return;
+    if (state.phase !== "failed" || !state.canRetry || kept === null) return;
     setState({ phase: "transcribing", keptMs: kept.keptMs });
     void transcribeKept();
   }
@@ -415,10 +487,17 @@ export function createVoiceCapture(
     stopRecording,
     cancel,
     retry,
-    dispose: () => {
-      cancel();
-      endRecordingMachinery();
-      stopTracks();
+    leave: () => {
+      if (state.phase === "recording") stopRecording();
+      else if (state.phase === "idle") {
+        cancellations += 1;
+        setState({ phase: "idle" });
+      }
+    },
+    restore: (recording, reason) => {
+      if (state.phase !== "idle") return;
+      kept = recording;
+      setState({ phase: "failed", keptMs: recording.keptMs, reason, canRetry: true });
     }
   };
 }

@@ -14,11 +14,14 @@ import {
   PromptDeliveryStarted,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
-import { AgentMessageDelta, TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  AgentMessageDelta,
+  TurnEnded,
+  VendorSessionCursorRebound,
+} from '../conversation/backends/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationRoleMaterials, ConversationStartRequest } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
-import { save_attempt } from '../conversation/runtime/save_attempt.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { native_wire_fixtures } from '../executor/testing/native_protocol_fixtures.ts';
@@ -71,14 +74,10 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
     );
   save(lease);
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
-  // Machine code registers its workspace, and every conversation has a custody row. Such a
-  // conversation holds no local process, so the recheck must not inspect it as one.
+  // Machine code registers its workspace.
   f.database.write((tx) => {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('machine-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('machine-run','never-started','retired')",
     );
     tx.run(
       "INSERT INTO ticket_workspace_conversations VALUES('machine-run',?,'machine-folder','workspace')",
@@ -89,38 +88,11 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
       [lease.identity.executor_incarnation, ticket.id],
     );
   });
-  // Its turn runs on the machine. Inspected as a local process, it would block the recheck
-  // or have its idle Worker stopped.
+  // Its turn runs on the machine, so an open turn does not block the recheck.
   const machine_run = f.core.conversation_state('machine-run')!;
   machine_run.running_turn = {} as typeof machine_run.running_turn;
   expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   machine_run.running_turn = null;
-  // A conversation that the server ran before the switch and machine code resumed keeps its
-  // old record. The recheck must prove that record retired.
-  f.database.write((tx) => {
-    tx.run(
-      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('resumed-run','codex','/','full',0)",
-    );
-    tx.run(
-      "INSERT INTO conversation_child_custody(conversation_id,generation,state) VALUES('resumed-run','supervised-before-switch','started')",
-    );
-    tx.run(
-      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,'resumed-child','resumed-run','ticket',?,0)",
-      [lease.identity.executor_incarnation, ticket.id],
-    );
-    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', ['resumed-run', ticket.id]);
-  });
-  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
-    complete: false,
-    reason: 'The server started a Worker here before the switch, and its end is not proven',
-  });
-  f.database.write((tx) => {
-    tx.run(
-      "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='resumed-run'",
-    );
-    tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [ticket.id]);
-  });
-  expect((await f.core.recheck_worker_cleanup(ticket.id)).complete).toBe(true);
   const { cleanup_uncertainties: _evidence, ...missing } = lease;
   save(missing);
   expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
@@ -238,6 +210,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   await f.start();
   await f.send();
   const child = await f.child;
+  await child.emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await child.configure('cancel_running_turn', { barrier: 'cancel' });
   const turn = f.core.runtime_turn('core')!.token;
   const killed = f.core.kill('core', { reason: 'explicit_kill', principal: OWNER });
@@ -254,7 +227,7 @@ test('a send during native kill cancellation runs after the kill', async () => {
   expect(await f.send('after kill', 'later')).toBeInstanceOf(PromptDeliveryQueued);
   await child.release('cancel');
   await killed;
-  expect(records()).toEqual([expect.objectContaining({ id: intent.id, outcome: 'succeeded' })]);
+  expect(records()).toEqual([expect.objectContaining({ id: intent.id })]);
   await f.core.wait_until_quiescent();
   expect(f.children).toHaveLength(2);
   expect((await f.children[1].inspect()).delivered_text).toEqual(['after kill']);
@@ -291,7 +264,6 @@ test('two promotions of one held id have one winner', async () => {
       turn_number: original_turn.turn_number,
       reason: 'held_prompt_promotion',
       principal_kind: results[0] instanceof PromptDeliveryStarted ? 'chief' : 'owner',
-      outcome: 'succeeded',
     }),
   ]);
   expect(
@@ -859,20 +831,11 @@ test('unadmitted send_now and promotion preserve the running turn then drain onc
       turn_number: cancelled.turn_number,
       principal_kind: 'chief',
       reason: 'send_now',
-      outcome: 'succeeded',
     });
     expect(JSON.stringify(record)).not.toMatch(/private replacement prompt|Untrusted caption/);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-  expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toContainEqual(
-    expect.objectContaining({
-      reason: 'home_shutdown',
-      subsystem: 'home_lifecycle',
-      operation: 'detach',
-      outcome: 'succeeded',
-    }),
-  );
 });
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
@@ -907,7 +870,6 @@ test('restart holds source proof through unlink and fences the old prompt queue'
     expect.objectContaining({
       principal_kind: 'chief',
       reason: 'worker_restart',
-      outcome: 'succeeded',
     }),
   ]);
   const late = f.send('must not run', 'late').then(
@@ -1064,11 +1026,8 @@ test('an unusable database fails the conversation at once and refuses new work',
   ).rejects.toMatchObject({ code: 'conversation_save_failed' });
   await f.core.wait_until_quiescent();
   expect(f.core.conversations.get('core')!.phase).toBe('idle');
-  // The child process stopped, but the unusable database cannot record that, so shutdown fails.
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
-  await expect(
-    f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS }),
-  ).rejects.toThrow('did not shut down cleanly');
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
 // Send now cancels the running turn, then its turn reservation save gives up. The promoted

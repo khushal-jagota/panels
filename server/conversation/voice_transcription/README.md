@@ -5,7 +5,7 @@ create a conversation or store an audio file. Configuration supplies the provide
 URL, model, and key. `VoiceTranscriptionAdapters` supplies silence trim and one
 OpenAI-compatible multipart request. Tests inject both adapters.
 
-The key check precedes trim. A successful trim below 1,024 bytes returns an empty
+The key check precedes trim. Without a key the route answers 501, and the web app then offers no Retry. A successful trim below 1,024 bytes returns an empty
 transcript without a provider request. A missing, failed, timed-out, or empty trim
 preserves the original audio. Whole-transcript silence phrases are filtered after
 the provider answers. Real messages that contain those phrases remain intact.
