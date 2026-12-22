@@ -558,7 +558,7 @@ import UniformTypeIdentifiers
         var server: String { LocalStore.server(api.baseURL) }
         func proposal(_ version: Int, handoff: Int = 0) -> TicketProposal {
             TicketProposal(field: item.field, body: "Version \(version)", proposedBy: "worker",
-                           createdAt: item.waitingSince + Double(version), proposalID: version * 10 + handoff)
+                           createdAt: item.waitingSince + Double(version), proposalID: 100 + version * 10 + handoff)
         }
         func card(_ version: Int, handoff: Int = 0) -> ReviewItem {
             let made = self.proposal(version, handoff: handoff)
