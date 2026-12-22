@@ -208,15 +208,17 @@ export class ThreadController {
     this.select({ kind: 'newest', latest });
   }
 
-  /** A short Focus bubble stays at the end. Tall questions start at their first line. */
-  measureQuestion(focus: boolean, height: number, available: number, room: number, replyReady: boolean) {
+  /** A short Focus bubble stays at the end. Tall questions start at their first line. A steer
+   * into a reply that already fills the view has no answer to make room for, so it stays there. */
+  measureQuestion(focus: boolean, height: number, available: number, room: number, reply: 'none' | 'presenting' | 'ready') {
     const question = this.question;
     if (!question) return;
     if (room > 0) question.roomed = true;
     if (question.phase === 'pending') {
-      if (focus && height + SENT_MESSAGE_TOP_GAP_PIXELS < available) this.open(false);
+      const answered = room === 0 && reply !== 'none';
+      if (answered || (focus && height + SENT_MESSAGE_TOP_GAP_PIXELS < available)) this.open(false);
       else this.target = { ...question, phase: 'sliding' };
-    } else if (question.phase === 'held' && room === 0 && (question.roomed || replyReady)) {
+    } else if (question.phase === 'held' && room === 0 && (question.roomed || reply === 'ready')) {
       this.open(false);
     }
   }
