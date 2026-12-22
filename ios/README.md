@@ -369,8 +369,10 @@ VoiceOver reads the visible mark by its web name. Active groups start open; Back
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
-The actions button in the bar opens a grouped Form sheet with Ask for a recap and
-Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
+machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
+Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 

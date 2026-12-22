@@ -12,6 +12,9 @@ Move machine shows the same five steps as the web. The server runs the move and 
 record, so the User can close the sheet. The page shows one line while a move runs or needs
 attention. A running move also shows after a relaunch and on other devices.
 
+Each Ticket under "Blocked by" has a × that removes it at once, as on the web. A refused removal shows
+its reason under the list.
+
 The deletion alert uses a fresh server preview. It names the Ticket and any
 Tickets that lose a block. It warns about permanent loss of artifacts and
 unpushed work. A new Worker or a changed preview requires fresh consent.
