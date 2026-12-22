@@ -67,21 +67,21 @@ test('the line keeps its order, its priorities and the last slot while a waiting
   expect(a.try_start(r('new in a slow pass'))).toBe(false);
   expect(a.try_start(r('next old'))).toBe(true);
   // Askers with fast passes do not overtake one with slow passes.
-  for (const holder of ['holder 1', 'holder 2']) {
-    tick();
-    expect(a.try_start(r(holder))).toBe(true);
+  const { admission: c, request: p, tick: wait } = setup();
+  for (const holder of ['holder 1', 'holder 2', 'holder 3']) {
+    expect(c.try_start(p(holder))).toBe(true);
+    wait();
   }
-  expect(a.try_start(r('slow'))).toBe(false);
-  tick(60);
-  expect(a.try_start(r('slow'))).toBe(false);
+  expect(c.try_start(p('slow'))).toBe(false);
+  wait(60);
+  expect(c.try_start(p('slow'))).toBe(false);
   for (let second = 0; second < 5; second++) {
-    tick(10);
-    expect(a.try_start(r('fast'))).toBe(false);
+    wait(10);
+    expect(c.try_start(p('fast'))).toBe(false);
   }
-  a.finish('holder 1');
-  expect(a.try_start(r('fast'))).toBe(false);
-  tick(10);
-  expect(a.try_start(r('slow'))).toBe(true);
+  c.finish('holder 1');
+  expect(c.try_start(p('fast'))).toBe(false);
+  expect(c.try_start(p('slow'))).toBe(true);
 
   // Each machine keeps its last slot for a supervisor.
   const { admission: b, request: q, tick: later } = setup(2);

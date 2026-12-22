@@ -2,6 +2,7 @@
 import { is_task_notice } from '../logic/held_line.ts';
 import { has_agent_program, same_turn, state_holds_work_in_flight } from './state.ts';
 import type { TurnToken } from '../backends/contracts.ts';
+import { open_start_command } from '../start_admission/index.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import { backend_supports_active_steering, HeldPrompt } from '../contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -95,12 +96,18 @@ export async function sender_message_ids_awaiting_outcome(
   ]);
 }
 
-/** No reserved or running turn of its conversation is this one any more. */
+/**
+ * No reserved or running turn of its conversation is this one any more, and no program starts for
+ * it. After a home restart, a start command can still wait for its machine without its turn.
+ */
 export function turn_is_over(host: SqliteProcessConversationSystem, turn: TurnToken): boolean {
   const state = host.conversations.get(turn.conversation_id);
   return (
     !same_turn(state?.reserved_turn?.token ?? null, turn) &&
-    !same_turn(state?.running_turn?.token ?? null, turn)
+    !same_turn(state?.running_turn?.token ?? null, turn) &&
+    host.options.store.start_admission_database.read((sql) =>
+      open_start_command(sql, turn.conversation_id),
+    ) === null
   );
 }
 

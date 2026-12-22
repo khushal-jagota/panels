@@ -22,6 +22,7 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { Mover } from '../needs/mover.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
@@ -1187,11 +1188,21 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       line_skew += seconds;
     },
     now_ms: () => Date.now() + clock_skew,
-    /** The mover's call, through the real line of starts. */
-    use_line_of_starts() {
+    /** The real mover, over the real line of starts. */
+    mover() {
       f.core.start_admission.configure_destinations(() => presence.is_present());
       mailbox.start_admission = f.core.start_admission;
-      return (ticket_id: string) => start_ready_worker_step(ticket_id, step_options);
+      return new Mover({
+        database,
+        clock: new TestClock('2026-07-04T10:00:00+00:00'),
+        conversation_system: f.core,
+        assert_database_owned() {},
+        workspace_context: {
+          db_path: f.database_path,
+          workspace_root: dirname(f.database_path),
+        },
+        steps: step_options,
+      });
     },
     /** A second home process on the same database. The Mac is still away. */
     async restart_home() {
@@ -1229,19 +1240,19 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
 test('after an absence, starts with a turn go first, then his decisions, then automatic work', async () => {
   for (const home_restarts of [false, true]) {
     let mac = await home_with_a_mac();
-    let start = mac.use_line_of_starts();
+    let mover = mac.mover();
     const { database } = mac.f;
     const names = new Map<string, string>();
-    const ticket = (name: string, decided_at_ms?: number) => {
+    const ticket = (name: string, decided_at?: number) => {
       const { id } = mac.ticket();
       names.set(id, name);
-      if (decided_at_ms !== undefined)
+      if (decided_at !== undefined)
         database.write((tx) => {
           tx.run(
             "INSERT INTO api_operations(ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,?,'owner','owner','{}','{}',?)",
-            [id, `decide-${name}`, Math.ceil(decided_at_ms / 1000)],
+            [id, `decide-${id}`, decided_at],
           );
-          add_decision_note(tx, id, { operation_id: `decide-${name}`, text: 'Go on.' });
+          add_decision_note(tx, id, { operation_id: `decide-${id}`, text: 'Go on.' });
         });
       return id;
     };
@@ -1249,14 +1260,11 @@ test('after an absence, starts with a turn go first, then his decisions, then au
       database.read((sql) =>
         sql.all("SELECT 1 FROM executor_commands WHERE state='waiting' AND operation='start'"),
       ).length;
-    const attempts: Promise<unknown>[] = [];
     // One pass of the mover for each second.
-    const passes = async (count: number, ids: readonly string[]) => {
+    const passes = async (count: number) => {
       for (let pass = 0; pass < count; pass++) {
         mac.pass_line_time(1);
-        for (const id of ids)
-          if (read(database, id).step_attempt?.state === 'queued')
-            attempts.push(start(id).catch(() => {}));
+        await mover.poll_once();
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
@@ -1264,32 +1272,35 @@ test('after an absence, starts with a turn go first, then his decisions, then au
     try {
       // The open poll still takes the first command. Then the Mac fetches nothing more.
       mac.stop_fetching();
-      const placed = ['placed 1', 'placed 2', 'placed 3'].map((name) => ticket(name));
+      ticket('fetched');
       await vi.waitFor(async () => {
-        await passes(1, placed);
-        expect(waiting() + mac.started_programs.length).toBe(3);
+        await passes(1);
+        expect(mac.started_programs).toHaveLength(1);
       }, 20_000);
-      const fetched = mac.started_programs.length;
-      expect(waiting()).toBeGreaterThanOrEqual(2);
+      for (const name of ['placed', 'placed']) ticket(name);
+      await vi.waitFor(async () => {
+        await passes(1);
+        expect(waiting()).toBe(2);
+      }, 20_000);
       mac.pass_line_time(20 * 60);
       mac.f.core.start_admission.poll_delay(1);
       expect(logged.mock.calls.flat().join()).toMatch(/did not fetch its command from the mailbox/);
       mac.leave();
-      const automatic = ['automatic 1', 'automatic 2'].map((name) => ticket(name));
-      const decided = ['decided 1', 'decided 2'].map((name) => ticket(name, mac.now_ms()));
-      await passes(2, [...automatic, ...decided]);
+      for (const name of ['automatic', 'automatic']) ticket(name);
+      for (const name of ['decided', 'decided']) ticket(name, Math.floor(mac.now_ms() / 1000));
+      await passes(2);
       if (home_restarts) {
         mac = await mac.restart_home();
-        start = mac.use_line_of_starts();
+        mover = mac.mover();
       }
       // The return gives the free places to others before the Mac fetches a command.
       await mac.lease();
-      await passes(3, [...automatic, ...decided]);
+      await passes(3);
       // Also his decisions, because they waited for the Mac.
       expect(waiting()).toBeLessThanOrEqual(3);
-      /** The programs that the Mac started after its return. */
+      /** The kinds of programs that the Mac started after its return, in order. */
       const order = () =>
-        mac.started_programs.slice(home_restarts ? 0 : fetched).map((id) => {
+        mac.started_programs.slice(home_restarts ? 0 : 1).map((id) => {
           const row = database.read((sql) =>
             sql.get<{ ticket_id: string }>(
               'SELECT ticket_id FROM ticket_conversations WHERE conversation_id=?',
@@ -1300,29 +1311,22 @@ test('after an absence, starts with a turn go first, then his decisions, then au
         });
       await mac.come_back();
       await vi.waitFor(async () => {
-        await passes(1, [...automatic, ...decided]);
+        await passes(1);
         expect(waiting()).toBe(0);
-        expect(order()).toHaveLength(7 - fetched);
+        expect(order()).toHaveLength(6);
       }, 20_000);
-      expect(order()).toEqual([
-        ...['placed 1', 'placed 2', 'placed 3'].slice(fetched),
-        'decided 1',
-        'decided 2',
-        'automatic 1',
-        'automatic 2',
-      ]);
+      expect(order()).toEqual(['placed', 'placed', 'decided', 'decided', 'automatic', 'automatic']);
       // While the Mac is there, his decision does not wait for the pause after another start.
-      const next = ticket('automatic 3');
-      const now = ticket('decided now', mac.now_ms());
-      await passes(1, [next, now]);
+      ticket('automatic');
+      ticket('decided now', Math.ceil(mac.now_ms() / 1000));
+      await passes(1);
       await vi.waitFor(() =>
-        expect(order().slice(-2).sort()).toEqual(['automatic 3', 'decided now']),
+        expect(order().slice(-2).sort()).toEqual(['automatic', 'decided now']),
       );
     } finally {
       logged.mockRestore();
       await close_restart_fixture!();
       close_restart_fixture = undefined;
-      await Promise.all(attempts);
     }
   }
 }, 60_000);

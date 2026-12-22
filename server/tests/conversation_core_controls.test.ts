@@ -842,8 +842,8 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     await vi.waitFor(() => expect(state.phase).toBe('running'));
     expect(await f.core.held_prompts('core')).toEqual([]);
     expect(f.children).toHaveLength(2);
-    // The program that his message started counts, so automatic starts wait for it.
-    expect(places()).toBe(3);
+    // The program that his message started counts for both messages that it took along.
+    expect(places()).toBe(2);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }

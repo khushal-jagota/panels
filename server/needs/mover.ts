@@ -50,6 +50,7 @@ import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
   tell_a_worker_it_lost_its_memory,
+  user_decision_start,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
 import {
@@ -494,6 +495,19 @@ export class Mover {
           'worker-preparation:',
           new Set(ready.map((id) => `worker-preparation:${id}`)),
         );
+        // Decisions of the User that waited for their machine go in front of this pass.
+        for (const id of ready) {
+          const decision = user_decision_start(sql, tickets_data.read_ticket(sql, id));
+          if (decision?.waited_for_machine)
+            starts.join_line(
+              {
+                identity: `worker-preparation:${id}`,
+                work_class: 'worker',
+                destination: destinations.get(id)!,
+              },
+              decision,
+            );
+        }
         ready.sort(
           (left, right) =>
             starts.priority([`worker-preparation:${left}`])[1] -

@@ -60,6 +60,15 @@ function reservation(request: StartRequest): Reservation {
     long_hold_logged: false,
   };
 }
+/** The state of a start command that the machine did not finish, or null. */
+export function open_start_command(sql: ReadSql, conversation_id: string): string | null {
+  return (
+    sql.get<{ state: string }>(
+      "SELECT state FROM executor_commands WHERE conversation_id=? AND state IN ('waiting','delivered') AND operation='start'",
+      [conversation_id],
+    )?.state ?? null
+  );
+}
 /** Who goes first in the line. */
 function rank(entry: Reservation): number {
   return entry.from_user ? 0 : entry.request.work_class === 'supervisor' ? 1 : 2;
@@ -265,6 +274,14 @@ export class AutomaticStartAdmission {
       entry.from_user = true;
       entry.waited_for_machine = false;
     }
+  }
+  /** Take a turn in the line now, before the others of this pass ask. */
+  join_line(request: StartRequest, decision: UserDecisionStart): void {
+    const entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
+    this.#set_decision(request.identity, decision);
+    entry.asked = ++this.#ask_sequence;
+    entry.asked_at = this.#clock();
+    this.#mark_eligible(entry);
   }
   try_start(request: StartRequest, decision?: UserDecisionStart): boolean {
     let entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
@@ -520,18 +537,22 @@ export class AutomaticStartAdmission {
     );
   }
   /**
-   * A start had its place before the home restarted, and keeps it while its turn is open. When the
-   * program already runs, the row belongs to a message that needs no place.
+   * After a home restart, each start that its machine did not finish has its place again. A
+   * message to a program that runs has a row here too, and needs no place.
    */
+  restore_open_starts(sql: ReadSql): void {
+    for (const turn of sql.all<TurnToken>(
+      'SELECT DISTINCT b.conversation_id,b.turn_number FROM automatic_start_bindings b JOIN executor_commands c ' +
+        "ON c.conversation_id=b.conversation_id AND c.state IN ('waiting','delivered') AND c.operation='start'",
+    ))
+      this.restore_bindings(sql, turn);
+  }
   restore_bindings(sql: ReadSql, turn: TurnToken): void {
     const requests = sql.all<StartRequest>(
       'SELECT identity,work_class,destination FROM automatic_start_bindings WHERE conversation_id=? AND turn_number=?',
       [turn.conversation_id, turn.turn_number],
     );
-    const start = sql.get<{ state: string }>(
-      "SELECT state FROM executor_commands WHERE conversation_id=? AND state IN ('waiting','delivered') AND operation='start'",
-      [turn.conversation_id],
-    );
+    const start = open_start_command(sql, turn.conversation_id);
     for (const request of requests)
       if (!this.#requests.has(request.identity))
         this.#put({
@@ -539,11 +560,11 @@ export class AutomaticStartAdmission {
           turn,
           phase: 'attempted',
           managed: true,
-          needs_no_place: start === undefined,
-          active: start !== undefined,
-          permit: start === undefined ? null : requests[0]!.identity,
+          needs_no_place: start === null,
+          active: start !== null,
+          permit: start === null ? null : requests[0]!.identity,
           held_since: this.#clock(),
-          in_mailbox: start?.state === 'waiting',
+          in_mailbox: start === 'waiting',
         });
   }
   accept(database: AdmissionDatabase, turn: TurnToken): void {
