@@ -182,7 +182,7 @@ struct PanelsMarkdown: View {
             } else {
                 ScrollView(.horizontal) {
                     PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
-                }.background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                }.modifier(ReviewStrip()).background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
             }
         case .heading(let level):
             text(document.inline[block.id], pointSize: (size + 1) * scale,
@@ -257,6 +257,7 @@ private struct PanelsMarkdownTable: View {
                 }
             }
         }
+        .modifier(ReviewStrip())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
     }
 
@@ -563,6 +564,7 @@ private struct ArtifactInlineMediaPreview: View {
             } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
                     .frame(height: limit)
+                    .modifier(ReviewStrip(always: true))
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
             } else if let error {

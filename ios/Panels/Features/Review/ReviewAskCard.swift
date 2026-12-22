@@ -17,7 +17,7 @@ struct ReviewAskCard: View {
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, motion: motion, locked: finished || decision.preparing, onSkip: onSkip,
+        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: finished || decision.preparing, onSkip: onSkip,
                         refresh: { await load() }) {
             if let request = item.keyRequest {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,

@@ -7,6 +7,7 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     let projectId: String
     let goal: String
     let recap: String
+    var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
     let settled: Bool?
     let manager: ManagerAgent

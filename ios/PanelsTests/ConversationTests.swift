@@ -1560,6 +1560,40 @@ import UniformTypeIdentifiers
         XCTAssertEqual(start.reasoningEffort, "medium")
     }
 
+    // Risk: a new reasoning level alone names the default model, which pins a chat that runs
+    // on no named model and holds the message until a new turn.
+    func testReasoningChangeKeepsAnUnnamedModelUnnamed() async throws {
+        let card = try modelCard()
+        let model = ConversationModel(), service = ConversationStub(fate: "injected")
+        model.conversationID = "conv_1"
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(#"{"backend_key":"claude","reasoning_effort":"low"}"#.utf8)))
+        model.choose(ModelChoice(backend: "claude", model: "alias", effort: "high"), on: card)
+        model.draft = "Think harder"
+        _ = await model.send(to: .chief, using: service)
+        let sent = await service.lastMessage
+        let message = try XCTUnwrap(sent)
+        XCTAssertNil(message.model)
+        XCTAssertEqual(message.reasoningEffort, "high")
+        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
+        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
+    }
+
+    private func modelCard() throws -> TicketBackend {
+        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
+    }
+
+    // Risk: the thread's line shows a raw model ID, with or without the machine's list.
+    func testModelChangedLineNamesTheModel() throws {
+        func words(_ json: String, _ card: TicketBackend?) throws -> String? {
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            return ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: card)?.words
+        }
+        let card = try modelCard()
+        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"family-9-1","reasoning_effort":"high"}"#, card), "Model changed to Family 9.1 · High")
+        XCTAssertEqual(try words(#"{"kind":"model_changed","model":"claude-opus-5-6"}"#, nil), "Model changed to Claude Opus 5.6")
+        XCTAssertEqual(try words(#"{"kind":"model_changed"}"#, card), "Model changed to the backend's own model", "The line does not name a default that the server did not name")
+    }
+
     func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
         let model = ConversationModel()
         let service = ConversationStub(fate: "refused")

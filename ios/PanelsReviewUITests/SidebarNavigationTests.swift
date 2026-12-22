@@ -170,6 +170,15 @@ final class SidebarNavigationTests: XCTestCase {
         checklist.tap()
         XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
+        // Pick a different item from the default. Back must retain both disclosures.
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Prepare release notes", "page-check-next")).firstMatch.tap()
+        let detail = app.readableText("Explain the change.")
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        app.links["Release evidence"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        app.backButton.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+        XCTAssertEqual(checklist.value as? String, "Expanded")
 
         // Settings holds the old More places; a pushed place keeps native Back.
         app.openDestination("sidebar-settings")

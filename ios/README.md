@@ -73,7 +73,8 @@ stream is left to follow, as in the background. Every frame, a heartbeat too, is
 with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
 "update needed" is a drop: every open stream ends with an error and its owner reopens it
-with its own cursor and backoff, and the server replays nothing. "Update needed" sets the
+from its own cursor, and the server replays nothing. The change signal reopens with the
+navigation subscription and has no retry clock of its own. "Update needed" sets the
 same update latch as a refused request. A subscription that was current
 reconnects after one second, as the web does; failures retry after 1, 2, 4 and
 then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
@@ -204,6 +205,7 @@ Each unfinished Ticket row has its own Reviewer. The Reviewer control changes on
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
+Approve also takes one tap when the current plan has no later Reviewer.
 
 ## Build and run headless
 
@@ -386,13 +388,15 @@ VoiceOver reads the visible mark by its web name. Active groups start open; Back
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
-The actions button in the bar opens a grouped Form sheet with Ask for a recap and
-Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
+machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
+Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
-Ask for a recap uses the existing recap-request endpoint through the API adapter.
-It sends only after an explicit tap and waits inside the sheet, as the Ticket
-actions do. A refused delivery shows inline in the sheet. An uncertain delivery shows
+Tickets, Managers and The Boss show “Writing a new recap” until the requested recap arrives or ten minutes pass.
+The app sends a request only after a tap. A refused delivery shows inline in the sheet. An uncertain delivery shows
 no connection note. Simulator verification
 uses read-only navigation; recap requests are verified with an in-process mocked
 URL session and never sent to the live server during tests. Settling also has
@@ -448,7 +452,7 @@ VPS reads machine measurements, CPU history, services and paged processes. Its
 The app never renews the server's activity lease. Stale readings keep their sample
 time and show “No feed”. Pull-to-refresh also reloads history.
 
-Settings reads agent launch defaults, role skills, schedules and notification
+Settings reads agent launch defaults, role skills, machine status and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
@@ -526,6 +530,14 @@ The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
+
+One [felt card](../docs/sidebar-cards.md) can sit above Review. The app keeps
+the queue across page changes and sidebar closes. Update uses the same offer,
+confirmation and retries as Settings. The top banner alone reports connection
+loss. Connection and update covers take precedence over the entire sidebar.
+With larger text the card grows and its words keep their size, up to the second
+accessibility size. An open Settled or Usage card then gets shorter, also in landscape,
+so the bottom row stays in view.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
@@ -671,7 +683,17 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The model sheet reads the backend catalog and applies the selected model
+The composer and Worker setup use the machine's catalog. Both show only installed
+backends with access and enabled models. An active chat shows all eligible backends
+with the backend control disabled. The server supplies model names, including
+the resolved name when available. The app also looks up disabled rows for display.
+Without a label, it formats the model ID like the web. Requests keep the model ID.
+Each machine's catalog is one shared resource in `ResourceOwner`, active while a screen shows
+it. It is read again when the server's catalog changes, after a reconnect and for a new home,
+and each picker refreshes it. A failed refresh keeps the last good result, also after a restart.
+In a picker, a tap on a backend saves nothing: only Use or Save writes.
+A list never refuses the saved model. If the list omits it, the picker shows it as one more row and keeps its level.
+The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message
 that names a model until a new turn, so an unchanged pick would turn every steer
@@ -1049,13 +1071,11 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
-shows the schedule's machine when one is saved.
+Settings › Updates offers server updates and a single retry for failed machines.
 
-Usage reads the current date-range summary and refreshes pricing through the rates
-endpoint before rescanning. Source failures, unpriced records and cached/unavailable
-pricing stay visible. These figures describe the server's recorded CLI sources;
-they do not establish a combined Mac/VPS usage total.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
@@ -1271,6 +1291,8 @@ group needs entitlements.
 ## Text entry and navigation
 
 Read-only titles, recaps, messages and Markdown use native text selection and Copy.
+A long press on a recap for a Ticket, a Manager, or The Boss puts Ask for a recap
+first in the menu on pages and in Review. The action sends the same request as the page menu.
 Text stays separate from disclosure buttons. Useful row names and configuration
 values offer the system edit menu on a long press, while a tap retains the row's
 action. Navigation titles keep their native layout and also support text selection.

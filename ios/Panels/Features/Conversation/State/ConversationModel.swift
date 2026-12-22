@@ -41,7 +41,7 @@ import UniformTypeIdentifiers
         }
     }
     private var persistenceAPI: APIClient?
-    private var persistenceOwner: ConversationOwner?
+    private(set) var persistenceOwner: ConversationOwner?
     private var restoring = false
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
@@ -784,6 +784,8 @@ import UniformTypeIdentifiers
     }
     /// A picker belongs to the draft that opened it, even if navigation changes during intake.
     private func retainAttachment(_ piece: ConversationSend.Piece, originServer: String?, originDraft: String) throws {
+        // A reviewer change can carry a note to a new draft while its file is prepared.
+        let originDraft = originServer.map { LocalStore.shared.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
         if originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
             attachments.append(piece)
         } else if let originServer {
@@ -913,6 +915,12 @@ import UniformTypeIdentifiers
     // that names a different model until a new turn, so only a real change is sent.
     private var runningModel: String?
     private var runningEffort: String?
+    /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
+    func choose(_ choice: ModelChoice, on card: TicketBackend) {
+        if card.id != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
+        backendKey = card.id
+        reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
+    }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil

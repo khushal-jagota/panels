@@ -2,6 +2,10 @@ import XCTest
 @testable import Panels
 
 final class SystemScreenTests: XCTestCase {
+    func testSettingsOffersOnlySupportedTabs() {
+        XCTAssertEqual(SettingsTab.allCases.map(\.rawValue), ["Config", "Notifications"])
+    }
+
     func testRecordedUsageKeepsUnpricedRecordsAndPartialSources() throws {
         let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(currentUsageJSON.utf8))
         let summary = UsageSummary(wire, days: 7)
@@ -25,7 +29,7 @@ final class SystemScreenTests: XCTestCase {
             let start = try date(start), next = try date(next)
             let registration = UsageResources.summary(days: 7, now: start, timeZone: london)
             let cached = try XCTUnwrap(UsageResources.cachedSummary)
-            XCTAssertEqual(cached.day.duration, hours * 3600)
+            XCTAssertEqual(cached.validity.duration, hours * 3600)
             for offset in [1.0, hours * 3600 - 1] {
                 XCTAssertEqual(UsageResources.summary(days: 7, now: start.addingTimeInterval(offset), timeZone: london).key, registration.key)
                 XCTAssertTrue(UsageResources.cachedSummary === cached, "Repeated view reads must reuse the prepared request")
@@ -40,7 +44,7 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(query.first { $0.name == "sinceDay" }?.value, since)
             let current = try XCTUnwrap(UsageResources.cachedSummary)
             let oneDay = UsageResources.summary(days: 1, now: next, timeZone: london)
-            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, until)
+            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, hours == 23 ? "2026-03-28" : "2026-10-25")
             XCTAssertFalse(UsageResources.cachedSummary === current, "Range changes replace the single retained request")
             let changedRange = try XCTUnwrap(UsageResources.cachedSummary)
             let utc = TimeZone(secondsFromGMT: 0)!
@@ -50,21 +54,152 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: changedZone.key)?.queryItems?.first { $0.name == "untilDay" }?.value, hours == 23 ? "2026-03-29" : "2026-10-26")
         }
     }
+    @MainActor func testRollingUsageKeepsEmptyHoursAndBothRepeatedHours() throws {
+        let now = try XCTUnwrap(UsagePresentation.date("2026-10-25T23:37:42Z"))
+        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        var window = UsageWindow(now: now, timeZone: zone)
+        let read = window.request
+        let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "resolution" }?.value, "hour")
+        XCTAssertEqual(query.first { $0.name == "sinceTime" }?.value, "2026-10-24T23:37:00.000Z")
+        XCTAssertEqual(query.first { $0.name == "untilTime" }?.value, "2026-10-25T23:37:00.000Z")
+        let json = currentUsageJSON.replacingOccurrences(of: #""day":"2026-10-26""#,
+            with: #""day":"2026-10-25","hourStart":"2026-10-25T01:37:00.000Z""#)
+        let value = try read.decode(Data(json.utf8))
+        let later = now.addingTimeInterval(18)
+        let next = UsageResources.summary(days: 1, now: later, timeZone: zone)
+        let periods = try XCTUnwrap(window.summary(value, server: "home")).periods
+        XCTAssertEqual(window.request.key, read.key, "A redraw after the minute changes keeps the selection")
+        window.select(1, current: value, server: "home", now: later, timeZone: zone)
+        XCTAssertNotEqual(window.request.key, read.key)
+        XCTAssertEqual(window.request.key, next.key)
+        XCTAssertEqual(window.summary(nil, server: "home")?.totals.totalTokens, 45)
+        XCTAssertNil(window.summary(nil, server: "other"))
+        window.select(7, current: value, server: "home", now: later, timeZone: zone)
+        XCTAssertNil(window.summary(nil, server: "home"), "A different period must wait for its own figures")
+        XCTAssertEqual(periods.count, 24)
+        XCTAssertNotEqual(periods[1].start, periods[2].start)
+        XCTAssertEqual(periods[0].label, "Oct 25, 00:37")
+        XCTAssertTrue(periods[1].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertTrue(periods[2].label.hasPrefix("Oct 25, 01:37 "))
+        XCTAssertNotEqual(periods[1].label, periods[2].label)
+        XCTAssertEqual(periods[1].totalTokens, 0)
+        XCTAssertEqual(periods[2].totalTokens, 45)
+        XCTAssertEqual(periods[2].costUsd, 1.5)
+    }
+
+    func testModelNamesIncludeDisabledRowsAndWorkOffline() throws {
+        let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
+        XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        let named = DriverCatalog(drivers: [DriverPresentation(machineNamed: true, driverKind: "reasoning", label: "Agent")])
+        XCTAssertEqual(catalog.backends.last?.label(in: named), "Family 4.7", "The machine's name survives a disabled model")
+        XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
+        XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
+        XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
+        XCTAssertEqual(ModelName.display("vendor/next_4-2[1m]", in: catalog.backends.first), "Vendor Next 4.2 (1M)")
+        XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
+    }
+
+    private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
+        let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
+            .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)
+        return try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8)).pickerChoices()
+    }
+
+    // Risk: a list that drops the picked level leaves it unselected, but Save still writes it.
+    func testAListChangeDropsAPickedLevelThatIsGone() throws {
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        var picks = ModelChoice()
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.effort = "high"
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.dropMissingEffort(in: try cards(opus))
+        XCTAssertEqual(picks.effort, "high", "A list that still has the level leaves the pick alone")
+        picks.dropMissingEffort(in: [])
+        XCTAssertEqual(picks.effort, "high", "Without a card, nothing is known")
+        picks.dropMissingEffort(in: try cards(opus, efforts: #"["low"]"#))
+        XCTAssertEqual([picks.model, picks.effort], ["opus", ""])
+    }
+
+    // Risk: a machine that was away gives an empty list first. That clears the saved setup, and
+    // the real list does not bring it back.
+    func testAnEmptyListKeepsTheSavedSetupUntilTheCardArrives() throws {
+        let saved = ModelChoice(backend: "claude", model: "sonnet", effort: "high")
+        let sonnet = #"{"model_id":"sonnet","enabled":true}"#
+        for opened in [saved, ModelChoice()] { // Worker setup, then the chat sheet.
+            var picks = opened
+            picks.fill(from: saved, in: try cards(""))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+            picks.fill(from: saved, in: try cards(sonnet))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+        }
+        var late = saved
+        late.fill(from: saved, in: try cards(#"{"model_id":"opus","enabled":true}"#, efforts: "[]"))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"], "The list has the card but not the saved model")
+        late.fill(from: saved, in: try cards(sonnet))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
+        // The User taps away while the card is missing, comes back to it and picks another model.
+        let both = try cards(sonnet + #",{"model_id":"opus","enabled":true}"#)
+        var tapped = saved
+        tapped.fill(from: saved, in: [])
+        tapped.selectBackend("codex", in: [])
+        tapped.selectBackend("claude", in: both)
+        tapped.model = "opus"
+        tapped.fill(from: saved, in: both)
+        XCTAssertEqual([tapped.backend, tapped.model], ["claude", "opus"], "A later list leaves the pick alone")
+    }
+
+    // Risk: a list that omits the saved model empties it, so the sheet cannot save, or saves without the level.
+    func testASavedModelOutsideTheListSavesUnchanged() throws {
+        let saved = ModelChoice(backend: "claude", model: "claude-opus-5-5", effort: "xhigh")
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        for efforts in ["[]", #"["low","high"]"#] {
+            let list = try cards(opus, efforts: efforts), card = list.first
+            var picks = ModelChoice()
+            picks.fill(from: saved, in: list)
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual([picks.model, picks.effort], ["claude-opus-5-5", "xhigh"])
+            XCTAssertEqual(picks.picked(in: card)?.name, "Claude Opus 5.5", "The button works")
+            XCTAssertEqual(picks.rows(in: card).map(\.id), ["opus", "claude-opus-5-5"])
+            XCTAssertEqual(picks.efforts(in: card).last, "xhigh")
+            picks.model = "opus"
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual(picks.effort, "", "A listed model still loses a level that it does not have")
+        }
+        // The next list has the same model under its short name.
+        let alias = try cards(#"{"model_id":"opus-old","resolved_model_id":"claude-opus-5-5","enabled":true}"#)
+        var renamed = ModelChoice()
+        renamed.fill(from: saved, in: try cards(opus))
+        renamed.fill(from: saved, in: alias)
+        XCTAssertEqual(renamed.model, "opus-old")
+        XCTAssertEqual(renamed.rows(in: alias.first).map(\.id), ["opus-old"], "One row for one model")
+        renamed.fill(from: saved, in: try cards(opus))
+        XCTAssertEqual(renamed.model, "claude-opus-5-5", "A later list that drops the row does not turn the button off")
+        var unset = ModelChoice()
+        unset.fill(from: ModelChoice(backend: "claude"), in: try cards(#"{"model_id":"sonnet","enabled":true}"#))
+        XCTAssertNil(unset.picked(in: try cards(#"{"model_id":"sonnet","enabled":true}"#).first), "Nothing saved and nothing picked")
+    }
+
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
-    func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
+    @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
-        let remote = try await client.conversationBackends(owner: .ticket("t_mac"))
-        let local = try await client.conversationBackends(owner: .chief)
+        let resources = ResourceOwner(api: client)
+        let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
+        let local = try await resources.read(ModelResources.catalog(.chief, machineID: nil))
         XCTAssertEqual(remote.backends.first?.defaultModelId, "mac-model")
+        do {
+            _ = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: "mac-1"))
+            XCTFail("An old home's own list must not stand for another machine")
+        } catch { XCTAssertEqual(error.localizedDescription, "Update the home to list this machine's models.") }
         XCTAssertEqual(local.backends.first?.defaultModelId, "vps-model")
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.
         XCTAssertNil(remote.backends.first?.reportsAllowanceUsage)
         XCTAssertTrue(remote.pickerChoices().isEmpty, "Installed without any models")
         XCTAssertEqual(local.pickerChoices().map(\.id), ["plain", "reasoning"])
-        XCTAssertEqual(local.pickerChoices(lockedTo: "reasoning").map(\.id), ["reasoning"])
         let signedOut = currentBackendsJSON.replacingOccurrences(of: #""installed":true"#, with: #""installed":true,"identity":{"status":"unauthenticated"}"#)
         let unavailable = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(signedOut.utf8))
         XCTAssertTrue(unavailable.pickerChoices().isEmpty)
@@ -72,11 +207,12 @@ final class SystemScreenTests: XCTestCase {
         let plain = try XCTUnwrap(local.backends.first), reasoning = try XCTUnwrap(local.backends.last)
         XCTAssertFalse(plain.offersReasoning, "No card or model effort list: no effort")
         XCTAssertTrue(reasoning.offersReasoning)
-        XCTAssertEqual(reasoning.modelName("alias"), "Family 4.7", "The server's name beats the raw resolved id")
-        XCTAssertEqual(reasoning.modelName("unlisted"), "unlisted")
-        XCTAssertEqual(plain.modelName("plain-model"), "Plain")
+        XCTAssertEqual(reasoning.choice("alias")?.name, "Family 4.7", "The server's name beats the raw resolved id")
+        XCTAssertNil(reasoning.choice("unlisted"))
+        XCTAssertEqual(reasoning.choice("family-4-7-20260101")?.id, "alias")
+        XCTAssertEqual(plain.choice("plain-model")?.name, "Plain")
         let older = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.replacingOccurrences(of: #","resolved_display_name":"Family 4.7""#, with: "").utf8))
-        XCTAssertEqual(older.backends.last?.modelName("alias"), "family-4-7-20260101", "Without the server's name, the resolved id")
+        XCTAssertEqual(older.backends.last?.choice("alias")?.name, "Alias", "Use the supplied display name without a resolved label")
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-26T00:30:00Z"))
         let usage = try await client.usage(days: 7, now: now, timeZone: TimeZone(identifier: "Europe/London")!)
         XCTAssertEqual(usage.days, 7)
@@ -127,6 +263,30 @@ final class SystemScreenTests: XCTestCase {
     }
     // Risk: the phone keeps its own per-machine refresh, or words an account differently from
     // the web: "% left", the reset, a failed refresh with its figures' age, and the run's progress.
+    func testLimitDropsExpiredPercentExactlyAtReset() throws {
+        let reset = "2026-12-22T09:00:00Z"
+        let boundary = try XCTUnwrap(UsagePresentation.date(reset))
+        func limit(_ offset: TimeInterval, at time: String?) -> UsagePresentation.Limit {
+            let window = UsageAccounts.Window(id: "week", label: "Week", usedPercent: 98,
+                                              remainingPercent: 2, resetsAt: time, modelScope: nil)
+            return UsagePresentation.limit(window, now: boundary.addingTimeInterval(offset))
+        }
+        let before = limit(-1, at: reset)
+        XCTAssertEqual(before.percentLeft, 2)
+        XCTAssertTrue(before.nearlySpent)
+        for offset in [0.0, 1.0] {
+            let expired = limit(offset, at: reset)
+            XCTAssertNil(expired.percentLeft)
+            XCTAssertFalse(expired.nearlySpent)
+            XCTAssertEqual(expired.time, "reset")
+            XCTAssertEqual(expired.fullTime, "reset")
+            XCTAssertEqual(expired.figure, "—")
+            XCTAssertEqual(expired.voiceOver, "This limit has reset. No new reading yet.")
+        }
+        XCTAssertNil(limit(1, at: nil).time)
+        XCTAssertEqual(limit(1, at: nil).percentLeft, 2)
+    }
+
     func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
@@ -141,7 +301,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(claude.plan, "Max")
         XCTAssertEqual(claude.windows[0].remainingPercent, 54)
         XCTAssertEqual(claude.windows[0].displayedPercentLeft, 54)
-        XCTAssertEqual(UsagePresentation.resetsIn(claude.windows[0].resetsAt, now: now), "5d 8h")
+        XCTAssertEqual(UsagePresentation.limit(claude.windows[0], now: now).time, "5d 8h")
         XCTAssertNil(claude.windows[1].remainingPercent)
         XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))

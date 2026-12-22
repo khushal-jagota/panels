@@ -206,7 +206,7 @@ extension APIClient {
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
         let retryOriginal = refused.map {
-            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.gaveUp == true
+            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.mayHaveReachedServer == true
         } ?? false
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard retryOriginal || !text.isEmpty || !composer.attachments.isEmpty else { return nil }
@@ -214,7 +214,7 @@ extension APIClient {
         sendError = nil
         return Task {
             defer { composer.sending = false }
-            // A reply that gave up may already be on the server, so Try Again sends it as it
+            // This reply may already be on the server, so Try Again sends it as it
             // was, under its own ID, as the conversation's Try Again does.
             var content: [ConversationSend.Piece]?
             if !retryOriginal {

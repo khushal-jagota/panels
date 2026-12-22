@@ -118,8 +118,10 @@ struct ExecutorHealth: Codable, Sendable {
     let identity: Identity?
     let connectionState: String
     let lastContactAtMs: Double?
+    var presence: String? = nil
     var activityKnown: Bool {
-        mode == "remote" && connectionState == "ready" && (identity?.connectionGeneration ?? 0) > 0
+        if let presence { return mode == "remote" && presence == "present" }
+        return mode == "remote" && connectionState == "ready" && (identity?.connectionGeneration ?? 0) > 0
     }
     var contactSentence: String {
         guard let lastContactAtMs else { return "Last contact: unknown." }
@@ -133,6 +135,7 @@ struct MachineCatalog: Decodable, Sendable {
         var icon: String? = nil
         /// Whether the machine is connected now. An older server does not say.
         var available: Bool? = nil
+        var isHome: Bool? = nil
     }
     let machines: [Machine]
 }

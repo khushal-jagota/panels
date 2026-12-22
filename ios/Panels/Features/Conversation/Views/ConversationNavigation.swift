@@ -329,7 +329,7 @@ private struct ConversationSurface: View {
     private var dockActivity: TicketMachine.DockActivity {
         TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
             readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
-            health: store.executorHealth, waitEnded: activityWaitEnded)
+            health: store.executorHealth(model.presentedMachineId), waitEnded: activityWaitEnded)
     }
 
     var body: some View {
@@ -465,9 +465,9 @@ private struct ConversationSurface: View {
             if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
@@ -833,7 +833,7 @@ struct ConversationThread: View {
     }
 
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
+        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
@@ -1104,66 +1104,89 @@ struct ConversationModelSheet: View {
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
     @State private var loaded = false
-    @State private var backend = ""
-    @State private var selection = ""
-    @State private var effort = ""
-    @State private var error: String?
-    private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var efforts: [String] { selected?.availableModels.first { $0.id == selection }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    @State private var picks = ModelChoice()
+    @State private var openingReadFailed = false
+    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
+    private var error: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
+    private var selected: TicketBackend? { backends.first { $0.id == picks.backend } }
+    private var choice: TicketBackend.Model? { picks.picked(in: selected) }
+    private var efforts: [String] { picks.efforts(in: selected) }
+    private var locked: Bool { model.conversationID != nil }
+
+    private func seed() {
+        guard loaded, catalog.value != nil else { return }
+        let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
+        let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
+        let sameBackend = backend == model.backendKey
+        picks.fill(from: ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
+                                     effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? ""), in: backends)
+    }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Backend") {
-                    if selected == nil && error == nil {
-                        if !loaded { RingSpinner("Loading models…") }
-                        else if backend.isEmpty { Text("No backends available on this machine.") }
-                        else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
+                Section {
+                    switch ModelListNote.of(loaded: loaded && catalog.value != nil, failed: error != nil, selected: selected) {
+                    case .loading: RingSpinner("Loading models…")
+                    case .unavailable: Text(picks.backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(picks.backend)) is unavailable on this machine.")
+                    case nil: EmptyView()
                     }
-                    if model.conversationID != nil {
-                        if let selected { Text(store.backendLabel(selected.id)) }
-                    } else if !backends.isEmpty {
-                        Picker("Backend", selection: $backend) {
-                            if selected == nil { Text("Choose a backend").tag(backend) }
+                    if loaded && !backends.isEmpty {
+                        Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
+                            if selected == nil { Text("Choose a backend").tag(picks.backend) }
                             ForEach(backends) { entry in
-                                HStack {
+                                let name = entry.label(in: store.drivers)
+                                if backends.count <= 3 {
+                                    Text(name).tag(entry.id)
+                                } else {
                                     ConversationBackendMark(backend: entry.id)
-                                    if backends.count <= 3 { Text(store.backendLabel(entry.id)) }
-                                }.tag(entry.id)
+                                        .accessibilityLabel(name).tag(entry.id)
+                                }
                             }
-                        }.pickerStyle(.segmented)
+                        }.pickerStyle(.segmented).disabled(locked)
                     }
+                } header: {
+                    if locked, let selected {
+                        Label("Backend locked to \(selected.label(in: store.drivers))", systemImage: "lock.fill")
+                            .foregroundStyle(PanelsTheme.text)
+                    } else { Text("Backend") }
                 }
                 Section("Model") {
-                    Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
-                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
+                    Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
+                        ForEach(picks.rows(in: selected)) { item in Text(item.name).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
-                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { effort }, set: { effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
+                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { picks.effort }, set: { picks.effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
                 }
                 if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
                 Button {
-                    model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
+                    guard let selected else { return }
+                    model.choose(picks, on: selected)
                     Haptics.play(.success); dismiss()
-                } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
-                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selected?.availableModels.contains { $0.enabled && $0.id == selection } != true)
+                } label: { Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44) }
+                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && picks.backend != model.backendKey))
             }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .task {
-                    backend = model.backendKey ?? ""; selection = model.selectedModel ?? ""; effort = model.reasoningEffort ?? ""
-                    do {
-                        let catalog = try await store.client.conversationBackends(owner: owner)
-                        backends = catalog.pickerChoices(lockedTo: model.conversationID == nil ? nil : backend)
-                        loaded = true
-                        if backend.isEmpty { backend = backends.first?.id ?? "" }
-                        if selection.isEmpty { selection = selected?.defaultModelId ?? "" }
-                    }
-                    catch { self.error = error.localizedDescription }
+                .resourceDemand(catalog)
+                .task(id: catalog.entry.server + catalog.key) {
+                    loaded = false; picks = ModelChoice()
+                    let catalog = catalog
+                    await catalog.refresh()
+                    guard !Task.isCancelled else { return }
+                    openingReadFailed = catalog.failure != nil
+                    loaded = true
+                    seed()
                 }
-                .onChange(of: backend) { old, _ in if !old.isEmpty { Haptics.play(.selection); selection = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" } }
-                .onChange(of: selection) { _, _ in if !efforts.contains(effort) { effort = efforts.first ?? "" } }
+                .onChange(of: catalog.entry.publication) { _, _ in seed() }
+                .onChange(of: catalog.failure == nil) { _, recovered in
+                    if recovered { openingReadFailed = false }
+                }
+                .onChange(of: picks.model) { _, _ in picks.dropMissingEffort(in: backends) }
+                .onChange(of: efforts) { _, _ in picks.dropMissingEffort(in: backends) }
         }.presentationDragIndicator(.visible)
     }
 }

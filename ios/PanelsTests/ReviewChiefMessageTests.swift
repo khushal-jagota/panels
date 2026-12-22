@@ -149,6 +149,7 @@ import XCTest
         page.restore(api: api)
         page.composer.draft = "Newer words"
         XCTAssertTrue(page.canRetrySend)
+        XCTAssertTrue(page.sendBlocked, "The server may hold this message, so a new one waits")
         XCTAssertEqual(page.note, ConversationDelivery.unconfirmedNote)
         page.retrySend()
         await outbox.drain(api: api)
@@ -167,6 +168,37 @@ import XCTest
         let content = try XCTUnwrap(post["content"] as? [[String: Any]])
         XCTAssertEqual(content.first?["text"] as? String, "Original words")
         XCTAssertEqual(content.last?["data"] as? String, file.data)
+    }
+
+    /// Risk: a video upload that failed for good is treated as a message the server may hold,
+    /// so the Boss page blocks new words and says that delivery is not confirmed.
+    func testFailedUploadLeavesTheBossPageOpenForANewMessage() async throws {
+        let api = makeAPI()
+        ReviewChiefProtocol.state.reset(pointer: "original")
+        ReviewChiefProtocol.state.fate = "accepted"
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("phone.store")))
+        let server = LocalStore.server(api.baseURL)
+        let work = PendingWork(id: "upload", created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: nil, content: [.init(text: "First words")], senderMessageId: "upload", sentAtUnixMilliseconds: 123),
+            draftID: ReviewChiefMessageModel.attemptDraftID)
+        try outbox.store.outgoing.enqueue(work, server: server)
+        // The upload runs before the send begins, so its failure has no attempt.
+        _ = try outbox.store.outgoing.countUnsettledAttempt(server: server, id: "upload", bound: 1, note: Outbox.droppedUploadNote)
+        let page = ReviewChiefMessageModel(outbox: outbox)
+        page.restore(api: api)
+        XCTAssertEqual(page.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(page.canRetrySend)
+        XCTAssertFalse(page.sendBlocked)
+        page.composer.draft = "Newer words"
+        let sent = await page.send()
+        XCTAssertTrue(sent)
+        for _ in 0..<200 where ReviewChiefProtocol.state.posts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
+        let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
+        XCTAssertNotEqual(post["sender_message_id"] as? String, "upload")
+        XCTAssertEqual((post["content"] as? [[String: Any]])?.first?["text"] as? String, "Newer words")
     }
 
     func testFailedLocalSaveKeepsVisibleAndSavedDraft() async throws {

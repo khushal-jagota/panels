@@ -3,6 +3,7 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
+    @Entry var selectionMenuAction: UIAction?
     @Entry var wholeMessageCopy: (() -> Void)? = nil
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
@@ -49,6 +50,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.selectionMenuAction) private var menuAction
     @Environment(\.panelsTextSelectionChanged) private var selectionChanged
 
     init(_ text: String, font: UIFont = .preferredFont(forTextStyle: .body), color: UIColor = .label,
@@ -101,6 +103,7 @@ struct PanelsSelectableText: UIViewRepresentable {
             onSelectionChanged(active)
             selectionChanged(active)
         }
+        context.coordinator.menuAction = menuAction
         context.coordinator.openURL = { [openURL] url in openURL(url) }
         // UIKit adds its own attributes during selection. Reapplying the
         // same prepared text would clear the native range and menu.
@@ -256,6 +259,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var onSelectionChanged: (Bool) -> Void = { _ in }
         var openURL: (URL) -> Void = { _ in }
+        var menuAction: UIAction?
         var applied: NSAttributedString?
         var updating = false
         private var selected = false
@@ -265,6 +269,12 @@ struct PanelsSelectableText: UIViewRepresentable {
             selected = value
             onSelectionChanged(value)
         }
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let menuAction else { return nil }
+            return UIMenu(children: [menuAction] + suggestedActions)
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !updating else { return }
             setSelection(textView.selectedRange.length > 0)

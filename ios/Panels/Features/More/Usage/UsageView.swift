@@ -5,11 +5,11 @@ struct UsageView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
     @State private var metric = "Limits"
-    @State private var days = 1
+    @State private var window = UsageWindow()
     @State private var provider = "All"
     private var accountsResource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
-    private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(UsageResources.summary(days: days)) }
-    private var summary: UsageSummary? { summaryResource.value.map { UsageSummary($0, days: days) } }
+    private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(window.request) }
+    private var summary: UsageSummary? { window.summary(summaryResource.value, server: store.resources.server) }
     private var accounts: UsageAccounts? { accountsResource.value }
     /// Providers with recorded use. Limits shows every account, with no filter.
     private var providers: [String] {
@@ -34,6 +34,12 @@ struct UsageView: View {
     }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { clock in
+            usageList(now: clock.date)
+        }
+    }
+
+    private func usageList(now: Date) -> some View {
         List {
             Section {
                 Picker("Usage", selection: $metric) { ForEach(metrics, id: \.self) { Text($0) } }.accessibleSegmentedPicker().disabled(refreshing)
@@ -47,7 +53,7 @@ struct UsageView: View {
             // A first read that fails says why in the spinner's place. A failed refresh of rows
             // already shown says so below them, so no row moves.
             if loading { ReadPlaceholder(label: "Reading usage…", error: error) { await refresh() } }
-            if metric == "Limits" { limits } else { recorded }
+            if metric == "Limits" { limits(now: now) } else { recorded }
             if let error, !loading { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
@@ -67,14 +73,13 @@ struct UsageView: View {
             }
         }
         .onChange(of: metric) { _, _ in Haptics.play(.selection) }
-        .onChange(of: days) { _, _ in Haptics.play(.selection) }
+        .onAppear { selectWindow(window.days) }
         .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
-    private var limits: some View {
-        let now = Date.now
-        return Group {
+    private func limits(now: Date) -> some View {
+        Group {
             if let accounts {
                 Section {
                     ForEach(accounts.accounts) { account in
@@ -108,8 +113,11 @@ struct UsageView: View {
     private var recorded: some View {
         Group {
             Section {
-                Picker("Period", selection: $days) {
-                    Text("Today").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
+                Picker("Period", selection: Binding(get: { window.days }, set: { days in
+                    Haptics.play(.selection)
+                    selectWindow(days)
+                })) {
+                    Text("24 hours").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
                 }.accessibleSegmentedPicker().disabled(refreshing)
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     let value = metric == "Cost" ? UsagePresentation.cost(selectedMetrics?.costUsd) : UsagePresentation.number(selectedMetrics?.totalTokens)
@@ -170,6 +178,11 @@ struct UsageView: View {
         let value = period.providers.first { $0.provider == provider }
         return metric == "Cost" ? value?.costUsd : value?.totalTokens
     }
+    private func selectWindow(_ days: Int) {
+        let current = summaryResource.value
+        window.select(days, current: current, server: store.resources.server)
+    }
+
     /// Pull to refresh keeps the system's own feedback; the toolbar button plays its outcome.
     @MainActor private func refresh(announcesResult: Bool = false) async {
         guard !busy else { return }
@@ -193,6 +206,7 @@ struct UsageView: View {
             await accountsResource.refresh()
             if let failure = accountsResource.error { failures.append(failure) }
         } else {
+            selectWindow(window.days)
             store.resources.invalidate([summaryResource.key])
             await summaryResource.refresh()
             if let failure = summaryResource.error { failures.append(failure) }
@@ -279,18 +293,18 @@ struct UsageLedgerAccount: View {
     }
 
     private func row(_ window: UsageAccounts.Window) -> some View {
-        let left = window.displayedPercentLeft
-        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let limit = UsagePresentation.limit(window, now: now)
+        let spent = !account.checking && limit.nearlySpent
         let names = VStack(alignment: .leading, spacing: 2) {
             Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
-            if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
-                Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
+            if let reset = limit.fullTime {
+                Text(reset).font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
         }
         // The figure takes the width its text needs, so a large text size never clips it.
         let figure = HStack(spacing: PanelsTheme.Space.md) {
-            bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
-            Text("\(left)% left")
+            bar(account.checking ? nil : limit.percentLeft.map { (fraction: Double($0) / 100, spent: spent) })
+            Text(limit.figure)
                 .font(rowFont.weight(.medium)).monospacedDigit()
                 .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
                 .fixedSize().frame(minWidth: 68, alignment: .trailing)
@@ -304,7 +318,8 @@ struct UsageLedgerAccount: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(window.label), \(left)% left")
+        .accessibilityLabel(window.label)
+        .accessibilityValue(limit.voiceOver)
     }
 
     /// The track, and the fill once the account has answered.

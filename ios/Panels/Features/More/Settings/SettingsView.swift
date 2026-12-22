@@ -3,22 +3,24 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
+    private func backend(_ configuration: EmployeeConfiguration) -> TicketBackend? {
+        catalog.value?.backends.first { $0.id == configuration.employeeBackend }
+    }
+
     private var section: String { store.settingsTab }
     @State private var notificationEditor = NotificationPreferenceEditor()
     @State private var dangerousModeEditor = DangerousModeEditor()
     private var workerResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
-    private var scheduleResource: ResourceHandle<SettingsSchedules> { store.resources.handle(SettingsResources.schedules) }
     private var notificationResource: ResourceHandle<SettingsNotifications> { store.resources.handle(SettingsResources.notifications) }
     private var dangerousModeResource: ResourceHandle<SettingsDangerousMode> { store.resources.handle(SettingsResources.dangerousMode) }
     private var workers: SettingsWorkers? { workerResource.value }
     private var skills: [ManagedSkill] { skillResource.value?.skills ?? [] }
-    private var schedules: [SettingsSchedule]? { scheduleResource.value?.schedules }
     private var notifications: SettingsNotifications? { notificationResource.value }
     private var error: String? {
         switch section {
         case "Config": return workerResource.error ?? skillResource.error
-        case "Scheduled": return scheduleResource.error
         default: return notificationResource.error
         }
     }
@@ -36,16 +38,15 @@ struct SettingsView: View {
             }.listRowBackground(PanelsTheme.raised)
             Section {
                 Picker("Settings", selection: Binding(get: { store.settingsTab }, set: { store.settingsTab = $0 })) {
-                    Text("Config").tag("Config")
-                    Text("Scheduled").tag("Scheduled")
-                    Text("Notifications").tag("Notifications")
+                    ForEach(SettingsTab.allCases, id: \.self) { tab in
+                        Text(tab.rawValue).tag(tab.rawValue)
+                    }
                 }.accessibleSegmentedPicker()
             }.listRowBackground(PanelsTheme.raised)
             // A first read that fails says why in the spinner's place.
             if !hasData { ReadPlaceholder(label: "Reading settings…", error: error) { await load() } }
             switch section {
             case "Config": configuration
-            case "Scheduled": scheduled
             default: notificationPreferences
             }
             // A failed refresh keeps the rows on screen with no note, as on every other screen.
@@ -56,10 +57,10 @@ struct SettingsView: View {
             }.listRowBackground(PanelsTheme.raised)
         }
         .panelsNavigationTitle("Settings").panelsScreen()
+        .resourceDemand(catalog, active: section == "Config")
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
         .resourceDemand(dangerousModeResource, active: section == "Config")
-        .resourceDemand(scheduleResource, active: section == "Scheduled")
         .resourceDemand(notificationResource, active: section == "Notifications")
         .panelsRefreshable { await load() }
         .onChange(of: section) { _, _ in Haptics.play(.selection) }
@@ -69,18 +70,21 @@ struct SettingsView: View {
         }
     }
     private var hasData: Bool {
-        switch section { case "Config": workers != nil; case "Scheduled": schedules != nil; default: notifications != nil }
+        switch section { case "Config": workers != nil; default: notifications != nil }
     }
     private var configuration: some View {
         Group {
             if let workers {
-                Section {
-                    MoreSelectableValue("Legacy executor", value: store.executorHealth?.activityKnown == true ? "Connected" : "Activity unknown")
-                    MoreSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", style: .footnote, color: PanelsTheme.muted)
-                }.listRowBackground(PanelsTheme.raised)
+                ForEach(store.joinedMachines, id: \.machineId) { machine in
+                    let health = store.executorHealth(machine.machineId)
+                    Section {
+                        MoreSelectableValue(machine.name, value: health?.activityKnown == true ? "Connected" : "Activity unknown")
+                        MoreSelectableText(health?.contactSentence ?? "Last contact: unknown.", style: .footnote, color: PanelsTheme.muted)
+                    }.listRowBackground(PanelsTheme.raised)
+                }
                 Section {
                     NavigationLink {
-                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill).modifier(ServerConnectionBannerInset())
+                        SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, backend: backend(workers.chiefOfStaff.launchDefaults), skill: workers.chiefOfStaff.skill).modifier(ServerConnectionBannerInset())
                     } label: { Text(InlineMarkdown.label(workers.chiefOfStaff.label)) }.systemCopyText(InlineMarkdown.label(workers.chiefOfStaff.label))
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
                         NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill).modifier(ServerConnectionBannerInset()) }.systemCopyText(skill.name)
@@ -88,15 +92,18 @@ struct SettingsView: View {
                 } header: { MoreSelectableText("Staff", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                 Section {
                     ForEach(workers.workers.sorted { $0.label < $1.label }) { worker in
+                        let card = backend(worker.launchDefaults)
+                        let subtitle = ModelName.display(worker.launchDefaults.employeeLaunchModel, in: card)
+                            ?? card?.label(in: store.drivers) ?? store.backendLabel(worker.launchDefaults.employeeBackend)
                         NavigationLink {
-                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, skill: skills.first { $0.name == worker.specialistSkillName }).modifier(ServerConnectionBannerInset())
+                            SettingsAgentDetail(title: InlineMarkdown.label(worker.label), configuration: worker.launchDefaults, backend: backend(worker.launchDefaults), skill: skills.first { $0.name == worker.specialistSkillName }).modifier(ServerConnectionBannerInset())
                         } label: {
                             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                                 Text(InlineMarkdown.label(worker.label))
-                                Text(worker.launchDefaults.employeeLaunchModel ?? store.backendLabel(worker.launchDefaults.employeeBackend))
+                                Text(subtitle)
                                     .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                             }
-                        }.systemCopyText(InlineMarkdown.label(worker.label) + "\n" + (worker.launchDefaults.employeeLaunchModel ?? store.backendLabel(worker.launchDefaults.employeeBackend)))
+                        }.systemCopyText(InlineMarkdown.label(worker.label) + "\n" + subtitle)
                     }
                 } header: { MoreSelectableText("Worker types", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             }
@@ -122,47 +129,6 @@ struct SettingsView: View {
         }
     }
     private static let dangerousModeWarning = "All staff get full access on every machine. Regular Staff allows every tool request without User permission. Nothing stops a harmful command. For staff who set access at startup, the change takes effect at the next message."
-    private var scheduled: some View {
-        Group {
-            if let schedules {
-                Section {
-                    if schedules.isEmpty {
-                        ContentUnavailableView {
-                            Label { MoreUnavailableText(text: "No scheduled tasks") } icon: { Image(systemName: "calendar") }
-                        }
-                    }
-                    ForEach(schedules) { schedule in
-                        NavigationLink {
-                            List {
-                                Section {
-                                    TicketMachineLabel(locale: schedule.locale, selectable: true)
-                                    MoreSelectableValue("Status", value: schedule.enabled ? "Enabled" : "Disabled")
-                                    MoreSelectableValue("Time", value: schedule.localTime)
-                                    MoreSelectableValue("Cadence", value: schedule.cadence.replacingOccurrences(of: "_", with: " ").capitalized)
-                                    MoreSelectableValue("Worker type", value: schedule.workerType.replacingOccurrences(of: "_", with: " ").capitalized)
-                                }.listRowBackground(PanelsTheme.raised)
-                                if !schedule.kickoffNote.isEmpty {
-                                    Section {
-                                        PanelsMarkdown(source: schedule.kickoffNote, baseURL: store.baseURL, textSize: .reading)
-                                            .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
-                                    } header: {
-                                        MoreSelectableText("Kickoff Note", style: .footnote, color: Color(uiColor: .secondaryLabel))
-                                    }.listRowBackground(PanelsTheme.raised)
-                                }
-                            }.panelsNavigationTitle(InlineMarkdown.label(schedule.title)).navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset()).onAppear { Haptics.play(.tap) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                                Text(InlineMarkdown.label(schedule.title)).font(PanelsTheme.TypeScale.itemTitle)
-                                Text("\(schedule.localTime) · \(schedule.enabled ? "Enabled" : "Disabled")")
-                                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-                            }
-                        }.systemCopyText(InlineMarkdown.label(schedule.title) + "\n" + schedule.localTime)
-                    }
-                } header: { MoreSelectableText("Scheduled Tasks", style: .footnote, color: Color(uiColor: .secondaryLabel)) } footer: { MoreSelectableText("Schedules follow the server’s local time. Manage schedules on the web.", style: .footnote, color: Color(uiColor: .secondaryLabel)) }
-                .listRowBackground(PanelsTheme.raised)
-            }
-        }
-    }
     private var notificationPreferences: some View {
         Group {
             NotificationDeviceSettings()
@@ -205,7 +171,6 @@ struct SettingsView: View {
             async let skills: Void = skillResource.refresh()
             async let dangerousMode: Void = dangerousModeResource.refresh()
             _ = await (workers, skills, dangerousMode)
-        case "Scheduled": await scheduleResource.refresh()
         default: await notificationResource.refresh()
         }
     }
@@ -249,12 +214,13 @@ private struct SettingsAgentDetail: View {
     @Environment(AppStore.self) private var store
     let title: String
     let configuration: EmployeeConfiguration
+    let backend: TicketBackend?
     let skill: ManagedSkill?
     var body: some View {
         List {
             Section {
-                MoreSelectableValue("Backend", value: store.backendLabel(configuration.employeeBackend))
-                MoreSelectableValue("Model", value: configuration.employeeLaunchModel ?? "Backend default")
+                MoreSelectableValue("Backend", value: backend?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend))
+                MoreSelectableValue("Model", value: ModelName.display(configuration.employeeLaunchModel, in: backend) ?? "Backend default")
                 MoreSelectableValue("Reasoning", value: configuration.employeeLaunchReasoningEffort?.capitalized ?? "Backend default")
             } header: { MoreSelectableText("Launch Defaults", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
             if let skill {

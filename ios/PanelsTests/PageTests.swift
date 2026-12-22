@@ -10,6 +10,18 @@ import UIKit
     private func page() throws -> PageJSON { try json(Self.pageWire) }
     static let pageWire = #"{"kind":"headroom.page","version":1,"title":"Release","summary":"","blocks":[{"type":"section","id":"section","title":"Steps","views":[{"id":"a","label":"Plan","blocks":[{"type":"checklist","id":"chosen","items":[{"id":"one","label":"First","state":"open"}]}]}]}],"headline":{"block_id":"chosen","deadline":"2026-11-04"}}"#
 
+    // The table layout test never sorts. Numeric comparison of digit runs loses signs,
+    // thousands separators and the fixed position of missing values.
+    func testTableOrderMatchesWebInBothDirections() throws {
+        let rows = try json(#"[["$1,200"],["$300"],["-2.5"],["-10%"],[" "],["—"],[],["300"],["–"]]"#).array
+        XCTAssertEqual(PagePresentation.sortedRows(rows, column: 0, ascending: true).map { $0.0 },
+                       [3, 2, 1, 7, 0, 4, 5, 6, 8])
+        XCTAssertEqual(PagePresentation.sortedRows(rows, column: 0, ascending: false).map { $0.0 },
+                       [0, 1, 7, 2, 3, 4, 5, 6, 8])
+        let mixed = try json(#"[["item 10"],["Item 2"],["ítem 2"],["—"]]"#).array
+        XCTAssertEqual(PagePresentation.sortedRows(mixed, column: 0, ascending: true).map { $0.0 }, [1, 2, 0, 3])
+    }
+
     /// One corpus proof covers the cross-language presentation boundary using the
     /// current web's functions, not copied expectations or another browser host.
     func testCurrentWebCatalogueAndCurveParity() throws {

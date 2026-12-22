@@ -28,7 +28,7 @@ extension APIClient {
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
     var saved: Bool { operation.map { !$0.refused } ?? false }
-    var deliveryUncertain: Bool { operation?.gaveUp == true && operation?.attempted == true }
+    var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
     var retryTitle: String {
         guard let server, let operation, let answer = Outbox.shared.work(server, id: operation.id)?.askAnswer,
               case .permission = answer.request, let label = answer.questions.first?.labels.first else { return "Retry saved answer" }
