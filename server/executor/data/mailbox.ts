@@ -252,8 +252,8 @@ export function insert_child_command(
 }
 /**
  * Try the stop of a process again. The new try takes the place of the ended ones, so a process
- * that never ends keeps one row. It keeps the time of the first try, so an alarm still sees how
- * long the process is left.
+ * that never ends keeps one row. The row keeps the time of the first try, so an alarm still sees
+ * how long the process is left. The command in it has the time of this try.
  */
 export function repeat_stop(
   tx: TransactionSql,
@@ -269,18 +269,16 @@ export function repeat_stop(
     parameters,
   )!.at;
   tx.run(`DELETE FROM executor_commands WHERE ${ended}`, parameters);
-  return insert_child_command(
+  const command_id = randomUUID();
+  const placed = insert_child_command(
     tx,
-    {
-      command_id: randomUUID(),
-      child,
-      operation: 'stop',
-      turn: null,
-      arguments: { kind: 'stop' },
-    },
-    first ?? now,
+    { command_id, child, operation: 'stop', turn: null, arguments: { kind: 'stop' } },
+    now,
     machine_id,
   );
+  if (first !== null)
+    tx.run('UPDATE executor_commands SET created_at_ms=? WHERE command_id=?', [first, command_id]);
+  return placed;
 }
 export function insert_model_list_request(
   tx: TransactionSql,
@@ -1405,8 +1403,9 @@ export function tracked_waits(
     conversation_id: string | null;
     state: string;
     created_at_ms: number;
+    tried_at_ms: number | null;
   }>(
-    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms,json_extract(command_json,'$.created_at_vps_ms') AS tried_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
     [machine_id],
   )) {
     if (row.state === 'waiting')
@@ -1416,7 +1415,7 @@ export function tracked_waits(
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: `The machine has not fetched a ${row.operation} command`,
-        started_at_ms: row.created_at_ms,
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
     if (row.operation === 'stop')
       waits.push({
