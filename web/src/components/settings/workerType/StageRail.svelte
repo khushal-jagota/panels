@@ -9,24 +9,30 @@
   import Button from "../../Button.svelte";
   import SettingsSectionIcon from "../SettingsSectionIcon.svelte";
 
-  /* The path: the text for every stage, then the stages in order. A person opens a stage here, and
-     drags it to a new place. At phone width the path is a strip that scrolls sideways. */
-  let { stages, selected, sideways, removed, typedName, hasProblem, onSelect, onReorder, onAdd, onUndo, onForget }: {
-    stages: readonly WorkerTypeRecordStage[];
+  /* The path: the text for every stage, then the stages in order. A person opens a stage here. On the
+     page of a Worker type they also drag it to a new place. At phone width the path is a strip that scrolls sideways. */
+  let { stages, selected, sideways, label = "Stages", across = true, numbered = true, removed = null, typedName = null, hasProblem = () => false, onSelect, onReorder, onAdd, onUndo, onForget }: {
+    stages: readonly PathStage[];
     selected: string;
     sideways: boolean;
-    removed: RemovedStage | null;
+    label?: string;
+    /** There is text for every stage. */
+    across?: boolean;
+    numbered?: boolean;
+    removed?: RemovedStage | null;
     /** The name that the person types now, for the open stage. */
-    typedName: string | null;
-    hasProblem: (stage: string) => boolean;
+    typedName?: string | null;
+    hasProblem?: (stage: string) => boolean;
     onSelect: (stage: string) => void;
-    onReorder: (stage: string, before: string) => void;
-    onAdd: () => void;
-    onUndo: () => void;
-    onForget: (removed: RemovedStage) => void;
+    /** The edits. Each is absent when nobody can edit the path. */
+    onReorder?: (stage: string, before: string) => void;
+    onAdd?: () => void;
+    onUndo?: () => void;
+    onForget?: (removed: RemovedStage) => void;
   } = $props();
 
-  type Item = { key: string; stage: WorkerTypeRecordStage; number: number } | { key: string; removed: RemovedStage };
+  type PathStage = Pick<WorkerTypeRecordStage, "id" | "label" | "is_terminal" | "review_questions">;
+  type Item = { key: string; stage: PathStage; number: number } | { key: string; removed: RemovedStage };
   const UNDO = "removed:";
   const items = $derived.by((): Item[] => {
     const list: Item[] = stages.map((stage, index) => ({ key: stage.id, stage, number: index + 1 }));
@@ -35,8 +41,8 @@
     list.splice(at < 0 ? Math.max(0, list.length - 1) : at, 0, { key: UNDO + removed.stage.id, removed });
     return list;
   });
-  const canDrag = (stage: WorkerTypeRecordStage): boolean => !sideways && !stage.is_terminal && stage.id !== "needs_brief";
-  const nameOf = (stage: WorkerTypeRecordStage): string => (stage.id === selected && typedName !== null ? typedName : stage.label).trim();
+  const canDrag = (stage: PathStage): boolean => onReorder !== undefined && !sideways && !stage.is_terminal && stage.id !== "needs_brief";
+  const nameOf = (stage: PathStage): string => (stage.id === selected && typedName !== null ? typedName : stage.label).trim();
 
   let scroller: HTMLElement;
   let list: HTMLElement;
@@ -113,7 +119,7 @@
   let dragging = $state<string | null>(null);
   let dragged = false;
 
-  function press(event: PointerEvent, stage: WorkerTypeRecordStage): void {
+  function press(event: PointerEvent, stage: PathStage): void {
     dragged = false;
     if (event.button !== 0 || !canDrag(stage)) return;
     const all = nodes().filter((node) => node.dataset.drag !== undefined);
@@ -163,7 +169,7 @@
     const next = drags.filter((stage) => stage.id !== id)[to]?.id ?? rest.find((stage) => stage.is_terminal)?.id;
     dragging = null;
     const before = order;
-    if (event.type === "pointerup" && to !== at && next) onReorder(id, next);
+    if (event.type === "pointerup" && to !== at && next) onReorder?.(id, next);
     await tick();
     // The change of the order already moved them.
     if (order === before) slide(from);
@@ -185,17 +191,19 @@
 
 <svelte:window onpointermove={follow} onpointerup={drop} onpointercancel={drop} />
 
-<nav class="rail" aria-label="Stages" data-stage-path>
+<nav class="rail" aria-label={label} data-stage-path>
   <div class="rail-scroll" bind:this={scroller}>
     <div class="rail-list" bind:this={list}>
       <span class="pill stage-path-mark" bind:this={pill}></span>
+      {#if across}
       <button type="button" class="rail-item stage-path-item" class:has-problem={hasProblem(EVERY_STAGE)} aria-current={selected === EVERY_STAGE ? "true" : undefined} data-path-item={EVERY_STAGE} data-path-stage={EVERY_STAGE} onclick={() => onSelect(EVERY_STAGE)} onkeydown={key}>
         <span class="number"><SettingsSectionIcon section="workers" /></span><span class="name">Across the workflow</span><span class="fault" title="Not saved"></span>
       </button>
       <div class="rail-gap"></div>
+      {/if}
       {#each items as item (item.key)}
         {#if "removed" in item}
-          <div class="rail-undo" data-path-item={item.key} data-path-undo {@attach undoWindow(() => onForget(item.removed))}>
+          <div class="rail-undo" data-path-item={item.key} data-path-undo {@attach undoWindow(() => onForget?.(item.removed))}>
             <span class="number"></span><span class="name"><s>{item.removed.stage.label}</s></span>
             <Button variant="ghost" aria-label={`Undo: put ${item.removed.stage.label} back`} onclick={onUndo}>Undo</Button>
           </div>
@@ -206,7 +214,7 @@
           <button type="button" class="rail-item stage-path-item" class:has-problem={hasProblem(stage.id)} class:dragging={dragging === stage.id} aria-current={selected === stage.id ? "true" : undefined}
             data-path-item={stage.id} data-path-stage={stage.id} data-drag={canDrag(stage) ? "" : undefined}
             onpointerdown={(event) => press(event, stage)} onclick={() => { if (!dragged) onSelect(stage.id); }} onkeydown={key}>
-            <span class="number">{item.number}</span>
+            {#if numbered}<span class="number">{item.number}</span>{/if}
             <span class="name" class:blank={!name}>{name || "Stage name"}</span>
             <span class="fault" title="Not saved"></span>
             {#if count}
@@ -216,14 +224,15 @@
         {/if}
       {/each}
     </div>
-    <Button variant="ghost" class="rail-add" data-add-stage onclick={onAdd}>
+    {#if onAdd}<Button variant="ghost" class="rail-add" data-add-stage onclick={onAdd}>
       <span class="number"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg></span>Add stage
-    </Button>
+    </Button>{/if}
   </div>
 </nav>
 
 <style>
-  .rail { position:sticky; top:var(--space-4); }
+  .rail { position:sticky; top:var(--stage-path-top, var(--space-4)); }
+  .name:first-child { padding-left:5px; }
   .rail-list { position:relative; }
   .rail-item { position:relative; z-index:1; display:flex; align-items:center; gap:var(--space-2); width:100%; height:34px; padding:0 10px 0 5px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-row); text-align:left; cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
   .rail-item[data-drag] { touch-action:none; -webkit-user-select:none; user-select:none; }
@@ -246,8 +255,8 @@
   .rail :global(.rail-add) { justify-content:flex-start; width:100%; height:34px; margin-top:var(--space-1); padding:0 10px 0 5px; gap:var(--space-2); color:var(--tone-tertiary); font-size:var(--type-row); }
   .rail-item.dragging { z-index:5; background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); color:var(--tone-strong); cursor:grabbing; }
   @media (max-width: 720px) {
-    .rail { top:0; z-index:4; margin:0 calc(-1 * var(--space-4)) var(--space-4); padding:6px 0; background:var(--surface-1); }
-    .rail-scroll { display:flex; padding:0 var(--space-4); overflow-x:auto; scrollbar-width:none; mask-image:linear-gradient(90deg, transparent, black 16px calc(100% - 28px), transparent); }
+    .rail { top:var(--stage-path-strip-top, 0px); z-index:4; margin:0 calc(-1 * var(--stage-path-gutter, var(--space-4))) var(--space-4); padding:6px 0; background:var(--stage-path-ground, var(--surface-1)); }
+    .rail-scroll { display:flex; padding:0 var(--stage-path-gutter, var(--space-4)); overflow-x:auto; scrollbar-width:none; mask-image:linear-gradient(90deg, transparent, black 16px calc(100% - 28px), transparent); }
     .rail-list { display:flex; flex:none; }
     .rail-item, .rail :global(.rail-add) { flex:none; width:auto; height:38px; margin:0; padding:0 14px 0 8px; border-radius:var(--radius-pill); }
     .rail-gap { display:none; }
