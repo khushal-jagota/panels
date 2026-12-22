@@ -15,7 +15,7 @@ import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../attachmentUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
 import { importLegacySentMessages } from "./legacy";
-import { holdsTheLine, nextSendDeadline, reduceSentMessages, refusedByHome, savedSessionIsMissing, type SentMessage, type SentMessageFate, type SentMessageInput,
+import { holdsTheLine, nextSendDeadline, reduceSentMessages, refusedByHome, everyCopyIsRefused, type SentMessage, type SentMessageFate, type SentMessageInput,
   type SentMessageState } from "./fate";
 import { recallSentMessages, saveSentMessages } from "./store";
 
@@ -390,11 +390,11 @@ export class SentMessageLedger {
   }
 
   /** Ask home about a message before it goes again, and hand it back as home left it. Null: home
-   *  did not answer, the message left, or its saved session is missing, so no copy can arrive. */
+   *  did not answer, the message left, or home refuses every copy of it. */
   async checkBeforeSendingAgain(messageId: string): Promise<SentMessage | null> {
     if (!await this.check([messageId])) return null;
     const message = this.find(messageId);
-    return message && !savedSessionIsMissing(message) ? message : null;
+    return message && !everyCopyIsRefused(message) ? message : null;
   }
 
   /** Take the record's receipts. One that settles this tab's message as refused does not say why,
@@ -403,7 +403,7 @@ export class SentMessageLedger {
     const unexplained = receipts.filter(receipt => receipt.fate === "prompt_refused").map(receipt => receipt.sender_message_id)
       .filter(id => { const message = this.find(id); return message && !message.fromServer && !refusedByHome(message); });
     await this.apply({ kind: "receipts", receipts });
-    const refused = unexplained.filter(id => { const message = this.find(id); return message && refusedByHome(message) && !savedSessionIsMissing(message); });
+    const refused = unexplained.filter(id => { const message = this.find(id); return message && refusedByHome(message) && !everyCopyIsRefused(message); });
     if (refused.length) void this.check(refused);
   }
 

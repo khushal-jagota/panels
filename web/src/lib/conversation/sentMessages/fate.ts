@@ -29,7 +29,7 @@ export type SentMessageFate =
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean }
   | { kind: "uncertain"; heldPromptId?: string };
 
 export type SentMessage = {
@@ -134,9 +134,10 @@ export function refusedByHome(message: SentMessage): boolean {
   return message.fate.kind === "refused" && !message.fate.local;
 }
 
-/** Refused because the conversation lost its saved session. Every later copy is refused too. */
-export function savedSessionIsMissing(message: SentMessage): boolean {
-  return message.fate.kind === "refused" && message.fate.savedSessionMissing === true;
+/** Refused because the conversation lost its saved session, or because the agent cannot read an
+ *  attachment. The same message is refused every time. */
+export function everyCopyIsRefused(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
 }
 
 /** What one answer from the server says, as a fate. Null: the message left on purpose. */
@@ -151,7 +152,8 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}) };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}),
+      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}) };
   }
 }
 
@@ -222,9 +224,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     if (fate === null) return null;
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
     // An answer never moves a message back a step, and a settled message stays settled. A refusal
-    // whose saved session is missing keeps that cause: a later refusal can only say less.
+    // that no copy can get past keeps its cause: a later refusal can only say less.
     const holds = settled(message.fate)
-      ? fate.kind !== message.fate.kind || savedSessionIsMissing(message)
+      ? fate.kind !== message.fate.kind || everyCopyIsRefused(message)
       : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
     if (fate.kind === "held" && message.fate.kind === "held" && fate.heldPromptId === null) {
