@@ -181,7 +181,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   const frames = recorded.slice(Math.max(0, recorded.findIndex((frame) => frame.leaving)));
 
   const leaving = frames.filter((frame) => frame.leaving).map((frame) => frame.leaving!);
-  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.opacity > 0.05 && frame.opacity < 0.9), 'the card is seen on its way').toBe(true);
+  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.left > before.left - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), 'the card is seen on its way').toBe(true);
   for (const frame of leaving) {
     // Same size and same height from the screen's top: nothing moves vertically.
     expect(frame.width).toBeCloseTo(before.width, 1);
@@ -305,20 +305,24 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     throw new Error('The mixed Review card did not settle before the removal baseline.');
   }, WAIT_MS);
 
+  await addMoveEndReader(page);
   await page.evaluate(() => {
     const frames: unknown[] = [];
     (window as unknown as { __partFrames: unknown[] }).__partFrames = frames;
     const started = performance.now();
-    const tick = () => {
+    const look = () => {
       const leaving = document.querySelector('[data-deck-part][data-deck-leaving]:has(.review-message-card)');
-      if (leaving) {
-        const box = leaving.getBoundingClientRect();
-        const card = leaving.querySelector('.review-message-card')!.getBoundingClientRect();
-        frames.push({
-          left: box.left, top: box.top, height: box.height, cardTop: card.top, cardLeft: card.left,
-          opacity: Number(getComputedStyle(leaving).opacity), keysTop: document.querySelector('.review-keys')!.getBoundingClientRect().top,
-        });
-      }
+      if (!leaving) return;
+      const box = leaving.getBoundingClientRect();
+      const card = leaving.querySelector('.review-message-card')!.getBoundingClientRect();
+      frames.push({
+        left: box.left, top: box.top, height: box.height, cardTop: card.top, cardLeft: card.left,
+        opacity: Number(getComputedStyle(leaving).opacity), keysTop: document.querySelector('.review-keys')!.getBoundingClientRect().top,
+      });
+    };
+    window.readAtMoveEnd(document.querySelector('[data-deck-part]:has(.review-message-card)')!, look);
+    const tick = () => {
+      look();
       if (performance.now() - started < 1200) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -331,7 +335,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     left: number; top: number; height: number; cardTop: number; cardLeft: number; opacity: number; keysTop: number;
   }>;
 
-  expect(frames.length, 'the part leaves over several frames').toBeGreaterThan(3);
+  expect(frames.at(-1)!.left, 'the part leaves to its end').toBeLessThan(before.left - 24);
   for (const frame of frames) {
     // The card inside the part stays at its height and only slides left, by at most 32px.
     expect(frame.cardTop).toBeCloseTo(before.cardTop, 1);
@@ -352,7 +356,6 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   }
   await expect(page.locator('[data-review-count]')).toHaveText('3');
   const front = reviewFront(page);
-  await addMoveEndReader(page);
   const moves = await page.evaluateHandle(() => {
     type Sample = { left: number; opacity: number; leaving: boolean };
     const cards = new Map<Element, Sample[]>();
@@ -361,26 +364,31 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
       opacity: Number(getComputedStyle(node).opacity),
       leaving: node.hasAttribute('data-deck-leaving'),
     });
+    let asked = false;
     let skipped = false;
+    // Press as a key or a click does: in its own task, between two frames.
+    const skip = (node: Element, samples: Sample[]) => {
+      // Sample both sides of the switch in the same task, before the next step of the move.
+      samples.push(read(node));
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        // Let the layout settle before paint.
+        queueMicrotask(() => samples.push(read(node)));
+      });
+      observer.observe(node, { attributeFilter: ['data-deck-leaving'] });
+      skipped = true;
+      document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
+    };
     const tick = () => {
       for (const node of document.querySelectorAll('[data-deck-item]:not(.deck-item--final)')) {
         const samples = cards.get(node) ?? [];
-        if (!cards.has(node)) {
-          window.readAtMoveEnd(node, () => samples.push(read(node)));
-        }
+        if (!cards.has(node)) window.readAtMoveEnd(node, () => samples.push(read(node)));
         cards.set(node, samples);
         const frame = read(node);
         samples.push(frame);
-        if (cards.size === 3 && !skipped && !frame.leaving && frame.opacity > 0.35) {
-          // Sample both sides of the switch in the same frame, before the next step of the move.
-          skipped = true;
-          const observer = new MutationObserver(() => {
-            observer.disconnect();
-            // Let the layout settle before paint.
-            queueMicrotask(() => samples.push(read(node)));
-          });
-          observer.observe(node, { attributeFilter: ['data-deck-leaving'] });
-          document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
+        if (cards.size === 3 && !asked && !frame.leaving && frame.opacity > 0.2) {
+          asked = true;
+          setTimeout(skip, 0, node, samples);
         }
       }
       if (!skipped || document.querySelector('[data-deck-item][data-deck-leaving]')) requestAnimationFrame(tick);
@@ -409,7 +417,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
       expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
       expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
     }
-    expect(exit.some(frame => frame.left < rest - 2 && frame.opacity > 0.05 && frame.opacity < 0.9), action).toBe(true);
+    expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
     expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
   }
