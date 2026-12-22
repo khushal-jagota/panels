@@ -10,11 +10,6 @@ export interface MachineRunConversations {
     reference: ChildReference,
     options: { replaced_by: string },
   ): Promise<void>;
-  await_late_steer(
-    conversation_id: string,
-    uncertain_sequence: number,
-    not_delivered: Promise<boolean>,
-  ): Promise<void>;
   confirm_remote_child_termination(reference: ChildReference): Promise<void>;
   confirm_remote_prompt_accepted(
     reference: ChildReference,

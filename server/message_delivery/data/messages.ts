@@ -124,6 +124,17 @@ export function conversation_has_open_messages(sql: ReadSql, conversation_id: st
     ]) !== undefined
   );
 }
+/** The time for its answer passed, but the machine can still say that no agent took it. */
+export function conversation_awaits_steer_answer(sql: ReadSql, conversation_id: string): boolean {
+  return (
+    sql.get(
+      `SELECT 1 FROM messages m JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
+        JOIN executor_commands c USING(command_id) WHERE m.conversation_id=? AND m.state='uncertain'
+        AND c.operation='steer' AND c.state IN ('waiting','delivered') LIMIT 1`,
+      [conversation_id],
+    ) !== undefined
+  );
+}
 export function conversations_with_queues(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(

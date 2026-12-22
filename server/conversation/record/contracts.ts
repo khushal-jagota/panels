@@ -9,7 +9,6 @@ import type {
   ConversationAccess,
   NativeMessageAdmission,
   NativeMessageOperation,
-  PromptDeliveryMode,
   WorkspacePathPolicy,
   PromptDispatchDecision,
   DeploymentRecoveryReference,
@@ -26,7 +25,6 @@ import type {
   ModelChangedEventPayload,
   PromptDiscardedEventPayload,
 } from '../events.ts';
-import type { MessageContent } from '../message_content.ts';
 import { bind_conversation_origin } from '../logic/conversation_start_resolution.ts';
 import type { RecordingSettlementOptions } from './settlement.ts';
 import type { LifecycleFact, LifecycleTransition } from './lifecycle.ts';

@@ -113,16 +113,9 @@ export class BackendSteerRefused {
 }
 export class BackendSteerUncertain {
   readonly composed_content_delivered: boolean | null;
-  readonly not_delivered: Promise<boolean> | null;
-  constructor(
-    values: {
-      composed_content_delivered?: boolean | null;
-      not_delivered?: Promise<boolean> | null;
-    } = {},
-  ) {
+  constructor(values: { composed_content_delivered?: boolean | null } = {}) {
     this.composed_content_delivered =
       values.composed_content_delivered === undefined ? true : values.composed_content_delivered;
-    this.not_delivered = values.not_delivered === undefined ? null : values.not_delivered;
   }
 }
 export class BackendPermissionAsk {

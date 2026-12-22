@@ -6,7 +6,6 @@
  */
 import { expect, test, vi } from 'vitest';
 import type { Database } from '../core/database/contracts.ts';
-import type { WireValue } from '../executor/contracts.ts';
 import {
   crash_after_answer,
   HandMachine,
@@ -17,7 +16,6 @@ import {
 } from './message_machine.ts';
 import { crashed_copy } from './ticket_fixture.ts';
 
-type Command = WireValue<'ChildCommand'>;
 const until = <T>(read: () => T | Promise<T>) =>
   vi.waitFor(read, { timeout: 10_000, interval: 20 });
 const PROMPT_ACCEPTED = {

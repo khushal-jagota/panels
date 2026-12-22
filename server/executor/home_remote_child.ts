@@ -37,13 +37,6 @@ export type SkillSnapshotSupplier = (
 export type WorkspaceRepositorySupplier = (
   start: ResolvedConversationStart,
 ) => WireTypes['WorkspaceRepository'] | null;
-/** A fetched steer with no timely outcome. True later proves that it never reached its turn. */
-export class LateSteer {
-  readonly not_delivered: Promise<boolean>;
-  constructor(not_delivered: Promise<boolean>) {
-    this.not_delivered = not_delivered;
-  }
-}
 export interface RemoteChildCommands {
   start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
@@ -57,9 +50,10 @@ export interface RemoteChildCommands {
   prepare_steer_files?(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | null>;
+  /** A machine that fetched a steer and gave no answer in time can still answer later. */
   deliver_steer(
     command: WireTypes['ChildCommand'],
-  ): Promise<WireTypes['CommandOutcome'] | LateSteer | null>;
+  ): Promise<WireTypes['CommandOutcome'] | 'no_answer' | null>;
   stop(command: WireTypes['ChildCommand']): Promise<WireTypes['CommandOutcome']>;
   save_answer(command: WireTypes['ChildCommand']): Promise<boolean>;
   cancel_initial_delivery(child: ChildReference, command_ids: readonly string[]): Promise<boolean>;
@@ -372,7 +366,7 @@ export class MachineRemoteChild implements BackendChild {
       refusal_reason: PromptDeliveryRefusalReason.remote_steer_not_delivered,
     });
     if (!this.commands.machine_is_present()) return not_delivered;
-    let outcome: WireTypes['CommandOutcome'] | LateSteer | null;
+    let outcome: WireTypes['CommandOutcome'] | 'no_answer' | null;
     try {
       outcome = await this.commands.deliver_steer(
         this.command(
@@ -391,11 +385,8 @@ export class MachineRemoteChild implements BackendChild {
       throw error;
     }
     if (outcome === null) return not_delivered;
-    if (outcome instanceof LateSteer)
-      return new backend.BackendSteerUncertain({
-        composed_content_delivered: null,
-        not_delivered: outcome.not_delivered,
-      });
+    if (outcome === 'no_answer')
+      return new backend.BackendSteerUncertain({ composed_content_delivered: null });
     const delivered = outcome.result.composed_content_delivered;
     if (outcome.disposition === 'uncertain')
       return new backend.BackendSteerUncertain({

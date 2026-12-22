@@ -1,6 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { conversation_message_content, delivery_fate_json } from '../conversation/http.ts';

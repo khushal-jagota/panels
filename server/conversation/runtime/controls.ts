@@ -40,7 +40,6 @@ import {
   PromptDeliveryQueued,
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason as R,
-  PromptDeliveryStarted,
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
   PromptQueueReason,
@@ -66,13 +65,6 @@ import {
   retained_factory,
   schedule_child_retirement,
 } from './remote.ts';
-import {
-  PromptDeliveryUncertainEventPayload,
-  PromptEventPayload,
-  PromptDeliveryRefusedEventPayload,
-  PromptDiscardedEventPayload,
-} from '../events.ts';
-import { isDeepStrictEqual } from 'node:util';
 import { same_reference } from '../../executor/child_reference.ts';
 import { decode_json } from '../../executor/protocol.ts';
 
@@ -259,8 +251,7 @@ export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): Promise<void> {
-  state.late_steer_generation += 1;
-  state.late_steers.clear();
+  state.unread_answers.clear();
   for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   for (const message of state.held_prompts) {
     host.note_written(
@@ -568,10 +559,6 @@ async function attempt_steer(
     adapter_error,
   };
 }
-const late_steer_messages = new WeakMap<Promise<void>, string | null>();
-export function late_steer_owns_message(state: ConversationState, id: string | null): boolean {
-  return [...state.late_steers].some((task) => late_steer_messages.get(task) === id);
-}
 export function hold_unread_steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -582,52 +569,6 @@ export function hold_unread_steer(
     recording_receipt: null,
     queue_reason: PromptQueueReason.steer_refused,
   });
-}
-export function watch_late_steer(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-  not_delivered: Promise<boolean>,
-  message: Message,
-): void {
-  const generation = state.late_steer_generation;
-  let task!: Promise<void>;
-  task = (async () => {
-    let never_arrived = false;
-    try {
-      never_arrived = await not_delivered;
-    } catch (error) {
-      console.error(
-        `conversation ${state.record.conversation_id}: a late steer's outcome could not be read`,
-        error,
-      );
-    }
-    if (host.shutting_down || generation !== state.late_steer_generation) return;
-    state.settlement_tasks.add(task);
-    void task.finally(() => state.settlement_tasks.delete(task)).catch(() => {});
-    if (never_arrived) {
-      await state.lock.run(() => {
-        if (host.shutting_down || generation !== state.late_steer_generation) return;
-        if (
-          message.sender_message_id === null ||
-          !state.held_prompts.some((held) => held.sender_message_id === message.sender_message_id)
-        ) {
-          hold_unread_steer(host, state, message);
-        }
-      });
-    }
-    state.late_steers.delete(task);
-    if (!never_arrived && !host.shutting_down)
-      await reconcile_recipient_message(
-        host,
-        state.record.conversation_id,
-        message.sender_message_id,
-      );
-    if (!host.shutting_down && generation === state.late_steer_generation)
-      await host.drain_held_prompts(state);
-  })();
-  late_steer_messages.set(task, message.sender_message_id);
-  state.late_steers.add(task);
-  void task.finally(() => state.late_steers.delete(task)).catch(() => {});
 }
 async function record_steer_outcome(
   host: SqliteProcessConversationSystem,
@@ -682,8 +623,6 @@ async function record_steer_outcome(
       throw error;
     console.error(`conversation ${state.record.conversation_id} could not settle a steer`, error);
   }
-  if (outcome instanceof BackendSteerUncertain && outcome.not_delivered !== null)
-    watch_late_steer(host, state, outcome.not_delivered, message);
   if (
     outcome.composed_content_delivered &&
     state.running_turn &&
@@ -813,7 +752,7 @@ export async function steer(
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length > 0 ||
-      state.late_steers.size > 0
+      state.waits_for_steer
     ) {
       const queue_reason = active_steer_hold_reason(host, state, message);
       if (queue_reason !== null) return host.hold_prompt(state, { ...message, queue_reason });
@@ -907,6 +846,13 @@ async function steer_into_turn(
         memory_notice_only,
       ),
     );
+    // The answer can come between the end of the wait and this record.
+    if (fate instanceof PromptDeliveryUncertain)
+      await reconcile_recipient_message(
+        host,
+        state.record.conversation_id,
+        message.sender_message_id,
+      );
     if (adapter_error !== null) throw adapter_error;
     return fate;
   } finally {
@@ -995,56 +941,4 @@ export async function promote_held_prompt(
   } finally {
     await state.lock.run(() => finish_sends(state, [message]));
   }
-}
-
-export async function await_late_steer(
-  host: SqliteProcessConversationSystem,
-  conversation_id: string,
-  sequence: number,
-  not_delivered: Promise<boolean>,
-): Promise<void> {
-  host.require_runtime_ownership();
-  const state = host.conversation_state(conversation_id);
-  if (state === null) return;
-  const row = host.options.store.read_event(conversation_id, sequence);
-  if (
-    !(row?.payload instanceof PromptDeliveryUncertainEventPayload) ||
-    row.payload.mode !== PromptDeliveryMode.steer
-  )
-    return;
-  const payload = row.payload;
-  const later = host.options.store.read_events_after(conversation_id, sequence);
-  if (
-    later.some(
-      (event) =>
-        (event.payload instanceof PromptEventPayload ||
-          event.payload instanceof PromptDeliveryRefusedEventPayload ||
-          event.payload instanceof PromptDeliveryUncertainEventPayload ||
-          event.payload instanceof PromptDiscardedEventPayload) &&
-        (payload.sender_message_id !== null
-          ? event.payload.sender_message_id === payload.sender_message_id
-          : event.payload instanceof PromptEventPayload &&
-            isDeepStrictEqual(event.payload.content, payload.content) &&
-            event.payload.sender_label === payload.sender_label),
-    )
-  )
-    return;
-  watch_late_steer(host, state, not_delivered, {
-    requested_mode: payload.mode,
-    content: payload.content,
-    sender_label: payload.sender_label,
-    selection_change: null,
-    sender_message_id: payload.sender_message_id,
-    sent_at_unix_milliseconds: payload.sent_at_unix_milliseconds,
-    accepted_at_unix_milliseconds: 0,
-    sender: payload.sender,
-    recipient: payload.recipient,
-    queue_reason: PromptQueueReason.steer_refused,
-    owner_read_through_sequence: null,
-    acknowledge_owner_on_failure: false,
-    recovery_references: payload.recovery_references,
-    recording_receipt: null,
-    system_generated: payload.sender === null,
-    step_decisions: payload.step_decisions,
-  });
 }

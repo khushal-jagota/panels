@@ -11,7 +11,6 @@ import type {
   MailboxRow,
   MailboxSettlements,
   MailboxSettledListener,
-  LateSteerAfterRestart,
   WireValue,
 } from './contracts.ts';
 import { now_ms } from './clock.ts';
@@ -614,9 +613,6 @@ export class SqliteCommandMailbox {
   }
   open_command_ids_of(child: WireValue<'ChildReference'>): readonly string[] {
     return this.read((sql) => data.open_command_ids_of(sql, child));
-  }
-  late_steers_left_by_a_restart(): readonly LateSteerAfterRestart[] {
-    return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
   }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
     const command = this.start_command(child);

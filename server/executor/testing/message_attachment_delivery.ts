@@ -28,7 +28,6 @@ import { configure_conversation_start, worker_resolve } from '../../runtime/conv
 import { create } from '../../tests/ticket_fixture.ts';
 import { write_credential } from '../credential_file.ts';
 import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
-import type { HomeExecutor } from '../home_transport.ts';
 import { AgentGateway } from '../machine/ipc/gateway.ts';
 import { GatewayOutbox } from '../machine/ipc/outbox.ts';
 import type { GatewayOptions } from '../machine/ipc/contracts.ts';

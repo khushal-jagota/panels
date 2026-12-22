@@ -13,11 +13,10 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
-  RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
 import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
-import { admit_remote_integer, admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
+import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -33,13 +32,11 @@ import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
-import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
 import type { ChildOwner } from './data/runs.ts';
 import { agents_to_stop_again, is_revoked } from './data/agent_revocation.ts';
-import { steer_never_arrived } from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
   STEER_DELIVERY_LIMIT_SECONDS,
@@ -53,7 +50,7 @@ import type { MachineRunConversations } from './run_contracts.ts';
 import { read_canonical_skill_snapshot } from './data/skills.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
-import { LateSteer, MachineRemoteChild } from './home_remote_child.ts';
+import { MachineRemoteChild } from './home_remote_child.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 interface Drain {
   reference: ChildReference;
@@ -403,7 +400,7 @@ export class MachineRuns {
   }
   deliver_steer(
     command: WireValue<'ChildCommand'>,
-  ): Promise<WireValue<'CommandOutcome'> | LateSteer | null> {
+  ): Promise<WireValue<'CommandOutcome'> | 'no_answer' | null> {
     return this.own(async () => {
       if (!(await this.put(command))) return null;
       let result = await this.mailbox.wait_result(
@@ -425,8 +422,7 @@ export class MachineRuns {
           signal: this.cancellation.signal,
         });
         this.continue_work();
-        if (result === null)
-          return new LateSteer(this.own(() => this.steer_not_delivered(command.command_id), true));
+        if (result === null) return 'no_answer';
       }
       const outcome = result.child_outcome ?? null;
       return outcome === null ||
@@ -436,12 +432,6 @@ export class MachineRuns {
         ? null
         : outcome;
     });
-  }
-  private async steer_not_delivered(command_id: string): Promise<boolean> {
-    const result = await this.mailbox.wait_result(command_id, null, {
-      signal: this.cancellation.signal,
-    });
-    return steer_never_arrived(result?.child_outcome ?? null);
   }
   stop(command: WireValue<'ChildCommand'>): Promise<WireValue<'CommandOutcome'>>;
   stop(options: StopOptions): Promise<void>;
@@ -722,25 +712,9 @@ export class MachineRuns {
   }
   resume_replacement_drains(): Promise<void> {
     return this.own(async () => {
-      const conversations = this.require_conversations();
-      for (const [
-        conversation_id,
-        sequence,
-        command_id,
-        never_arrived,
-      ] of this.mailbox.late_steers_left_by_a_restart()) {
-        this.continue_work();
-        const native_sequence = admit_remote_integer(sequence, 'Remote steer sequence');
-        const verdict =
-          never_arrived === null
-            ? this.own(() => this.steer_not_delivered(command_id), true)
-            : Promise.resolve(never_arrived);
-        await conversations.await_late_steer(conversation_id, native_sequence, verdict);
-      }
-      this.continue_work();
+      this.require_conversations();
       const current = this.presence.current_identity();
-      if (current === null) return;
-      await this.incarnation_replaced('', current.executor_incarnation);
+      if (current !== null) await this.incarnation_replaced('', current.executor_incarnation);
     });
   }
   private start_drain(reference: ChildReference, current: string): Drain {

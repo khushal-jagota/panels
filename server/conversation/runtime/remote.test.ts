@@ -15,13 +15,9 @@ import {
   BackgroundTaskEnded,
   ModelThinkingHappened,
   ToolCallProgress,
-  BackendPermissionAsk,
   BackendPromptAccepted,
-  BackendUserInputRequest,
-  PermissionAskRaised,
   RetainedBackendRun,
   TurnEnded,
-  UserInputRequested,
 } from '../backends/contracts.ts';
 import type { WireValue } from '../../executor/contracts.ts';
 import { text_message_content } from '../message_content.ts';

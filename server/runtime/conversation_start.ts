@@ -46,7 +46,6 @@ import type { Ticket } from '../tickets/contracts.ts';
 import * as tickets from '../tickets/data/index.ts';
 import { conversation_execution_refusal } from '../tickets/execution_admission.ts';
 import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
-import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';

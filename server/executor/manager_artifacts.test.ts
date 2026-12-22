@@ -193,7 +193,6 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       registry.get(grant.machine_id)!.runs.conversations = {
         emit_answer: unexpected,
         retire_replaced_remote_child: unexpected,
-        await_late_steer: unexpected,
         confirm_remote_child_termination: unexpected,
         confirm_remote_prompt_accepted: unexpected,
         reconcile_remote_command: unexpected,

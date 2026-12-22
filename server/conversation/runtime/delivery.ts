@@ -57,7 +57,7 @@ import {
   LifecycleStatus as S,
   recovery_refusal,
 } from '../record/lifecycle.ts';
-import type { RunningTurn, StoredConversationEvent } from '../record/contracts.ts';
+import type { RunningTurn } from '../record/contracts.ts';
 import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';

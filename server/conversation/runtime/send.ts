@@ -432,7 +432,7 @@ export async function queue(
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length > 0 ||
-      state.late_steers.size > 0
+      state.waits_for_steer
     )
       return host.hold_prompt(state, message);
     if (!host.start_admission.begin_queued([message.sender_message_id])) {
@@ -508,7 +508,7 @@ export function mark_eligible_held(
   if (
     !['idle', 'draining'].includes(state.phase) ||
     state.dispatch_blocked ||
-    state.late_steers.size
+    state.waits_for_steer
   ) {
     deprioritize_held(host, state);
     return;
@@ -605,7 +605,7 @@ export async function drain_held_prompts(
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length === 0 ||
-      state.late_steers.size > 0
+      state.waits_for_steer
     )
       return false;
     set_phase(state, 'draining');

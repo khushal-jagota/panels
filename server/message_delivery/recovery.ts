@@ -1,4 +1,5 @@
 /** What home does with a message that it accepted before a restart, or whose answer came late. */
+import { steer_never_arrived } from '../executor/data/mailbox.ts';
 import { decode_json } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import {
@@ -12,7 +13,6 @@ import type { ConversationEventPayload } from '../conversation/events.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
 import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
-import { late_steer_owns_message } from '../conversation/runtime/controls.ts';
 import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
 import { resume_accepted } from '../conversation/runtime/send.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -70,11 +70,7 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
           : PromptDeliveryMode.steer,
     };
   }
-  return outcomes.every(
-    ({ outcome }) =>
-      outcome?.disposition === 'refused' ||
-      (outcome?.disposition === 'succeeded' && outcome.result.kind === 'steer_refused'),
-  )
+  return outcomes.every(({ outcome }) => steer_never_arrived(outcome ?? null))
     ? { kind: 'never_arrived', steer: commands.every(({ operation }) => operation === 'steer') }
     : { kind: 'unknown' };
 }
@@ -149,8 +145,7 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
   try {
     database.read((sql) => require_message_target(sql, row.message_order));
     if (proof === null) return await resume_accepted(host, state, message);
-    // The agent refused this steer, so it waits. The observer of a late steer queues its own.
-    if (late_steer_owns_message(state, message.sender_message_id)) return;
+    // The agent refused this steer, so it waits.
     await state.lock.run(() =>
       host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused }),
     );

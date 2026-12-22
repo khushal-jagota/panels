@@ -30,13 +30,7 @@ import { create_manager } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
 import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
-import type {
-  BackendChildFactory,
-  BackendEventSink,
-  BackendEventValue,
-  ChildReference,
-  RetainedBackendChildFactory,
-} from '../conversation/backends/contracts.ts';
+import type { BackendEventValue } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -256,7 +250,6 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
   runs.conversations = {
     emit_answer: core.emit_answer.bind(core),
     retire_replaced_remote_child: unused,
-    await_late_steer: unused,
     confirm_remote_child_termination: unused,
     confirm_remote_prompt_accepted: unused,
     reconcile_remote_command: unused,
@@ -302,7 +295,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const cancels: WireValue<'ChildCommand'>[] = [];
   let steer = async (
     _command: WireValue<'ChildCommand'>,
-  ): Promise<WireValue<'CommandOutcome'> | import('./home_remote_child.ts').LateSteer | null> => {
+  ): Promise<WireValue<'CommandOutcome'> | 'no_answer' | null> => {
     throw new Error('unexpected steer');
   };
   let may_have_sent = false;
@@ -2036,7 +2029,6 @@ test('a retained prompt observer preserves the terminal refusal already recorded
 });
 
 test('a recovered steer settles from its exact late native result without resending', async () => {
-  const { LateSteer } = await import('./home_remote_child.ts');
   const { link_message_command } = await import('../message_delivery/data/messages.ts');
   const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
   const { text_message_content } = await import('../conversation/message_content.ts');
@@ -2075,7 +2067,7 @@ test('a recovered steer settles from its exact late native result without resend
       );
       link_message_command(tx, command.command_id, 'steer');
     });
-    return new LateSteer(new Promise(() => {}));
+    return 'no_answer' as const;
   });
   expect(
     (
@@ -2090,7 +2082,6 @@ test('a recovered steer settles from its exact late native result without resend
   const restarted = f.restore(false);
   try {
     resume_recipient_deliveries(restarted.core);
-    expect(f.mailbox.late_steers_left_by_a_restart()).toEqual([]);
     const outcome = {
       command_id: command.command_id,
       child: f.reference,

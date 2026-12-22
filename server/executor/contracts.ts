@@ -144,5 +144,3 @@ export interface MailboxRecordResult {
   reply: WireValue<'CommandOutcomeReply'>;
   settled: MailboxSettlements;
 }
-
-export type LateSteerAfterRestart = readonly [string, MailboxCounter, string, boolean | null];

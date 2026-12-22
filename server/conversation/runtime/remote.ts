@@ -11,7 +11,6 @@ import {
   return_undispatched_messages,
 } from '../../message_delivery/data/messages.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
-import { selection_change_from_wire } from '../logic/run_choice.ts';
 import { PromptDeliveryRefusalReason } from '../contracts.ts';
 /** Retained executor runs keep their exact child identity across VPS restarts. */
 import { same_reference } from '../../executor/child_reference.ts';
@@ -25,12 +24,9 @@ import type {
   BackendEventValue,
 } from '../backends/contracts.ts';
 import {
-  DeliveryCancelled,
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
-  SavedSessionMissing,
-  SessionContinuityFailed,
   SessionLoadFailed,
   MachineProcessReplaced,
   NeedsRebind,
@@ -38,15 +34,13 @@ import {
 import type { ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { field_mutation } from './save_attempt.ts';
-import { is_shutdown_business_cancellation } from '../shutdown.ts';
-import { AnswerFate, PromptDeliveryMode } from '../contracts.ts';
+import { AnswerFate } from '../contracts.ts';
 import {
   AnswerAppliedEventPayload,
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
   UserInputRequestedEventPayload,
 } from '../events.ts';
-import { MessageText, message_content_text } from '../message_content.ts';
 import { adopted_running_turn } from '../logic/retained_turn.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import { read_facts } from '../record/data/lifecycle.ts';
@@ -54,7 +48,6 @@ import type {
   AcceptedRecordEvent,
   OpenRunTurn,
   RecordCommitParticipant,
-  RunningTurn,
 } from '../record/contracts.ts';
 import {
   LifecycleKind as K,
@@ -76,8 +69,6 @@ import {
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
 import { settle_cancelled_steers } from './interrupted_steers.ts';
-import { child_dangerous_mode, missing_saved_session_identifier } from './delivery.ts';
-import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
 /** Undefined for a key with no live instance, such as a saved conversation on a removed driver. */
@@ -197,7 +188,13 @@ export async function reconcile_remote_command(
     return;
   if (command.operation === 'cancel_running_turn')
     return settle_cancelled_steers(host, command, outcome);
-  if (command.operation === 'steer') await reconcile_recipient_native_result(host, command);
+  if (command.operation === 'steer') {
+    await reconcile_recipient_native_result(host, command);
+    const steered = host.conversation_state_for_admitted_remote_acknowledgement(
+      command.child.conversation_id,
+    );
+    if (steered !== null) host.schedule_drain(steered);
+  }
   const failed_prompt =
     command.operation === 'write_prompt' &&
     outcome.disposition !== 'succeeded' &&

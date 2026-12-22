@@ -21,7 +21,6 @@ import {
   ConversationStartRequest,
   PromptDeliveryQueued,
   PromptDispatchDecision,
-  PromptQueueReason,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
