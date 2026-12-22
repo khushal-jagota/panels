@@ -161,7 +161,7 @@ import UserNotifications
     }
 
     private static func same(_ home: URL, _ other: URL?) -> Bool {
-        other.map { LocalStore.server($0) == LocalStore.server(home) } ?? false
+        other.map { LocalStore.origin($0) == LocalStore.origin(home) } ?? false
     }
 
     private func remember(_ registration: HomePushRegistration) {
@@ -336,7 +336,7 @@ import UserNotifications
             await reportUnsentReply("Connect to your Regular Staff home before you reply.", notificationID: notificationID)
             return
         }
-        let api = client.flatMap { LocalStore.server($0.baseURL) == LocalStore.server(selected) ? $0 : nil }
+        let api = client.flatMap { LocalStore.origin($0.baseURL) == LocalStore.origin(selected) ? $0 : nil }
             ?? APIClient(baseURL: selected)
         do {
             try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)

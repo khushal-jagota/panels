@@ -194,7 +194,7 @@ import SwiftUI
         let change = homeChanges
         // The same address again. A new start of its live updates would wait for the next foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
-        if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
+        if LocalStore.origin(home) == LocalStore.origin(baseURL) { configure(baseURL: home); return .changed }
         let answer = await HomeCheck.ask(home, session: session)
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
         switch answer {
@@ -263,7 +263,7 @@ import SwiftUI
     private var lastDisplaySave = Date.distantPast
     private var displayGeneration = 0
     private var displayCheckpointSequence = 0
-    private func savedViewID(_ name: String) -> String { baseURL.absoluteString + "/api/navigation/view/snapshot#" + name }
+    private func savedViewID(_ name: String) -> String { SettingsServerAddress.storage(baseURL).absoluteString + "/api/navigation/view/snapshot#" + name }
 
     private func restore() {
         let server = LocalStore.server(baseURL)

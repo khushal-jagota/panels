@@ -127,11 +127,19 @@ struct APIClient: MessageTransport {
         try await requireCompatibleHome(homeCompatibility, session: session, fresh: write)
     }
 
+    private func cacheID(_ url: URL) -> String {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        let storage = URLComponents(url: SettingsServerAddress.storage(baseURL), resolvingAgainstBaseURL: false)!
+        parts.host = storage.host
+        parts.port = storage.port
+        return parts.string ?? url.absoluteString
+    }
+
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, url) = try await responseData(path, query: query)
         let value = try Self.decoder().decode(T.self, from: data)
         if Self.cacheable(path) {
-            await LocalStore.shared.enqueueCacheResponse(server: LocalStore.server(baseURL), id: url.absoluteString, data: data)
+            await LocalStore.shared.enqueueCacheResponse(server: LocalStore.server(baseURL), id: cacheID(url), data: data)
         }
         return value
     }
@@ -183,7 +191,7 @@ struct APIClient: MessageTransport {
         let (bytes, response) = try await session.bytes(for: request)
         await serverConnection?.answered(attempt, response: response)
         // A redirected stream cannot use its later lines as contact with this server.
-        let sameServer = response.url.map { LocalStore.server($0) == LocalStore.server(baseURL) } == true
+        let sameServer = response.url.map { LocalStore.origin($0) == LocalStore.origin(baseURL) } == true
         return (bytes, response, response is HTTPURLResponse && sameServer ? attempt : nil)
     }
 
@@ -248,7 +256,7 @@ extension APIClient {
     /// A saved response with the time it was saved.
     @MainActor func cachedRead<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> (value: T, saved: Date)? {
         guard let url = try? url(path, query: query),
-              let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: url.absoluteString),
+              let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: cacheID(url)),
               let value = try? Self.decoder().decode(T.self, from: row.payload) else { return nil }
         return (value, row.updated)
     }

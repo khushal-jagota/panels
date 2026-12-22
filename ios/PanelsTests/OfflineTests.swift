@@ -795,6 +795,40 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
+    func testOfflineUpgradeKeepsDraftFileMessageAndSkipThroughRenameAndAddressReuse() async throws {
+        let suite = "homes-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = api.baseURL
+        let renamed = URL(string: "https://new-name.invalid")!
+        defaults.set(old.absoluteString, forKey: "panels.baseURL")
+        store.saveDraft("draft", server: server, id: "chief")
+        let file = Data("fictional document".utf8)
+        try store.put(server: server, kind: "attachments", id: "chief", data: file)
+        try store.put(server: server, kind: ReviewSkipStore.scopeKind, id: "scope", data: Data("skip".utf8))
+        try store.outgoing.enqueue(message("unsent"), server: server)
+        let outbox = relaunch()
+        func checkWork(_ url: URL) throws {
+            let key = LocalStore.server(url, in: defaults)
+            XCTAssertEqual(store.draft(server: key, id: "chief"), "draft")
+            XCTAssertEqual(try store.record(server: key, kind: "attachments", id: "chief")?.payload, file)
+            XCTAssertNotNil(try store.record(server: key, kind: ReviewSkipStore.scopeKind, id: "scope"))
+            XCTAssertEqual(outbox.entries(key).map(\.id), ["unsent"])
+        }
+        try checkWork(XCTUnwrap(SettingsServerAddress.saved(in: defaults)))
+        for address in [old, renamed] {
+            let proof = HomeLocation(address: address, id: "original", number: 0)
+            try SettingsServerAddress.select(SavedHome(address: address, location: proof), in: defaults)
+            try checkWork(address)
+        }
+        let other = HomeLocation(address: old, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: old, location: other), in: defaults)
+        let isolated = LocalStore.server(old, in: defaults)
+        XCTAssertNil(store.draft(server: isolated, id: "chief"))
+        XCTAssertTrue(outbox.entries(isolated).isEmpty)
+        XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
     /// behind with the old one or goes out a second time.
     func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {

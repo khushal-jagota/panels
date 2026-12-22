@@ -137,12 +137,31 @@ extension APIClient {
 enum SettingsServerAddress {
     private static let key = "panels.baseURL"
 
+    /// A home keeps its first storage address. Its current network address can change.
+    private struct Book: Codable {
+        struct Binding: Codable {
+            let storage: URL
+            let proof: HomeLocation
+        }
+        var selected: SavedHome
+        var homes: [String: Binding] = [:]
+    }
+
+    private static func book(in defaults: UserDefaults) -> Book? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(Book.self, from: data)
+    }
+
+    static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let proof = book.selected.location,
+              LocalStore.origin(book.selected.address) == LocalStore.origin(url) else { return url }
+        return book.homes[proof.id]?.storage ?? url
+    }
+
     static func saved(in defaults: UserDefaults = .standard) -> URL? { selection(in: defaults)?.address }
 
     static func selection(in defaults: UserDefaults = .standard) -> SavedHome? {
-        if let data = defaults.data(forKey: key) {
-            return try? JSONDecoder().decode(SavedHome.self, from: data)
-        }
+        if let book = book(in: defaults) { return book.selected }
         return legacyAddress(in: defaults).map { SavedHome(address: $0) }
     }
 
@@ -161,7 +180,20 @@ enum SettingsServerAddress {
     }
 
     @MainActor static func select(_ home: SavedHome, in defaults: UserDefaults = .standard) throws {
-        let data = try JSONEncoder().encode(home)
+        var next = book(in: defaults) ?? Book(selected: home)
+        if let proof = home.location {
+            let prior = next.homes[proof.id]
+            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+                throw URLError(.badServerResponse)
+            }
+            let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }
+            let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : home.address)
+            next.homes[proof.id] = .init(storage: storage, proof: proof)
+        } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
+            throw URLError(.badServerResponse)
+        }
+        next.selected = home
+        let data = try JSONEncoder().encode(next)
 #if os(iOS)
         if defaults === UserDefaults.standard { try SharedServerAddress.publish(home) }
 #endif
@@ -179,8 +211,8 @@ enum SettingsServerAddress {
     static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
-        let server = LocalStore.server(url)
-        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        let server = LocalStore.origin(url)
+        if let saved = saved(in: defaults), LocalStore.origin(saved) == server { return saved }
         return URL(string: server)
     }
 

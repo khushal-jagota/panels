@@ -225,7 +225,7 @@ enum ConnectionTestHooks {
 
     init(server: URL, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          tunnelUp: @escaping () -> Bool = { ConnectionTestHooks.tunnelUp ?? TailscaleTunnel.isUp() }) {
-        self.server = LocalStore.server(server)
+        self.server = LocalStore.origin(server)
         self.tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active
         self.now = now
         self.tunnelUp = tunnelUp
@@ -255,19 +255,19 @@ enum ConnectionTestHooks {
     }
     /// A new home starts with no outage and no banner, so it never reads as "back".
     func configure(server: URL) {
-        pause(); self.server = LocalStore.server(server); evidence = ServerConnectionEvidence()
+        pause(); self.server = LocalStore.origin(server); evidence = ServerConnectionEvidence()
         tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tunnelMissing = false; tellWhenBack = false
         bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; banner = nil
     }
     func attempt(server: URL) -> Attempt? {
-        guard foreground, LocalStore.server(server) == self.server else { return nil }
+        guard foreground, LocalStore.origin(server) == self.server else { return nil }
         return Attempt(generation: generation, contact: contact, started: now())
     }
     func answered(_ attempt: Attempt?, response: URLResponse? = nil) {
         guard let attempt, foreground, attempt.generation == generation else { return }
         if let response {
             guard let http = response as? HTTPURLResponse, !http.homeDidNotAnswer,
-                  let url = response.url, LocalStore.server(url) == server else { return }
+                  let url = response.url, LocalStore.origin(url) == server else { return }
         }
         contact += 1
         deadlineTask?.cancel(); deadlineTask = nil
