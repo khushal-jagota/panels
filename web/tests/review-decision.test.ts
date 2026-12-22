@@ -353,7 +353,7 @@ it("hides an accepted decision or read mark until the queue shows it", async () 
   const app = await open(true);
   const { heldByQueue, projectWebReviewQueue } = await import("../src/lib/review/queue");
   const mark = { proposal: null, messages: {}, asks: {} };
-  const part = { conversation_id: "c", address_id: "a", owner_kind: "manager", owner_id: "m", title: "M", waiting_since: 1, recap: "", recap_reference: null, skipped: false };
+  const part = { conversation_id: "c", address_id: "a", owner_kind: "manager", owner_id: "m", title: "M", waiting_since: 1, recap: "", skipped: false };
   const message = { ...part, latest_sequence: 7, owner_read_through_sequence: 0, skip_mark: { ...mark, messages: { c: 7 } } };
   const proposal = { ticket_id: "ticket", field: "plan", title: "T", waiting_since: 1, proposal_field: "plan", proposal_id: 2, identity: "p", skipped: false, skip_mark: mark };
   const queue = { available: true, installation_id: "i", scope: "home", entries: [
