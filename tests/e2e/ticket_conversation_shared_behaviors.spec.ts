@@ -191,12 +191,12 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     const reply = /\/user-input-(answers|declines)$/.exec(sent.url());
     if (reply && sent.method() === 'POST') replies.push(reply[1]!);
   });
-  const raise = async (requestId: string, questions: JsonObject[]) => {
+  const raise = async (requestId: string, questions: JsonObject[], takesFiles = false) => {
     await post(server, `/api/test/signals/${conversationId}/backend-news`, {
       events: [{ kind: 'UserInputRequested', values: { request: { request_id: requestId, can_decline: true, questions } } }],
     });
     await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
-    await expect(file).toHaveCount(0);
+    await expect(file).toHaveCount(takesFiles ? 1 : 0);
   };
   const place = {
     question_id: 'place', header: 'Place', question: 'Where does it go first?',
@@ -237,17 +237,20 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     await refuse.promise;
     await route.fulfill({ json: { fate: 'refused' } });
   }, { times: 1 });
-  await decline.click();
-  for (const control of [option('Now'), decline, panel.locator('[data-user-input-back]'), input])
-    await expect(control).toBeDisabled();
-  // Real presses at the controls' places. A locator click waits until the control unlocks.
-  for (const control of [option('Now'), decline]) {
-    const at = (await control.boundingBox())!;
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  try {
+    await decline.click();
+    for (const control of [option('Now'), decline, panel.locator('[data-user-input-back]'), input])
+      await expect(control).toBeDisabled();
+    // Real presses at the controls' places. A locator click waits until the control unlocks.
+    for (const control of [option('Now'), decline]) {
+      const at = (await control.boundingBox())!;
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    }
+    await page.keyboard.press('1');
+    await captureSuccess(page, 'decline-pending.png');
+  } finally {
+    refuse.resolve();
   }
-  await page.keyboard.press('1');
-  await captureSuccess(page, 'decline-pending.png');
-  refuse.resolve();
   await expect(panel).toContainText('The backend did not take that decline', { timeout: WAIT_MS });
   await expect(option('Now')).toBeEnabled();
   await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
@@ -268,6 +271,51 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await ready();
   expect(replies).toEqual(['answers', 'declines', 'declines']);
   await captureSuccess(page, 'decline-keeps-follow-up.png');
+
+  // The page can hear about an answer after the next message went out. A question that takes files
+  // holds the unsent file and gives it back. With listed answers only, the file stays in the box and
+  // goes out with that message, so the late reply must not bring it back.
+  const savedAnswers = (requestId: string) => page.evaluate((id) => Object.keys(sessionStorage)
+    .filter((key) => key.startsWith('panels:composer-draft:structured-answer:') && key.endsWith(id)).length, requestId);
+  for (const [requestId, allowOther] of [['files-1', true], ['files-2', false]] as const) {
+    await raise(requestId, [{ ...place, text_only: false, allow_other: allowOther }], true);
+    const reply = Promise.withResolvers<void>();
+    await page.route('**/user-input-answers', async (route) => {
+      const response = await route.fetch();
+      await reply.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await option('Staging').click();
+      await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
+      await expect(file).toHaveCount(allowOther ? 0 : 1);
+      await input.fill(`The next message after ${requestId}.`);
+      const sent = page.waitForResponse((response) => response.url().endsWith(`/tickets/${ticketId}/conversation/send`));
+      await input.press('Enter');
+      const sentResponse = await sent;
+      const pieces: JsonObject[] = sentResponse.request().postDataJSON().content;
+      expect(pieces.filter((piece) => piece.piece === 'attachment_upload')).toHaveLength(allowOther ? 0 : 1);
+      expect(await sentResponse.json()).toMatchObject({ fate: 'accepted' });
+      await expect(input).toHaveValue('');
+      await expect(file).toHaveCount(0);
+      expect(await savedAnswers(requestId)).toBe(1);
+    } finally {
+      reply.resolve();
+    }
+    // The page drops its copy of the answer in the same step that settles the box.
+    await expect.poll(() => savedAnswers(requestId), { timeout: WAIT_MS }).toBe(0);
+    if (!allowOther) {
+      await expect(file).toHaveCount(0);
+      continue;
+    }
+    await ready();
+    await page.reload();
+    await openConversationLayer(page);
+    await ready();
+  }
+  await expect(input).toHaveValue('');
+  expect(replies).toEqual(['answers', 'declines', 'declines', 'answers', 'answers']);
+  await captureSuccess(page, 'late-reply-keeps-unsent-file-only.png');
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {

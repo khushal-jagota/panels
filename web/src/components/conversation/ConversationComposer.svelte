@@ -374,6 +374,10 @@
   function forgetFollowUp(requestId: string): void {
     rememberDraftVideo(followUpKey(requestId), []);
   }
+  /** Write recalled message files back. Reading marks a ready file for a new check, so store it as ready again. */
+  function storeRecalled(files: PendingVideo[]): void {
+    rememberDraftVideo(localStorageKey, files.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
+  }
   /** Files recalled from storage are checked again before they can go. */
   function checkRecalled(uploads: PendingVideo[]): PendingVideo[] {
     nextVideoId = Math.max(nextVideoId, ...uploads.map((attachment) => attachment.id + 1));
@@ -458,8 +462,7 @@
       const stored = recallDraftVideo(localStorageKey);
       const current = stored.map((file) => file.phase === "validating" ? file : finished.find((each) => each.fileKey !== undefined && each.fileKey === file.fileKey) ?? file);
       const unsent = filesNotInAnswer(answers, [], [], current).uploads;
-      // Reading marks a ready file for a new check. Store it as ready again.
-      if (unsent.length !== stored.length || unsent.some((file) => !stored.includes(file))) rememberDraftVideo(localStorageKey, unsent.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
+      if (unsent.length !== stored.length || unsent.some((file) => !stored.includes(file))) storeRecalled(unsent);
       forgetFollowUp(requestId);
       return;
     }
@@ -859,6 +862,10 @@
       const held = followUp;
       held.uploads = held.uploads.filter((each) => each !== video && !(video.uploadId !== undefined && each.uploadId === video.uploadId));
       saveFollowUp(held);
+      // Under a question the message's own stored files can still list this one. Take out that exact file.
+      const stored = recallDraftVideo(localStorageKey);
+      const left = stored.filter((each) => !(video.fileKey !== undefined && each.fileKey === video.fileKey) && !(video.uploadId !== undefined && each.uploadId === video.uploadId));
+      if (left.length !== stored.length) storeRecalled(left);
     }
     pendingVideos = pendingVideos.filter(item => item !== video);
     attachmentOrder = attachmentOrder.filter(item => item.kind !== "video" || item.id !== video.id);
