@@ -18,6 +18,7 @@ it.each([
   ["free models without a sign-in", card({ available_models: models, identity: login("unauthenticated") }), { state: "sign_in", problem: null }],
   ["a saved login that is not confirmed", card({ available_models: models, identity: login("unknown", "It expired.") }), { state: "sign_in", problem: null }],
   ["a sign-in without a usable model", card({ identity: login("authenticated"), diagnoses: ["No model."] }), { state: "cannot_answer", problem: "No model." }],
+  ["no word about the sign-in, and no models", card({ diagnoses: ["Run its login."] }), { state: "sign_in", problem: "Run its login." }],
   ["a missing agent", card({ installed: false, can_install: true }), { state: "sign_in", problem: null }],
   ["an install that failed", card({ installed: false, can_install: true, install_failure: "The disk is full." }), { state: "install_failed", problem: "The disk is full." }],
 ])("%s", (_name, snapshot, row) => {

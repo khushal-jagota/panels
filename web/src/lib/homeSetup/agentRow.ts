@@ -19,5 +19,8 @@ export function agentRow(card: BackendSnapshot, driver: DriverPresentation): Age
     return { state: "cannot_answer", problem: card.install_note ?? card.diagnoses[0] ?? null };
   }
   if (agent_needs_sign_in(card) && backendCanBeSignedIn(card)) return { state: "sign_in", problem: null };
+  // Some agents do not say whether they are signed in. Without a sign-in they list no models.
+  if (backendCanBeSignedIn(card) && card.available_models.length === 0 && card.identity?.status !== "authenticated")
+    return { state: "sign_in", problem: card.diagnoses[0] ?? null };
   return { state: "cannot_answer", problem: card.diagnoses[0] ?? card.identity?.detail ?? null };
 }

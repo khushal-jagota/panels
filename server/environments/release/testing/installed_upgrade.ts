@@ -599,6 +599,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     }
     assert.notEqual(before.conversation_id, after.conversation_id);
     await verify_smoke_history(url, preserved);
+    const home_setup = await fetch(url + '/api/home-setup', {
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.deepEqual(
+      await home_setup.json(),
+      { unfinished_step: null },
+      'The updated home must not open in the setup',
+    );
     phase = 'reopening the update screen';
     const rail = page.getByRole('region', { name: 'Workspace', exact: true });
     const reopen = async (alreadyQuiet = false) => {

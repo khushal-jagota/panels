@@ -15,7 +15,15 @@
     window.location.hash = "#/workspace/chief-of-staff";
     client.setQueryData(queries.homeSetup().queryKey, setup);
   }
+
+  /** Another device can finish the setup while this page stays open. */
+  function readAgain(): void {
+    if (document.visibilityState === "visible") void client.refetchQueries({ queryKey: queries.homeSetup().queryKey });
+  }
 </script>
+
+<svelte:window onfocus={readAgain} />
+<svelte:document onvisibilitychange={readAgain} />
 
 <Office page={() => document.querySelector(".board-workspace-right")}>
   <ChooseAgents onchosen={finish} />

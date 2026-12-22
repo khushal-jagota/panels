@@ -156,7 +156,7 @@
         {:else if reason || state === "cannot_answer"}
           <div class="more"><div>
             {#if reason}<p>{reason}</p>{/if}
-            {#if state === "cannot_answer"}<div class="do">{@render checking(key)}</div>{/if}
+            {#if state !== "install_failed"}<div class="do">{@render checking(key)}</div>{/if}
           </div></div>
         {/if}
       {/each}

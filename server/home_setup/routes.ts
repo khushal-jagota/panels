@@ -19,7 +19,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       },
     },
     (request) => {
-      choose_agent(services, request.body.backend_key);
+      // A page that stayed open on another device must not undo a later choice.
+      if (read_home_setup(db_path).unfinished_step !== null)
+        choose_agent(services, request.body.backend_key);
       return read_home_setup(db_path);
     },
   );

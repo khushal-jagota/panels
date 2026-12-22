@@ -473,7 +473,7 @@ try {
   }
   if (system === 'darwin') {
     const visual_started = performance.now();
-    await finish_home_setup(`http://127.0.0.1:${port}`);
+    if (!qualifying) await finish_home_setup(`http://127.0.0.1:${port}`);
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {
