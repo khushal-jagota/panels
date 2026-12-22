@@ -14,6 +14,7 @@ import {
 import { send_message } from '../message_delivery/service.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
+import { read_conversation_state } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -314,6 +315,17 @@ test('restart restores held prompts in order and delivers their real content onc
     expect((await restarted.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
       ['one', 'two'],
     );
+    // The apps read this one. Three notices wait in the queue too, and none of them shows.
+    const shown = f.database.read((sql) =>
+      read_conversation_state(sql, {
+        conversation_id: 'core',
+        is_running: false,
+        steering_backends: [],
+        now_ms: 0,
+      }),
+    )!;
+    expect(shown.held_prompts.map((row) => row.sender_message_id)).toEqual(['one', 'two']);
+    expect(shown.pending_messages.map((row) => row.sender_message_id)).toEqual(['earlier']);
     resume_recipient_deliveries(restarted.core);
     const child = await restarted.child;
     await child.wait_for_barrier('notice');

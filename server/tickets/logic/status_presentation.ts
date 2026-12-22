@@ -1,4 +1,4 @@
-export const WORKER_STATUS_LABEL = 'Staff owned';
+export const WORKER_STATUS_LABEL = 'Worker owned';
 export const USER_REVIEW = 'Needs User review';
 export const MANAGER_REVIEW = 'Needs Manager review';
 export const USER_ANSWER = 'Needs User answer';

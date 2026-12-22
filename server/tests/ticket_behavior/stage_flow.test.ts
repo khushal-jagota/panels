@@ -448,7 +448,7 @@ test('a Worker hears once of changed stages, with the next message of anyone, an
     review_questions: ['Private question?'],
   };
   expect(await change({ add_stages: [security] })).toContain(
-    'Added: Security check (needs_security_check). worker (display name Staff owned). Reviewer: Manager Behavior Manager.',
+    'Added: Security check (needs_security_check). worker (display name Worker owned). Reviewer: Manager Behavior Manager.',
   );
   expect(world.take()).toEqual([]);
   // A change that is taken back needs no note. A review question is not for the Worker.

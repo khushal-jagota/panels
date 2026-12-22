@@ -11,7 +11,7 @@ describe("a Stage the worker owns", () => {
 
   it("reads as its Worker's instead", () => {
     expect(workspaceMark(workerOwned)).toBeNull();
-    expect(managerHeading(workerOwned)).toBe("Staff owned");
+    expect(managerHeading(workerOwned)).toBe("Worker owned");
     expect(ticketPageMark(workerOwned)).toBe("current-running");
   });
 });

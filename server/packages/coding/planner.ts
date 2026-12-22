@@ -51,7 +51,7 @@ A good **Question Answers** is a summary by part, not a record of the talk. Prop
     },
     {
       result: 'proposed_tickets',
-      label: 'Proposed Tickets',
+      label: 'Proposed Workers',
       owner: 'worker',
       instructions: `Turn the answers into the smallest set of Tickets that covers the work. For each one, give:
 
