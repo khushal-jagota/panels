@@ -363,6 +363,36 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270103_device_records(tx) {
+    // An existing app keeps its row, is added at its last use, and is not removed.
+    // A release from before the table records no app.
+    const identity_json = '{"kind":"ios","device_id":"fern-phone","version":"9"}';
+    const has_table = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='client_versions'");
+    if (has_table)
+      tx.run(
+        `INSERT INTO client_versions(kind,device_id,identity_json,last_seen_at)
+        VALUES('ios','fern-phone',?,50)`,
+        [identity_json],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT kind,device_id,identity_json,first_seen_at,last_seen_at,removed_at FROM client_versions WHERE device_id='fern-phone'",
+        ),
+      expected: has_table
+        ? [
+            {
+              kind: 'ios',
+              device_id: 'fern-phone',
+              identity_json,
+              first_seen_at: 50,
+              last_seen_at: 50,
+              removed_at: null,
+            },
+          ]
+        : [],
+    };
+  },
 };
 
 function pending(revision: string) {

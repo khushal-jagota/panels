@@ -5,6 +5,7 @@ import type {
   BackendChild,
   BackendChildFactory,
   BackendEventSink,
+  SessionNotice,
 } from '../../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import type { ConversationMessageFiles } from '../../../conversation/message_files.ts';
@@ -30,6 +31,7 @@ export interface MachineRunningChild {
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
   readonly lock: FifoLock;
+  notice?: SessionNotice;
   active_turn: TurnToken | null;
   /** Turn controls join activation, except named-turn steers. Retirement cancels before source join. */
   pending_agent_turn: { promise: Promise<TurnToken | null>; cancelled: AbortController } | null;

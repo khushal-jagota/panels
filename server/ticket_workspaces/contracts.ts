@@ -40,6 +40,8 @@ export interface WorkspaceOptions {
   admit_path?: (path: string) => string;
   /** Cache folder for Project repository mirrors. Without it, clones use origin only. */
   mirror_root?: string;
+  /** A missing checkout had neither a recorded commit nor a branch on origin. */
+  on_fresh_copy?: (delivered: () => void) => void;
   /** A new clone can overlap transport setup after the Ticket home is prepared. */
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
@@ -81,9 +83,18 @@ export interface RetirementOptions extends WorkspaceOptions {
   retired_root?: string;
   identity?: WorkspaceIdentity;
 }
-export interface WorkspaceMarker extends WorkspaceIdentity {
+export interface CheckoutHeads {
+  branch: string;
+  revision: string;
+  tips: string[];
+}
+export interface RecoveredMove {
   recovered_published_revision?: string;
+  recovered_published_branch?: string;
+}
+export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   checkout_kind?: 'clone';
+  fresh_copy_notice?: boolean;
   temporary?: string;
   ticket_id: string;
   repository?: string | null;

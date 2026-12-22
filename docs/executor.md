@@ -125,7 +125,7 @@ Machine code retains output and events during the pause and delivers them in ord
 
 An executor restart preserves its journal and outbox. The home separates commands that never ran from uncertain deliveries. It waits for each affected conversation's retained output before recovery. Proven undelivered prompts can start afresh. Other interrupted turns recover as after a deploy: a Ticket resumes its step, and another conversation receives the recovery prompt. A timeout alone never proves refusal or process termination.
 
-Each executor uses the shared Worker supervisor. It records exact process ownership and retains cleanup fences when termination remains unknown. Cleanup for one machine does not target another machine's processes. Native platform limits remain separate from protocol correctness.
+Each executor uses the shared Worker supervisor. It records exact process ownership and retains cleanup fences when termination remains unknown. Each machine stops only its own processes. On Mac, the supervisor can still check and stop its launchd jobs after the executor stops new work.
 
 ## Moving the server
 

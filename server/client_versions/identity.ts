@@ -27,6 +27,9 @@ export function parse_client_identity(
     identity.version.length > 128
   )
     throw new Error('Client identity requires kind, device_id, and version.');
+  const name = typeof identity.name === 'string' ? identity.name.trim() : undefined;
+  if (identity.name !== undefined && (!name || Array.from(name).length > 80))
+    throw new Error('Client identity name must contain 1 to 80 characters.');
   for (const field of numeric_fields) {
     const number = identity[field];
     if (number !== undefined && (!Number.isSafeInteger(number) || (number as number) < 0))
@@ -37,6 +40,7 @@ export function parse_client_identity(
     kind: identity.kind as ClientKind,
     device_id: identity.device_id,
     version: identity.version,
+    ...(name === undefined ? {} : { name }),
     ...Object.fromEntries(
       numeric_fields
         .filter((field) => identity[field] !== undefined)

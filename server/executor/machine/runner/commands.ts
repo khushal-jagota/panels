@@ -9,6 +9,7 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
+import { prefix_message_content_text } from '../../../conversation/message_content.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -68,6 +69,11 @@ function answer_application(
         ),
       };
 }
+// Drivers without session instructions receive the notice on the first
+// accepted message. A refused steer must leave it available for retry.
+function with_notice(child: MachineRunningChild, content: ReturnType<typeof native_content>) {
+  return child.notice ? prefix_message_content_text(content, child.notice.text, '\n\n') : content;
+}
 async function invoke(
   dependencies: MachineCommandDependencies,
   child: MachineRunningChild,
@@ -88,7 +94,7 @@ async function invoke(
       try {
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          native_content(args.content),
+          with_notice(child, native_content(args.content)),
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -98,6 +104,7 @@ async function invoke(
             automatic_compaction: args.automatic_compaction,
           },
         );
+        if (result.composed_content_delivered) child.notice?.delivered();
         if (selection_change !== null) {
           child.model = selection_change.model;
           child.reasoning_effort = selection_change.reasoning_effort;
@@ -119,7 +126,7 @@ async function invoke(
       invoking();
       const result = await child.native.steer(
         native_turn(child, command.turn!),
-        native_content(args.content),
+        with_notice(child, native_content(args.content)),
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,
@@ -132,6 +139,8 @@ async function invoke(
           refusal_reason: result.refusal_reason,
           refusal_detail: recorded_failure_detail(result.refusal_detail),
         };
+      if (result instanceof BackendSteerAccepted && result.composed_content_delivered)
+        child.notice?.delivered();
       return {
         kind: result instanceof BackendSteerAccepted ? 'steer_accepted' : 'steer_uncertain',
         composed_content_delivered: result.composed_content_delivered,
@@ -218,6 +227,8 @@ export async function dispatch_command(
     );
     const identity = child.native.process_session_identity;
     result = identity ? { process_session_identity: identity } : {};
+    if (child.native.default_model_ids?.length)
+      result.default_model_ids = [...child.native.default_model_ids];
   } else {
     const child = dependencies.native_children.get(command.child.child_id);
     if (child === null) {

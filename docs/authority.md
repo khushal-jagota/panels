@@ -18,6 +18,8 @@ A browser write must come from the server's own address. The desktop app is the 
 
 Client version headers describe software and devices. They grant no authority and do not replace launch credentials or trusted ingress.
 
+Settings has a Devices list: the home, then each iPhone, Mac app and browser that has reached it, with its name, when it was added and when it was last used. Agent machines and the command line are not on it. The owner can remove any app but the one in hand. The server then refuses every request and live socket from that installation with "device removed", and no longer records it. The app erases its saved data and returns to first launch. Remove is a remote erase, not a lock: the installation id is the app's own claim, so whoever holds a device on the owner's Tailscale can add Panels to it again.
+
 An unidentified caller, shown as "External sender", stands above nothing. It can read what any caller can read and send a message to Chief. Other writes are refused. The refusal directs an agent to the authenticated CLI API command instead of hand-built headers. Regular Staff supplies a resumed child with its credential. A terminal without identity and the stall watchdog use unidentified access on the live host.
 
 A server without trusted ingress, such as staging or a local checkout, normally grants owner access to a call with no identity. An attempted agent call with an invalid credential or old identity headers stays unidentified there too.

@@ -46,6 +46,7 @@ import {
   worker_ticket_id,
 } from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
+import { session_models } from './model_catalog.ts';
 import { claude_sdk_client } from './query.ts';
 import type {
   ClaudeSdkClient,
@@ -125,6 +126,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private client: ClaudeSdkClient | null = null;
   private session_id: string | null = null;
   private resume_confirmed = false;
+  default_model_ids?: string[];
   private session_model: string | null = null;
   private session_reasoning_effort: string | null = null;
   private turn: TurnInFlight | null = null;
@@ -177,7 +179,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (this.client !== null || this.reader !== null)
       throw new B.BackendSpawnFailed('the previous Claude child still owns cleanup handles');
@@ -188,7 +190,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
     const minted = cursor === null ? randomUUID() : null;
-    const client = this.client_factory(this.options(resolved_start, cursor, minted));
+    const client = this.client_factory(
+      this.options(resolved_start, cursor, minted, options.notice?.text),
+    );
     this.wire_broken = true;
     this.client = client;
     try {
@@ -225,16 +229,29 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         null,
         new B.VendorSessionCursorRebound({ vendor_session_cursor: minted }),
       );
-    const catalog = composer_catalog(await client.get_server_info());
+    const info = await client.get_server_info();
+    if (!resolved_start.model && Array.isArray(info?.models) && info.models.length) {
+      const { default_model_id, models } = session_models(info.models);
+      if (default_model_id) {
+        this.session_model = default_model_id;
+        this.default_model_ids = [
+          default_model_id,
+          ...models.filter((m) => m.resolved_model_id === default_model_id).map((m) => m.model_id),
+        ];
+      }
+    }
+    const catalog = composer_catalog(info);
     if (catalog !== null) {
       this.available_command_names = new Set(catalog.map((entry) => entry.display_text.slice(1)));
       await this.sink.report(null, new B.ComposerCatalogReported({ composer_catalog: catalog }));
     }
+    options.notice?.delivered();
   }
   private options(
     start: ResolvedConversationStart,
     resume: string | null,
     sessionId: string | null,
+    notice?: string,
   ): ClaudeSdkOptions {
     const environment = Object.fromEntries([
       ...(this.launch.environment_overrides ?? []),
@@ -251,8 +268,12 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       custody_sink: this.sink,
       cwd: start.workspace_folder,
       pathToClaudeCodeExecutable: this.launch.claude_executable,
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
-      model: start.model,
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        ...(notice ? { append: notice } : {}),
+      },
+      ...(start.model ? { model: start.model } : {}),
       ...(start.reasoning_effort === null
         ? {}
         : { effort: start.reasoning_effort as Options['effort'] }),

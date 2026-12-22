@@ -11,7 +11,7 @@ import { startServer } from '../core/start.ts';
 import type { StartedServer } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { BackendStateStore } from '../conversation/backend_state.ts';
+import { BackendStateStore, bind_model_source } from '../conversation/backend_state.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
@@ -74,8 +74,13 @@ test('a repeated first message reaches each owner once and the repeat is answere
   const registry = new ScriptedBackendRegistry();
   let server: StartedServer | undefined;
   try {
+    const snapshot = vi.fn(async () => {
+      throw new Error('unexpected launch probe');
+    });
     const start = () =>
       startServer({
+        beforePublication: (db) =>
+          bind_model_source(db, () => ({ retained: () => null, snapshot })),
         createEnvironments: create_test_environment_runtime,
         createBackendServices: (context) =>
           create_backend_runtime({
@@ -188,8 +193,30 @@ test('a repeated first message reaches each owner once and the repeat is answere
           ),
       },
     ];
+    // A cold Chief, a saved Worker model and a new Manager pick must reach the real
+    // delivery checks even when the machine cannot refresh an obsolete list.
+    expect(
+      database.read((sql) =>
+        sql.get('SELECT 1 FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?', [
+          HOME_MACHINE_ID,
+          'codex',
+        ]),
+      ),
+    ).toBeUndefined();
     const first_bodies = new Map<string, string>();
     for (const owner of owners) {
+      if (owner.kind === 'ticket')
+        database.write((tx) =>
+          tx.run(
+            'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json,read_at) VALUES (?,?,?,?)',
+            [
+              HOME_MACHINE_ID,
+              'codex',
+              JSON.stringify({ models_complete: true, available_models: [{ model_id: 'older' }] }),
+              new Date(0).toISOString(),
+            ],
+          ),
+        );
       const before = conversations().length;
       const start = await call('GET', owner.base + '/start-values');
       expect(start).toMatchObject({
@@ -205,7 +232,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
         sender_label: 'You',
         mode: 'steer',
         backend_key: start.body.backend_key,
-        model: start.body.model,
+        model: owner.kind === 'manager' ? 'new-manager-model' : start.body.model,
         reasoning_effort: start.body.reasoning_effort,
         sender_message_id,
         sent_at_unix_milliseconds: 1_783_166_400_000,
@@ -244,9 +271,20 @@ test('a repeated first message reaches each owner once and the repeat is answere
       expect(prompts(sender_message_id), owner.kind).toEqual([
         { conversation_id: id, kind: 'prompt' },
       ]);
+      // A list from before launch cannot invalidate the next turn either.
+      const model = JSON.parse(body).model;
+      expect(
+        database.read((sql) =>
+          sql.get('SELECT model FROM conversations WHERE conversation_id=?', [id]),
+        ),
+      ).toEqual({ model });
+      expect(
+        new BackendStateStore(database).delivery_model_refusal(start.body.backend_key, model, id),
+      ).toBeNull();
       const children = await registry.inspect(id);
       expect(children, owner.kind).toHaveLength(1);
     }
+    expect(snapshot).not.toHaveBeenCalled();
     // A catalog update can retire the saved model after the conversation already exists.
     // Observe both HTTP acceptance and the persisted receipt for each owner route.
     for (const owner of owners) {
