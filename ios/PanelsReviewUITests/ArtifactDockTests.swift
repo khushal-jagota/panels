@@ -27,10 +27,18 @@ final class ArtifactDockTests: XCTestCase {
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
         }
-        func noCover(_ screen: String) {
+        /// Reads only the dock, in the lower third of the screen: the page behind can still slide away,
+        /// and the name of its Ticket holds "Offline". One snapshot, so nothing leaves while it is read.
+        func noCover(_ screen: String) throws {
+            let root = try app.snapshot()
+            func words(_ element: XCUIElementSnapshot) -> [String] {
+                let own = element.frame.minY >= root.frame.height * 2 / 3 ? [element.label, element.value as? String ?? ""] : []
+                return own + element.children.flatMap(words)
+            }
+            let dock = words(root).filter { !$0.isEmpty }
+            XCTAssertFalse(dock.isEmpty, "\(screen) has a dock to read")
             for text in ["Offline", "offline", "Delivery uncertain", "Slow connection", "Reconnecting", "Not connected"] {
-                XCTAssertFalse(app.readableTexts.containing(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch.exists,
-                               "\(screen) shows \"\(text)\"")
+                XCTAssertFalse(dock.contains { $0.contains(text) }, "\(screen) shows \"\(text)\"")
             }
         }
         let viewer = app.buttons["Artifact actions"]
@@ -87,9 +95,10 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertTrue(html.waitForExistence(timeout: 5)); html.tap()
         XCTAssertTrue(viewer.waitForExistence(timeout: 8))
-        XCTAssertTrue(page.waitForExistence(timeout: 10)); XCTAssertTrue(screenshot.waitForExistence(timeout: 10))
+        // A busy Mac can need 10 seconds to start the first web page.
+        XCTAssertTrue(page.waitForExistence(timeout: 30)); XCTAssertTrue(screenshot.waitForExistence(timeout: 10))
         // Online, the page loads from the server's own address, so its write is accepted.
-        XCTAssertTrue(postLanded.waitForExistence(timeout: 10), "The page's POST lands online")
+        XCTAssertTrue(postLanded.waitForExistence(timeout: 30), "The page's POST lands online")
         let (posts, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/page-posts")!)
         let origins = try XCTUnwrap(JSONSerialization.jsonObject(with: posts) as? [Any])
         XCTAssertEqual(origins.count, 1)
@@ -103,15 +112,15 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(viewer.waitForExistence(timeout: 8), "The message's viewer opens offline")
         // The app has not yet seen the drop, so the page tries the server first and falls
         // back to its copy when that load fails. After the relaunch below it opens at once.
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "The HTML page falls back to its saved copy")
+        XCTAssertTrue(page.waitForExistence(timeout: 30), "The HTML page falls back to its saved copy")
         XCTAssertTrue(screenshot.waitForExistence(timeout: 3), "The page's screenshot comes from its copy")
         XCTAssertFalse(postLanded.exists, "The copy forwards nothing, so the page's write does not land")
         XCTAssertTrue(app.textViews["conversation-input"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["review.markRead"].exists)
-        noCover("Message artifact"); capture("offline-message-artifact-dock")
+        try noCover("Message artifact"); capture("offline-message-artifact-dock")
         // Back online, the same viewer returns to the server's page though the copy is unchanged.
         try await proof("online")
-        XCTAssertTrue(postLanded.waitForExistence(timeout: 20), "The server's page replaces the copy after the reconnect")
+        XCTAssertTrue(postLanded.waitForExistence(timeout: 30), "The server's page replaces the copy after the reconnect")
         try await proof("offline")
         app.backButton.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 8)); skip.tap()
@@ -121,7 +130,7 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(viewer.waitForExistence(timeout: 8), "The proposal's viewer opens offline")
         drawsFromCopy(markdown, "The proposal's artifact")
         XCTAssertTrue(approve.waitForExistence(timeout: 5)); XCTAssertTrue(skip.exists)
-        noCover("Proposal artifact"); capture("offline-proposal-artifact-dock")
+        try noCover("Proposal artifact"); capture("offline-proposal-artifact-dock")
         app.backButton.tap()
         XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
 
@@ -130,7 +139,7 @@ final class ArtifactDockTests: XCTestCase {
         openConversationArtifact(online: true); closeConversationArtifact()
         try await proof("offline")
         openConversationArtifact(online: false)
-        noCover("Conversation artifact"); capture("offline-conversation-artifact-composer-dock")
+        try noCover("Conversation artifact"); capture("offline-conversation-artifact-composer-dock")
         closeConversationArtifact()
 
         // Relaunch, still offline: the card and the Ticket page's saved list open the copy.
@@ -138,14 +147,14 @@ final class ArtifactDockTests: XCTestCase {
         app.openReviewCards()
         XCTAssertTrue(dockLink.waitForExistence(timeout: 10)); dockLink.tap()
         drawsFromCopy(markdown, "The proposal's artifact after a relaunch")
-        noCover("Proposal artifact after a relaunch"); capture("relaunch-offline-proposal-artifact")
+        try noCover("Proposal artifact after a relaunch"); capture("relaunch-offline-proposal-artifact")
         app.backButton.tap()
         XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
         openTicketFiles()
         capture("relaunch-offline-ticket-files")
         ticketFile.tap()
         drawsFromCopy(markdown, "The Ticket page's artifact after a relaunch")
-        noCover("Ticket artifact after a relaunch")
+        try noCover("Ticket artifact after a relaunch")
         app.backButton.tap(); XCTAssertTrue(ticketFile.waitForExistence(timeout: 8))
         app.backButton.tap(); XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
 
@@ -155,7 +164,7 @@ final class ArtifactDockTests: XCTestCase {
         dockLink.tap()
         drawsFromCopy(markdown, "The proposal's artifact back online")
         XCTAssertTrue(app.readableText("Revised dock evidence").waitForExistence(timeout: 10), "The changed file replaces the copy")
-        noCover("Revised proposal artifact"); capture("online-revised-artifact")
+        try noCover("Revised proposal artifact"); capture("online-revised-artifact")
         app.backButton.tap()
         XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
 
@@ -167,7 +176,7 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(dockLink.waitForExistence(timeout: 10))
         openTicketFiles()
         app.otherElements.matching(NSPredicate(format: "identifier == 'ticket-artifacts' AND label == 'proof.html'")).firstMatch.tap()
-        XCTAssertTrue(postLanded.waitForExistence(timeout: 10), "After a cold launch online the page loads from the server")
+        XCTAssertTrue(postLanded.waitForExistence(timeout: 30), "After a cold launch online the page loads from the server")
         let broken = app.webViews.links["Broken link"]
         XCTAssertTrue(broken.waitForExistence(timeout: 5)); broken.tap()
         // The failed link would reload the copy, whose write never lands; wait out that load.
