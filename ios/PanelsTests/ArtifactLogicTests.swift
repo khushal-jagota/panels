@@ -181,6 +181,39 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactMarkdownBlock.parse("```npm test``` runs it\n\nAfter").map(\.kind), [.paragraph, .paragraph])
     }
 
+    func testQuoteLinesStayOneQuoteAndAnEscapedBarStaysInItsCell() {
+        let blocks = ArtifactMarkdownBlock.parse("Before\n> One\n> two\n>\n> three\nAfter\n\n>\n\n> Next")
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .quote, .paragraph, .quote])
+        XCTAssertEqual(blocks.map(\.text), ["Before", "One\ntwo\n\nthree", "After", "Next"])
+        XCTAssertEqual(CardMarkdownHTML.blocks("> One\n>\n> two"), "<blockquote><p>One</p><p>two</p></blockquote>")
+        let table = ArtifactMarkdownBlock.parse(#"""
+        | Form | Meaning |
+        | --- | --- |
+        | `a \| b` | one \| two |
+        """#)
+        XCTAssertEqual(table.first?.tableRows, [["Form", "Meaning"], ["`a | b`", "one | two"]])
+    }
+
+#if canImport(UIKit)
+    // Risk: chat reserves a height for a quote or a table that differs from the height it draws.
+    @MainActor func testChatMeasuresAQuoteAndATableAtTheirDrawnHeight() async throws {
+        let source = "> One line that is long enough to wrap in a narrow bubble\n>\n> two\n\n| A | B |\n| --- | --- |\n| a \\| b | c |"
+        let request = FocusReplyLayouts.Request(sources: [source], baseURL: base, conversationID: "c", width: 390, scale: 1)
+        let prepared = await FocusReplyLayouts().prepare(request, layout: ConversationThreadLayout(rows: [], lens: .focus))
+        let document = try XCTUnwrap(prepared?.documents[source])
+        let table = try XCTUnwrap(document.measuredTables[1])
+        XCTAssertEqual(table.map(\.count), [2, 2])
+        for slice in [try XCTUnwrap(document.measured[0])] + table.joined() {
+            // The view that draws it, set up as `PanelsSelectableText` sets it up.
+            let view = UITextView()
+            view.isScrollEnabled = false; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
+            view.attributedText = slice.text
+            let drawn = view.sizeThatFits(CGSize(width: slice.size.width, height: .greatestFiniteMagnitude))
+            XCTAssertEqual(drawn.height, slice.size.height, accuracy: 1)
+        }
+    }
+#endif
+
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
     // Gap: no earlier test reads a fence's language or a chart spec. Layer: host logic, no view.
     private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Panels","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Panels","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#

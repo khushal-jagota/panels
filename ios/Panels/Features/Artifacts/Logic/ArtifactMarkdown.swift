@@ -11,6 +11,7 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     static func parse(_ source: String) -> [Self] {
         var blocks: [Self] = []
         var paragraph: [String] = []
+        var quote: [String] = []
         var code: [String] = []
         // The opening run (three or more backticks or tildes) and the text after it.
         var fence: (run: String, info: String)?
@@ -19,6 +20,13 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         }
         func flush() {
             if !paragraph.isEmpty { add(.paragraph, paragraph.joined(separator: "\n")); paragraph = [] }
+            if !quote.isEmpty {
+                // An empty `>` line starts a new paragraph of the same quote. At an edge it adds nothing.
+                let text = quote.joined(separator: "\n").trimmingCharacters(in: .newlines)
+                    .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+                if !text.isEmpty { add(.quote, text) }
+                quote = []
+            }
         }
         for line in source.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -43,13 +51,17 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
                 flush(); add(.heading(hashes), String(trimmed.dropFirst(hashes + 1))); continue
             }
             if ["---", "***", "___"].contains(trimmed) { flush(); add(.rule, ""); continue }
-            if trimmed.hasPrefix("> ") { flush(); add(.quote, String(trimmed.dropFirst(2))); continue }
+            if trimmed == ">" || trimmed.hasPrefix("> ") {
+                if quote.isEmpty { flush() }
+                quote.append(String(trimmed.dropFirst(2))); continue
+            }
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
                 flush(); add(.list, "• " + trimmed.dropFirst(2)); continue
             }
             if trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil {
                 flush(); add(.list, trimmed); continue
             }
+            if !quote.isEmpty { flush() }
             paragraph.append(line)
         }
         flush()
@@ -65,7 +77,9 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         guard lines.count > 1, lines[0].contains("|"),
               lines[1].range(of: #"^\s*\|?\s*:?-{3,}"#, options: .regularExpression) != nil else { return nil }
         return ([lines[0]] + Array(lines.dropFirst(2))).map { line in
-            var cells = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            // `\|` is a bar in the cell's text, also inside code. U+0000 cannot occur in Markdown text.
+            var cells = line.replacingOccurrences(of: "\\|", with: "\0").components(separatedBy: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\0", with: "|") }
             if cells.first == "" { cells.removeFirst() }; if cells.last == "" { cells.removeLast() }
             return cells
         }

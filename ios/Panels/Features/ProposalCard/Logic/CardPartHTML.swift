@@ -98,7 +98,7 @@ enum CardMarkdownHTML {
             close()
             switch block.kind {
             case .heading(let level): html += "<h\(level)>\(inline(block.text))</h\(level)>"
-            case .quote: html += "<blockquote><p>\(inline(block.text))</p></blockquote>"
+            case .quote: html += "<blockquote>\(block.text.components(separatedBy: "\n\n").map { "<p>\(inline($0))</p>" }.joined())</blockquote>"
             case .code: html += "<pre><code>\(escapedHTML(block.text))</code></pre>"
             case .rule: html += "<hr>"
             case .paragraph, .list:
