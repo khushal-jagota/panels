@@ -81,6 +81,13 @@ test('archive stops a working Manager, hands over its open work, and restore con
     archive_manager(f.core, db, garden, { tickets_to, principal, now: time });
   await expect(archive(holder, CHIEF_TARGET)).rejects.toMatchObject({ code: 'agent_forbidden' });
   await expect(archive(OWNER, null)).rejects.toMatchObject({ detail: { ticket_ids: [held.id] } });
+  const damage = (reason: string | null) =>
+    db.write((tx) =>
+      tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, held.id]),
+    );
+  damage('unreadable');
+  await expect(archive(OWNER, CHIEF_TARGET)).rejects.toThrow('Ticket "Paths" is damaged');
+  damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 
   expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([held.id]);
@@ -156,6 +163,12 @@ test('delete with its Tickets keeps the Manager when a Worker does not stop', as
   const f = home();
   const { db, garden, holder, held, done } = f;
   const worker = await f.say({ kind: 'ticket', id: held.id }, 'Start.');
+  db.write((tx) =>
+    tx.run(
+      "UPDATE measure_sources SET responsible_kind='ticket',responsible_manager_id=NULL,responsible_ticket_id=? WHERE id='rain'",
+      [held.id],
+    ),
+  );
   const { conversation_id } = await f.say(holder, 'Water the beds.');
   const stop = vi
     .spyOn(f.core, 'kill_for_restart')
@@ -173,6 +186,7 @@ test('delete with its Tickets keeps the Manager when a Worker does not stop', as
     detail: { ticket_id: held.id },
   });
   expect(stop.mock.calls[0][0]).toBe(worker.conversation_id);
+  expect(source_holder(db)).toMatchObject({ responsible_kind: 'ticket' });
   expect(read(db, held.id).manager_id).toBe(garden);
   expect((await f.say(holder, 'Still here?')).conversation_id).toBe(conversation_id);
 

@@ -258,6 +258,21 @@ function require_ticket_destination(sql: ReadSql, manager_id: string, to: Ticket
   const target = read_manager(sql, to.id).item;
   if (target.archived_at !== null) throw manager_is_archived(target);
 }
+/** A damaged Ticket cannot change its holder. Say so before the Manager stops. */
+function require_tickets_can_move(sql: ReadSql, ticket_ids: readonly string[]): void {
+  for (const id of ticket_ids) {
+    const damaged = sql.get<{ title: string }>(
+      'SELECT title FROM tickets WHERE id=? AND integrity_error_reason IS NOT NULL',
+      [id],
+    );
+    if (damaged)
+      throw new PlannerError(
+        'validation',
+        `Ticket "${damaged.title}" is damaged and cannot move. Repair or delete it first.`,
+        { ticket_id: id },
+      );
+  }
+}
 export function manager_is_archived(manager: { id: string; title: string }): PlannerError {
   return new PlannerError(
     'validation',
@@ -279,6 +294,7 @@ export function require_manager_can_archive(
     });
   if (to !== null) require_ticket_destination(sql, id, to);
   const open = open_ticket_ids(sql, id);
+  require_tickets_can_move(sql, open);
   if (to === null && open.length)
     throw new PlannerError(
       'validation',
@@ -294,6 +310,7 @@ export function require_manager_can_delete(
 ): Manager {
   const item = read_manager(sql, id).item;
   if (tickets?.kind === 'move') require_ticket_destination(sql, id, tickets.to);
+  if (tickets?.kind === 'move') require_tickets_can_move(sql, manager_ticket_ids(sql, id));
   if (tickets !== null) return item;
   if (
     sql.get(

@@ -17,7 +17,7 @@
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
-  type Facts = { title: string; open: number; done: number; others: ManagerSummary[] };
+  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[] };
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
@@ -64,7 +64,7 @@
       const done = own.ticket_needs.done ?? 0;
       const others = all.managers.filter(item => item.id !== managerId && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
-      facts = { title: own.title, open: count - done, done, others };
+      facts = { title: own.title, archived: own.archived_at != null, open: count - done, done, others };
     } catch (error) {
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
@@ -99,10 +99,11 @@
       void closeDialog(dialog, { away: POP_AWAY });
     } catch (error) {
       const refused = refusal(error);
-      // Some Tickets can be gone by now, and a lost answer can hide a finished delete.
-      if (await read()) message = refused;
+      // Some Tickets can be gone by now, and a lost answer can hide a finished archive or delete.
+      const exists = await read();
+      if (exists && !(action === "archive" && facts?.archived)) message = refused;
       else {
-        leaveDeletedManager(managerId);
+        if (!exists) leaveDeletedManager(managerId);
         void closeDialog(dialog, { away: POP_AWAY });
       }
     }

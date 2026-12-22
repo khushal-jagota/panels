@@ -19,7 +19,6 @@ import {
 } from './data.ts';
 import type { Manager, ManagerTicketFate, TicketHolder } from './contracts.ts';
 import { CHIEF_HOLDER } from './contracts.ts';
-import { hand_over_sources } from '../measure_sources/responsibility.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
 import type { QuarantinedFiles } from '../files/lifecycle.ts';
@@ -143,12 +142,14 @@ async function delete_manager_tickets(
   for (;;) {
     const id = database.read((sql) => manager_ticket_ids(sql, manager_id))[0];
     if (id === undefined) return deleted;
-    const title = database.write((tx) => {
-      hand_over_sources(tx, { kind: 'ticket', id }, CHIEF_HOLDER, now());
-      return read_ticket(tx, id).title;
-    });
+    const { title } = database.read((sql) => read_ticket(sql, id));
     try {
-      await delete_ticket({ database, conversations: system, principal, id }, true, null, now);
+      await delete_ticket(
+        { database, conversations: system, principal, id, sources_to: CHIEF_HOLDER },
+        true,
+        null,
+        now,
+      );
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
       throw new PlannerError(
