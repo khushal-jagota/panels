@@ -354,6 +354,14 @@ enum NativeClientIdentity {
             UserDefaults.standard.removeObject(forKey: legacyKey)
             cached = id
         }
+        DeviceRemoval.startAgain()
+    }
+
+    /// iOS can keep the share sheet's process after the app took a new ID. Each sheet reads the
+    /// ID again, and a home that refused the old one is asked again.
+    static func readAgain() {
+        lock.withLock { cached = nil }
+        DeviceRemoval.startAgain()
     }
 
     /// After Remove: the next request comes from a new installation. Throws while the id stays.

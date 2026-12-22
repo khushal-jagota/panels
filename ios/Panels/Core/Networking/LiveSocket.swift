@@ -183,7 +183,7 @@ actor LiveSocket {
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
         let attempt = await api.serverConnection?.attempt(server: api.baseURL)
         do {
-            try await connection.send(try api.liveHello())
+            try await connection.send(try api.liveHello(deviceID: deviceID ?? NativeClientIdentity.deviceID()))
             while !Task.isCancelled, generation == self.generation {
                 let text = try await connection.receive()
                 guard generation == self.generation else { return }
@@ -315,8 +315,9 @@ private struct AnyDetail: Decodable {
 
 extension APIClient {
     /// The first frame: who this phone is, in the shape of the `X-Panels-Client` header.
-    func liveHello() throws -> String {
-        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header().utf8))
+    /// It carries the ID of its own request, so it never makes one during an erase.
+    func liveHello(deviceID: String) throws -> String {
+        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))
         let data = try JSONSerialization.data(withJSONObject: ["op": "hello", "client": identity], options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
     }

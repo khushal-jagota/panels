@@ -38,7 +38,8 @@ import Observation
     /// The home being tried, if any.
     var pendingHome: URL? {
         switch phase {
-        case .scanning: nil
+        // A home that needs a newer app is not tried again by itself, so its link asks again.
+        case .scanning, .waiting(_, .updateNeeded): nil
         case .connecting(let home), .waiting(let home, _): home
         }
     }

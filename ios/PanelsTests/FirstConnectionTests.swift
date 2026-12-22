@@ -153,6 +153,7 @@ final class FirstConnectionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(outdated.phase, .waiting(home, .updateNeeded))
         XCTAssertEqual(asked.withLock { $0 }, 1)
+        XCTAssertNil(outdated.pendingHome, "A link for this home asks again")
         XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home.absoluteString)
 
         // A launch with a saved home drops a left-over pending home.

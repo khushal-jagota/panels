@@ -234,8 +234,10 @@ import XCTest
         // It tells the app again, in case no screen heard the first refusal.
         XCTAssertThrowsError(try home.request(home.url("/api/devices"))) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }.count, 2)
-        // The erase forgets the ID, and still nothing leaves.
+        // The erase forgets the ID, and still nothing leaves, also when a caller made a new ID meanwhile.
         try NativeClientIdentity.forget()
+        XCTAssertThrowsError(try home.request(home.url("/api/devices")))
+        _ = try NativeClientIdentity.deviceID()
         XCTAssertThrowsError(try home.request(home.url("/api/devices")))
 
         // The app erases only for its saved home, not for a home it left.

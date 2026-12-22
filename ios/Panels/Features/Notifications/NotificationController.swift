@@ -332,7 +332,8 @@ import UserNotifications
             registrationMessage = "Server delivery is not connected yet."
             return
         }
-        guard let deviceToken, let client, !registering,
+        // A home that removed this iPhone gets nothing, and no new ID is made for it.
+        guard let deviceToken, let client, !registering, !DeviceRemoval.isRemoved(from: client.baseURL),
               permissionAllowsDelivery else { return }
         guard ["development", "production"].contains(environment), let bundleID = bundleIdentifier() else {
             registrationMessage = "Push configuration is incomplete."

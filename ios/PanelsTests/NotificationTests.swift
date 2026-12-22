@@ -303,7 +303,19 @@ final class NotificationTests: XCTestCase {
         try await waitFor { controller.leftHomeStillNotifies != nil }
         XCTAssertEqual(asked("DELETE", "fern-home.invalid").count, 1)
 
-        // The home in use removes this iPhone. The erase does not wait for the other home.
+        // The home in use removes this iPhone. Apple's token arrives during the erase: it makes no
+        // new ID, and does not bring this iPhone back to the Devices list.
+        let real = DeviceRemoval.announce
+        DeviceRemoval.announce = { _ in }
+        defer { DeviceRemoval.announce = real; DeviceRemoval.startAgain() }
+        DeviceRemoval.refused(by: URL(string: "https://oak-home.invalid")!, deviceID: id)
+        try NativeClientIdentity.forget()
+        controller.receivedDeviceToken(Data([2]))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(asked("PUT", "oak-home.invalid").count, 1)
+        XCTAssertNil(NativeClientIdentity.current())
+
+        // The erase does not wait for the other home.
         HomesStub.answer { $0.httpMethod == "DELETE" ? .held(answer) : .json(answer) }
         controller.forgetHomes()
         XCTAssertNil(defaults.object(forKey: "panels.push.registrations"))
