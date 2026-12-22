@@ -28,6 +28,8 @@ import UniformTypeIdentifiers
     private var resources: ResourceOwner!
 
     private func setupDecision() async throws -> (ReviewDecision, APIClient, ReviewItem) {
+        // The shared store remembers each moved note for the whole run.
+        LocalStore.shared.carriedDrafts = [:]
         await LocalStore.shared.flushCache()
         for kind in ["cache", "draft", "attachments", "outbox"] {
             for entry in try LocalStore.shared.records(server: "https://review.invalid", kind: kind) {

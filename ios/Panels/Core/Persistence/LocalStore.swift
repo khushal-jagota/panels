@@ -347,7 +347,7 @@ import SwiftData
     }
     /// Drafts whose files were carried to a new ID in this run. Preparation of a file ends
     /// with the app, so this is not saved.
-    @ObservationIgnored private var carriedDrafts: [String: String] = [:]
+    @ObservationIgnored var carriedDrafts: [String: String] = [:]
     /// Copies a draft's files to its new ID. A file still in preparation follows them.
     func carryAttachments(server: String, from old: String, to new: String) {
         carriedDrafts[Self.key(server, "attachments", old)] = new
