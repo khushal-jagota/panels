@@ -692,23 +692,26 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       return record.value.attention.current;
     };
     expect((await attention()).signal.working).toBe(true);
-    await child.emit(
-      new PermissionAskRaised({
-        ask: new BackendPermissionAsk({
-          ask_id: 'permission',
-          title: 'Permission',
-          detail: null,
-          options: [
-            new PermissionAskOption({
-              option_id: 'allow',
-              label: 'Allow',
-              option_kind: 'allow_once',
-            }),
-          ],
+    const ask_permission = async (ask_id: string) => {
+      await child.emit(
+        new PermissionAskRaised({
+          ask: new BackendPermissionAsk({
+            ask_id,
+            title: 'Permission',
+            detail: null,
+            options: [
+              new PermissionAskOption({
+                option_id: 'allow',
+                label: 'Allow',
+                option_kind: 'allow_once',
+              }),
+            ],
+          }),
         }),
-      }),
-    );
-    await settle_backend_events();
+      );
+      await settle_backend_events();
+    };
+    await ask_permission('permission');
     await child.request_questions();
     await settle_backend_events();
     const turn = context.core!.runtime_turn(id)!;
@@ -759,6 +762,12 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await waits_on()).toEqual(everywhere(`${turn.token.turn_number}:user_input:broken`));
     await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));
     await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(question));
+    // The newest shows, whatever its kind. Its answer brings back the one before it.
+    await ask_permission('later');
+    const later = `${turn.token.turn_number}:permission:later`;
+    expect(await waits_on()).toEqual(everywhere(later));
+    expect(await context.core!.answer_permission_ask(id, later, 'allow')).toBe('applied');
     expect(await waits_on()).toEqual(everywhere(question));
     expect(
       await context.core!.answer_user_input(id, question, [

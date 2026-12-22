@@ -45,25 +45,30 @@ function setup() {
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
       VALUES('c','codex','model','/synthetic','full',0)`);
   });
-  producer = new SignalPublicationCoordinator({
-    database: {
-      ...database,
-      read: database.read,
-      write: (work, options) => database.write((tx) => work(noted(tx)), options),
-    } as Database,
-    require_runtime_ownership: () => {
-      if (!owned) throw new Error('lease closed');
-    },
-    published: (tx, id, attention) => capture_conversation_attention(tx, id, 0, attention),
-  });
+  const create_producer = () =>
+    new SignalPublicationCoordinator({
+      database: {
+        ...database,
+        read: database.read,
+        write: (work, options) => database.write((tx) => work(noted(tx)), options),
+      } as Database,
+      require_runtime_ownership: () => {
+        if (!owned) throw new Error('lease closed');
+      },
+      published: (tx, id, attention) => capture_conversation_attention(tx, id, 0, attention),
+    });
   const runtime: {
     turn: {
       pending_permission_ask_ids: Set<string>;
       pending_user_input_questions: Map<string, unknown>;
     } | null;
   } = { turn: null };
-  producer.bind_runtime(() => runtime.turn);
-  producer.initialize();
+  const start = () => {
+    producer = create_producer();
+    producer.bind_runtime(() => runtime.turn);
+    producer.initialize();
+  };
+  start();
   let attachment: SignalAttachment;
   const batches: SignalBatch[] = [];
   const attach = () => {
@@ -89,7 +94,15 @@ function setup() {
     )!;
   const saved = (work: (tx: TransactionSql) => void) => database.write(work);
   return {
-    producer,
+    get producer() {
+      return producer!;
+    },
+    /** The next server over the same record and a turn that its machine kept. */
+    restart: () => {
+      producer!.invalidate('shutdown');
+      start();
+      attach();
+    },
     database,
     statements,
     noted,
@@ -210,6 +223,10 @@ test('a Chief key request keeps attention and one alert active until it is settl
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toMatchObject({ signal: { working: true }, awaiting_answer: true });
+  // A start reads every conversation at once. It must reach the same status as the live read.
+  const live = f.attention();
+  f.restart();
+  expect(f.attention()).toEqual(live);
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', null)]);
   expect(f.attention().awaiting_answer).toBe(true);
   // A turn-only alert check can miss the key on write or clear it at startup.
@@ -256,6 +273,9 @@ test('neither a write with an open question nor a start walks the history of a c
     [field_mutation(f.runtime, 'turn', turn)],
   );
   expect(f.attention().open_questions).toHaveLength(1);
+  const live = f.attention();
+  f.restart();
+  expect(f.attention()).toEqual(live);
   f.saved((tx) => reconcile_attention(f.noted(tx)));
   const reads = [...f.statements].filter((statement) => statement.includes('conversation_events'));
   // The status, the open questions and the start reconciliation each read the events.
