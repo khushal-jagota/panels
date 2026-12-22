@@ -1,4 +1,3 @@
-/** First-machine runtime and service inputs stay independent of the server's replaceable app. */
 import { cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';

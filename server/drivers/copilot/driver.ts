@@ -24,6 +24,7 @@ export const copilot_driver: AgentDriver<null> = {
       'COPILOT_MODEL',
     ],
     reserved_environment_prefixes: ['COPILOT_'],
+    account_install: { kind: 'npm', package: '@github/copilot' },
     status_recipe: {
       executable_name: 'copilot',
       missing_binary_diagnosis: 'Install GitHub Copilot CLI and put `copilot` on PATH.',

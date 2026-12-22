@@ -1,7 +1,6 @@
 import { readdirSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ArtifactEntry } from '../contracts.ts';
-/** Missing entries read as empty; any other filesystem failure is logged and read as empty. */
 export function absent<T>(path: string, fallback: T): (error: unknown) => T {
   return (error) => {
     if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))

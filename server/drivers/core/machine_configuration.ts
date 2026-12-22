@@ -1,7 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
-/** Machine policy comes only from the fixed, root-owned folder. Never use a workspace file. */
 export function machine_configuration(name: string): unknown {
   if (!/^[a-z-]+\.json$/.test(name)) throw new Error('Invalid machine configuration name.');
   const file = '/etc/panels/' + name;

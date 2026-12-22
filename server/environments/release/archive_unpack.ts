@@ -1,4 +1,3 @@
-/** Actual unpack work runs only in the invocation-owned private child. */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { constants } from 'node:fs';

@@ -1,4 +1,3 @@
-/** Replaceable application entry. Signal handling and ordered close stay in startServer. */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolved_path } from '../environments/paths.ts';
 import { startServer } from '../core/start.ts';
@@ -10,12 +9,11 @@ import { writeSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { follow_supervisor_lifetime } from './supervisor_pipe.ts';
 
-/** Only an actual process entry supplies its terminal exit capability. */
 export async function run_application_process(
   application: ApplicationEntrypoint,
   exit: (code: 0 | 1) => void,
 ): Promise<void> {
-  // Node 24 WASM wrapper lifetime race: https://github.com/nodejs/node/issues/66366
+  // Node 24 has a WASM wrapper lifetime race (nodejs/node issue 66366).
   if (process.versions.node.startsWith('24.')) setFlagsFromString('--no-wasm-code-gc');
   let completed = false;
   const complete = (code: 0 | 1): void => {

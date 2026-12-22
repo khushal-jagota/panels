@@ -1,4 +1,3 @@
-/** The one list of drivers this build carries. The only door into a driver package. */
 import type { AnyAgentDriver } from './core/driver.ts';
 import { default_instance_id_for_driver } from './core/identity.ts';
 import { antigravity_driver } from './antigravity/driver.ts';
@@ -23,7 +22,6 @@ import { pi_driver } from './pi_coding_agent/driver.ts';
 import { muse_driver } from './muse_code/driver.ts';
 import { oh_my_pi_driver } from './oh_my_pi/driver.ts';
 
-/** Card order and the order of the unknown-backend error detail. */
 export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   codex_driver,
   claude_driver,
@@ -47,9 +45,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   maki_driver,
   installed_acp_driver,
 ];
-/** The backend a conversation starts on when nothing chooses one. */
 export const DEFAULT_BACKEND_INSTANCE_ID = default_instance_id_for_driver(codex_driver.driver_kind);
-/** Empty means no saved preference in the non-null settings columns. Resolve on the target machine. */
 export const DEFAULT_LAUNCH = {
   employee_backend: DEFAULT_BACKEND_INSTANCE_ID,
   employee_launch_model: '',

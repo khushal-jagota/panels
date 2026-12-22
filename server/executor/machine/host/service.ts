@@ -225,6 +225,7 @@ export class MachineHostService {
         );
       },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
+      child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
         read_commands: read_cleanup_commands(journal),

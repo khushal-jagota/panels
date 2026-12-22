@@ -1,4 +1,3 @@
-/** The one way every command reads its text or JSON input. */
 import { readFile } from 'node:fs/promises';
 import { TextDecoder } from 'node:util';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
@@ -25,22 +24,13 @@ function decode(inv: Invocation, raw: Buffer, source: string): string {
 const source_name = (spec: string) => (spec === '-' ? 'stdin' : spec);
 
 export interface TextInput {
-  /** The inline flag: `--message`, or `--value` on the field-setting commands. */
   inline: 'message' | 'value';
-  /** What the text is, for error messages. */
   label: string;
-  /** Keep CR and CRLF line endings exactly, for file contents. */
   exact?: boolean;
-  /** `--clear` is a fourth source and returns null. */
   clearable?: boolean;
-  /** No source given and stdin is a terminal or empty: return null instead of failing. */
   optional?: boolean;
 }
-/**
- * Text comes from the inline flag, from `--body-file FILE` (`-` is stdin), or from stdin
- * when no flag is given. Stdin is not read when a flag is given, so a caller whose stdin
- * stays open never waits.
- */
+/** Stdin is not read when a flag is given, so a caller whose stdin stays open never waits. */
 export async function read_text(inv: Invocation, input: TextInput): Promise<string | null> {
   const v = inv.values;
   const inline = `--${input.inline}`;
@@ -80,7 +70,6 @@ function contains_nonfinite_float(value: unknown): boolean {
     ? Object.values(value).some(contains_nonfinite_float)
     : false;
 }
-/** One JSON object from `--input-json FILE` (`-` is stdin), or from stdin when the flag is absent. */
 export async function read_json_input(
   inv: Invocation,
   label: string,
@@ -110,7 +99,6 @@ export async function read_json_input(
     fail_validation(inv, 'non-finite JSON values are not allowed');
   return value as Record<string, any>;
 }
-/** A file the caller names on a flag other than the input flags, such as `--goal-file`. */
 export async function read_named_file(inv: Invocation, spec: string): Promise<string> {
   return decode(inv, await read_bytes(inv, spec), source_name(spec)).replace(/\r\n?/g, '\n');
 }

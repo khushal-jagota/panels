@@ -1,5 +1,5 @@
 /** One thread that answers numbered requests. A failed thread rejects its waiters and restarts on demand. */
-import { Worker, parentPort } from 'node:worker_threads';
+import { Worker, parentPort, type Transferable, type WorkerOptions } from 'node:worker_threads';
 
 type Numbered<Request> = { id: number; request: Request };
 type Reply<Result> = { id: number; result: Result } | { id: number; error: string };
@@ -12,19 +12,25 @@ export class RequestWorker<Request, Result> {
   private sequence = 0;
   private readonly waiting = new Map<number, Waiter<Result>>();
   private readonly module: URL;
+  private readonly options: WorkerOptions;
 
   /** The module calls `answer_requests`. */
-  constructor(module: URL) {
+  constructor(module: URL, options: WorkerOptions = {}) {
     this.module = module;
+    this.options = options;
   }
   ask(request: Request): Promise<Result> {
     return new Promise((resolve, reject) => {
       const id = ++this.sequence;
       this.waiting.set(id, { resolve, reject });
       try {
-        this.start().postMessage({ id, request } satisfies Numbered<Request>);
+        const worker = this.start();
+        worker.postMessage({ id, request } satisfies Numbered<Request>);
+        // The process stays up for a caller that waits, and only then.
+        worker.ref();
       } catch (error) {
         this.waiting.delete(id);
+        if (this.waiting.size === 0) this.worker?.unref();
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
@@ -32,7 +38,7 @@ export class RequestWorker<Request, Result> {
   private start(): Worker {
     if (this.worker) return this.worker;
     // Node 22.18+ and 24 run this .ts file directly.
-    const worker = new Worker(this.module, { execArgv: [] });
+    const worker = new Worker(this.module, { execArgv: [], ...this.options });
     const ended = (error: Error) => {
       if (this.worker !== worker) return;
       this.worker = undefined;
@@ -44,27 +50,33 @@ export class RequestWorker<Request, Result> {
       this.waiting.delete(reply.id);
       if ('error' in reply) waiter?.reject(new Error(reply.error));
       else waiter?.resolve(reply.result);
+      if (this.waiting.size === 0) worker.unref();
     });
     worker.on('error', ended);
     worker.on('exit', () => ended(new Error('The worker thread stopped.')));
-    // A listener for `message` holds the process open, so this comes after it.
-    worker.unref();
     this.worker = worker;
     return worker;
   }
   async stop(): Promise<void> {
+    this.worker?.ref();
     await this.worker?.terminate();
   }
 }
-/** The thread's side: one answer for each request, in order. */
-export function answer_requests<Request, Result>(answer: (request: Request) => Result): void {
+/** The thread's side: one answer for each request, in order. `moved` names what crosses uncopied. */
+export function answer_requests<Request, Result>(
+  answer: (request: Request) => Result,
+  moved: (result: Result) => Transferable[] = () => [],
+): void {
   parentPort!.on('message', ({ id, request }: Numbered<Request>) => {
     let reply: Reply<Result>;
+    let transfer: Transferable[] = [];
     try {
-      reply = { id, result: answer(request) };
+      const result = answer(request);
+      reply = { id, result };
+      transfer = moved(result);
     } catch (error) {
       reply = { id, error: error instanceof Error ? error.message : String(error) };
     }
-    parentPort!.postMessage(reply);
+    parentPort!.postMessage(reply, transfer);
   });
 }

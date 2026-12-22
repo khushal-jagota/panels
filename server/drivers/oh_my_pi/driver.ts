@@ -19,6 +19,13 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],
     reserved_environment_prefixes: ['OMP_'],
+    account_install: {
+      kind: 'script',
+      address: 'https://omp.sh/install',
+      arguments: ['--binary'],
+      program: '.local/bin/omp',
+      needs: ['curl', 'openssl'],
+    },
     status_recipe: {
       executable_name: 'omp',
       missing_binary_diagnosis:

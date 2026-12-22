@@ -1,4 +1,3 @@
-/** Coherent Manager documents and child Ticket reads. */
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -43,7 +42,6 @@ export function manager_detail(sql: ReadSql, id: string): Record<string, unknown
     )?.conversation_id ?? null;
   return result;
 }
-/** Every Manager in use. The archived ones come only from a read that asks for them. */
 export function list_managers(
   sql: ReadSql,
   project_id: string | null,
@@ -114,7 +112,6 @@ export function list_manager_summaries(
     });
   const facts = pageFacts(count, rows.length, page);
   if (archived || filters.settled === true) return { managers: rows, page: facts };
-  // Active Managers are the default read, so say how many others it leaves out.
   const not_shown: { settled?: number; archived?: number } = {};
   if (filters.settled === false)
     not_shown.settled = count_where('archived_at IS NULL AND settled=1');

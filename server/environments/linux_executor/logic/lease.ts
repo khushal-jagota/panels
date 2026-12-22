@@ -1,4 +1,3 @@
-/** A started service is not proof that the home accepted its credential. */
 import { is_record } from '../../../core/records.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 

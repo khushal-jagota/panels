@@ -7,7 +7,6 @@ import { get } from "svelte/store";
 import { connectionStatus, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
-// The page's own window events. `window` is the test's global object, so these stand in for it.
 function stubWindowEvents() {
   const events = new EventTarget();
   vi.stubGlobal("addEventListener", (name: string, listener: () => void) => events.addEventListener(name, listener));
@@ -22,7 +21,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Start the change stream and let the socket owner open its socket. */
 async function startOpen() {
   startChangeStream();
   await vi.advanceTimersByTimeAsync(0);
@@ -77,7 +75,6 @@ describe("contentless change stream refresh", () => {
     for (const listener of listeners) listener();
     await vi.advanceTimersByTimeAsync(0);
     expect(revisions.at(-1)).toBe(4);
-    // A queued visible flush and all old callbacks lose authority on stop.
     reopened.change();
     stopChangeStream();
     expect(reopened.closed).toBe(true);
@@ -117,8 +114,7 @@ describe("contentless change stream refresh", () => {
     await vi.advanceTimersByTimeAsync(0);
     mountedRead.mockClear();
     socket.change();
-    // An open socket can swallow a send. HTTP must use the same receipt and
-    // the answer must refresh the mounted list before the pending deadline.
+    // An open WebSocket can swallow a sent frame without any error.
     const http = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ conversation_id: "c", fate: "started" }));
     vi.stubGlobal("fetch", http);
     const path = "/api/chief/conversation/send";
@@ -136,7 +132,6 @@ describe("contentless change stream refresh", () => {
     expect(mountedRead).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(500);
     expect(mountedRead).toHaveBeenCalledTimes(1);
-    // A later burst gets its own fixed window.
     socket.change();
     await vi.advanceTimersByTimeAsync(100);
     socket.change();
@@ -147,9 +142,8 @@ describe("contentless change stream refresh", () => {
     unsubscribe();
   });
 
-  // Distinct risk: a socket drop must show the card at once, with no waiting time, and the
-  // ready frame must end it. The operating system's offline word must still win. No other test
-  // drives the page's status through these states.
+  // Risk: a socket drop must show the card at once, with no waiting time, and the ready frame
+  // must end it.
   it("shows no card at start, then the card at once on every drop, and ends it on the next ready", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
@@ -159,17 +153,14 @@ describe("contentless change stream refresh", () => {
     const probe = vi.fn(async () => { throw new Error("no network path"); });
     vi.stubGlobal("fetch", probe);
     const first = await startOpen();
-    // Before the first ready is a start, not a drop: no card.
     expect(get(connectionStatus)).toBe("connecting");
     first.ready();
     expect(get(connectionStatus)).toBe("connected");
-    // The drop shows the card in the same tick, and the one probe for the record starts at once.
     first.drop();
     expect(get(connectionStatus)).toBe("unreachable");
     expect(probe).toHaveBeenCalledWith("/api/meta", expect.objectContaining({ cache: "no-store" }));
     await vi.advanceTimersByTimeAsync(0);
     expect(probe).toHaveBeenCalledTimes(1);
-    // A reopen that fails before it is ready waits the slower pace and asks the server nothing more.
     await vi.advanceTimersByTimeAsync(1_000);
     FakeWebSocket.current.drop();
     expect(get(connectionStatus)).toBe("unreachable");
@@ -177,7 +168,6 @@ describe("contentless change stream refresh", () => {
     expect(probe).toHaveBeenCalledTimes(1);
     FakeWebSocket.current.ready();
     expect(get(connectionStatus)).toBe("connected");
-    // The operating system's word that there is no network wins, and the return reopens the socket.
     vi.stubGlobal("navigator", { onLine: false });
     FakeWebSocket.current.drop();
     expect(get(connectionStatus)).toBe("offline");
@@ -189,8 +179,8 @@ describe("contentless change stream refresh", () => {
     expect(FakeWebSocket.current).not.toBe(beforeReturn);
   });
 
-  // Distinct risk: the silence limit follows the heartbeat that the server announces in its ready
-  // frame, so the page and the server cannot disagree about it.
+  // Risk: the page's silence limit must follow the heartbeat the server announces in its ready
+  // frame.
   it("treats a socket with no frame for 2.5 announced heartbeats as lost, and each frame moves the deadline", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
@@ -229,7 +219,6 @@ describe("contentless change stream refresh", () => {
     await observer.refetch();
     updates.mockClear();
     const socket = await startOpen();
-    // A subscriber that subscribes again at once, as every feed does, must not reopen the socket.
     const resubscribe = (): void => { subscribeLive({ kind: "navigation" }, { frame: () => {}, lost: resubscribe }); };
     resubscribe();
     socket.open();

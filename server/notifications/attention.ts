@@ -9,7 +9,6 @@ import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
 import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_presentation.ts';
 import type { EdgeKey } from './contracts.ts';
-// Task alerts describe a current obligation; message and error edges remain facts.
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
   OR d.notification_type NOT IN ('awaiting_approval','assigned','awaiting_answer')
   OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0)
@@ -65,7 +64,10 @@ export function record_attention(
     [subject_kind, subject_id, notification_type, Number(active), generation],
   );
 }
-/** A deleted Ticket, Manager or agent takes its notification rows with it, in the same transaction. */
+/**
+ * No orphan scan runs, so a deleted subject must take its notification rows with it in the same
+ * transaction.
+ */
 export function forget_notification_subject(
   sql: TransactionSql,
   subject_kind: 'ticket' | 'manager' | 'agent',
@@ -81,7 +83,6 @@ export function forget_notification_subject(
       subject_id,
     ]);
 }
-/** The stored facts that a Ticket's attention flags read, one row per Ticket. */
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
   EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
@@ -110,7 +111,6 @@ export type TicketAttentionFlags = Record<
   'awaiting_reply' | 'awaiting_answer' | 'awaiting_approval' | 'assigned' | 'errored',
   boolean
 >;
-/** Assignment and approval follow the same decision as the Ticket and its work lists. */
 export function ticket_attention_flags(
   row: TicketAttentionRow,
   conversation: ConversationAttention | undefined,
@@ -160,7 +160,6 @@ export function capture_ticket_attention(
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
     record_attention(sql, 'ticket', id, kind, active, now);
 }
-/** Chief and Manager alerts use the same flags on a conversation write and at startup. */
 export function agent_attention_flags(
   sql: ReadSql,
   agent_key: string,
@@ -208,7 +207,6 @@ export function capture_conversation_attention(
       record_attention(sql, row.subject_kind, row.subject_id, kind, active, now);
   }
 }
-/** Imported-state reconciliation captures newly observed gate transitions too. */
 export function reconcile_attention(
   sql: TransactionSql,
   desired: readonly {

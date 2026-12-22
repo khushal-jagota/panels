@@ -1,4 +1,3 @@
-/** Scripted old and new servers prove where the move stops, what it removes, and how it switches. */
 import { createHash } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { createServer, Socket } from 'node:net';
@@ -82,7 +81,6 @@ function fixture(
   const link = join(home, 'new-server.sock');
   const archive = Buffer.from('sealed server package');
   const files_before = { 'state/a.json': '{"a":1}', 'state/gone.json': 'removed later' };
-  // A served file changes after the complete list; another one goes away.
   const files_after = {
     'state/a.json': '{"a":2}',
     'planner.db': 'database copy',
@@ -146,7 +144,6 @@ function fixture(
       }
       reports.push(body);
       if (options.garbled_check && (body as { state: string }).state === 'checked') {
-        // The old server committed, but a proxy garbled its answer.
         instruction.phase = 'committing';
         return { body: 'not json' };
       }
@@ -291,7 +288,6 @@ function fixture(
   };
 }
 async function settle(runner: MachineServerMove): Promise<void> {
-  // A run, then the recovery pass that follows it.
   for (let index = 0; index < 3; index++) await runner.settled();
 }
 
@@ -311,11 +307,9 @@ test('a committed move carries exactly the complete list and switches with the o
     server_id: 'server-1',
     move_number: 4,
   });
-  // The file that the pause list dropped stays behind. The changed file has its paused bytes.
   expect((await readdir(join(move.install_root, 'data/state'))).sort()).toEqual(['a.json']);
   expect(readFileSync(join(move.install_root, 'data/state/a.json'), 'utf8')).toBe('{"a":2}');
   expect(readFileSync(join(move.install_root, 'data/planner.db'), 'utf8')).toBe('database copy');
-  // A served file takes the digest that the file route reports, and a gone one is dropped.
   expect(await readdir(join(move.install_root, 'data/files/tickets/t1/artifacts'))).toEqual([
     'note.md',
   ]);

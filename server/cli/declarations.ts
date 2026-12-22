@@ -1,7 +1,5 @@
-/** Typed native declarations shared by the parser and help. */
 import { accessSync, constants, statSync } from 'node:fs';
 import { Argument, Command, Help, InvalidArgumentError, Option } from 'commander';
-/** Commander's InvalidArgumentError takes no options, so the original error is set as its cause here. */
 function with_cause<T extends Error>(refusal: T, cause: unknown): T {
   Object.defineProperty(refusal, 'cause', { value: cause, configurable: true, writable: true });
   return refusal;
@@ -176,14 +174,12 @@ export const argument = (
   convert: ValueParser = text,
   settings: InputSettings = {},
 ) => new CliArgument(key, syntax, convert, settings);
-/** Who a leaf command is for. Role help groups commands by it. */
 export const AUDIENCES = ['worker', 'supervisor', 'everyone', 'data', 'config', 'host'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export class CliCommand extends Command {
   readonly path: string[];
   readonly inputs: (CliOption | CliArgument)[] = [];
   audience: Audience | null = null;
-  // Commander owns suggestions; use its diagnostics before eager help.
   declare unknownCommand: () => never;
   declare unknownOption: (flag: string) => never;
   constructor(path: string[], description: string) {
@@ -197,7 +193,6 @@ export class CliCommand extends Command {
       .configureHelp({
         optionDescription(this: Help, option: Option) {
           const description = Help.prototype.optionDescription.call(this, option);
-          // An unset value or a false flag has no default worth printing.
           return (option.isBoolean() && option.defaultValue === false) ||
             option.defaultValue === null
             ? description.replace(/\s*\(default: (false|null)\)$/, '')
@@ -213,8 +208,8 @@ export class CliCommand extends Command {
   override parseOptions(argv: string[]): { operands: string[]; unknown: string[] } {
     let tokens = argv;
     if (this.commands.length) {
-      // A group terminator ends that group's options. The selected child still
-      // parses its own options, rather than inheriting Commander's literal tail.
+      // A group terminator ends only that group's options; the selected child still parses its
+      // own options instead of inheriting Commander's literal tail.
       const boundary = argv.findIndex(
         (token) => token === '--' || !token.startsWith('-') || token === '-',
       );
@@ -222,7 +217,6 @@ export class CliCommand extends Command {
         tokens = [...argv.slice(0, boundary), ...argv.slice(boundary + 1)];
     }
     const parsed = super.parseOptions(tokens);
-    // The native parser delegates a recognized child's remaining tokens.
     if (this.commands.length && parsed.operands.length) {
       if (!this.commands.some((child) => child.name() === parsed.operands[0])) {
         this.args = parsed.operands;
@@ -237,9 +231,8 @@ export class CliCommand extends Command {
       if (token !== '--help' && token.startsWith('-') && token !== '-') this.unknownOption(token);
     }
     if (!this.commands.length) {
-      // Commander accepts negative numeric operands. Panels requires an explicit
-      // terminator for every dash-prefixed operand. Required option values remain
-      // native option values, including a literal '--'.
+      // Commander accepts negative numeric operands, so Panels requires an explicit terminator
+      // before every dash-prefixed operand.
       for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
         if (token === '--') break;

@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-/**
- * A development tee that records a replay transcript. The tee never runs in a test.
- *
- *   node drivers/testing/replay/capture.ts --scenario two_turns --driver-kind claude \
- *     --model haiku --provenance scripted_peer --source "…" --output <file.ndjson> \
- *     [--target-environment NAME=VALUE …] -- <target executable> [target arguments…]
- *
- * It drives the scenario's steps through the driver's real adapter, with itself in front of
- * the target: a scripted peer or, for a real recording, the vendor binary. The target is
- * started with the driver's own arguments after the given ones, and the driver's environment
- * with each `--target-environment` value on top. The written file is normalized: the run's
- * workspace becomes `<workspace>`, launch values such as Claude's session become their
- * placeholder, and each value the driver generated becomes `<id:N>` in first-seen order.
- * Background tables are added by hand.
- */
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,11 +22,9 @@ export type TeeRecord =
   | { readonly kind: 'launch'; readonly argv: readonly string[] }
   | { readonly kind: 'version'; readonly line: string }
   | { readonly kind: 'outbound' | 'inbound'; readonly frame: unknown }
-  /** The driver began stopping the target: its stdin ended or a stop signal arrived. */
   | { readonly kind: 'stop' }
   | { readonly kind: 'exit'; readonly code: number | null; readonly signal: string | null };
 
-/** The tee itself: one target process with both directions of its stdio logged. */
 function tee(log: string): void {
   const record = (value: TeeRecord) => appendFileSync(log, `${JSON.stringify(value)}\n`);
   const [command, ...fixed] = JSON.parse(process.env[TEE_TARGET]!) as string[];
@@ -106,7 +89,6 @@ function replace_values(
     if (placeholder !== undefined) return placeholder;
     let result = value;
     for (const [text, name] of fixed) result = result.replaceAll(text, name);
-    // A generated uuid also names peer values such as `script-lifecycle-<uuid>-queued`.
     for (const [text, name] of numbered)
       if (typeof text === 'string' && text.length >= 8) result = result.replaceAll(text, name);
     return result;
@@ -117,7 +99,6 @@ function replace_values(
   return Object.fromEntries(
     Object.entries(value).map(([key, each]) => [
       key,
-      // A numbered number is only ever an id member. Elsewhere a number is data.
       top_level_id && key === 'id' && typeof each === 'number' && numbered.has(each)
         ? numbered.get(each)
         : replace_values(each, numbered, fixed, false),
@@ -129,7 +110,6 @@ function leaf_values(value: unknown, into: Set<unknown>): void {
   else if (is_record(value)) for (const each of Object.values(value)) leaf_values(each, into);
   else into.add(value);
 }
-/** Turn the tee's log into a transcript. */
 export function normalized_transcript(
   records: readonly TeeRecord[],
   fields: Omit<Transcript, 'entries' | 'version_line' | 'wire'>,
@@ -210,7 +190,6 @@ async function capture(): Promise<void> {
       return [pair.slice(0, split), pair.slice(split + 1)];
     }),
   );
-  // The tee loads none of the drivers, so it starts as fast as the target.
   const { drive_driver, run_folders, write_shim } = await import('./harness.ts');
   const folders = await run_folders();
   const log = join(folders.root, 'capture.ndjson');

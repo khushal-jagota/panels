@@ -1,4 +1,3 @@
-/** One bounded service-manager command. */
 import { bounded_command, launcher } from './command.ts';
 import type { LaunchCommand } from './command.ts';
 export type LaunchServiceQuery = LaunchCommand;

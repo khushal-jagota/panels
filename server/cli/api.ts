@@ -1,4 +1,3 @@
-/** Authenticated requests for API operations without a dedicated CLI command. */
 import type { CommandHandler } from './contracts.ts';
 import { emit, fail_validation, json, send } from './http.ts';
 import { read_named_file } from './input.ts';

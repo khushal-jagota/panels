@@ -1,13 +1,4 @@
 <script lang="ts">
-  /** The page panel's top line: whatever line the open page lifted (TopLine), across the panel's
-   *  whole width, over a fade into the page. Every page uses it and nothing else at its top,
-   *  so it never moves between pages. It keeps stageTopLineName: the page's name, and whether the
-   *  large title has scrolled under the line.
-   *
-   *  A narrow line shortens its place first (one line, an ellipsis, down to a floor), then
-   *  folds its actions, last first, into a "•••" menu at the line's end. A page marks the parts:
-   *  `data-top-line-place` on its place, `data-top-line-actions` on the element that holds the
-   *  actions that may fold. Each button, link or disclosure in there is one action. */
   import { tick, untrack } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
@@ -62,9 +53,7 @@
     }
   }
 
-  // Refold when the line's width changes and when the page changes what is in it (a busy
-  // label, an action that comes or goes). The fold marks are attributes, which the observer
-  // does not watch, so folding never wakes it.
+  // The fold marks are attributes, which the observer does not watch, so folding never wakes it.
   $effect(() => {
     if (!line || !content) return;
     void shown;
@@ -78,8 +67,6 @@
     return () => { cancelAnimationFrame(frame); sizes.disconnect(); changes.disconnect(); };
   });
 
-  // The page's name: its large title (`data-page-title`) in the panel. One observer follows
-  // which element is the title, one its words, and one whether it has passed under the line.
   $effect(() => {
     if (!line) return;
     const panel = line.parentElement;
@@ -184,10 +171,6 @@
 </div>
 
 <style>
-  /* Across the panel's top, the card height (44px), its words centred on the window-button
-     line. The place starts 20px in; with the sidebar away it clears the sidebar button. The
-     line is the page's own colour and fades into the page under it, so a page that scrolls
-     passes under it. The desktop window's drag strip extends under this line. */
   .stage-top-line { position:absolute; z-index:5; top:0; left:0; right:0; height:var(--stage-card-height); display:flex; align-items:center; gap:2px; padding:0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start); background:var(--surface-1);
     transition:padding-left var(--timing-move-duration) var(--timing-ease); }
   .stage-top-line::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
@@ -197,7 +180,6 @@
   .stage-top-line-content :global(:is(button, a, input, select, summary, label, [tabindex])) { -webkit-app-region:no-drag; }
   .stage-top-line-more { display:none; flex:none; padding:0 var(--space-2); letter-spacing:1px; }
   .stage-top-line-more--shown { display:inline-flex; }
-  /* Measured while hidden: in the box, out of sight and out of the way. */
   .stage-top-line-more:not(.stage-top-line-more--shown) { display:inline-flex; position:absolute; right:0; visibility:hidden; }
   .stage-top-line-menu { min-width:200px; padding:var(--space-1); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .stage-top-line-menu-item { display:block; width:100%; padding:6px 10px; border:0; border-radius:6px; background:transparent; color:var(--tone-primary); font:inherit; font-size:var(--type-row); text-align:left; cursor:pointer; white-space:nowrap; }
@@ -205,18 +187,14 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .stage-top-line-menu-item:hover:not(:disabled) { background:var(--surface-hover); } }
   .stage-top-line-menu-item:disabled { color:var(--tone-faint); cursor:default; }
 
-  /* The lifted line, laid on one 28px row: the place one line with an ellipsis, the actions
-     never wrapping (they fold instead). The line's two classes lead every rule, so these win
-     over each page's own rules. */
+  /* The line's two classes lead every rule, so these win over each page's own rules. */
   .stage-top-line .stage-top-line-content > :global(*) { flex:1 1 auto; min-width:0; min-height:0; height:100%; margin-block:0; padding-block:0; display:flex; align-items:center; flex-wrap:nowrap; }
   .stage-top-line .stage-top-line-content :global([data-top-line-place]) { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:var(--page-control-height); }
   .stage-top-line .stage-top-line-content :global([data-top-line-actions]) { flex:none; flex-wrap:nowrap; margin-right:0; padding-block:0; }
   .stage-top-line .stage-top-line-content :global([data-top-line-actions] > *) { flex:none; }
   .stage-top-line .stage-top-line-content :global([data-top-line-folded]) { display:none; }
-  /* Every control on the line is the page controls' 28px, so all of them centre on the line. */
   .stage-top-line :global(.button) { height:var(--page-control-height); }
 
-  /* An inactive desktop window dims its top line. */
   :global(:root[data-window-inactive]) .stage-top-line :global(*:not(dialog, dialog *)) { color:var(--tone-faint); }
 
   @media (prefers-reduced-motion: reduce) { .stage-top-line { transition:none; } }

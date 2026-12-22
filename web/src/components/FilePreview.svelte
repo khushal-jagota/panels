@@ -36,12 +36,8 @@
     visited?: string[];
     knownSizeLabel?: string;
     download?: { href: string; fileName: string };
-    /** The words the author wrote for this link, which read as part of the sentence. */
     linkText?: string;
-    /** An embedded picture's or video's recorded size. Without one, a conversation fits it
-     *  into a fixed frame. Either way its box is drawn before it loads. */
     mediaSize?: MediaSize | null;
-    /** This browser's own copy of a picture or video it sent, drawn under the stored one. */
     backdrop?: string;
     chatMedia?: boolean;
   } = $props();
@@ -66,20 +62,15 @@
     : original);
 
   $effect(() => {
-    // Only standalone Markdown lacks a conversation row with the file types.
     if (!linked || target.kind !== "conversation-file" || target.mediaKind !== undefined || !visible) return;
     const href = original.href;
     const controller = new AbortController();
     void readLinkedMedia(href, controller.signal).then(hint => {
       if (hint && !controller.signal.aborted) media = { href, ...hint };
-    }).catch(() => { /* Keep the original link if the server cannot identify the file. */ });
+    }).catch(() => {});
     return () => controller.abort();
   });
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
-  // Embedded, an HTML or Markdown artifact is a link in its sentence. The full preview
-  // is one press away, so nothing is fetched or framed here.
-  // Drawn in a line of text. The template puts nothing between its tags, so the link adds no
-  // space of its own: "open the design." keeps its full stop against the link.
   let artifactLink = $derived(mode === "embedded" && (resolved.kind === "html" || resolved.kind === "markdown"));
   let shouldFetchText = $derived(
     (resolved.kind === "markdown" && expansion.expandable && !artifactLink)
@@ -96,8 +87,6 @@
   let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
   let isCard = $derived(mode === "embedded" && showsDocument);
-  /** An embedded picture or video: its box is drawn at once, and the media inside it once
-   *  it comes into view. */
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
   let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
   function clipping(element: HTMLElement) {
@@ -111,7 +100,6 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  /** The video's length, for the address it was read from. */
   let measuredDuration = $state<{ href: string; seconds: number } | null>(null);
   let duration = $derived(measuredDuration?.href === resolved.href ? measuredDuration.seconds : 0);
   function clock(seconds: number) {
@@ -141,7 +129,6 @@
     const controller = new AbortController();
     readManagedFile(current.href, controller.signal)
       .then((body) => {
-        // Shared reads abort when the last visible reader leaves.
         if (controller.signal.aborted) return;
         text = (current.kind === "text" || current.kind === "markdown")
               && current.target.kind === "conversation-file"
@@ -157,9 +144,6 @@
 </script>
 
 {#snippet openLink(href: string | undefined)}
-  <!-- Opened here rather than in a new tab. One thing at a time is easier to follow and
-       easier to leave — back is always the way out — and it is the same on a phone, where
-       a second tab is a place you have to go and find. -->
   <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
@@ -168,7 +152,6 @@
   <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
 {/snippet}
 
-<!-- Media retains its name above the transport. -->
 {#snippet nameLink(href: string | undefined)}
   <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
     Open {resolved.label}

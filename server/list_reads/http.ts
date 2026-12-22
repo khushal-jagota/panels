@@ -57,7 +57,6 @@ export class QueryIntegerError extends Error {
   }
 }
 
-/** FastAPI scalar query parameters use the final repeated value. */
 export function scalarQueries<T extends Record<string, unknown>>(raw: T): T {
   return Object.fromEntries(
     Object.entries(raw).map(([key, value]) => [key, Array.isArray(value) ? value.at(-1) : value]),

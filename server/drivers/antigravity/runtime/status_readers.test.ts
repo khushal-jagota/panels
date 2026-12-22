@@ -8,12 +8,10 @@ import type { AntigravityCatalogRead } from './contracts.ts';
 import { create_antigravity_status } from './status.ts';
 import { antigravity_catalog, select_option, select_values } from './status_readers.ts';
 
-/** agy 1.5.10's own `session/new` result, recorded on the VPS. */
 const recorded = JSON.parse(
   readFileSync(new URL('./testing/agy_1.5.10_session_new.json', import.meta.url), 'utf8'),
 ) as NewSessionResponse;
 const initial = recorded.configOptions!;
-/** The config options with the thinking levels agy reports once a model is selected. */
 const selecting = (levels: readonly string[] | null): readonly SessionConfigOption[] =>
   initial.flatMap((option) => {
     if (option.category !== 'thought_level') return [option];
@@ -21,8 +19,7 @@ const selecting = (levels: readonly string[] | null): readonly SessionConfigOpti
     return [{ ...option, options: levels.map((value) => ({ value, name: value })) }];
   });
 
-// Risk: the card offers a model a level agy refuses for it, or hides one it accepts. Levels come
-// per model from the option agy reports after selection.
+// Risk: the card offers a model a level agy refuses for it, or hides one it accepts.
 test('each model offers the thinking levels agy reports for it, and the card defaults are agy’s', () => {
   const menu = select_option(initial, 'model')!;
   const entries = select_values(menu);
@@ -39,7 +36,6 @@ test('each model offers the thinking levels agy reports for it, and the card def
   expect(catalog.default_model_id).toBe(menu.currentValue);
   expect(catalog.default_reasoning_effort).toBe('medium');
   expect(catalog.complete).toBe(true);
-  // A model whose selection agy refused has unknown levels, so the list is not complete.
   after_selecting.delete(others[0]!.value);
   const partial = antigravity_catalog(initial, after_selecting)!;
   expect(
@@ -49,8 +45,7 @@ test('each model offers the thinking levels agy reports for it, and the card def
 });
 
 // Risk: agy has no identity command, so a card without a catalog-derived identity never offers
-// the sign-in the web gates on `identity.status === 'unauthenticated'`. Usage merges a signed-in
-// account by its email, which only agy's ACP log names; the card must carry it.
+// the sign-in the web gates on.
 test('the card’s sign-in state comes from whether agy opened a catalog session', async () => {
   const environment = new RecordingBackendProbeEnvironment();
   environment.executables.set('agy', '/synthetic/agy');

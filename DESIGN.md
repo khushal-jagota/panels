@@ -169,10 +169,18 @@ character lives in the frame (the seams, the dark ground between the panels) and
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
   Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
-  A speech bubble beside the portrait shows two lines for an unread message or three dots for work.
-  Unread messages take priority. The dots stay still with reduced motion. Idle cards have no bubble.
+  On these cards a crew stands on the ground of the scene, below the name: small gray copies of the portrait, one for each Ticket at work, 20 at most.
+  It is background. It takes the Manager's color only when the card is pointed at, focused or selected.
+  A letter beside the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority.
+  At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
+  The iPhone cards have no crew. They keep a speech bubble with two lines for a message or three dots for work.
   The iPhone keeps the rich scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
+- **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
+  in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
+  where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the
+  choices of Approve, and 24 px in Move review. The role always stands beside the face, for the User as for a Manager and
+  The Boss. Everywhere else the User is text, also as the Reviewer of a completed stage.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
@@ -196,7 +204,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   white words on hover.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
   the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
-  button violet, and Approve and Send it back cobalt. A dim Send stays grey.
+  button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
 
 ## Motion

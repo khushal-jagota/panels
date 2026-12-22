@@ -1,4 +1,3 @@
-/** One bounded read-only tailscale command, run as the server's own user. */
 import { bounded_command, launcher } from './command.ts';
 import type { LaunchCommand } from './command.ts';
 export function query_tailscale(

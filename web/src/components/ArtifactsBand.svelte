@@ -8,7 +8,6 @@
   let { owner }: { owner: {kind:ArtifactOwnerKind;id:string} } = $props();
   let preview = $state<string | null>(null);
   let open = $state(false);
-  // Only watch one folder on a change check. A new inventory merits a fresh file count.
   const closed = createQuery(() => ({ ...queries.artifactCatalogSummary(owner.kind, owner.id), enabled: !open }));
   const summary = createQuery(() => queries.artifactCatalogCount(owner.kind, owner.id));
   const count = $derived(summary.data?.files);

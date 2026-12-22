@@ -4,8 +4,6 @@ import { sendBodyFor } from "../src/lib/conversation/composer";
 import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 
-// The sent-message store is the durable browser boundary used after transport uncertainty.
-// Pure draft tests cannot prove that its decoder keeps an explicit null and absent fields.
 it("reopens an uncertain outgoing send with the same exact run intent and old absent fields", async () => {
   const stored = new Map<string, string>();
   vi.stubGlobal("window", {sessionStorage: {
@@ -29,13 +27,9 @@ it("reopens an uncertain outgoing send with the same exact run intent and old ab
       uploads: [{id:1,fileName:"a.png",byteCount:1,mediaType:"image/png",phase:"ready",receivedBytes:1,uploadId:"binary-ready-reference",
         destination:{kind:"chief",id:"chief",expected_conversation_id:null}}]});
     const old = sent("old", "old words", {});
-    // A backend the apps do not name keeps its key, so the held prompt does not restart elsewhere.
     const fourth = sent("fourth", "fourth driver", {}, {runSelection: {backendKey:"scripted-agent",model:"scripted",reasoningEffort:null}});
-    // A message an earlier build saved with loose picks reads back whole, or with no pick.
     const looseWhole = sent("loose-whole", "loose whole", {}, {picks: {model:"sample-large",reasoningEffort:null,effortIsSet:true,backendKey:"claude"}} as Partial<SentMessage>);
     const looseModelOnly = sent("loose-model", "loose model", {}, {picks: {model:"sample-large",reasoningEffort:"high"}} as Partial<SentMessage>);
-    // A resend of a refused message keeps naming the refused row, so sending it again after a
-    // reload still folds the refused bubble away (hands-on test 1, item 14).
     const resend = sent("resend", "resent words", {reconciles_sequence: 41});
     await saveSentMessages("owner:chief", [message, old, fourth, resend, looseWhole, looseModelOnly]);
     const recalled = await recallSentMessages("owner:chief");

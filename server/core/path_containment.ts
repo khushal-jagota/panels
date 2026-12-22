@@ -1,4 +1,4 @@
-/** Lexical containment only. Callers retain their symlink and filesystem admission rules. */
+/** Lexical containment only: symlinks are not checked, so callers must check them. */
 import { isAbsolute, relative, sep } from 'node:path';
 
 export function path_is_within(root: string, path: string): boolean {

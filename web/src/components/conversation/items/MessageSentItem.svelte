@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** A message this agent sent another agent through Panels: "Message sent · to <name>". When
-   *  Panels could not deliver it, the row ends "Failed" and the message says why in plain words. */
   import type { ConversationLens } from "../../../lib/conversation/lens";
   import AgentMessageItem from "./AgentMessageItem.svelte";
   import { messageNotDelivered, refusalSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
@@ -12,7 +10,6 @@
     conversationId: string;
   } = $props();
 
-  /** The record keeps a refusal's code (`recipient_unavailable`) or the error's own words. */
   const failure = $derived.by(() => {
     const said = row.deliveryFailure?.trim();
     if (!said) return null;

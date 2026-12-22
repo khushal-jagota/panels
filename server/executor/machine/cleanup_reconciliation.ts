@@ -1,4 +1,3 @@
-/** Per-source observations preserve Ticket fences without granting signal authority. */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
@@ -74,9 +73,7 @@ async function record_source(path: string): Promise<CleanupSource | null> {
         },
         ticket_id: record.ticket_id,
       };
-  } catch {
-    // Invalid records remain global diagnostic evidence, never a guessed attribution.
-  }
+  } catch {}
   return null;
 }
 function assign_source(sources: CleanupSource[], entry: CleanupSource): void {
@@ -142,7 +139,6 @@ export async function stopped_sources(
   }
   return found;
 }
-/** This observer reads a historical receipt. It never performs the legacy migration. */
 export function legacy_notice(
   run: string,
   dependencies: CleanupReconciliationDependencies,

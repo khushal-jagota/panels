@@ -76,25 +76,16 @@
   let closing = $state(false);
   let slot = $state<HTMLDivElement | null>(null);
 
-  // The slot's height has one lifecycle and one rule: every handover starts from the
-  // size on screen. The 0fr to 1fr row carries an entrance and an exit on its own, but
-  // it cannot carry a swap between two open occupants, and it cannot be handed a
-  // different starting size part way through one. So three moments take the height
-  // here — a swap, a collapse, and a return during that collapse — and each reads the
-  // rendered size first. Opposite directions share the rule, so neither can expose a
-  // size the user was not already looking at.
-  //
-  // A new handover starts from the size on screen.
+  // A row from 0fr to 1fr cannot carry a swap between two open occupants, and cannot take a
+  // different starting size part way through one.
   function animateHeight(from: number, to: number, delay = 0): void {
     if (!slot) return;
     if (Math.abs(to - from) <= 0.5) { dropResize(); return; }
     move(slot, { height: to }, "move", { from: { height: from }, delay });
   }
 
-  // The endpoint is always the card's own height. The slot is not a reliable endpoint:
-  // its row can still be entering or reopening, so measuring it targets an intermediate
-  // size, and the height snaps to the full card when the effect ends. The card does not
-  // move with the row, because the row clips it rather than sizing it.
+  // Target the card's own height, not the slot's: the slot's row can still be entering or
+  // reopening, which makes the height snap.
   function cardHeight(): number | null {
     const card = slot?.querySelector<HTMLElement>(".status-card");
     if (!card) return null;
@@ -102,18 +93,14 @@
       + (parseFloat(window.getComputedStyle(card).marginBottom) || 0);
   }
 
-  // One contract for a handoff that keeps the card: leave from the size on screen, land
-  // on the card's own height. A swap and a return during the collapse both use it.
   function takeHeight(previous: number): void {
     const target = cardHeight();
     if (target === null) { dropResize(); return; }
     animateHeight(previous, target);
   }
 
-  // The collapse leaves from the size on screen. Cancelling the swap first would put
-  // the slot back at the taller intrinsic height for the row transition to start from,
-  // which reads as a jump up before the fall. The row still collapses underneath on the
-  // same schedule, so both land on zero together.
+  // Collapse from the size on screen: cancelling the swap first puts the slot back at its taller
+  // intrinsic height, which reads as a jump.
   function collapseHeight(): void {
     if (!slot || !isMoving(slot)) { dropResize(); return; }
     animateHeight(slot.getBoundingClientRect().height, 0, TIMINGS.state.duration * 1000);
@@ -132,11 +119,8 @@
     let frame: number | undefined;
     let timer: number | undefined;
     if (next) {
-      // A swap between two open occupants owns its own distance. An entrance does not:
-      // the row glide already carries it.
       const replacing = untrack(() => open && displayed && displayed.id !== next.id);
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
-      // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
         !replacing && !open && slot && isMoving(slot) ? slot.getBoundingClientRect().height : null);
       const applyWord = async () => {
@@ -276,8 +260,6 @@
   .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
-  /* The slot opens on the move timing. The card arrives on the move timing once the slot has
-     begun to open, and leaves on the state timing. */
   .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--timing-move-duration) var(--timing-ease); }
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }

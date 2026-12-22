@@ -21,11 +21,8 @@ describe("a bare id that turns out to name a manager", () => {
 
   it("leaves every address alone that is not a misread manager", () => {
     const cases = [
-      // An ordinary Ticket. The publication knows it is not a manager.
       "#/workspace/t_abc",
-      // Already a manager address.
       "#/workspace/manager/item_abc",
-      // Unambiguous: the trailing id is a Ticket inside a named Item.
       "#/workspace/manager/item_abc/t_abc",
       "#/workspace",
       "#/workspace/chief-of-staff"
@@ -38,14 +35,13 @@ describe("a bare id that turns out to name a manager", () => {
   });
 
   it("does not correct anything while the publication is still empty", () => {
-    // Before the publication arrives nothing is known to be a manager, and a
-    // correction made on no evidence would send a real Ticket to the wrong page.
+    // Before the publication arrives, nothing is known to be a manager, so a correction then
+    // sends a real Ticket to the wrong page.
     const address = parseWorkspaceAddress("#/workspace/item_abc");
     expect(correctedWorkspaceAddress(address!, managers())).toBeNull();
   });
 });
 
-// Retained addresses are decoded at the boundary. Every new address uses Manager names.
 it("decodes old Item links and emits canonical Manager paths and view queries", () => {
   const old = parseWorkspaceAddress("#/workspace/item/si_existing/t_existing?view=items");
   expect(old?.selection).toEqual({kind:"ticket",id:"t_existing",openedFromManagerId:"si_existing"});

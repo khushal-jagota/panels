@@ -4,8 +4,6 @@ import { approvalEndsTicket, approvalLabel } from './status_presentation.ts';
 
 export type PendingCeilingIntent = 'scope' | 'approve';
 
-/** A scope edit grants approval only when it raises both stored permission and the
- * waiting boundary. Explicit Approve can approve work under already-higher permission. */
 export function pendingCeilingApproves(
   lifecycle: { stageOrder: readonly string[] } | null,
   pendingStage: string,
@@ -24,7 +22,6 @@ export function pendingCeilingApproves(
   );
 }
 
-/** Compute both possible gestures with the same rule the web picker calls. */
 export function reviewChoices(ticket: Ticket, reader: Principal) {
   const stageOrder = ticket.workflow.stages.map((s) => s.id);
   const start = stageOrder.indexOf(ticket.stage);

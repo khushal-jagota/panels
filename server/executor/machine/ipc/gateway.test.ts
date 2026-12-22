@@ -1,6 +1,6 @@
-/** Gap: unsupported Home support must refuse before any outbox publication, for send-back
- * and for the generic agent request alike.
- * Exercise the existing gateway without starting its socket or native children.
+/**
+ * Unsupported Home support must refuse before any outbox publication, for send-back and for the
+ * generic agent request.
  */
 import { setTimeout as retry_wait } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
@@ -50,7 +50,6 @@ test('unavailable, unsupported and forbidden Home capabilities never enter the o
         throw new Error('No quiescence request');
       },
     },
-    // No outbox method is permitted before support admission.
     outbox: { add } as unknown as GatewayOutbox,
     presence: {
       identity: {} as ExecutorIdentity,
@@ -87,7 +86,6 @@ test('unavailable, unsupported and forbidden Home capabilities never enter the o
         code: 'validation',
       },
       { client: { read }, error: null, support: { [write.capability]: false }, code: 'validation' },
-      // An older home answers its capabilities without the newer one.
       { client: { read }, error: null, support: { ticket_send_back: true }, code: 'validation' },
       {
         client: { read },
@@ -123,8 +121,8 @@ test('unavailable, unsupported and forbidden Home capabilities never enter the o
     }
 });
 
-// Risk: a read the executor refuses locally, such as an oversize reply, reached the CLI as the bare
-// class name "VPS read failed: ExecutorValidationError". Existing cases cover only HTTP refusals.
+// Risk: a locally refused read, such as an oversize reply, reached the CLI as a bare class name,
+// not its own message.
 test('a refused read keeps its own message', async () => {
   const child = {
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
@@ -162,8 +160,60 @@ test('a refused read keeps its own message', async () => {
   });
   expect(read).toHaveBeenCalledTimes(1);
 });
-// Risk: reads and capability probes fail immediately during a server pause. Existing
-// admission tests prove permanent refusals only. Reuse the gateway without a socket.
+// Risk: a running command holds a capability for this gateway. Without its own check it reaches
+// authentication as if it were an agent, and an agent could ask for a credential value. No other
+// case gives the gateway a command identity. The command's own key read is proven with a real
+// process in `command_runs/machine.test.ts`.
+test('a command run can only read credentials, and an agent cannot read one', async () => {
+  const authenticate = vi.fn(() => ({ reference: {} })),
+    read = vi.fn();
+  const gateway = new AgentGateway({
+    runner: {
+      authenticate,
+      admission_stopped: false,
+      command_runs: {
+        identify: (child_id: string | null, capability: string | null) =>
+          child_id === 'command-run-a_one' && capability === 'run-secret'
+            ? { ticket_id: 't_one', attempt_id: 'a_one' }
+            : null,
+        remember: vi.fn(),
+      },
+    } as unknown as GatewayOptions['runner'],
+    outbox: {} as unknown as GatewayOutbox,
+    presence: {} as GatewayOptions['presence'],
+    client: { read },
+    request_exit() {},
+    async settle_catalogs() {},
+    on_failure: (error) => {
+      throw error;
+    },
+  });
+  const command = await gateway.handle({
+    request_id: 'command',
+    operation: 'read',
+    child_id: 'command-run-a_one',
+    capability: 'run-secret',
+    payload: { path: '/api/tickets' },
+  });
+  expect(command.error).toMatchObject({
+    code: 'validation',
+    message: 'A command run can only read its declared credentials (Ticket t_one, attempt a_one).',
+  });
+  const agent = await gateway.handle({
+    request_id: 'agent',
+    operation: 'read',
+    child_id: 'agent-child',
+    capability: 'agent-secret',
+    payload: { path: '/api/command-runs/credential', params: { name: 'reviewer_api' } },
+  });
+  expect(agent.error).toMatchObject({
+    code: 'validation',
+    message: 'Only a running command can read a credential value. Agents use credential names.',
+  });
+  expect(authenticate).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
+// Risk: reads and capability probes fail immediately during a server pause.
 test('reads and write capability probes wait through a temporary server failure', async () => {
   const child = {
     reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'conversation' },
@@ -205,7 +255,6 @@ test('reads and write capability probes wait through a temporary server failure'
     capability: 'capability',
     payload,
   });
-  // Each retry's one-second wait ends at once.
   vi.mocked(retry_wait).mockResolvedValueOnce(undefined);
   read
     .mockRejectedValueOnce(Object.assign(new Error('server down'), { code: 'ECONNREFUSED' }))
@@ -234,7 +283,6 @@ test('reads and write capability probes wait through a temporary server failure'
   // The five-minute pause has two extra minutes for backoff and a healthy response.
   expect(wait_confirmed.mock.calls[0]?.[1]).toBeGreaterThan(417);
   expect(wait_confirmed.mock.calls[0]?.[1]).toBeLessThanOrEqual(420);
-  // A caller's earlier deadline is a controlled connection answer, with no extra retry.
   read.mockReset();
   read.mockRejectedValue(
     Object.assign(new Error('closed mid-response'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }),
@@ -248,7 +296,6 @@ test('reads and write capability probes wait through a temporary server failure'
     }),
   ).toMatchObject({ result: null, error: { code: 'connection' } });
   expect(read).toHaveBeenCalled();
-  // The observer returns the same submission as unconfirmed at its total budget.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     read.mockReset();

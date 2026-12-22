@@ -1,4 +1,3 @@
-/** Node-tar reads runtime payloads; retained descriptors own every directory write. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   constants,
@@ -91,7 +90,6 @@ function owned<T>(fd: number, work: (fd: number) => T): T {
   close(fd);
   return value;
 }
-/** The retained root is borrowed; every newly opened parent stays owned through the operation. */
 function at<T>(
   root: number,
   path: string,
@@ -100,7 +98,6 @@ function at<T>(
 ): T {
   const parts = path.split('/'),
     leaf = parts.pop()!;
-  // Each recursion borrows its explicit parent descriptor.
   const descend = (parent: number, index: number): T => {
     if (index === parts.length) return work(parent, leaf);
     const part = parts[index]!;
@@ -208,7 +205,7 @@ export function read_runtime_revision(
   owned(root, () => revision(root, expected, expected_target));
   return expected;
 }
-/** Destroy waits for pending reads but never closes the descriptor borrowed from this operation. */
+/** createReadStream closes a passed file descriptor unless autoClose is false. */
 function source_stream(fd: number, bytes: number) {
   return createReadStream('', {
     fd,
@@ -280,7 +277,6 @@ function remove_tree(parent: number, leaf: string): void {
   });
   rmdir_relative(parent, leaf);
 }
-/** A directory goes with its contents. A file or link goes alone, and a link is never followed. */
 function remove_entry(parent: number, name: string): void {
   try {
     remove_tree(parent, name);
@@ -503,7 +499,6 @@ export async function extract_runtime(
       );
   }
 }
-/** Remove every installed runtime except the named ones. An extraction in progress stays. */
 export function prune_runtimes(releases: string, keep: readonly string[]): void {
   let release: number;
   try {

@@ -70,7 +70,6 @@ test('a later process error does not prove exit and output errors are retained s
   await owned.stop();
 });
 
-/** Signal mocks cannot prove that the OS kills descendants in the owned group. */
 test.skipIf(process.platform !== 'linux')(
   'shutdown kills a live TERM-resistant leader and its descendant with retained pipes',
   async () => {
@@ -107,7 +106,6 @@ test.skipIf(process.platform !== 'linux')(
     const terminated = () => {
       if (descendant === null) return false;
       try {
-        // A killed orphan can await reaping by PID 1. It is no longer a running process.
         return readFileSync(`/proc/${descendant}/stat`, 'utf8').split(') ')[1]!.startsWith('Z ');
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;

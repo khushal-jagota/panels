@@ -1,4 +1,3 @@
-/** Synthetic loopback HTTP proof. No provider executable or database is used. */
 import { readFileSync } from 'node:fs';
 import { Runtime } from '../measure_sources/runtime/supervisor.ts';
 import { DEFAULT_LIMITS } from '../measure_sources/configuration.ts';
@@ -99,7 +98,6 @@ const provider = new GitHubUpdateProvider('synthetic/repo', spec.token, {
 });
 const update = await provider.available();
 
-// Shorten the product timers; preserve their per-read reset behavior.
 const nativeTimeout = globalThis.setTimeout;
 globalThis.setTimeout = ((
   handler: (...args: unknown[]) => void,

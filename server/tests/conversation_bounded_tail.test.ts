@@ -17,9 +17,6 @@ import { ConversationLiveTail, MAXIMUM_HELD_TAIL_ITEMS } from '../conversation/l
 import { conversation_view_frames } from '../conversation/views/routes.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { ViewBodyChanged } from '../conversation/views/data/storage.ts';
-// The fixture projection cannot prove a subscription across replay, bounded live queues,
-// or the immutable spool descriptor after a turn removes its pathname. Reuse the real
-// SQLite fixture and one in-process tail; no browser, provider, or HTTP producer host.
 test('replay joins live publication without a hole and bounded tails reset safely', async () => {
   const database = fixture();
   const store = new ConversationStore(database, { integer_now: () => 100 });
@@ -61,8 +58,8 @@ test('replay joins live publication without a hole and bounded tails reset safel
     async runtime_facts() {
       if (during_replay) {
         during_replay = false;
-        // The tail subscribed before this snapshot read. This commit is both in the
-        // snapshot and queued as a wake, so the wake must not repeat its rows.
+        // This commit is both in the snapshot and queued as a wake, so the wake must not repeat
+        // its rows.
         for (const row of store.append_events(id, [
           new CommandReplyEventPayload({ reply_text: 'During replay' }),
         ])) {
@@ -72,13 +69,12 @@ test('replay joins live publication without a hole and bounded tails reset safel
       return { running: true, permissions: [], inputs: [] };
     },
   };
-  // The dock hands its turn to the transcript. A commit between subscribe
-  // and snapshot must also invalidate that turn for the first page.
+  // A commit between subscribe and snapshot must also invalidate the dock's handed-over turn for
+  // the first page.
   const dock = conversation_view_frames(runtime, id, 'focus', false, null, []);
   await dock.next();
   await dock.return(undefined);
   during_replay = true;
-  // Each frame as text, so that the assertions read what a subscriber receives.
   const frames = (async function* () {
     for await (const frame of conversation_view_frames(
       runtime,
@@ -133,7 +129,6 @@ test('replay joins live publication without a hole and bounded tails reset safel
     } finally {
       source.close();
     }
-    // More than 128 durable notifications reset the coalesced view subscription.
     for (const row of store.append_events(
       id,
       Array.from(

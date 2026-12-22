@@ -1,4 +1,3 @@
-/** Installer-only entry, after confirmed stop; ordinary restore owns validation/rollback. */
 import { restore_database_snapshot } from '../backup/restore.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';

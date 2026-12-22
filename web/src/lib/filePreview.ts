@@ -16,7 +16,6 @@ export type FilePreviewTarget =
   | { kind: "conversation-file"; href: string; fileName?: string; mediaKind?: "image" | "video" | null }
   | { kind: "external-link"; href: string; label?: string };
 
-/** A file Panels itself serves and can name in an address. */
 export type ManagedFileTarget = Extract<
   FilePreviewTarget,
   { kind: "ticket-file" | "manager-file" | "chief-file" }
@@ -142,7 +141,6 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   };
 }
 
-/** A picture or video someone sent is drawn as itself; other files stay a download. */
 function conversationMediaKind(fileName: string): FilePreviewKind {
   const kind = KIND_BY_EXTENSION.get(extensionFor(fileName));
   return kind === "image" || kind === "video" ? kind : "download";
@@ -157,7 +155,6 @@ export function boundedConversationTextPreview(text: string): string {
   return `${visible}\n\n[Preview truncated after ${byteSizeText(MAX_CONVERSATION_TEXT_PREVIEW_BYTES)}. Download the file to read the rest.]`;
 }
 
-/** A durable Conversation file URL or the exact data URL of an outgoing file. */
 export function conversationFileTarget(
   href: string,
   fileName?: string
@@ -186,7 +183,6 @@ export function markdownExpansionFor(
   return { expandable: true, nextDepth: depth + 1, nextVisited: [...visited, resolved.href] };
 }
 
-/** Relative links in a Markdown file belong to that file's folder, not the app route. */
 export function resolveMarkdownHref(href: string, baseHref?: string): string {
   if (!baseHref || /^(?:[/#]|[a-z][a-z0-9+.-]*:)/i.test(href)) return href;
   try {
@@ -231,12 +227,6 @@ export function chiefFileTarget(
   return { kind: "chief-file", path };
 }
 
-/** One managed file, named in an address.
- *
- * The same three parameters everywhere a file rides in a hash: the `#/preview` address,
- * and the Workspace address of a Ticket with an artifact open. One vocabulary, written
- * and read by one pair of functions, so no address can name a file its own way.
- */
 export function previewQuery(target: ViewerTarget): string {
   if (target.kind === "app-preview") return `source=app&url=${encodeURIComponent(target.href)}`;
   const suffix = (target.htmlSearch ? `&htmlSearch=${encodeURIComponent(target.htmlSearch)}` : "") +
@@ -288,11 +278,9 @@ export function previewHashHref(target: ViewerTarget): string {
   return `#/preview?${previewQuery(target)}`;
 }
 
-/** The file a preview address names, or null for any other address.
- *
- * This is what a click on an "Open plan.md" link resolves to. The link is written by the
- * shared preview component and points at `#/preview`, so a screen that would rather show
- * the file itself reads the file out of the link and never navigates.
+/**
+ * The server also builds #/preview hrefs, so this vocabulary must change together with the
+ * server.
  */
 export function targetFromPreviewHref(href: string | null | undefined): ManagedFileTarget | null {
   if (!href) return null;
@@ -329,7 +317,7 @@ function appAddress(): string {
 
 function isSameOriginHref(href: string): boolean {
   try {
-    // Desktop uses panels://app. Custom schemes can share the opaque origin "null".
+    // Custom schemes such as panels:// can share the opaque origin 'null'.
     const local = new URL(appAddress());
     const url = new URL(href, local);
     return url.protocol === local.protocol && url.host === local.host;

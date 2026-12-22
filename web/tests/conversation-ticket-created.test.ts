@@ -1,6 +1,7 @@
-/** Risk: the projected entry draws no line, the line does not link the recorded Ticket, or it
- * still links a Ticket that was deleted. SSR proves the body reaches the line; the Ticket
- * read is the one fact it adds. */
+/**
+ * Risk: The projected entry draws no line, the line does not link the recorded Ticket, or it
+ * still links a Ticket that was deleted.
+ */
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";

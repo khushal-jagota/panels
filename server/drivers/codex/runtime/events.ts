@@ -1,4 +1,3 @@
-/** Pure conversion of consumed Codex items into Panels values. */
 import {
   is_json_record as object,
   numeric_kind,

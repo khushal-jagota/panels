@@ -1,4 +1,3 @@
-/** Bounded, read-only evidence from this synthetic executor, never credential files. */
 import Database from 'better-sqlite3';
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

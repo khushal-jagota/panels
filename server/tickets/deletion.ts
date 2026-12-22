@@ -87,10 +87,9 @@ export function preview_deletion(target: Target): Promise<TicketDeletionPreview>
   });
 }
 
-/** Without `force`, a Ticket whose Worker runs stays. */
+/** A delete goes ahead whatever the Worker is doing. The mover stops a command that still runs. */
 export function delete_ticket(
   target: Target,
-  force: boolean,
   expected: string | null,
   now: () => number,
 ): Promise<TicketDeletion> {
@@ -98,11 +97,6 @@ export function delete_ticket(
   return run_deletion(id, async () => {
     const { ticket, confirmation } = database.read((sql) => inspect(sql, id, principal, expected));
     const { conversation_id } = ticket;
-    const running = () =>
-      new PlannerError('already_running', 'Ticket activity is still running', { ticket_id: id });
-    if (!force && (await turn_running(target, conversation_id))) throw running();
-    // The stop ends this work too, so the check in the write comes too late to spare it.
-    if (!force && database.read((sql) => busy_workspace_tickets(sql).has(id))) throw running();
     if (!conversations) throw new PlannerError('retry_later', 'Worker status is unavailable.');
     return with_agents_stopped(
       conversations,
@@ -113,12 +107,10 @@ export function delete_ticket(
       },
       () =>
         database.write((tx) => {
-          // A restart that ends during a forced stop changes the conversation. The delete goes on.
-          const asked_about = force ? { conversation_id } : undefined;
-          const current = inspect(tx, id, principal, confirmation, asked_about).ticket;
-          if (!force && busy_workspace_tickets(tx).has(id)) throw running();
+          // A restart that ends during the stop changes the conversation. The delete goes on.
+          const current = inspect(tx, id, principal, confirmation, { conversation_id }).ticket;
           return {
-            value: apply(tx, 'delete', id, { principal, now: now(), even_while_running: force }),
+            value: apply(tx, 'delete', id, { principal, now: now() }),
             conversation_ids: [current.conversation_id],
           };
         }),

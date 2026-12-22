@@ -59,8 +59,8 @@ const catalog: AcpCatalog = {
   },
 };
 
-// Cline opens the provider during session/load. A later model change can update
-// the ACP reply while the next provider request still uses the default model.
+// Cline opens its provider during session/load, so a later model change can leave the next
+// request on the default model.
 function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): BackendChildFactory {
   return (options) => {
     const selected = options.resolved_start.model;

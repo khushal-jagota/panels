@@ -1,4 +1,3 @@
-/** Host each driver's executor half with this machine's account and launch settings. */
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
@@ -18,13 +17,11 @@ import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.
 import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { expand_executor_path } from './platform.ts';
 
-/** A driver this build can run on an executor machine, with its executor half loaded. */
 export interface LoadedExecutorDriver {
   readonly driver_kind: DriverKind;
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
 }
-/** Only advertise drivers configured on this machine. */
 export async function load_executor_drivers(
   drivers: readonly AnyAgentDriver[] = BUILT_IN_DRIVERS,
   machine_id?: string,
@@ -46,10 +43,8 @@ export interface MachineAdapterOptions {
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
-  /** Defaults to this process's platform; the Linux executor shares this host. */
   readonly platform?: NodeJS.Platform;
 }
-/** One driver this machine runs, under its default instance id. */
 export interface MachineDriver {
   readonly driver_kind: DriverKind;
   readonly instance_id: BackendInstanceId;
@@ -60,11 +55,8 @@ export interface MachineDriver {
 export interface MachineAdapterHost {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   executable_path(name: string): string | null;
-  /** In BUILT_IN_DRIVERS order. Each lease advertises their kinds. */
   readonly drivers: readonly MachineDriver[];
-  /** Refuses a backend this machine does not run. */
   factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
-  /** Refuses a backend this machine does not run, or one without a home. */
   native_skill_home(backend: string): AccountSkillHome;
 }
 function cannot_run(backend: string): BackendSpawnFailed {
@@ -74,7 +66,6 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
   const expand = (path: string) => expand_executor_path(path, environment);
   const macos = (options.platform ?? process.platform) === 'darwin';
-  // Expand fixed homes and overrides once. An update can change the PATH match.
   const drivers: MachineDriver[] = options.drivers.map((driver) => {
     const { executable, home } = driver.manifest;
     const override = executable_override(executable, environment, expand);
@@ -82,7 +73,6 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     let home_path: string | null = null;
     if (home !== undefined) {
       home_path = expand(environment[home.environment_name] || home.default_path);
-      // Panels still needs the resolved folder for skills.
       if (macos && home.leave_unset_on_macos && !environment[home.environment_name])
         delete environment[home.environment_name];
       else environment[home.environment_name] = home_path;

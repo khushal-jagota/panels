@@ -1,4 +1,3 @@
-/** The Review count as a Live Activity: what the iPhone should show, and the push that says so. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { read_review_queue } from '../navigation/views/review_cards.ts';
 
@@ -9,9 +8,7 @@ export { LIVE_ACTIVITY_LIFETIME_SECONDS } from './config.ts';
 export type { ActivityDeviceState } from './contracts.ts';
 
 /**
- * One entry per atomic card, derived directly from the unified server Review queue: a Ticket's
- * proposal, each of its unread runs and its ask, or a Manager's or Chief's run and ask. Oldest
- * first. Null when the queue is unavailable, because an unknown queue must never read as clear.
+ * Return null when the queue is unavailable, because an unknown queue must never read as clear.
  */
 export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
   const queue = read_review_queue(sql);
@@ -45,7 +42,7 @@ export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
   return cards;
 }
 
-/** Start requires Apple's alert. Updates and ends carry no alert or sound. */
+/** Apple requires an alert for a Live Activity start; updates and ends carry none. */
 export function live_activity_payload(plan: LiveActivityPlan, now: number): Buffer {
   const aps: Record<string, unknown> = {
     timestamp: now,

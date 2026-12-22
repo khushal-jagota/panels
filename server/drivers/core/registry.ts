@@ -1,4 +1,3 @@
-/** The live backend instances, built once from the driver list. (T3 ProviderInstanceRegistry buildEntry) */
 import { PlannerError } from '../../core/contracts.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import type { AnyAgentDriver, DriverInstance } from './driver.ts';
@@ -18,21 +17,15 @@ export type RegistryEntry =
       readonly instance_id: BackendInstanceId;
       readonly driver: AnyAgentDriver | null;
       readonly reason: string;
-      /** The error behind the reason, when one was thrown. */
       readonly cause?: unknown;
     };
 
 export interface DriverRegistry {
   readonly drivers: ReadonlyMap<DriverKind, AnyAgentDriver>;
   get(id: string): RegistryEntry | undefined;
-  /** Throws PlannerError('validation','unknown agent backend',{backend_key, backend_keys}). */
   require_live(id: string): DriverInstance;
-  /** Build order, which is the driver list order. */
   list(): readonly RegistryEntry[];
-  /**
-   * Disposes every live instance at once: one instance's cleanup can wait on another's.
-   * May be called again, which retries what failed. Each failure stays in the AggregateError.
-   */
+  /** Disposes every live instance at once; one instance's cleanup can wait on another's. */
   dispose(options?: StopOptions): Promise<void>;
 }
 
@@ -42,7 +35,6 @@ function message_of(error: unknown): string {
 function registry_entry_id(entry: RegistryEntry): BackendInstanceId {
   return entry.kind === 'live' ? entry.instance.instance_id : entry.instance_id;
 }
-/** One entry per driver that has a default instance. There is no stored instance config yet. */
 export function default_instance_configs(
   drivers: readonly AnyAgentDriver[],
 ): BackendInstanceConfigMap {
@@ -64,7 +56,6 @@ function drivers_by_kind(drivers: readonly AnyAgentDriver[]): Map<DriverKind, An
   }
   return by_kind;
 }
-/** A registry over entries that already exist. */
 export function driver_registry_from_entries(
   drivers: readonly AnyAgentDriver[],
   entries: readonly RegistryEntry[],
@@ -108,7 +99,6 @@ export function driver_registry_from_entries(
       const failures = results.flatMap((result) =>
         result.status === 'rejected' ? [result.reason] : [],
       );
-      // `errors` holds each failed instance's own error, unwrapped, in registry order.
       if (failures.length) throw new AggregateError(failures, 'Backend instances did not dispose');
     },
   };
@@ -153,7 +143,6 @@ async function build_entry(
     };
   }
 }
-/** Builds one entry at a time, in config order. A bad install becomes an unavailable entry. */
 export async function create_driver_registry(options: {
   readonly drivers: readonly AnyAgentDriver[];
   readonly configs: BackendInstanceConfigMap;

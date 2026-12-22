@@ -1,4 +1,3 @@
-/** The executable binds the operator table; the production factory owns its adapters. */
 import { operator_commands } from '../environments/commands.ts';
 import { create_production_operator_dependencies } from '../environments/operator_dependencies.ts';
 import { OperatorInterrupted } from '../environments/command_contracts.ts';

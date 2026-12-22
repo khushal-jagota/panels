@@ -81,8 +81,6 @@ export function with_review_note(
   };
 }
 
-export function review_questions_text(questions: readonly string[], indent = ''): string {
-  return ['Review questions', ...questions.map((q, i) => `${i + 1}. ${q}`)]
-    .map((line) => indent + line)
-    .join('\n');
+export function review_questions_text(questions: readonly string[]): string {
+  return ['Review questions', ...questions.map((q, i) => `${i + 1}. ${q}`)].join('\n');
 }

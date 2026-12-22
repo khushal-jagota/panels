@@ -14,9 +14,8 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { routes } from './routes.ts';
 
-// Distinct risk: only the owner may change Dangerous mode, which is stricter than the rule for
-// Panels itself, where the Chief stands as high as the owner. Inject crosses the real identity,
-// middleware and admission hooks with each caller's real credential, without a server host.
+// Risk: Only the owner may change Dangerous mode, which is stricter than the Chief's rule for
+// Panels itself.
 const OWNER_LOGIN = { 'tailscale-user-login': 'owner@example.test' };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -70,13 +69,11 @@ test('the owner turns Dangerous mode on and off, and each change settles the wai
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   expect(await enabled()).toBe(true);
   expect(settle).toHaveBeenCalledTimes(1);
-  // A failed settle is logged. The switch is already saved, so the owner still gets it back.
   settle.mockRejectedValueOnce(new Error('a release failed'));
   const off = await turn(OWNER_LOGIN, false);
   expect(off.statusCode).toBe(200);
   expect(off.json().enabled).toBe(false);
   expect(await enabled()).toBe(false);
-  // Off also settles: it gives back the asks that Dangerous mode claimed and did not answer.
   expect(settle).toHaveBeenCalledTimes(2);
 });
 
@@ -87,7 +84,6 @@ const callers: [
   ['the Chief', (database) => launch_headers(database, 'c_chief')],
   ['a Manager', (database) => launch_headers(database, 'c_manager')],
   ['a Worker', (database) => launch_headers(database, 'c_worker')],
-  // The CLI on his own device, with his login and no agent credential, is not the owner.
   [
     'the CLI',
     () => ({
@@ -96,7 +92,6 @@ const callers: [
     }),
   ],
 ];
-// One case walks every agent credential and the CLI through both directions.
 test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on or off', async () => {
   const { database, turn, enabled, settle } = await host();
   const refuse_all = async (wanted: boolean) => {
@@ -110,6 +105,5 @@ test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on o
   await refuse_all(true);
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   await refuse_all(false);
-  // Only the owner's own change settled the waiting asks.
   expect(settle).toHaveBeenCalledTimes(1);
 });

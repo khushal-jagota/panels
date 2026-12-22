@@ -142,8 +142,8 @@ export class MachineCommandService implements MachineCommandServiceContract {
         new ExecutorValidationError('command id reused with different content'),
       );
     if (record && !same_wire(record.outcome!, result, 'CommandOutcome')) {
-      // An unjournaled stop with no owed output publishes no proof. A later
-      // maintenance attempt can learn a new fate, just as Python replaces that record.
+      // An unjournaled stop with no owed output publishes no proof, because a later maintenance
+      // attempt can learn a new fate.
       if (
         command.operation === 'stop' &&
         record.task === null &&
@@ -263,7 +263,7 @@ export class MachineCommandService implements MachineCommandServiceContract {
     const { command } = record;
     if (!report || state.admission_stopped || this.withdrawn.has(command.command_id)) return;
 
-    // A refused steer stays in the home queue. Once invoked, an uncertain delivery is not proof of failure.
+    // Once invoked, an uncertain delivery is not proof of failure.
     if (
       result.disposition !== 'refused' &&
       (cause === undefined || (record.invoking && command.operation !== 'start'))
@@ -288,7 +288,6 @@ export class MachineCommandService implements MachineCommandServiceContract {
       case 'incarnation_gone':
         return;
       case CHILD_START_FAILED: {
-        // A missing child after a failed start is the same fault.
         const failed = this.start_failed.get(command.child.child_id);
         if (failed && same_reference(failed.child, command.child)) return;
       }
@@ -372,6 +371,11 @@ export class MachineCommandService implements MachineCommandServiceContract {
   ): Promise<void> {
     const command = decode_json(await borrowed_bytes(command_reader), 'MailboxCommand');
     const result = decode_json(await borrowed_bytes(result_reader), 'CommandResult');
+    // A run that this process holds sends its own result. Any other run reports itself here.
+    if (command.command_run_request != null) {
+      if (!this.dependencies.command_runs) throw new Error('This runner takes no command runs.');
+      return this.dependencies.command_runs.replay(command.command_id, command.command_run_request);
+    }
     if (command.child_command != null && result.child_outcome != null)
       for (const entry of owed_outputs(command.child_command, result.child_outcome))
         await this.dependencies.publication.add(entry);
