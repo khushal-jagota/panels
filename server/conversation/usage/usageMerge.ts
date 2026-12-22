@@ -1,40 +1,27 @@
 /** Adapted from T3 packages/shared/src/usageMerge.ts:84–158 (fingerprintKey, claimSources,
  * ownedContribution). See T3-LICENSE.
  *
- * T3 merges per-environment summaries straight into page totals. Panels merges each
- * machine's summary into one combined `UsageSummary` instead, so `calculateUsageTotals`
- * sums it unchanged. The source-ownership rule is T3's: the first machine in machine-id
+ * T3 merges per-environment summaries straight into page totals. The server merges each
+ * machine's summary into one combined `UsageSummary` instead, so every app sums it as it
+ * sums one machine's. The source-ownership rule is T3's: the first machine in machine-id
  * order claims each transcript directory, and a later machine's duplicate drops that
  * provider's buckets from that machine.
  */
 import type {
+  MergedUsageSource,
+  MergedUsageSummary,
   UsageBucket,
   UsageProviderKind,
   UsageSource,
   UsageSourceFingerprint,
   UsageSummary,
-} from "@t3tools/contracts";
+} from './contracts.ts';
 
 export interface MachineUsage {
   readonly machineId: string;
   readonly name: string;
   readonly isHome: boolean;
   readonly summary: UsageSummary;
-}
-
-/** A kept source and the machine that read it. */
-export interface MachineUsageSource {
-  readonly machineId: string;
-  readonly machineName: string;
-  readonly source: UsageSource;
-}
-
-export interface MergedUsageSummary {
-  readonly summary: UsageSummary;
-  /** The combined summary's sources, in the same order, each with its machine. */
-  readonly sources: readonly MachineUsageSource[];
-  /** Sources dropped as a duplicate of another machine's, as "machine: path". */
-  readonly duplicateSources: readonly string[];
 }
 
 /**
@@ -51,7 +38,7 @@ function fingerprintKey(fingerprint: UsageSourceFingerprint): string {
     fingerprint.provider,
     fingerprint.resolvedHomePath,
     fingerprint.volumeId,
-  ].join(" ");
+  ].join(' ');
 }
 
 /**
@@ -61,24 +48,16 @@ function fingerprintKey(fingerprint: UsageSourceFingerprint): string {
  * provider's buckets dropped. Machines are sorted by id so the winner does not
  * change between renders.
  */
-function claimSources(machines: readonly MachineUsage[]): {
-  readonly ownerByFingerprint: ReadonlyMap<string, string>;
-  readonly duplicates: readonly string[];
-} {
+function claimSources(machines: readonly MachineUsage[]): ReadonlyMap<string, string> {
   const ownerByFingerprint = new Map<string, string>();
-  const duplicates: string[] = [];
   for (const machine of machines) {
     for (const source of machine.summary.sources) {
-      if (source.status === "missing") continue;
+      if (source.status === 'missing') continue;
       const key = fingerprintKey(source.fingerprint);
-      if (ownerByFingerprint.has(key)) {
-        duplicates.push(`${machine.name}: ${source.fingerprint.resolvedHomePath}`);
-        continue;
-      }
-      ownerByFingerprint.set(key, machine.machineId);
+      if (!ownerByFingerprint.has(key)) ownerByFingerprint.set(key, machine.machineId);
     }
   }
-  return { ownerByFingerprint, duplicates };
+  return ownerByFingerprint;
 }
 
 /** Sources this machine owns after fingerprint claims, plus their buckets. */
@@ -89,8 +68,9 @@ function ownedContribution(
   const ownedProviders = new Set<UsageProviderKind>();
   // A missing source counts nothing; it stays listed so its status still shows.
   const sources = machine.summary.sources.filter((source) => {
-    if (source.status === "missing") return true;
-    if (ownerByFingerprint.get(fingerprintKey(source.fingerprint)) !== machine.machineId) return false;
+    if (source.status === 'missing') return true;
+    if (ownerByFingerprint.get(fingerprintKey(source.fingerprint)) !== machine.machineId)
+      return false;
     ownedProviders.add(source.fingerprint.provider);
     return true;
   });
@@ -112,25 +92,22 @@ export function mergeUsageSummaries(machines: readonly MachineUsage[]): MergedUs
   const ordered = [...machines].sort((a, b) => a.machineId.localeCompare(b.machineId));
   const home = ordered.find((machine) => machine.isHome) ?? ordered[0];
   if (home === undefined) return null;
-  const { ownerByFingerprint, duplicates } = claimSources(ordered);
+  const ownerByFingerprint = claimSources(ordered);
   const buckets: UsageBucket[] = [];
-  const sources: MachineUsageSource[] = [];
+  const sources: MergedUsageSource[] = [];
   for (const machine of ordered) {
     const owned = ownedContribution(machine, ownerByFingerprint);
     buckets.push(...owned.buckets);
     for (const source of owned.sources)
-      sources.push({ machineId: machine.machineId, machineName: machine.name, source });
+      sources.push({ machineId: machine.machineId, machineName: machine.name, ...source });
   }
   return {
-    summary: {
-      ...home.summary,
-      readAt: ordered.map((machine) => machine.summary.readAt).reduce((oldest, readAt) =>
-        Date.parse(readAt) < Date.parse(oldest) ? readAt : oldest),
-      buckets,
-      sources: sources.map((entry) => entry.source),
-      scanDurationMs: Math.max(...ordered.map((machine) => machine.summary.scanDurationMs)),
-    },
+    ...home.summary,
+    readAt: ordered
+      .map((machine) => machine.summary.readAt)
+      .reduce((oldest, readAt) => (Date.parse(readAt) < Date.parse(oldest) ? readAt : oldest)),
+    buckets,
     sources,
-    duplicateSources: duplicates,
+    scanDurationMs: Math.max(...ordered.map((machine) => machine.summary.scanDurationMs)),
   };
 }
