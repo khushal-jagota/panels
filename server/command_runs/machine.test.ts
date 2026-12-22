@@ -48,6 +48,11 @@ let root: string;
 let processes: ChildProcesses;
 let children: OneShotChildren;
 let runtime: WorkerSupervisionRuntime;
+vi.mock('../worker_supervision/config.ts', async (original) => ({
+  ...(await original<typeof import('../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.05,
+}));
+
 /** Real processes, git and supervision are slower on a shared CI runner. */
 const TIMEOUT_MS = 60_000;
 let published: { entry: MachineOutputEntry; owner: unknown }[];
@@ -408,14 +413,34 @@ test(
       'output.md',
     );
     while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
+    // The kill cannot be sent at first. The run repeats it and says so.
+    const unsent = { complete: false, reason: 'cgroup refused the kill', scope: '' };
+    const real_stop = WorkerSupervisor.prototype.stop;
+    let refuses = true;
+    const stop = vi.spyOn(WorkerSupervisor.prototype, 'stop').mockImplementation(async function (
+      this: WorkerSupervisor,
+      ...input
+    ) {
+      return refuses ? unsent : real_stop.apply(this, input);
+    });
+    expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
+    await vi.waitFor(() =>
+      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    );
+    refuses = false;
     expect(await ended('a_slow')).toMatchObject({
       ending: 'timed_out',
       exit_status: null,
       detail: 'The command ran past its time limit of 1 seconds.',
     });
-    expect(await ended('a_stop')).toMatchObject({ ending: 'stopped', exit_status: null });
+    expect(await ended('a_stop')).toMatchObject({
+      ending: 'stopped',
+      exit_status: null,
+      detail: null,
+    });
+    expect(runs.unkilled()).toEqual([]);
     // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
     const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
     const broken = request('a_broken', 'true', { workspace_repository: missing });
@@ -439,6 +464,38 @@ test(
       ending: 'not_started',
       detail: 'Machine code is stopping.',
     });
+    // Risk: a command whose process is gone waits for a cleanup proof that can never come, as on a
+    // machine without cgroups. Its result says what is not proven.
+    for (const [id, lasting] of [
+      ['a_unproven', async () => unsent],
+      ['a_unread', () => Promise.reject(new Error('unreadable record'))],
+    ] as const) {
+      stop.mockImplementation(lasting);
+      runs.begin(runs.admit(`cmd-${id}`, request(id, 'echo good'))!);
+      expect(await ended(id)).toMatchObject({
+        ending: 'exited',
+        exit_status: 0,
+        output: 'good\n',
+        detail: expect.stringMatching(/^Process cleanup is not proven: /),
+      });
+    }
+    stop.mockImplementation(async function (this: WorkerSupervisor, ...input) {
+      await real_stop.apply(this, input);
+      return unsent;
+    });
+    runs.begin(runs.admit('cmd-late', request('a_late', 'sleep 30', { time_limit_seconds: 1 }))!);
+    const halted = runs.admit('cmd-halted', request('a_halted', 'sleep 30'))!;
+    runs.begin(halted);
+    while (!existsSync(started.replace('a_stop', 'a_halted')))
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    runs.stop({ attempt_id: 'a_halted', ticket_id: ticket });
+    const note = 'Process cleanup is not proven: cgroup refused the kill';
+    expect(await ended('a_halted')).toMatchObject({ ending: 'stopped', detail: note });
+    expect(await ended('a_late')).toMatchObject({
+      ending: 'timed_out',
+      detail: expect.stringContaining(note),
+    });
+    stop.mockRestore();
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);
     const first = await ended('a_done');

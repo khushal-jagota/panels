@@ -6,13 +6,19 @@
  * certificate waits for the exit, so this phase starts one real process that ignores SIGTERM.
  * Before it, a stop meets a start that waits for its cleanup check and has no process yet.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { PromptWriteFailed } from '../../../conversation/backends/contracts.ts';
+import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
+import * as records from '../../../worker_supervision/records.ts';
+import { reconcile } from '../../../worker_supervision/index.ts';
 import {
   ChildProcesses,
+  OneShotChildren,
   spawn_owned_process,
   type OwnedProcess,
 } from '../../../lifecycle/owned_processes.ts';
@@ -23,6 +29,7 @@ import {
   fixture_cleanup_dependencies,
   native_fixture_options,
   open_fixture_stores,
+  pending_envelopes,
   record_commands,
   unexpected_workspaces,
 } from '../testing/runner_fixture.ts';
@@ -34,9 +41,14 @@ vi.mock('./configuration.ts', async (original) => ({
   OPEN_CALLS_WAIT_SECONDS: 0.3,
 }));
 
+vi.mock('../../../worker_supervision/config.ts', async (original) => ({
+  ...(await original<typeof import('../../../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.05,
+}));
+
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 
-test('stop-only journal evidence releases only the exact source and uncertainty stays blocked', async () => {
+test('cleanup of a killed process goes on after a restart, and stop evidence releases only its exact source', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stopped-cleanup-'));
   const failures: Error[] = [];
   const stores = await open_fixture_stores(
@@ -46,7 +58,9 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     stop_options(),
   );
   const paths = new ExecutorPaths(join(root, 'executor'));
-  const plain_cleanup = fixture_cleanup_dependencies(stores.journal);
+  const processes = new ChildProcesses();
+  const supervision = uncontained_worker_supervision(new OneShotChildren(processes));
+  const plain_cleanup = { ...fixture_cleanup_dependencies(stores.journal), runtime: supervision };
   let hold_next_check = false;
   const cleanup: typeof plain_cleanup = {
     ...plain_cleanup,
@@ -58,9 +72,10 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       yield* plain_cleanup.read_commands();
     },
   };
-  const processes = new ChildProcesses();
   let agent: OwnedProcess | undefined;
   let hangs = false;
+  let start_fails = false,
+    kill_fails = false;
   let check_waits: (() => void) | undefined;
   const unexpected = async (): Promise<never> => {
     throw new Error('Outside this fixture');
@@ -85,7 +100,6 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
       factory: () => () => ({
-        stop_outside_lock: false,
         withdraw_delivery: unexpected,
         detach: unexpected,
         steer: unexpected,
@@ -93,6 +107,7 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
         answer_permission_ask: unexpected,
         answer_user_input: unexpected,
         async start() {
+          if (start_fails) throw new Error('No session');
           const program =
             "process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('ready')";
           agent = await spawn_owned_process([process.execPath, '-e', program], {
@@ -108,7 +123,10 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
           await agent!.exited;
           throw new PromptWriteFailed('the agent ended');
         },
-        stop: async () => agent?.stop({ grace_seconds: 0.2 }),
+        async stop() {
+          if (kill_fails) throw new Error('EPERM');
+          await agent?.stop({ grace_seconds: 0.2 });
+        },
       }),
     }),
   });
@@ -136,7 +154,122 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     operation: 'recheck_cleanup',
     arguments: { kind: 'recheck_cleanup', source: reference, ticket_id: 't_one' },
   });
+  const start = (id: string, ticket_id: string): ChildCommand => ({
+    command_id: `start-${id}`,
+    child: { executor_incarnation: 'inc', child_id: id, conversation_id: id },
+    turn: null,
+    operation: 'start',
+    arguments: {
+      kind: 'start',
+      canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+      resolved_start: {
+        conversation_id: id,
+        backend_key: 'claude',
+        model: 'sample-small',
+        reasoning_effort: null,
+        access: 'full',
+        workspace_folder: root,
+        workspace_path_policy: 'absolute',
+        role_materials: {
+          role_text: '',
+          identity_environment_variables: [
+            ['PLAN_TICKET_ID', ticket_id],
+            ['PLAN_ACTOR', 'worker'],
+          ],
+        },
+      },
+    },
+  });
+  const stop = (command_id: string, { child }: ChildCommand): ChildCommand => ({
+    command_id,
+    child,
+    turn: null,
+    operation: 'stop',
+    arguments: { kind: 'stop' },
+  });
+  const prompt = (command_id: string, id: string): ChildCommand => ({
+    command_id,
+    child: { executor_incarnation: 'inc', child_id: id, conversation_id: id },
+    turn: { conversation_id: id, turn_number: 1 },
+    operation: 'write_prompt',
+    arguments: {
+      kind: 'write_prompt',
+      content: [],
+      sender_content: [],
+      sender_label: 'owner',
+      mode: 'queue',
+    },
+  });
   try {
+    // An earlier machine process killed this agent, and the process still hangs.
+    const leftover = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    const exited = once(leftover, 'exit');
+    const { primitives } = supervision;
+    const { host } = await supervision.context(supervision.clock() + 5);
+    const root_process = (await primitives.snapshot(supervision.clock() + 5)).get(leftover.pid!)!;
+    const folder = join(paths.run, 'worker-processes');
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const record_path = join(folder, 'a'.repeat(32) + '.json');
+    await records.write(record_path, {
+      version: 1,
+      ticket_id: 't_left',
+      ...host,
+      owner: { ...root_process, birth: '1' },
+      root: root_process,
+      processes: [root_process],
+      isolated: true,
+      killed: true,
+      state: 'not_proven',
+      conversation_id: 'left',
+      source_child_id: 'left-child',
+      source_incarnation: 'old-inc',
+    });
+    // The kill was accepted before the restart, so the Ticket is free while the process hangs.
+    expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
+    await runner.refresh_worker_cleanup();
+    expect(runner.cleanup_uncertainties).toEqual([]);
+    const repeat = async () => {
+      supervision.unfinished.set(record_path, { delay: 60, due: 0 });
+      await runner.repeat_open_cleanups();
+      return (await records.read(record_path)).state;
+    };
+    expect(await repeat()).toBe('not_proven');
+    expect(leftover.exitCode).toBeNull();
+    leftover.kill('SIGKILL');
+    await exited;
+    expect(await repeat()).toBe('complete');
+    expect(supervision.unfinished.size).toBe(0);
+
+    // A start fails, and the kill of its process cannot be sent. The prompt behind it says why, an
+    // update waits, and the home hears of the stop only when the kill is sent.
+    start_fails = kill_fails = true;
+    const no_start = start('no-start', 't_no_start');
+    const refused = { disposition: 'refused', result: { error_message: 'No session' } };
+    expect(await run(no_start)).toMatchObject(refused);
+    expect(await run(prompt('first', 'no-start'))).toMatchObject(refused);
+    const told = () =>
+      pending_envelopes(stores.store).filter(({ kind }) => kind === 'child_stopped');
+    expect(await runner.quiesce(new AbortController().signal)).toMatchObject({
+      idle_children_stopped: false,
+    });
+    runner.resume_after_cancelled_update();
+    vi.spyOn(runner.command_runs, 'unkilled').mockReturnValueOnce([
+      { run_id: 'command-run-1', reason: 'EPERM' },
+    ]);
+    expect(runner.cleanup_uncertainties).toEqual([
+      { ticket_id: 't_no_start', conversation_id: 'no-start', reason: 'Permission denied' },
+      { ticket_id: '', conversation_id: 'command-run-1', reason: 'EPERM' },
+    ]);
+    expect(told()).toEqual([]);
+    kill_fails = false;
+    await vi.waitFor(() => expect(told()).toHaveLength(1));
+    expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
+    await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]));
+    start_fails = false;
+
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({
       disposition: 'uncertain',
@@ -197,40 +330,6 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       result: { complete: false },
     });
 
-    const start = (id: string, ticket_id: string): ChildCommand => ({
-      command_id: `start-${id}`,
-      child: { executor_incarnation: 'inc', child_id: id, conversation_id: id },
-      turn: null,
-      operation: 'start',
-      arguments: {
-        kind: 'start',
-        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
-        resolved_start: {
-          conversation_id: id,
-          backend_key: 'claude',
-          model: 'sample-small',
-          reasoning_effort: null,
-          access: 'full',
-          workspace_folder: root,
-          workspace_path_policy: 'absolute',
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [
-              ['PLAN_TICKET_ID', ticket_id],
-              ['PLAN_ACTOR', 'worker'],
-            ],
-          },
-        },
-      },
-    });
-    const stop = (command_id: string, { child }: ChildCommand): ChildCommand => ({
-      command_id,
-      child,
-      turn: null,
-      operation: 'stop',
-      arguments: { kind: 'stop' },
-    });
-
     // A stop meets a start that waits for its cleanup check. There is no proof before that start is
     // refused. Without this, it starts an agent later that nothing stops.
     hold_next_check = true;
@@ -249,24 +348,10 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
 
     // The next Worker of that Ticket starts. Then it hangs in a call and ignores a polite stop. The
     // proof of its stop comes after its process is gone and not before.
-    const child = { executor_incarnation: 'inc', child_id: 'hangs', conversation_id: 'hangs' };
-    const turn = { conversation_id: 'hangs', turn_number: 1 };
     const started = await run(start('hangs', 't_waits'));
     expect(started).toMatchObject({ disposition: 'succeeded' });
     const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
-    const call = run({
-      command_id: 'call',
-      child,
-      turn,
-      operation: 'write_prompt',
-      arguments: {
-        kind: 'write_prompt',
-        content: [],
-        sender_content: [],
-        sender_label: 'owner',
-        mode: 'queue',
-      },
-    });
+    const call = run(prompt('call', 'hangs'));
     await vi.waitFor(() => expect(hangs).toBe(true));
     expect(alive()).toBe(true);
     const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
@@ -276,6 +361,7 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     expect(await call).not.toMatchObject({ disposition: 'succeeded' });
     expect(failures).toEqual([]);
   } finally {
+    kill_fails = false;
     await agent?.stop({ grace_seconds: 0 });
     processes.seal();
     await processes.settled();
@@ -284,4 +370,4 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     await close_fixture_stores(stores, stop_options());
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);

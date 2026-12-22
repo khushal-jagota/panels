@@ -81,6 +81,7 @@ export function native_fixture_options(
       async stop() {},
       async settled() {},
     },
+    finish_stop() {},
     worker_cleanup: {
       async refresh() {},
       uncertain: () => false,

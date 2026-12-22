@@ -21,7 +21,11 @@ export type ExecutorRefusal = {
 // What the server last heard from the machine's lease. `since_ms` is when that began:
 // continuous presence, the going-to-sleep lease, the last lease, or the refusal.
 export type MachinePresence = "present" | "asleep" | "not_heard_from" | "never" | "refused";
-export type WorkerCleanupUncertainty = { ticket_id: string; conversation_id: string; reason: string };
+export type WorkerCleanupUncertainty = {
+  ticket_id: string; conversation_id: string; reason: string;
+  /** The Boss or the Manager of a record without a Ticket. */
+  agent?: { kind: string; id: string } | null;
+};
 export type MachineStatus = {
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   legacy_cleanup_notice?: string | null;

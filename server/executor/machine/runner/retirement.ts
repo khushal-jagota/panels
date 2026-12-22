@@ -172,7 +172,7 @@ export class MachineRetirement implements MachineRetirementContract {
       // process ends first, and its calls end with it. The retired child takes no other call.
       const ended = await collect(() => {
         invoking();
-        return this.dependencies.native_children.stop_native(reference);
+        return this.dependencies.native_children.stop_before_calls(reference);
       });
       if (!ended)
         return outcome(command, 'uncertain', error_outcome(command, [...errors][0]).result);

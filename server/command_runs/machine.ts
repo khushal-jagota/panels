@@ -40,6 +40,7 @@ import { git } from '../ticket_workspaces/filesystem/shared.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
 import type { WorkerSupervisionRuntime } from '../worker_supervision/index.ts';
 import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
+import { repeat_until_killed } from '../worker_supervision/repeat_stop.ts';
 import {
   COMMAND_CONTEXT_ENVIRONMENT,
   COMMAND_LOG_TAIL_BYTES,
@@ -88,6 +89,8 @@ interface LiveRun {
   /** Why this process stopped the command, when it did. */
   halted: 'stopped' | 'timed_out' | 'sealed' | null;
   readonly halt: Deferred<void>;
+  /** Why the last stop could not kill this command. The stop repeats until it can. */
+  unkilled?: string;
   task: Promise<void> | null;
 }
 interface RunRecord {
@@ -259,6 +262,7 @@ export class MachineCommandRuns {
   private readonly live = new Map<string, LiveRun>();
   private readonly tasks = new Set<Promise<void>>();
   private sealed = false;
+  private readonly closing = new AbortController();
   constructor(options: MachineCommandRunsOptions) {
     this.options = options;
   }
@@ -271,7 +275,7 @@ export class MachineCommandRuns {
     const run: LiveRun = {
       command_id,
       request,
-      run_id: `command-run-${safe_component(request.attempt_id)}`,
+      run_id: command_run_stream(safe_component(request.attempt_id)),
       capability: randomBytes(32).toString('base64url'),
       secrets: new RunSecrets(),
       halted: null,
@@ -377,6 +381,16 @@ export class MachineCommandRuns {
   remember(attempt_id: string, name: string, value: string): void {
     this.live.get(attempt_id)?.secrets.add(name, value);
   }
+  /** The process records that belong to the runs of this process. */
+  record_ids(): readonly string[] {
+    return [...this.live.values()].map((run) => run.run_id);
+  }
+  /** Runs that must end, but whose kill could not be sent. */
+  unkilled(): readonly { readonly run_id: string; readonly reason: string }[] {
+    return [...this.live.values()].flatMap(({ run_id, unkilled }) =>
+      unkilled === undefined ? [] : [{ run_id, reason: unkilled }],
+    );
+  }
   /** Runs that this process holds. */
   running(): number {
     return this.live.size;
@@ -384,6 +398,7 @@ export class MachineCommandRuns {
   /** Stops every command. Their results stay owed, so the next start reports them. */
   seal(): void {
     this.sealed = true;
+    this.closing.abort();
     for (const run of this.live.values()) {
       run.halted ??= 'sealed';
       run.halt.resolve();
@@ -603,12 +618,33 @@ export class MachineCommandRuns {
     let scratch: WorkerScratch | null = null;
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
+    const gone = (): boolean => {
+      const process = owned?.child;
+      return process?.pid === undefined || process.exitCode !== null || process.signalCode !== null;
+    };
+    // While the process of the command lives, the stop repeats until the kill is sent. When it is
+    // gone, one try is enough for a result. The supervision repeats the rest of the cleanup.
     const stop = async (): Promise<string | null> => {
-      const result = await supervisor.stop(async () => {
-        await owned?.stop();
+      let unproven: string | null = null;
+      await repeat_until_killed(
+        async () => {
+          const result = await supervisor.stop(async () => {
+            await owned?.stop();
+          });
+          if (!result.complete) throw new Error(result.reason);
+          delete run.unkilled;
+        },
+        this.closing.signal,
+        (error) => {
+          if (gone()) return true;
+          run.unkilled = message(error);
+          return false;
+        },
+      ).catch((error: unknown) => {
+        unproven = `Process cleanup is not proven: ${message(error)}`;
       });
       await scratch?.close();
-      return result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
+      return unproven;
     };
     try {
       // The Worker's kind of temporary folder and npm wrapper, under the runs' own name.
