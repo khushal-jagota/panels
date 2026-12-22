@@ -86,9 +86,17 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
   for (const problem of ['needs an id of letters', 'needs a guidance', 'structure.rent'])
     expect(wrong_parts).toContain(problem);
   const wrong_design = refusals({
-    design: { html: '<img src="https://a.example/a.png">{{#screens}}{{file}}{{idea}}' },
+    design: {
+      html: '<img src="https://a.example/a.png">{{#screens}}{{file}}{{idea}}<b data-value="{{number}}" onclick="go(\'{{caption}}\')">x</b><script>go("{{file}}")</script>',
+    },
   });
-  for (const problem of ['needs https://a.example/a.png', '{{idea}} is not a name', 'not closed'])
+  for (const problem of [
+    'needs https://a.example/a.png',
+    '{{idea}} is not a name',
+    'not closed',
+    'has {{caption}} in a script',
+    'has {{file}} in a script',
+  ])
     expect(wrong_design).toContain(problem);
   expect(refusals({ design: { layout: ['answer', { part: 'screen' }] } })).toContain(
     '"screen" is not a part. Use one of: answer, screens.',

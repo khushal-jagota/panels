@@ -59,13 +59,22 @@ export function emit(data: unknown, as_json: boolean, human: string): CommandRes
 export function fail_validation(
   invocation: Invocation,
   message: string,
-  options: { recovery?: string; no_route?: string; detail?: unknown; cause?: unknown } = {},
+  options: {
+    recovery?: string;
+    no_route?: string;
+    detail?: unknown;
+    cause?: unknown;
+    /** The lines of the message show what each problem is about. */
+    keep_lines?: boolean;
+  } = {},
 ): never {
   const payload = { error: { code: 'validation', message, detail: options.detail ?? {} } };
   throw new CliFailure(
     invocation.values.as_json
       ? { exit_code: 1, stdout: '', stderr: json(payload) + '\n' }
-      : human_error(invocation.command, message, 1, options),
+      : options.keep_lines
+        ? { exit_code: 1, stdout: '', stderr: `error: ${message.trimEnd()}\n` }
+        : human_error(invocation.command, message, 1, options),
     { cause: options.cause },
   );
 }

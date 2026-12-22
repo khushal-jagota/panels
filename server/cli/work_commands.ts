@@ -8,8 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
-import { read_design_files } from './stage_designs.ts';
-import { read_served_text } from '../files/cli/index.ts';
+import { read_design_files, write_design_files } from './stage_designs.ts';
+import { read_served_file } from '../files/cli/index.ts';
+import { design_address } from '../tickets/logic/proposal_parts/addresses.ts';
 import { filed_part_text } from '../tickets/logic/proposal_parts/filing.ts';
 import type { FiledParts, ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
@@ -300,13 +301,27 @@ function ticket_headers(data: Body): [Body, Body] {
 }
 const filed_text = (data: Body, field: string) =>
   data.filed_texts && Object.hasOwn(data.filed_texts, field) ? data.filed_texts[field] : null;
+/** The HTML that draws a card. The answer about a Ticket does not hold it, and the card does. */
+async function card_design(inv: Invocation, data: Body, field: string): Promise<string | null> {
+  if (!filed_text(data, field)) return null;
+  const { card } = await send(
+    inv,
+    'GET',
+    `/api/tickets/${quote(data.id)}/workspace/fields/${quote(field)}`,
+  );
+  const html = card?.design?.html;
+  return html ? (await read_served_file(inv, html)).toString('utf8') : null;
+}
+const read_design = async (inv: Invocation, sha256: string) =>
+  (await read_served_file(inv, design_address(sha256))).toString('utf8');
 /** One part of a result, such as `price.model`, or `design.flats.2.photo` inside an item. */
 async function filed_part(inv: Invocation, data: Body, name: string): Promise<string | null> {
   const [field, ...address] = name.split('.');
+  if (address.join('.') === 'design.html') return card_design(inv, data, field!);
   const filed = filed_text(data, field!);
   if (!filed || !address.length) return null;
   const link = filed.html[address.join('.')];
-  if (link) return read_served_text(inv, link);
+  if (link) return (await read_served_file(inv, link)).toString('utf8');
   const { structure } = data.workflow.stages.find((s: Body) => s.gating_field === field);
   return filed_part_text(structure as ProposalStructure, filed.text, address);
 }
@@ -934,12 +949,22 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       );
     case 'worker-type show':
       data = await send(inv, 'GET', `/api/worker-types/${v.worker_type}`);
+      if (v.out != null) {
+        const files = await write_design_files(
+          data,
+          v.out,
+          (sha256) => read_design(inv, sha256),
+          (message) => fail_validation(inv, message),
+        );
+        return emit({ files }, as_json, files.join('\n'));
+      }
       return emit(data, as_json, json(data, { indent: 2, ensure_ascii: false }));
-    case 'worker-type save':
-      data = await send(inv, 'POST', '/api/worker-types', {
-        json_body: await read_json_input(inv, 'Worker type record'),
-      });
+    case 'worker-type save': {
+      const record = await read_json_input(inv, 'Worker type record');
+      await read_design_files(inv, record.stages);
+      data = await send(inv, 'POST', '/api/worker-types', { json_body: record });
       return emit(data, as_json, `${scalar(data.worker_type)} saved`);
+    }
     case 'worker-type delete':
       data = await send(inv, 'DELETE', `/api/worker-types/${quote(v.worker_type)}`);
       return emit(data, as_json, `${scalar(v.worker_type)} deleted`);
@@ -1193,7 +1218,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if ('machine_id' in body) fail_validation(inv, 'machine_id accepts one input source');
         body.machine_id = v.machine_id;
       }
-      await read_design_files(inv, body.workflow);
+      await read_design_files(inv, body.workflow?.stages);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1205,6 +1230,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return ticket_schema(inv);
     case 'ticket show':
       return show_ticket(inv);
+    case 'ticket preview':
+      return (await import('../tickets/card_cli/index.ts')).run_card_command(inv);
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });

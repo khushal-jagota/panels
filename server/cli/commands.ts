@@ -23,6 +23,10 @@ const json_input = () =>
   option('input_json', '--input-json <FILE>', readable_file, {
     description: 'Read the JSON object from this file, or - for stdin. Default: stdin.',
   });
+const out_folder = () =>
+  option('out', '--out <DIR>', text, {
+    description: 'Save the images in this folder. Default: TMPDIR.',
+  });
 /** The text input rule: the inline flag, `--body-file FILE`, or stdin when neither is given. */
 const text_input = (inline: 'message' | 'value' = 'message') => [
   inline === 'message'
@@ -797,9 +801,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       default: false,
       description: 'Render the page for The Boss.',
     }),
-    option('out', '--out <DIR>', text, {
-      description: 'Save the images in this folder. Default: TMPDIR.',
-    }),
+    out_folder(),
     json_output(),
   ]);
   command('page schema', 'Show the page edit envelope, document schema, and examples.', [
@@ -969,6 +971,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   const skill_change_help =
     "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+  const worker_type_save_help =
+    "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
     path: string,
     summary: string,
@@ -1177,6 +1181,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Recheck Worker cleanup without starting work or discarding evidence.',
     [TICKET_ID(), json_output()],
   );
+  command(
+    'ticket preview',
+    'Draw the card of a proposal with parts, on web and on a phone, as two images.',
+    [
+      TICKET_ID(),
+      argument('field', '[RESULT]', text, {
+        description: 'The result to draw. Default: the proposal that waits, or the last result.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
+  );
   command('ticket request-recap', 'Ask a Ticket below you for a fresh recap.', [
     TICKET_ID(),
     json_output(),
@@ -1224,7 +1240,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       argument('part_names', '[PART_NAMES...]', text, {
         description:
-          'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them.',
+          'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them, and RESULT.design.html prints the HTML that draws its card.',
       }),
       option('decision', '--decision', boolean, {
         description: 'Read the last decision, its full note, and whether the note arrived.',
@@ -1242,21 +1258,68 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('worker-type', skill_change_help, 'config').summary('Read and declare the Worker types.');
+  group(
+    'structure',
+    'Say which parts the proposal of a Stage has, and how its card looks.',
+    'data',
+  );
+  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command(
+    'structure preview',
+    'Check a structure file, draw its card on web and phone, and show the text for the agent.',
+    [
+      json_input(),
+      option('content', '--content <FILE>', readable_file, {
+        description:
+          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
+  );
+  command(
+    'structure save',
+    'Put a structure file on one Stage of a saved Worker type. ' + worker_type_save_help,
+    [
+      option('worker_type', '--worker-type <TEXT>', text, {
+        description: 'The Worker type.',
+        required: true,
+      }),
+      option('stage', '--stage <STAGE>', text, {
+        description: 'The Stage or its result, for example needs_implementation.',
+        required: true,
+      }),
+      json_input(),
+      json_output(),
+    ],
+  ).summary('Put a structure file on one Stage of a saved Worker type.');
+
+  group('worker-type', worker_type_save_help, 'config').summary(
+    'Read and declare the Worker types.',
+  );
   command('worker-type delete', 'Remove a Worker type. Its Tickets keep their stages and skill.', [
     argument('worker_type', '<WORKER_TYPE>', text, {}),
     json_output(),
   ]);
   command('worker-type list', 'List the Worker types.', [json_output()]);
-  skill_change_command(
+  const save_worker_type =
+    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. To edit a saved type, first run worker-type show NAME without --out, and put that whole output in your JSON as the object edited_from. Do this also for a copy from --out, before you change it. The save is refused if somebody changed the type after that.';
+  command(
     'worker-type save',
-    'Save a Worker type from JSON and generate its specialist skill. Put the Brief stage and its result first. For edits, include the original worker-type show record as edited_from.',
+    `${save_worker_type} A design can name an HTML file beside the JSON file: {"html": "@card.html"}. To change only the structure and the design of one Stage, use structure save. ${worker_type_save_help}`,
     [json_input(), json_output()],
-  );
+  ).summary(save_worker_type);
   command(
     'worker-type show',
-    'Print a Worker type. Keep this original record for edited_from when you save an edit.',
-    [argument('worker_type', '<WORKER_TYPE>', text, {}), json_output()],
+    'Print a Worker type. To edit it, keep this output, without --out, for the key edited_from of worker-type save.',
+    [
+      argument('worker_type', '<WORKER_TYPE>', text, {}),
+      option('out', '--out <DIR>', text, {
+        description:
+          'Write the record and the HTML of its designs as files in this folder. worker-type save takes that record, also in another Regular Staff.',
+      }),
+      json_output(),
+    ],
   );
   skill_change_command(
     'worker-type skill',
