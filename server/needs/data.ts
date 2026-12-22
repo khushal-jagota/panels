@@ -23,10 +23,17 @@ import { questions_for_review, review_questions_text } from '../tickets/logic/re
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
+import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
-/** A refused or dropped notice waits this long before the mover offers it again. */
-const RETRY_AFTER_SECONDS = 5;
+/** What did not arrive waits this long first, then twice as long each time, up to the limit. */
+const FIRST_WAIT_SECONDS = 5;
+const LONGEST_WAIT_SECONDS = 300;
+// A wait runs from `updated_at` to `not_before`. Both stay as they are while the need is tried
+// again, so the next wait can grow from the last one.
+const LAST_WAIT = 'not_before-updated_at';
+const next_wait = (last: number | null) =>
+  Math.min(LONGEST_WAIT_SECONDS, Math.max(FIRST_WAIT_SECONDS, 2 * (last ?? 0)));
 
 // A former holder hears about a committed move. Its event must survive the diff for current needs.
 const FORMER_REVIEW_PREFIX = 'review_handoff:';
@@ -530,7 +537,8 @@ const TICKET_PAUSED =
 
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
-  "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
+  // One notice that waits holds every notice of its recipient. They go together after the wait.
+  "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
   // While a superseded schedule notice is in delivery, keep only the latest replacement open.
   "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
@@ -628,9 +636,8 @@ export function claim_notice_submission(
   if (current.length === 0) return null;
   const submission_id = NOTICE_SUBMISSION_PREFIX + randomUUID().replaceAll('-', '');
   for (const row of current)
-    tx.run("UPDATE needs SET state='in_flight',submission_id=?,updated_at=? WHERE need_key=?", [
+    tx.run("UPDATE needs SET state='in_flight',submission_id=? WHERE need_key=?", [
       submission_id,
-      options.now,
       row.need_key,
     ]);
   const summaries = current.map((row) => row.summary!);
@@ -640,6 +647,10 @@ export function claim_notice_submission(
     message: compose_message(summaries),
   };
 }
+
+/** The submission reached the recipient ledger, which records every message before it is sent. */
+const IN_LEDGER =
+  "EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)";
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {
@@ -654,26 +665,86 @@ function finish(tx: TransactionSql, submission_id: string, now: number): void {
 }
 
 /**
- * The submission never reached a conversation, or the conversation refused it. Its needs are
- * open again; with `retry_after`, only after the retry wait. Needs whose occasion ended go.
+ * The submission did not arrive: its needs are open again. Every notice that fails, is refused or
+ * is dropped comes back through here, so this holds the one rule for the wait: it is `longer`
+ * each time. An offline machine is no failure, and its wait is always `short`. Without a wait,
+ * the needs can go at once. Needs whose occasion ended go.
  */
 export function return_submission(
   tx: TransactionSql,
   submission_id: string,
   now: number,
-  options: { retry_after?: boolean } = {},
+  options: { wait?: 'longer' | 'short' } = {},
 ): void {
   tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [submission_id]);
+  if (options.wait !== undefined) {
+    const last = tx.get<{ wait: number | null }>(
+      `SELECT MAX(${LAST_WAIT}) AS wait FROM needs WHERE submission_id=?`,
+      [submission_id],
+    )!.wait;
+    tx.run('UPDATE needs SET not_before=?,updated_at=? WHERE submission_id=?', [
+      now + (options.wait === 'longer' ? next_wait(last) : FIRST_WAIT_SECONDS),
+      now,
+      submission_id,
+    ]);
+  }
   tx.run(
-    "UPDATE needs SET state='open',submission_id=NULL,not_before=?,updated_at=? WHERE submission_id=? AND state='in_flight'",
-    [options.retry_after ? now + RETRY_AFTER_SECONDS : null, now, submission_id],
+    "UPDATE needs SET state='open',submission_id=NULL WHERE submission_id=? AND state='in_flight'",
+    [submission_id],
+  );
+}
+
+/**
+ * The send of a notice submission failed. With a ledger row it may have arrived, so it is not
+ * sent again. Without one nothing was sent, and the notices wait for another try.
+ */
+export function submission_failed(tx: TransactionSql, submission_id: string, now: number): void {
+  const handed_over = tx.get(`SELECT 1 FROM needs WHERE submission_id=? AND ${IN_LEDGER}`, [
+    submission_id,
+  ]);
+  if (handed_over) finish(tx, submission_id, now);
+  else return_submission(tx, submission_id, now, { wait: 'longer' });
+}
+
+/**
+ * The recipients that wait, each with what its next try depends on: its saved choice, its
+ * conversation, the disabled models and the messages that reached it. When this changes, the
+ * cause of the failure may be gone.
+ */
+export function waiting_recipients(
+  sql: ReadSql,
+  now: number,
+): (NoticeRecipient & { depends_on: string })[] {
+  return sql.all(
+    'SELECT DISTINCT n.recipient_kind AS kind,n.recipient_id AS id,json_array(' +
+      '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.conversation_id) ' +
+      "FROM tickets t WHERE n.recipient_kind='ticket' AND t.id=n.recipient_id)," +
+      '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort) ' +
+      "FROM managers m WHERE n.recipient_kind='manager' AND m.id=n.recipient_id)," +
+      '(SELECT json_array(c.employee_backend,c.employee_launch_model,c.employee_launch_reasoning_effort) ' +
+      "FROM chief_settings c WHERE n.recipient_kind='chief')," +
+      '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
+      "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
+      '(SELECT COUNT(*) FROM recipient_deliveries r ' +
+      "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
+      "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
+      ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
+    [CHIEF_SETTINGS_KEY, now],
+  );
+}
+
+/** What the recipient waits for may be there now: its needs can go at once. */
+export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
+  tx.run(
+    "UPDATE needs SET not_before=NULL WHERE state='open' AND recipient_kind=? AND recipient_id=?",
+    [recipient.kind, recipient.id],
   );
 }
 
 /**
  * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
- * may have arrived, so it is not sent again), a refusal or a drop returns them after the retry
+ * may have arrived, so it is not sent again), a refusal or a drop returns them to
  * wait. Called in the same write as the ledger's settle.
  */
 export function settle_submission(
@@ -689,7 +760,7 @@ export function settle_submission(
   }
   if (state === 'delivered' || state === 'uncertain') finish(tx, sender_message_id, now);
   else if (state === 'refused' || state === 'discarded')
-    return_submission(tx, sender_message_id, now, { retry_after: true });
+    return_submission(tx, sender_message_id, now, { wait: 'longer' });
 }
 
 /** A step opener in flight under this submission: its attempt hears the ledger's outcome. */
@@ -819,15 +890,12 @@ export function take_memory_notice(
  * Notices that a stopped process took and never handed to delivery are open again. A notice that
  * reached the recipient ledger stays in flight: the ledger's own recovery settles it.
  */
-export function release_unsent_submissions(tx: TransactionSql, now: number): void {
+export function release_unsent_submissions(tx: TransactionSql): void {
   tx.run(
-    "UPDATE needs SET state='open',submission_id=NULL,updated_at=? WHERE state='in_flight' AND submission_id LIKE ? " +
-      "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)",
-    [now, NOTICE_SUBMISSION_PREFIX + '%'],
-  );
-  tx.run(
-    "DELETE FROM needs WHERE state='stopping' AND submission_id LIKE ? AND NOT EXISTS " +
-      "(SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)",
+    `UPDATE needs SET state='open',submission_id=NULL WHERE state='in_flight' AND submission_id LIKE ? AND NOT ${IN_LEDGER}`,
     [NOTICE_SUBMISSION_PREFIX + '%'],
   );
+  tx.run(`DELETE FROM needs WHERE state='stopping' AND submission_id LIKE ? AND NOT ${IN_LEDGER}`, [
+    NOTICE_SUBMISSION_PREFIX + '%',
+  ]);
 }
