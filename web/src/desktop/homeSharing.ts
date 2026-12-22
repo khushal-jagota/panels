@@ -18,25 +18,26 @@ export async function canShareHomeHere(): Promise<boolean> {
   }
 }
 
-/** Open setup's sharing steps, and open `purpose` again once the workspace returns. */
-export async function startHomeSharing(purpose: HomeSharingPurpose): Promise<void> {
-  const bridge = (globalThis as { panels?: PanelsBridge }).panels;
-  sessionStorage.setItem(REOPEN_KEY, purpose);
-  if (!await bridge?.openHomeSharing?.(purpose).catch(() => false)) sessionStorage.removeItem(REOPEN_KEY);
+/** Whether this page can start with `purpose` open, because sharing for it sent the person away. */
+export function wasSharingFor(purpose: HomeSharingPurpose): boolean {
+  try { return sessionStorage.getItem(REOPEN_KEY) === purpose; } catch { return false; }
 }
 
-/** Whether sharing for `purpose` just ended with a shared home. After Cancel the home is still
- *  not shared, so nothing opens. */
-export async function homeSharedFor(purpose: HomeSharingPurpose): Promise<boolean> {
-  if (sessionStorage.getItem(REOPEN_KEY) !== purpose) return false;
-  if (!await canShareHomeHere()) return true;
+/** Open setup's sharing steps, and open `purpose` again once the workspace returns. False when
+ *  the app refused, as it does without a recent click. */
+export async function startHomeSharing(purpose: HomeSharingPurpose): Promise<boolean> {
+  const bridge = (globalThis as { panels?: PanelsBridge }).panels;
+  sessionStorage.setItem(REOPEN_KEY, purpose);
+  if (await bridge?.openHomeSharing?.(purpose).catch(() => false)) return true;
   sessionStorage.removeItem(REOPEN_KEY);
   return false;
 }
 
-/** The same question from the part that opens `purpose` again. Answers true once. */
+/** Whether sharing for `purpose` just ended with a shared home. Answers true once. After Cancel
+ *  the home is still not shared, so nothing opens. */
 export async function returnedFromHomeSharing(purpose: HomeSharingPurpose): Promise<boolean> {
-  if (!await homeSharedFor(purpose)) return false;
+  if (!wasSharingFor(purpose)) return false;
+  const shared = !await canShareHomeHere();
   sessionStorage.removeItem(REOPEN_KEY);
-  return true;
+  return shared;
 }

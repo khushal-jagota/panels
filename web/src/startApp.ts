@@ -10,6 +10,7 @@ import { managerView, ticketView } from "./lib/pageReads";
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { wasSharingFor } from "./desktop/homeSharing";
 import { pictureUrl } from "./lib/sidebarCards";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
@@ -41,6 +42,8 @@ whenIdle(() => {
   }
 });
 
+// The Mac app holds a picture of the office until Add iPhone shows its own (desktop/src/held_picture.ts).
+if (wasSharingFor("iphone")) document.documentElement.setAttribute("data-office-opens", "");
 takeDesktopUpdateDone(Date.now());
 const handoff = startingUpdateProgress(readUpdateSession(), Date.now());
 const bootCover = handoff ? mount(UpdateCover, { target: document.body, props: { view: handoff.view, boot: true } }) : null;
