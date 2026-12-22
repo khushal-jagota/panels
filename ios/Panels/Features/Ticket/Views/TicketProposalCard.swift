@@ -218,31 +218,6 @@ struct TicketDecisionHost: ViewModifier {
     }
 }
 
-/// The system scrolls a focused field clear of the keyboard only, so the page scrolls the note
-/// and its buttons clear of the docked message box too.
-struct TicketNoteInSight: ViewModifier {
-    static let target = "ticket-decision"
-    let decision: TicketDecisionState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private struct Room: Equatable { var covered: CGFloat; var content: CGFloat }
-
-    func body(content: Content) -> some View {
-        ScrollViewReader { proxy in
-            content
-                .onScrollGeometryChange(for: Room.self) { Room(covered: $0.contentInsets.bottom, content: $0.contentSize.height) } action: { old, new in
-                    if new.covered > old.covered || new.content > old.content { show(proxy) }
-                }
-                .onChange(of: decision.noteFocused) { _, _ in if ConversationKeyboard.shared.up { show(proxy) } }
-        }
-    }
-
-    private func show(_ proxy: ScrollViewProxy) {
-        guard decision.noteFocused else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
-    }
-}
-
 struct TicketDecisionDock: View {
     let presentation: TicketPresentation
     let proposal: TicketProposal
