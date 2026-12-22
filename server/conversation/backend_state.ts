@@ -21,12 +21,16 @@ import type {
 } from './backend_usage/contracts.ts';
 import { decode_usage_windows } from './backend_usage/machine.ts';
 import { read_machine_usage_account, type UsageAccount } from './backend_usage/accounts.ts';
-import { UsageRefreshRun, type UsageRefreshView } from './backend_usage/refresh_run.ts';
+import {
+  UsageRefreshRun,
+  usage_refresh_pair_key,
+  type UsageRefreshView,
+} from './backend_usage/refresh_run.ts';
 export class BackendStateStore {
   private readonly database: Database;
   private readonly capability_sources = new Map<string, string>();
   /** The one usage refresh of this server. */
-  readonly usage_refresh = new UsageRefreshRun();
+  readonly usage_refresh = new UsageRefreshRun(usage_refresh_pair_key);
   constructor(database: Database) {
     this.database = database;
     database.read((sql) => {

@@ -122,6 +122,8 @@ actor LiveSocket {
     private let api: APIClient
     private let transport: any LiveSocketTransport
     private var connection: (any LiveSocketConnection)?
+    /// The device ID that the open connection carried.
+    private var deviceID: String?
     private var generation = 0
     private var ready = false
     private var lastSequence = 0
@@ -177,6 +179,7 @@ actor LiveSocket {
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
                 let request = try api.request(try api.url(Self.path))
+                deviceID = NativeClientIdentity.deviceID(in: request)
                 let connection = transport.connect(request)
                 self.connection = connection
                 opening = nil
@@ -191,7 +194,7 @@ actor LiveSocket {
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
         let attempt = await api.serverConnection?.attempt(server: api.baseURL)
         do {
-            try await connection.send(try api.liveHello())
+            try await connection.send(try api.liveHello(deviceID: deviceID ?? NativeClientIdentity.deviceID()))
             while !Task.isCancelled, generation == self.generation {
                 let text = try await connection.receive()
                 guard generation == self.generation else { return }
@@ -239,7 +242,7 @@ actor LiveSocket {
     /// The one place a socket ends. Every open stream is told, and each owner recovers itself.
     private func end(_ generation: Int, _ error: Error) {
         guard generation == self.generation else { return }
-        let failure = Self.failure(error, server: api.baseURL)
+        let failure = Self.failure(error, server: api.baseURL, deviceID: deviceID)
         stop()
         let open = subscriptions.values, watching = watchers.values
         subscriptions = [:]; watchers = [:]
@@ -258,13 +261,15 @@ actor LiveSocket {
 
     /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
     /// Every other close is a drop.
-    private static func failure(_ error: Error, server: URL) -> Error {
+    private static func failure(_ error: Error, server: URL, deviceID: String?) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
             return APIError(status: 426, message: NativeBuildGate.message)
         }
         if case LiveSocketError.closed(let code) = error, code == DeviceRemoval.liveCloseCode {
-            DeviceRemoval.refused(by: server)
+            DeviceRemoval.refused(by: server, deviceID: deviceID)
+            // The home closed a socket with an ID from before. The next one carries the new ID.
+            guard DeviceRemoval.isRemoved(from: server) else { return error }
             return APIError(status: 410, message: DeviceRemoval.message)
         }
         return error
@@ -323,8 +328,9 @@ private struct AnyDetail: Decodable {
 
 extension APIClient {
     /// The first frame: who this phone is, in the shape of the `X-Panels-Client` header.
-    func liveHello() throws -> String {
-        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header().utf8))
+    /// It carries the ID of its own request, so it never makes one during an erase.
+    func liveHello(deviceID: String) throws -> String {
+        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))
         let data = try JSONSerialization.data(withJSONObject: ["op": "hello", "client": identity], options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
     }
