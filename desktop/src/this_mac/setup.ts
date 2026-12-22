@@ -188,7 +188,7 @@ export class ThisMacSetup {
       if (response.status < 300 || response.status >= 400 || !location) {
         // GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
-          throw new Error('GitHub does not send more downloads to this address now. Try again in an hour.');
+          throw new Error('GitHub stopped the download, because this network asked too often. Try again in an hour.');
         if (!response.ok) throw new Error(`GitHub refused the public release request (${response.status}).`);
         return response;
       }

@@ -248,7 +248,7 @@ def _api(
             error.code == 403 and error.headers.get("x-ratelimit-remaining") == "0"
         ):
             raise DownloadLimit(
-                "GitHub does not send more downloads to this address now. Try again in an hour."
+                "GitHub stopped the download, because this network asked too often. Try again in an hour."
             ) from None
         raise ValueError(
             f"GitHub refused the public release request ({error.code})."

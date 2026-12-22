@@ -498,7 +498,7 @@ sys.exit("Regular Staff setup refused: The install did not end in time.")
       status=$?
       # panels_install.py keeps this status for GitHub's hourly limit. No home exists yet.
       [ "$status" != 75 ] \
-        || fail download-limit "GitHub does not send more downloads to this server's address now. Try again in an hour."
+        || fail download-limit "GitHub stopped the download, because this server's network asked too often. Try again in an hour."
       exit "$status"
     }
     note_new_home
