@@ -40,22 +40,29 @@ export async function sharedAddress(address: string): Promise<string | null> {
 
 /**
  * Which server answers at an address. `none`: a home from before servers had an identity.
- * `unknown`: it answered, but not with its identity, for example during its update.
- * `away`: nothing answered.
+ * `unknown`: something answered, but not with an identity, such as Tailscale for a home that is
+ * down, or a home that needs a newer app. `problem` tells the person. `away`: nothing answered.
  */
-export type ServerIdentity = { kind: 'known'; id: string } | { kind: 'none' | 'unknown' | 'away' };
+export type ServerIdentity =
+  | { kind: 'known'; id: string }
+  | { kind: 'unknown'; problem: string }
+  | { kind: 'none' | 'away' };
 
 export async function serverIdentity(address: string): Promise<ServerIdentity> {
   let response: Response;
   try { response = await homeRequest(`${address}/api/server-link`, {}, IDENTITY_TIMEOUT_MS); }
   catch { return { kind: 'away' }; }
   if (response.status === 404) return { kind: 'none' };
-  const body = response.ok ? await response.json().catch(() => null) as { server_id?: unknown } | null : null;
-  return typeof body?.server_id === 'string' && body.server_id ? { kind: 'known', id: body.server_id } : { kind: 'unknown' };
+  const body = await response.json().catch(() => null) as { server_id?: unknown; error?: { message?: unknown } } | null;
+  if (response.ok && typeof body?.server_id === 'string' && body.server_id) return { kind: 'known', id: body.server_id };
+  // A home that needs a newer app says so itself.
+  if (response.status === 426 && typeof body?.error?.message === 'string') return { kind: 'unknown', problem: body.error.message };
+  return { kind: 'unknown', problem: 'The server did not say which one it is. Try again.' };
 }
 
-/** Whether the same server answers at both addresses. With an identity missing, nothing says that it does not. */
+/** Whether the same server answers at both addresses: one identity, or two homes from before identities. */
 export async function sameServerAt(one: string, other: string): Promise<boolean> {
   const [first, second] = await Promise.all([serverIdentity(one), serverIdentity(other)]);
-  return first.kind !== 'known' || second.kind !== 'known' || first.id === second.id;
+  return first.kind === 'known' ? second.kind === 'known' && first.id === second.id
+    : first.kind === 'none' && second.kind === 'none';
 }

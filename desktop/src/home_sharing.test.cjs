@@ -17,19 +17,27 @@ const LOGIN = 'mira@example.com';
 /** Which local server answers at a Tailscale address. Tailscale adds the login there. */
 const tailnet = new Map();
 const cleared = [];
+/** Node freezes the headers of an answer. Electron does not. */
+const open = async (url, init) => { const answer = await fetch(url, init); return new Response(answer.body, answer); };
 const electron = {
   app: { getPath: () => folder, getVersion: () => '0.0.0' },
   net: {
-    fetch: (url, init = {}) => {
+    fetch: async (url, init = {}) => {
       const { origin, pathname } = new URL(url);
-      if (!origin.endsWith('.ts.net')) return fetch(url, init);
+      if (!origin.endsWith('.ts.net')) return open(url, init);
       const home = tailnet.get(origin);
-      if (!home) return Promise.reject(new Error('net::ERR_CONNECTION_REFUSED'));
-      return fetch(`${home}${pathname}`, { ...init, headers: { ...init.headers, 'tailscale-user-login': LOGIN } });
+      if (!home) throw new Error('net::ERR_CONNECTION_REFUSED');
+      // Tailscale itself answers for a home that is down.
+      if (typeof home === 'number') return new Response('', { status: home });
+      return open(`${home}${pathname}`, { ...init, headers: { ...init.headers, 'tailscale-user-login': LOGIN } });
     },
   },
   netLog: {}, powerMonitor: { on() {} }, Notification: class {},
-  session: { defaultSession: { clearStorageData: async (options) => { cleared.push(options); } } },
+  protocol: { handle() {} },
+  session: { defaultSession: {
+    clearStorageData: async (options) => { cleared.push(options); },
+    webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} },
+  } },
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
@@ -58,7 +66,8 @@ const { shareHome } = built('home_sharing.js');
 const { macSharingSteps } = built('home_sharing_mac.js');
 const { storeServerAddress, serverAddress } = built('server_address.js');
 const { forgetLastSession } = built('last_session.js');
-const { switchServer, moveToSharedAddress, compareServer, serverLost } = built('server_change.js');
+const { switchServer, moveToSharedAddress, compareServer, liveServerAddress, serverLost } = built('server_change.js');
+const { forward, handleAppScheme } = built('app_scheme.js');
 
 const status = {
   BackendState: 'Running',
@@ -75,13 +84,15 @@ const stored = (name) => (existsSync(join(folder, name)) ? JSON.parse(readFileSy
 const servers = [];
 /** A home as the Mac app sees it: who the owner is, its shared address and its identity. */
 async function home({ id, trusts = null, onSettings } = {}) {
-  const state = { id, trusts, asked: 0 };
+  const state = { id, trusts, asked: 0, messages: [], linkStatus: 200 };
   const server = createServer(async (request, response) => {
     let text = '';
     for await (const part of request) text += part;
     const answer = (code, body) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
+    if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
+    if (request.url === '/api/server-link' && state.linkStatus !== 200) return answer(state.linkStatus, { error: { code: 'other', message: 'Update the app.' } });
     if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
     const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
     if (request.url === '/api/machines/home-address' && request.method === 'GET') return answer(200, { home_address: state.trusts?.origin ?? null });
@@ -281,4 +292,67 @@ test('a new home that takes over the address gets no session, and a home that is
   writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: SHARED, purpose: 'iphone' }));
   assert.equal(await compareServer(host), 'replaced');
   assert.equal(stored('home_sharing.json').home, SHARED);
+});
+
+test('a message never goes to a server that took over the address or did not say who it is', async () => {
+  handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
+  const url = new URL('panels://app/api/messages');
+  const read = () => forward(new Request(url), url);
+  const send = (body) => forward(new Request(url, { method: 'POST', body, duplex: 'half' }), url);
+  // Tailscale still answers for a home that is down, so no request fails.
+  for (const status of [502, 503, 504]) {
+    const mac = await home({ id: 'home' });
+    tailnet.set(SHARED, mac.address);
+    await switchServer(SHARED, host);
+    assert.equal((await send('first')).status, 200);
+    tailnet.set(SHARED, status);
+    assert.equal((await send('waiting')).status, status);
+    const next = await home({ id: 'another home' });
+    tailnet.set(SHARED, next.address);
+    assert.equal((await send('waiting')).type, 'error');
+    assert.deepEqual(next.state.messages, []);
+    assert.deepEqual(mac.state.messages, ['first']);
+  }
+
+  // The live connection compares each time: after sleep, no request has failed yet.
+  const mac = await home({ id: 'home' });
+  tailnet.set(SHARED, mac.address);
+  await switchServer(SHARED, host);
+  assert.equal(await liveServerAddress(host), SHARED);
+  tailnet.clear();
+  assert.equal(await liveServerAddress(host), null, 'nothing answers');
+
+  // A server that answers without its identity can be another one. Reads still show its answer.
+  const silent = await home({ id: 'another home' });
+  silent.state.linkStatus = 426;
+  tailnet.set(SHARED, silent.address);
+  assert.equal(await liveServerAddress(host), null);
+  assert.equal((await send('waiting')).type, 'error');
+  assert.equal((await read()).status, 200);
+  assert.deepEqual(silent.state.messages, []);
+
+  tailnet.set(SHARED, mac.address);
+  assert.equal((await send('waiting')).status, 200);
+  assert.deepEqual(mac.state.messages, ['waiting']);
+
+  // Something else at the address, such as Tailscale with nothing behind it, has no identity at all.
+  const nothing = await home();
+  tailnet.set(SHARED, nothing.address);
+  assert.equal(await liveServerAddress(host), null);
+});
+
+test('a change to a server that does not say who it is keeps the session', async () => {
+  const mac = await home({ id: 'home' });
+  await switchServer(mac.address, host);
+  cleared.length = 0;
+  tailnet.set(SHARED, mac.address);
+  for (const [status, problem] of [
+    [426, 'Update the app.'],
+    [500, 'The server did not say which one it is. Try again.'],
+  ]) {
+    mac.state.linkStatus = status;
+    assert.deepEqual(await switchServer(SHARED, host), { ok: false, problem });
+    assert.equal(cleared.length, 0);
+    assert.equal(serverAddress(), mac.address);
+  }
 });

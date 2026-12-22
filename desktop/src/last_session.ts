@@ -47,6 +47,11 @@ export function lastSessionNamesServer(): boolean {
   return lastSession().server !== '';
 }
 
+/** Whether the last session's server has said who it is. */
+export function lastSessionHasIdentity(): boolean {
+  return Boolean(lastSession().id);
+}
+
 /** Whether the last session belongs to this server. Without both identities, the address decides. */
 export function lastSessionIsFor(server: string, id: string | null): boolean {
   const kept = lastSession();

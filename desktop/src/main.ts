@@ -37,7 +37,7 @@ import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, THIS_MAC_SETUP_CHAN
 import { ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
-import { changingServer, compareServer, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
@@ -655,9 +655,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('liveConnection'), async (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can open a live connection.');
-    // The page sends waiting messages over this socket, so another server must not get it.
-    if (await compareServer(serverChangeHost) === 'replaced') return null;
-    const address = serverAddress();
+    const address = await liveServerAddress(serverChangeHost);
     return address ? { address, identity: desktopIdentity() } : null;
   });
   ipcMain.handle(bridgeChannel('setUpThisMac'), (event) => {
@@ -770,6 +768,7 @@ void app.whenReady().then(async () => {
   answerPermissionRequests();
   powerMonitor.on('resume', () => {
     const resumedAt = Date.now();
+    serverLost();
     const contents = mainWindow?.webContents;
     if (contents && isScreensDocument(contents.getURL())) contents.send(RESUME_CHANNEL, resumedAt);
     checkConfirmedUpdate();

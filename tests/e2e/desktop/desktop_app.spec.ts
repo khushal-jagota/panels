@@ -317,8 +317,8 @@ test('the screens reach the server through the app, and links leave it', async (
         return (await response.json() as { error?: { message: string } }).error?.message;
       };
       const artifact = page.frame({ name: 'artifact' })!;
-      // The second spelling is the same path to the server. The third skips the app's forward.
-      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address'])
+      // Each spelling is the same path to the server. The request after them skips the app's forward.
+      for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address', '/api/machines\\home-address'])
         expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
       await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
         [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);

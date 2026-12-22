@@ -8,6 +8,7 @@ import { net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
+import type { Comparison } from './server_change';
 import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
 import { DESKTOP_UPDATE_HOST } from './updates/configuration';
@@ -61,10 +62,11 @@ export function registerAppScheme(): void {
 
 /**
  * Whether the last session belongs to the server at the held address. No request goes out before
- * that is known, because the screens can send one server's drafts and waiting messages.
+ * that is known, because the screens can send one server's drafts and waiting messages. A read
+ * still goes to a server that does not say who it is: its answer tells the page why.
  */
 export interface ServerComparison {
-  compare(): Promise<'same' | 'away' | 'replaced'>;
+  compare(): Promise<Comparison>;
   /** The server stopped answering, so compare again before the next request. */
   lost(): void;
 }
@@ -195,28 +197,35 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
  * The live feeds do not pass through here: the page opens its own WebSocket.
  */
 export async function forward(request: Request, url: URL): Promise<Response> {
-  if (request.method !== 'GET' && request.method !== 'HEAD' && isForTheAppAlone(url.pathname))
-    return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
-  if (await server.compare() !== 'same') return Response.error();
+  const write = request.method !== 'GET' && request.method !== 'HEAD';
+  const compared = await server.compare();
+  if (compared !== 'same' && (write || compared !== 'unknown')) return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();
+  // An `http:` address reads a path differently from a `panels:` one, for example `\` as `/`.
+  // So check the address that goes out, not the one that came in.
+  const target = new URL(`${address}${url.pathname}${url.search}`);
+  if (write && isForTheAppAlone(target.pathname))
+    return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
   const headers = new Headers(request.headers);
   for (const name of REQUEST_HEADERS_NOT_FORWARDED) headers.delete(name);
   for (const [name, value] of Object.entries(desktopIdentityHeaders())) headers.set(name, value);
   // `net.fetch` follows redirects itself. The server's only redirects under `/api` add or
   // drop a trailing slash on the same server.
   const init: RequestInit & { duplex?: 'half' } = { method: request.method, headers, signal: request.signal, cache: 'no-store' };
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  if (write) {
     init.body = request.body;
     init.duplex = 'half';
   }
   let response: Response;
   try {
-    response = await net.fetch(`${address}${url.pathname}${url.search}`, init);
+    response = await net.fetch(target.href, init);
   } catch {
     if (!request.signal.aborted) server.lost();
     return Response.error();
   }
+  // Tailscale answers so for a home that is down.
+  if ([502, 503, 504].includes(response.status)) server.lost();
   // Preserve Electron's fetch metadata and untouched body so its native relay owns
   // cancellation when the page closes a stream. A new Response loses that relay.
   const encoding = response.headers.get('content-encoding');
