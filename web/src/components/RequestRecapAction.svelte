@@ -9,17 +9,17 @@
    * being written — after a reload, and for a request somebody else made. Nothing is
    * held here but the moment between the press and the server answering.
    */
-  import { mutateJson } from "../lib/mutate";
-  import { fateSentence } from "../lib/conversation/composer";
-  import type { PromptDeliveryFate } from "../lib/conversation/wire";
+  import { requestRecap, unansweredRecapNote } from "../lib/recapRequest";
 
-  let { kind, id, class: extraClass = "", variant = "ghost", note = $bindable(null), noteInline = true }: {
+  let { kind, id, updatedAt, class: extraClass = "", variant = "ghost", note = $bindable(null), noteInline = true }: {
     kind: "ticket" | "manager" | "chief";
     id: string;
+    /** When the shown recap was written. A newer one ends the block after an unanswered request. */
+    updatedAt?: number | null;
     class?: string;
     /** A quiet text action, as staging (the ghost); a host may ask for the secondary fill. */
     variant?: "secondary" | "ghost";
-    /** What became of a send nobody can vouch for. A host that places the button away from
+    /** Why the server did not send the request. A host that places the button away from
      *  the recap (a page's top band) binds it and shows it under the recap, as staging. */
     note?: string | null;
     noteInline?: boolean;
@@ -27,23 +27,16 @@
 
   let sending = $state(false);
 
+  const unanswered = $derived(unansweredRecapNote({ kind, id }, updatedAt));
+  const shownNote = $derived(unanswered ?? note);
+
   async function ask(): Promise<void> {
-    if (sending) return;
+    if (sending || unanswered !== null) return;
     sending = true;
+    // The emptied recap shows that one is coming, so a request that was sent gets no words.
     note = null;
-    try {
-      const fate = await mutateJson<PromptDeliveryFate>("/api/recap-requests", {
-        method: "POST",
-        body: { target: { kind, id } }
-      });
-      // The emptied recap is what shows that one is coming, so only a fate it cannot
-      // show gets words: a refusal, or a send nobody can vouch for. An accepted, started, queued, or steered send says nothing and changes nothing.
-      note = fate.fate === "refused" || fate.fate === "uncertain" ? fateSentence(fate) : null;
-    } catch (problem) {
-      note = problem instanceof Error ? problem.message : "not delivered";
-    } finally {
-      sending = false;
-    }
+    note = (await requestRecap({ kind, id }, updatedAt)).note;
+    sending = false;
   }
 </script>
 
@@ -55,11 +48,11 @@
   <Button
     {variant}
     class="request-recap-action"
-    aria-disabled={sending}
+    aria-disabled={sending || unanswered !== null}
     data-request-recap-action
     onclick={() => void ask()}
   >Ask for a recap</Button>
-  {#if note && noteInline}<span class="request-recap-note" data-request-recap-note>{note}</span>{/if}
+  {#if shownNote && noteInline}<span class="request-recap-note" data-request-recap-note>{shownNote}</span>{/if}
 </span>
 
 <style>

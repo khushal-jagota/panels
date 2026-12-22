@@ -1,5 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
+  import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   /**
    * The avatar editor (Felt 2): a popover under the title on a wide screen, a centred dialog on
    * a narrow or short one. Every choice is a draft that every avatar on screen shows at once.
@@ -26,7 +27,6 @@
     onClose: (saved: boolean, refocus: boolean) => void;
   } = $props();
 
-  const NARROW = "(max-width: 720px)";
   const source = createQuery(() => queries.avatars());
   const entry = $derived(savedEntry(source.data, owner));
   // The editor starts from what the screen shows; later reads do not move the draft.
@@ -51,7 +51,7 @@
 
   let pop = $state<HTMLElement>();
   let hero: AvatarMotion | null = null;
-  let narrow = $state(matchMedia(NARROW).matches);
+  let narrow = $state(matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches);
   let reducedMotion = $state(matchMedia("(prefers-reduced-motion: reduce)").matches);
   let artReady = $state(false);
   let saving = $state(false);
@@ -176,7 +176,7 @@
     else if (!event.shiftKey && at === last) { event.preventDefault(); first?.focus(); }
   }
 
-  const narrowQuery = matchMedia(NARROW), motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  const narrowQuery = matchMedia(COMPACT_LAYOUT_MEDIA_QUERY), motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
   const onNarrow = () => { narrow = narrowQuery.matches; void tick().then(place); };
   const onMotionPreference = () => { reducedMotion = motionQuery.matches; };
   onMount(() => {
@@ -302,7 +302,8 @@
   .avatar-editor-tools { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-1); }
   .avatar-editor-tool { appearance:none; display:inline-flex; align-items:center; justify-content:center; flex:none; width:var(--button-main-height); height:var(--button-main-height); padding:0; border:none; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background-color var(--motion-fast), color var(--motion-fast); }
   .avatar-editor-tool svg { width:var(--space-4); height:var(--space-4); display:block; }
-  .avatar-editor-tool:hover, .avatar-editor-tool:focus-visible { background:var(--segment-hover-fill); color:var(--tone-strong); }
+  .avatar-editor-tool:focus-visible { background:var(--segment-hover-fill); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .avatar-editor-tool:hover { background:var(--segment-hover-fill); color:var(--tone-strong); } }
   .avatar-editor-tool[aria-disabled="true"] { color:var(--tone-faint); cursor:default; background:none; }
   .avatar-editor-portrait { display:flex; align-items:center; justify-content:center; height:var(--portrait); margin:0 auto var(--space-2); }
   .avatar-editor-play { display:block; height:100%; aspect-ratio:1/1; padding:0; border:0; border-radius:var(--radius-lg); background:none; touch-action:none; cursor:grab; }
@@ -317,13 +318,14 @@
   .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
   .swatch svg { width:var(--type-page-section); }
-  .swatch:is(:hover, :focus-visible) { background:var(--interaction-hover); }
+  .swatch:focus-visible { background:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .swatch:hover { background:var(--interaction-hover); } }
   @media (prefers-reduced-motion:no-preference) {
     .swatch span { transition:transform var(--motion-fast); }
     .swatch:is(:hover, :focus-visible) span { transform:scale(1.12); }
   }
   .avatar-editor-pick { display:inline-flex; align-items:center; justify-content:center; min-width:0; width:100%; height:var(--thumb); padding:0; border:none; border-radius:var(--radius-md); background:transparent; cursor:pointer; }
-  .avatar-editor-pick:hover { background:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .avatar-editor-pick:hover { background:var(--interaction-hover); } }
   .avatar-editor-pick canvas { width:min(100%, var(--thumb)); height:auto; max-height:100%; aspect-ratio:1; pointer-events:none; }
   .avatar-editor-pick--eyes { height:var(--lids); }
   .avatar-editor-pick--eyes canvas { width:min(100%, var(--lids)); }

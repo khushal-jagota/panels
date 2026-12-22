@@ -2,19 +2,19 @@
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels, markdownLinks } from "../lib/markdownLinks";
   import { recapRequestComplete } from "../lib/hoverRecap";
-  import { mutateJson } from "../lib/mutate";
-  import { fateSentence } from "../lib/conversation/composer";
-  import type { PromptDeliveryFate } from "../lib/conversation/wire";
+  import { requestRecap, unansweredRecapNote, type RecapTarget } from "../lib/recapRequest";
 
   let { recap, updatedAt, lines, target, hold }: {
-    recap: string; updatedAt: number | null; lines: number; target: { kind: "ticket" | "manager" | "chief"; id: string } | null; hold: boolean;
+    recap: string; updatedAt: number | null; lines: number; target: RecapTarget | null; hold: boolean;
   } = $props();
   let box = $state<HTMLDivElement | null>(null);
   let height = $state<number | null>(null);
   let waiting = $state(false);
   let sending = $state(false);
-  let note = $state<string | null>(null);
-  let uncertain = $state(false);
+  let refusal = $state<string | null>(null);
+  const unanswered = $derived(target ? unansweredRecapNote(target, updatedAt) : null);
+  const uncertain = $derived(unanswered !== null);
+  const note = $derived(unanswered ?? refusal);
   let requestedAt = $state<number | null>(null);
 
   $effect(() => {
@@ -29,27 +29,13 @@
     if (!target || waiting || sending || uncertain) return;
     height = box?.getBoundingClientRect().height ?? null;
     requestedAt = updatedAt;
-    note = null;
-    uncertain = false;
+    refusal = null;
     waiting = true;
     sending = true;
-    try {
-      const fate = await mutateJson<PromptDeliveryFate>("/api/recap-requests", {
-        method: "POST", body: { target }
-      });
-      if (fate.fate === "refused" || fate.fate === "uncertain" || fate.fate === "suppressed") {
-        note = fateSentence(fate) ?? "The recap request was not delivered.";
-        uncertain = fate.fate === "uncertain";
-        waiting = false;
-      }
-    } catch (problem) {
-      note = problem instanceof Error ? problem.message : "The recap request was not delivered.";
-      uncertain = problem instanceof Error && ("code" in problem) && (problem.code === "network" || problem.code === "timeout");
-      if (uncertain) note = `${note} Check the result before another attempt.`;
-      waiting = false;
-    } finally {
-      sending = false;
-    }
+    const { sent, note: refused } = await requestRecap(target, updatedAt);
+    refusal = refused;
+    if (!sent) waiting = false;
+    sending = false;
   }
 </script>
 
@@ -74,7 +60,8 @@
   .request { background:none; border:none; color:var(--tone-secondary); padding:0 var(--space-3) var(--space-3); font:inherit; cursor:pointer; }
   .action { position:relative; display:block; width:100%; height:100%; min-height:0; border:0; border-radius:inherit; padding:var(--space-3); color:inherit; background:transparent; font:inherit; line-height:inherit; text-align:left; cursor:pointer; overflow:hidden; transition:background var(--motion-base) var(--motion-ease); }
   .action:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
-  .action:not(.waiting):hover, .action:not(.waiting):focus-visible { background:var(--surface-input-hover); }
+  .action:not(.waiting):focus-visible { background:var(--surface-input-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .action:not(.waiting):hover { background:var(--surface-input-hover); } }
   .content, .static-content { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--recap-lines); line-clamp:var(--recap-lines); overflow:hidden; overflow-wrap:anywhere; transition:opacity var(--motion-base) var(--motion-ease); }
   .static-content { padding:var(--space-3); }
   .held .content { display:block; max-height:100%; overflow:auto; }

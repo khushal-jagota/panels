@@ -10,6 +10,7 @@
    *
    *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
   import { openComposerModelPicker } from "../../lib/conversation/modelPicker";
@@ -47,7 +48,7 @@
     try {
       await navigator.clipboard.writeText(status.detail ?? "");
       copied = true;
-      setTimeout(() => (copied = false), 1_600);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }
@@ -191,7 +192,7 @@
     visibility: hidden;
     transition: opacity var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .c2-failed-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
@@ -209,7 +210,7 @@
     font-weight: var(--cv-weight-label);
     cursor: pointer;
   }
-  .c2-failed-next button:hover { background: var(--cv-control-hover, var(--cv-control)); color: var(--cv-hover-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-next button:hover { background: var(--cv-control-hover, var(--cv-control)); color: var(--cv-hover-ink); } }
   .c2-failed-next button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed, .c2-failed-line, .c2-failed-details, .c2-failed.is-open > .c2-failed-details, .c2-failed-copy { transition: none; }

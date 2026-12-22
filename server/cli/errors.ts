@@ -9,9 +9,15 @@ export class MissingResponseValue extends Error {
 
 export class CliFailure extends Error {
   readonly result: CommandResult;
-  constructor(result: CommandResult, options?: { cause?: unknown }) {
+  /** The server's error, when the server refused the request. */
+  readonly refusal: { code: string; message?: string; detail?: unknown } | undefined;
+  constructor(
+    result: CommandResult,
+    options?: { cause?: unknown; refusal?: { code: string; message?: string; detail?: unknown } },
+  ) {
     super(result.stderr, options);
     this.result = result;
+    this.refusal = options?.refusal;
   }
 }
 /** Command shapes that the generated shape cannot say, such as text on stdin. */

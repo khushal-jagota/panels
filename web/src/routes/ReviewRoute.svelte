@@ -265,6 +265,7 @@
       const firstItem = first.kind === 'card' ? waiting.find((card) => card.key === first.key)?.item : undefined;
       if (firstItem) await readAhead(firstItem);
       if (selection !== selectedAt) return;
+      keysOn = null;
       shown = first;
     } catch (error) {
       if (selection === selectedAt) returnError = error;
@@ -296,6 +297,7 @@
     // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
     const target = card ? skipTargetShown(card.skipTarget, shownThrough) : null;
     void afterTheFile(() => {
+      keysOn = null;
       if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
@@ -322,6 +324,7 @@
           !item.ask &&
           item.messages.every((message) => message.conversation_id === conversationId);
     void afterTheFile(() => {
+      keysOn = null;
       readMessages = { ...readMessages, [conversationId]: Math.max(through, readMessages[conversationId] ?? 0) };
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [conversationId]: false };
@@ -367,6 +370,7 @@
           item.ask !== null &&
           askKey(item.ask) === askKey(ask);
     void afterTheFile(() => {
+      keysOn = null;
       answeredAsks = { ...answeredAsks, [askKey(ask)]: true };
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
@@ -382,6 +386,7 @@
   function proposalResolved(identity: string, waits: boolean): void {
     const item = currentItem;
     void afterTheFile(() => {
+      keysOn = null;
       // One that waits hides its card by itself, and shows it again if it comes back.
       if (!waits) decidedProposals = { ...decidedProposals, [identity]: true };
       if (
@@ -497,7 +502,33 @@
   });
 
   function passShortcutAvailable(action: ReviewPassAction | null): boolean {
-    return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled;
+    return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled && !keysHeld();
+  }
+
+  // A live update can replace the card, or its proposal, while the User has the Reviewer popover
+  // open or a note typed. The next key was meant for the old one, so the keys wait until the
+  // User presses in the new card or moves the focus there.
+  let replacedUnderUser = false;
+  const keyTarget = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal ? reviewProposalIdentity(currentItem.proposal) : viewKey);
+  /** What the keys act on now. Null after the User's own act, which takes the card away. */
+  let keysOn: string | null = null;
+  $effect.pre(() => {
+    const target = keyTarget;
+    void currentItem;
+    untrack(() => {
+      const scope = decisionScope();
+      const box = scope ? pageBox(scope) : null;
+      if (showFinal) replacedUnderUser = false;
+      else if (keysOn !== null && keysOn !== target && (reviewerOpen() || (box instanceof HTMLTextAreaElement && box.value.trim()))) replacedUnderUser = true;
+      keysOn = target;
+    });
+  });
+  function reviewerOpen(): boolean {
+    return Boolean(screenElement?.querySelector('[data-reviewer-heading][aria-expanded="true"]'));
+  }
+  /** While the Reviewer popover is open, no key acts on the page, wherever the focus is. */
+  function keysHeld(): boolean {
+    return replacedUnderUser || reviewerOpen();
   }
 
   // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
@@ -512,7 +543,7 @@
    *  other text box (a title being renamed, an ask's own words), the key is the box's. */
   function decisionButton(kind: "approve" | "sendBack", from: Element | null): HTMLButtonElement | null {
     const item = currentItem;
-    if (showFinal || landing || !item) return null;
+    if (showFinal || landing || !item || keysHeld()) return null;
     const scope = decisionScope();
     if (!scope) return null;
     let button: HTMLButtonElement | null;
@@ -564,6 +595,7 @@
   $effect(() => {
     const forgetNote = (event: Event): void => {
       const target = event.target instanceof Element ? event.target : null;
+      if (target && decisionScope()?.contains(target)) replacedUnderUser = false;
       if (event.type === "focusin" && isPageBox(target)) return;
       if (!target?.closest("[data-ceiling-picker-panel]")) noteFollows = false;
     };
@@ -582,12 +614,12 @@
       registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, run: (from) => decideWithKey("sendBack", from) }),
       registerShortcut({
         id: "skip",
-        available: () => !showFinal && !landing && currentItem !== null,
+        available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
         run: () => { noteFollows = false; if (currentItem) skip(currentItem); },
       }),
       registerShortcut({
         id: "openTicket",
-        available: () => !showFinal && !landing && currentItem !== null,
+        available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
         run: () => { if (currentItem) openTicket(currentItem); },
       }),
     ];

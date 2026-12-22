@@ -1,7 +1,8 @@
 import XCTest
 
 /// One-off review. The existing host supplies synthetic pushes and loopback APIs.
-/// A model test cannot prove the system's expanded text reply or background launch.
+/// A model test cannot prove the system's expanded text reply or background launch,
+/// or that the system confirm for Remove on a device page cancels and removes.
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
         continueAfterFailure = false
@@ -12,6 +13,33 @@ final class NotificationDeliveryTests: XCTestCase {
         defer { app.terminate() }
         app.launch()
         app.openDestination("sidebar-settings")
+
+        // Settings → Devices → a fictional Mac. Remove asks first: a tap outside the system
+        // confirm cancels it, and its Remove button removes the device.
+        let devices = app.buttons["Devices"]
+        XCTAssertTrue(devices.waitForExistence(timeout: 10))
+        devices.tap()
+        let otherDevice = app.buttons["devices.row.desktop/fern-mac"]
+        XCTAssertTrue(otherDevice.waitForExistence(timeout: 10))
+        otherDevice.tap()
+        let remove = app.buttons["devices.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Remove from Regular Staff' AND identifier != 'devices.remove'")).firstMatch
+        remove.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        capture("device-remove-confirm")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(remove.isHittable, "Cancel left the device page")
+        capture("device-remove-cancelled")
+        remove.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["devices.removed"].waitForExistence(timeout: 10))
+        _ = try await waitState(base) { ($0["removed_devices"] as? [String]) == ["desktop/fern-mac"] }
+        capture("device-removed")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         app.segmentedControls.buttons["Notifications"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = app.buttons["allow-notifications"]
