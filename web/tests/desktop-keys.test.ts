@@ -31,7 +31,7 @@ const STAYS: Record<string, RegExp> = {
   "tables and scrollbars": /tbody tr|::-webkit-scrollbar-thumb/,
   "images and media": /\.file-preview-card|\.file-preview-play/,
   "a mark, not a control": /\.cv-ask-key|\.rail-grip/,
-  "a bright color of its own": /\.stage-review|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send/,
+  "a bright color of its own": /\.stage-review|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send/,
   "old rows that no screen draws": /\.scope-select|\.board-workspace|\.ticket-row|\.artifact-chip|\.artifact-strip-more/,
 };
 const isFill = (value: string) => !/^(none|transparent)$/.test(value) && value !== "var(--cv-ask-well)";

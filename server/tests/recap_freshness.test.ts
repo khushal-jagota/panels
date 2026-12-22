@@ -135,7 +135,7 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   const ticket = edit(db, create(db, { manager_id: own }), { recap: '' });
   const asked = () =>
     db.read((sql) => [
-      (workspace_ticket(sql, ticket.id) as { recap_requested_at?: number | null })
+      (workspace_ticket(sql, ticket.id, OWNER) as { recap_requested_at?: number | null })
         .recap_requested_at,
       manager_workspace_document(sql, own).recap_requested_at,
       read_chief_settings(sql).recap_requested_at,

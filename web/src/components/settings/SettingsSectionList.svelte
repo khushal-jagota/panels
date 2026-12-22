@@ -1,9 +1,11 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
+  import AddIPhoneDialog from "./AddIPhoneDialog.svelte";
 
   /* The Settings sections in their groups. In the wide layout they open in the sidebar's
      bottom card while Settings is on the page; on a phone they are Settings' first screen. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
+  let addIPhone = $state<AddIPhoneDialog | null>(null);
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
@@ -17,17 +19,18 @@
       </a>
     {/each}
   {/each}
-  <a class="settings-sections-item settings-iphone-link" href="https://testflight.apple.com/join/xggptFBx" target="_blank" rel="noreferrer">
-    Regular Staff for iPhone
-  </a>
+  <button type="button" class="settings-sections-item settings-iphone-link" onclick={() => addIPhone?.open()} data-add-iphone-open>
+    Add iPhone
+  </button>
 </nav>
+<AddIPhoneDialog bind:this={addIPhone} />
 
 <style>
   .settings-sections { display:flex; flex-direction:column; gap:0; padding:var(--space-1) 0 var(--space-2); }
   .settings-sections-group { padding:var(--space-2) 9px 3px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); }
   .settings-sections-item { display:flex; align-items:center; height:30px; padding:0 9px; border-radius:var(--radius-md); color:var(--tone-secondary); font-size:var(--type-row); text-decoration:none; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-sections-item:hover { background:var(--wash-hover); color:var(--tone-strong); } }
-  .settings-iphone-link { margin-top:var(--space-3); }
+  .settings-iphone-link { margin-top:var(--space-3); border:0; background:none; font-family:inherit; text-align:left; cursor:pointer; }
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); }
   /* A phone's first Settings screen: the page title, then the sections as a list of rows. */
