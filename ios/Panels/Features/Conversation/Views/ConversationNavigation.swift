@@ -629,8 +629,6 @@ private struct ConversationRequestInset: View {
     }
 }
 
-/// One entry of the thread list, with everything its cell draws that the model does not
-/// update by itself. An entry that compares unequal redraws its cell.
 /// Latest, apart from the thread: it reads the scroll state, so its changes redraw only this
 /// button and not every row.
 private struct ConversationLatestButton: View {
@@ -679,6 +677,8 @@ private struct ConversationLatestButton: View {
     }
 }
 
+/// One entry of the thread list, with everything its cell draws that the model does not
+/// update by itself. An entry that compares unequal redraws its cell.
 private struct ThreadEntry: Identifiable, Equatable {
     enum Content: Equatable {
         case diagnosticsExpired
