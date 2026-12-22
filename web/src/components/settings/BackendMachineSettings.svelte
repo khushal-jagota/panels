@@ -259,9 +259,10 @@
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
-        {@const result = updating[backend.key] ? undefined : results[backend.key]}
-        <!-- The machine's own reason is the newest one about an install. -->
-        {@const failed = result?.outcome === "failed" && !(snapshot?.installed === false && snapshot.install_failure)}
+        <!-- The machine's own reason is the newest one about an install. What this page saw is older. -->
+        {@const machineSaysWhy = snapshot?.installed === false && !!snapshot.install_failure}
+        {@const result = updating[backend.key] || machineSaysWhy ? undefined : results[backend.key]}
+        {@const failed = result?.outcome === "failed"}
         {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result.detail}` : null}>

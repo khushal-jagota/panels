@@ -88,7 +88,7 @@ If Claude or Codex itself answers that it cannot use the model, the agent contin
 
 ### Install an agent
 
-Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine, and nothing else.
+Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.
 
 An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent, Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
 
