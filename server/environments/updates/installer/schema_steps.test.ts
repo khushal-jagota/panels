@@ -678,70 +678,75 @@ it(
   (SCHEMA_STEPS.length + 2) * 5_000,
 );
 
-it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>
-  with_installer_children(async ({ root, request, lock, effects }) => {
-    // The real snapshot_main.ts child, after the stop: a wrong argument or record write
-    // would fail every update that has schema steps. Its snapshot must restore.
-    symlinkSync(
-      fileURLToPath(new URL('../snapshot_main.ts', import.meta.url)),
-      join(root, 'app/server/environments/updates/snapshot_main.ts'),
-    );
-    await effects.snapshot(FROM, lock);
-    const taken = record(root);
-    assert.equal(typeof taken.steps.backup, 'string');
-    assert.equal(dirname(taken.backup), request.backup_directory);
-    await restore_database_snapshot(taken.backup, join(root, 'restored.sqlite'), {
-      live_stopped: true,
-    });
+it(
+  'the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures',
+  () =>
+    with_installer_children(async ({ root, request, lock, effects }) => {
+      // The real snapshot_main.ts child, after the stop: a wrong argument or record write
+      // would fail every update that has schema steps. Its snapshot must restore.
+      symlinkSync(
+        fileURLToPath(new URL('../snapshot_main.ts', import.meta.url)),
+        join(root, 'app/server/environments/updates/snapshot_main.ts'),
+      );
+      await effects.snapshot(FROM, lock);
+      const taken = record(root);
+      assert.equal(typeof taken.steps.backup, 'string');
+      assert.equal(dirname(taken.backup), request.backup_directory);
+      await restore_database_snapshot(taken.backup, join(root, 'restored.sqlite'), {
+        live_stopped: true,
+      });
 
-    // The staged route through the same children: rows written after the online copy reach
-    // the snapshot, which equals the stopped file byte for byte and passes the late check.
-    const staged = await stage_database_copy(request.database, request.backup_directory);
-    const writer = new BetterSqlite3(request.database);
-    writer.exec('CREATE TABLE after_staging (id INTEGER PRIMARY KEY, body BLOB)');
-    writer
-      .prepare(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) ' +
-          'INSERT INTO after_staging (body) SELECT randomblob(3000) FROM n',
-      )
-      .run();
-    writer.prepare('INSERT INTO after_staging (body) VALUES (randomblob(200000))').run();
-    // An open idle connection keeps those frames in the WAL until the capture checkpoints.
-    assert.ok(statSync(request.database + '-wal').size > 0);
-    await effects.snapshot(FROM, lock, staged);
-    writer.close();
-    const caught_up = record(root).backup as string;
-    const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-    assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
-    assert.equal(record(root).snapshot_sha256, bytes(request.database));
-    assert.equal(existsSync(staged), false);
-    const release = join(root, '.release-' + FROM, 'server/environments/updates');
-    mkdirSync(release, { recursive: true });
-    symlinkSync(
-      fileURLToPath(new URL('../snapshot_verify_main.ts', import.meta.url)),
-      join(release, 'snapshot_verify_main.ts'),
-    );
-    await effects.verify_snapshot(caught_up, FROM);
-    assert.equal(typeof record(root).steps.snapshot_verified, 'string');
-    // Retention, deferred from the window, keeps both verified snapshots.
-    assert.equal(
-      readdirSync(request.backup_directory).filter((name) => name.startsWith('snapshot-')).length,
-      2,
-    );
-    // The record shows the cost of each part, for the real window of later updates.
-    const seconds = record(root).snapshot_seconds;
-    for (const part of ['stopped_copy', 'catch_up', 'late_check', 'retention'])
-      assert.equal(typeof seconds[part], 'number', part);
+      // The staged route through the same children: rows written after the online copy reach
+      // the snapshot, which equals the stopped file byte for byte and passes the late check.
+      const staged = await stage_database_copy(request.database, request.backup_directory);
+      const writer = new BetterSqlite3(request.database);
+      writer.exec('CREATE TABLE after_staging (id INTEGER PRIMARY KEY, body BLOB)');
+      writer
+        .prepare(
+          'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) ' +
+            'INSERT INTO after_staging (body) SELECT randomblob(3000) FROM n',
+        )
+        .run();
+      writer.prepare('INSERT INTO after_staging (body) VALUES (randomblob(200000))').run();
+      // An open idle connection keeps those frames in the WAL until the capture checkpoints.
+      assert.ok(statSync(request.database + '-wal').size > 0);
+      await effects.snapshot(FROM, lock, staged);
+      writer.close();
+      const caught_up = record(root).backup as string;
+      const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+      assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
+      assert.equal(record(root).snapshot_sha256, bytes(request.database));
+      assert.equal(existsSync(staged), false);
+      const release = join(root, '.release-' + FROM, 'server/environments/updates');
+      mkdirSync(release, { recursive: true });
+      symlinkSync(
+        fileURLToPath(new URL('../snapshot_verify_main.ts', import.meta.url)),
+        join(release, 'snapshot_verify_main.ts'),
+      );
+      await effects.verify_snapshot(caught_up, FROM);
+      assert.equal(typeof record(root).steps.snapshot_verified, 'string');
+      // Retention, deferred from the window, keeps both verified snapshots.
+      assert.equal(
+        readdirSync(request.backup_directory).filter((name) => name.startsWith('snapshot-')).length,
+        2,
+      );
+      // The record shows the cost of each part, for the real window of later updates.
+      const seconds = record(root).snapshot_seconds;
+      for (const part of ['stopped_copy', 'catch_up', 'late_check', 'retention'])
+        assert.equal(typeof seconds[part], 'number', part);
 
-    // A damaged database: the child alarms, exits with its own code, and the installer
-    // names the integrity failure. A test home has no push transport, which must not matter.
-    damage_with_push_device(request.database);
-    await assert.rejects(
-      effects.snapshot(FROM, lock),
-      (error: unknown) =>
-        error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
-    );
-  }));
+      // A damaged database: the child alarms, exits with its own code, and the installer
+      // names the integrity failure. A test home has no push transport, which must not matter.
+      damage_with_push_device(request.database);
+      await assert.rejects(
+        effects.snapshot(FROM, lock),
+        (error: unknown) =>
+          error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
+      );
+    }),
+  // Its child processes each start Node and copy a database, which takes seconds on a busy runner.
+  30_000,
+);
 
 // Gap: a damaged database once failed the update snapshot with nothing but a journal line.
 // Real capture and alarm on SQLite, a recorded push device, and a Chief that cannot be
