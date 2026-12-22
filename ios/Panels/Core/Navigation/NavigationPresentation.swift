@@ -61,6 +61,7 @@ struct NavigationManager: Sendable {
     let createdAt: Double
     let updatedAt: Double
     let settled: Bool
+    var archivedAt: Double? = nil
     let projectId: String
     let project: String?
     let recap: String
@@ -141,7 +142,7 @@ struct NavigationPresentation: Sendable {
             guard !row.isLean, let projectId = row.projectId else { return nil }
             let facts = known(row.conversationId)
             return NavigationManager(id: id, title: row.title, createdAt: row.createdAt, updatedAt: row.updatedAt, settled: row.settled,
-                projectId: projectId, project: projects[projectId], recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
+                archivedAt: row.archivedAt, projectId: projectId, project: projects[projectId], recap: row.recap ?? "", recapPreview: row.recapPreview ?? "",
                 conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
                 awaitingAnswer: facts?.awaitingAnswer)
         }

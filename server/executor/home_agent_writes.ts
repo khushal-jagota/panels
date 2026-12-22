@@ -1,5 +1,4 @@
 import { answer_at_acceptance } from '../message_delivery/acceptance.ts';
-/** Bind canonical agent mutations and native message dispatch to one inbox position. */
 import { apply } from '../tickets/core/apply.ts';
 import { lookup } from '../tickets/core/decide.ts';
 import { IncomingMessage } from 'node:http';
@@ -60,7 +59,6 @@ import { now_ms } from './clock.ts';
 import { is_record as is_json_object } from './../core/records.ts';
 
 type Json = WireValue<'JsonObject'>;
-/** Any agent write without a transactional operation. The home runs its ordinary route. */
 export const CLI_REQUEST = 'cli.request';
 const RELAYED_WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // Leave time to settle the send and save its refusal within the inbox's 20-second observation window.
@@ -101,7 +99,6 @@ function require_same_agent_owner(
   if (current.kind !== principal.kind || current.id !== principal.id)
     throw new PlannerError('agent_forbidden', 'child assignment changed');
 }
-/** Run one route in this process as the agent. Ordinary route authority decides. */
 export function inject_agent_request(
   app: FastifyInstance,
   context: RequestContext,
@@ -136,7 +133,6 @@ function json_answer(headers: Record<string, unknown>): boolean {
     (media === 'application/json' || /^application\/.+\+json$/.test(media))
   );
 }
-/** The JSON that the agent's CLI receives, the same as it decodes from the local route. */
 export function agent_response_json(
   status: number,
   body: string,
@@ -277,8 +273,8 @@ export function write_ticket_mutation(
   return send_back_from_earlier_machine_code(tx, ticket_id, body, principal, clock.nowUnix());
 }
 /**
- * Machine code from before `decide` sends a send back as its own operation, with the proposal
- * revision it read. It runs as decide, and answers with the Ticket as before.
+ * Machine code from before `decide` sends a send-back as its own operation, with the proposal
+ * revision it read.
  */
 function send_back_from_earlier_machine_code(
   tx: TransactionSql,
@@ -365,7 +361,6 @@ export class AgentWrites {
     };
     const options = { identity };
     const chat = context.conversationId;
-    // The chat keeps a row for a Ticket it created and a proposal it filed.
     const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
       if (write.operation === 'ticket.create') return ticket_created_event(result);
       return proposal_filed_event(

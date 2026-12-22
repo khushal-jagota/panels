@@ -22,7 +22,6 @@ function stored_avatar(character: string | null, eyes: string | null): Avatar | 
   return { character, eyes };
 }
 
-/** The default a Manager created now stores, spread across the defaults already stored. */
 export function new_manager_default_avatar(sql: ReadSql): Avatar & { colour: AvatarColour } {
   const rows = sql.all<{
     character: string | null;

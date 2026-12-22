@@ -28,7 +28,10 @@ struct ReviewArtifactDock: ViewModifier {
             .modifier(DecisionForegroundFade())
             .modifier(DecisionScrollViewport(enabled: visible && item != nil))
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if visible, let session, let savedWork, let item { dock(item, session: session, savedWork: savedWork) }
+                // The inset draws two views on top of each other, which hides the notes behind the buttons.
+                if visible, let session, let savedWork, let item {
+                    VStack(spacing: 0) { dock(item, session: session, savedWork: savedWork) }
+                }
             }
             .onAppear { visible = true; presentation = session?.exits }
             .onDisappear {
@@ -40,6 +43,7 @@ struct ReviewArtifactDock: ViewModifier {
             .onChange(of: session?.shown?.id, initial: true) { _, shown in
                 if session != nil, shown != itemID { closeArtifacts() }
             }
+            .onChange(of: store.connectionSession) { Task { await readAgain() } }
             // Opened before the card's first read finished, which the push cancelled: the dock
             // reads the run itself, so Reply works. Mark read waits for Back, where the card
             // shows the run.
@@ -52,9 +56,16 @@ struct ReviewArtifactDock: ViewModifier {
             }
     }
 
+    /// The covered card does not read again, so a connection that returns reads its Ticket here.
+    /// The home can be a newer one by then.
+    private func readAgain() async {
+        guard visible, !isMessage, sheet == nil, busyAction == nil, let session, let item, session.notice?.item.id != item.id else { return }
+        await session.decisions.decision(for: item).load(item: item, api: store.client, stamp: { store.ticketStamp(item.ticketId) })
+    }
+
     @ViewBuilder private func dock(_ item: ReviewItem, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {
-        let refusal = session.refusalNotes[item.id]
         if isMessage {
+            let refusal = session.refusalNotes[item.id]
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
             // A refused reply shows its reason in its composer; a refused Mark read here.
             if let refusal, decision.attempt?.state != .failed { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
@@ -64,12 +75,14 @@ struct ReviewArtifactDock: ViewModifier {
                               onResolve: { through, afterExit in resolve(item, session: session, afterExit: afterExit, replyThrough: through) })
         } else {
             let decision = session.decisions.decision(for: item)
+            let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
-            if notice != nil || refusal != nil || decision.changed {
+            let olderHome = notice == nil ? decision.olderHome : nil
+            if notice != nil || returned != nil || olderHome != nil || decision.changed {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    if let refusal { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) }
-                    else if decision.changed, let error = decision.error {
+                    DecisionReason(returned: returned, ends: decision.finalApproval, olderHome: olderHome)
+                    if returned == nil, decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

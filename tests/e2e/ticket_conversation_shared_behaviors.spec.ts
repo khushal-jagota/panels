@@ -48,14 +48,12 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   expect(await page.locator('[data-user-input-panel]').innerText()).not.toContain('Approve');
   await page.reload();
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
-  // The waiting question shows in the dock on first load, before any open and close.
   await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
   await openConversationLayer(page);
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await page.locator('[data-user-input-option="Composer"]').click();
   await page.locator('[data-user-input-option="Transcript"]').click();
-  // The second question allows its own answer: written in the composer's reply line, sent with Send.
   await page.locator('[data-conversation-send]').click();
   await page.locator('[data-conversation-input]').fill('Recorded event replay');
   const submittedRequest = page.waitForRequest(
@@ -124,7 +122,6 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await box.locator('[data-conversation-file-input]').setInputFiles({
     name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Notes that go with the follow-up.\n'),
   });
-  // The file is whole and ready in the draft: named, with its size and no progress or failure.
   const file = box.locator('.chat-att', { hasText: fileName });
   const ready = async (attached = file) => {
     await expect(attached).toHaveCount(1, { timeout: WAIT_MS });
@@ -149,7 +146,6 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   );
   await page.locator('[data-user-input-option="Web"]').click();
   const response = await answered;
-  // The listed answer goes alone: the follow-up's file is not part of it.
   expect(response.request().postDataJSON().answers).toEqual({ lane: { answers: ['Web'] } });
   expect(await response.json()).toEqual({ fate: 'applied' });
   await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
@@ -479,7 +475,6 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   await expect(page.locator('[data-page-actions-menu], [data-conversation-options-menu]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(queue.locator('[data-conversation-held-menu]')).toHaveCount(0);
-  // A queued line carries its own actions.
   const discardControl = page.locator(`[data-conversation-held-discard="${discardId}"]`);
   await discardControl.click();
   const discarded = await discardedResponse;
@@ -516,8 +511,6 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   const field = page.locator('[data-conversation-input]');
   const send = page.locator('[data-conversation-send]');
   const transcript = page.locator('[data-conversation-content]');
-  // A send answers at acceptance. The record then says how it was delivered: a steer
-  // joins the running turn, and the other two start a turn.
   for (const [mode, words, steered] of [
     ['steer', 'Add this to the running turn.', true],
     ['send_now', 'Start this in a new turn now.', false],
@@ -543,7 +536,6 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      // The ledger owns the send before the request reaches home.
       await expect(field).toHaveValue('');
       await expect(field).toBeEnabled();
       await field.fill('The next draft');
@@ -569,7 +561,6 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   }), { times: 1 });
   await field.fill(failed);
   await send.click();
-  // A refused send gives its words back to the box, with the reason under it.
   await expect(field).toHaveValue(failed);
   await expect(field).toBeEnabled();
   await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The backend did not receive it.');
@@ -756,7 +747,6 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   const posted: [string, string | null][] = [];
   page.on('request', (request) => posted.push([request.url(), request.postData()]));
   await card.getByRole('textbox', { name: 'Key name', exact: true }).fill(requestedName + '_edited');
-  // A paste with spaces at the end: the card says what the save keeps, without the key.
   await card.getByLabel('API key', { exact: true }).fill(secret + '  ');
   await expect(card.locator('[data-credential-key-note]')).toHaveText(
     `${secret.length} characters · Removes spaces at the ends`,
@@ -802,7 +792,6 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'saved', { timeout: WAIT_MS });
   await expect(card.locator('input')).toHaveCount(0);
-  // The record is one row: "API key saved" and the provider.
   await expect(card.locator('[data-credential-record]')).toContainText('API key saved', { timeout: WAIT_MS });
   await captureSuccess(page, 'credential-request-connected-saved.png');
 });
@@ -887,7 +876,6 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   const row = page.locator('[data-conversation-rest-bar]');
   await expect(row.locator('[aria-label="Conversation options"]')).toHaveCount(0);
 
-  // The page's ••• carries the conversation's options. Pressing it, and its rows, keeps the conversation open.
   await page.locator('[data-stage-top-line] [data-page-actions]').click();
   const newConversation = page.locator('[data-page-action="conversation-new"]');
   await expect(newConversation).toHaveText('New conversation');
@@ -895,13 +883,11 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(newConversation).toHaveText('Confirm — this ends the current one');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
-  // The Ticket type is plain text. The adjacent owner name is a link.
   const facts = page.locator('[data-stage-top-line] [data-page-facts]');
   await facts.getByText('Coding', { exact: true }).click();
   await expect(page.locator(`[data-screen="ticket"][data-ticket-id="${ticketId}"]`)).toBeVisible();
   await expect(opened).toHaveCount(1);
 
-  // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
   await chooseLens(row, 'full');
   await expect(page.locator('[data-conversation-pane][data-conversation-lens="full"]')).toHaveCount(1);
   await expect(opened).toHaveCount(1);
@@ -910,7 +896,6 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await row.click({ position: { x: 8, y: 16 } });
   await expect(opened).toHaveCount(1);
 
-  // Earlier conversations opens the Ticket's earlier conversation read-only, and leads back.
   const readOnly = page.locator('[data-conversation-read-only-notice]');
   const pickFromHistory = async (value: string) => {
     await page.locator('[data-stage-top-line] [data-page-actions]').click();
@@ -925,7 +910,6 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(readOnly).toHaveCount(0, { timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-input]')).toHaveCount(1);
 
-  // The owner link leaves the Ticket for the Chief's page.
   await facts.getByRole('link', { name: 'The Boss', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'The Boss', level: 1, exact: true })).toBeVisible();
 });

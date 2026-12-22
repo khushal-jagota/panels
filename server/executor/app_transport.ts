@@ -70,6 +70,8 @@ const SINGLETON = new Set([
 ]);
 import { validate_identity } from '../execution_identity.ts';
 import { home_machine_id } from '../machines/home.ts';
+import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
+import { record_kept_work } from '../machines/removal.ts';
 import type { HomeUpdateTrial } from '../environments/updates/home_trial.ts';
 
 export interface ExecutorHttpServices {
@@ -115,6 +117,7 @@ function authenticated_machine(
   raw: IncomingMessage,
   trusted_login: string | null,
   services: Pick<ExecutorHttpServices, 'config' | 'database'>,
+  also_removed = false,
 ): string {
   let claimed_id: string;
   try {
@@ -130,6 +133,7 @@ function authenticated_machine(
       claimed_id,
       headers.get(CREDENTIAL)?.[0] ?? null,
       headers.get(PLATFORM)?.[0] ?? null,
+      also_removed,
     ),
   );
 }
@@ -145,7 +149,7 @@ export function authenticate_machine_request(
       services,
     );
   } catch (error) {
-    if (!(error instanceof PlannerError)) throw error;
+    if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
     throw new HttpError(403, error.message);
   }
 }
@@ -164,6 +168,7 @@ function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
             executor_incarnation_not_current: 409,
             agent_forbidden: 403,
             not_found: 404,
+            machine_removed: 410,
             retry_later: 503,
           } as Record<string, number>
         )[error.code] ?? 400);
@@ -382,7 +387,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       try {
         machine_id = authenticate(request);
       } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
+        if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
         throw new HttpError(403, error.message);
       }
       if (services.registry === null)
@@ -426,6 +431,18 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.header('Cache-Control', 'no-store').send({
           return_url: endpoint.backend_controls.take_secret(secret_id),
         });
+      }),
+    );
+    /* A removed machine sends the work that it kept. Everything else of it is refused. */
+    app.post(
+      '/api/executor/kept-work',
+      work(async (request, reply) => {
+        const login = (request as FastifyRequest & { trustedLogin?: string }).trustedLogin ?? null;
+        const machine_id = authenticated_machine(request.raw, login, services, true);
+        const bytes = await body(request, MAX_ENVELOPE_BYTES);
+        const kept = decode(bytes, 'KeptWork', MAX_ENVELOPE_BYTES);
+        services.database.write((tx) => record_kept_work(tx, machine_id, kept));
+        return reply.code(204).send();
       }),
     );
     app.post(

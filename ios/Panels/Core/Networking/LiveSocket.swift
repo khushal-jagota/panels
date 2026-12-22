@@ -5,8 +5,9 @@ import Foundation
 // `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
 //
 // This type only moves frames. A consumer keeps its own recovery: when the socket ends,
-// each open stream ends with an error, and its owner reopens it with its own backoff and
-// cursors, as it did with an event stream. The server replays nothing.
+// each open stream ends with an error, and its owner reopens it from its own cursors, as it
+// did with an event stream. The change signal reopens with the navigation view. The server
+// replays nothing.
 
 /// One server frame. `data` holds the payload bytes exactly as the server wrote them.
 struct LiveEnvelope: Sendable {
@@ -71,7 +72,17 @@ struct URLSessionLiveTransport: LiveSocketTransport {
     }
     private struct Connection: LiveSocketConnection, @unchecked Sendable {
         let task: URLSessionWebSocketTask
-        func send(_ text: String) async throws { try await task.send(.string(text)) }
+        func send(_ text: String) async throws {
+            do { try await task.send(.string(text)) } catch {
+                if let proxyAnswer { throw proxyAnswer }
+                throw error
+            }
+        }
+        /// The proxy refused the handshake, because the home behind it did not answer.
+        private var proxyAnswer: APIError? {
+            guard let http = task.response as? HTTPURLResponse, http.homeDidNotAnswer else { return nil }
+            return APIError(status: http.statusCode, message: "Server returned HTTP \(http.statusCode).", homeDidNotAnswer: true)
+        }
         func receive() async throws -> String {
             do {
                 switch try await task.receive() {
@@ -80,6 +91,7 @@ struct URLSessionLiveTransport: LiveSocketTransport {
                 @unknown default: throw LiveSocketError.malformed
                 }
             } catch {
+                if let proxyAnswer { throw proxyAnswer }
                 // A close frame ends `receive`; the code is on the task.
                 let code = task.closeCode.rawValue
                 // Only the home itself can remove this iPhone. A close from where a redirect led is a drop.
@@ -110,6 +122,8 @@ actor LiveSocket {
     private let api: APIClient
     private let transport: any LiveSocketTransport
     private var connection: (any LiveSocketConnection)?
+    /// The device ID that the open connection carried.
+    private var deviceID: String?
     private var generation = 0
     private var ready = false
     private var lastSequence = 0
@@ -164,7 +178,11 @@ actor LiveSocket {
             do {
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
+                // An update restarts the home, so each connection reads the level again. It does
+                // not wait for the answer.
+                Task { [api] in try? await api.readHomeLevel(api.homeCompatibility, session: api.session) }
                 let request = try api.request(try api.url(Self.path))
+                deviceID = NativeClientIdentity.deviceID(in: request)
                 let connection = transport.connect(request)
                 self.connection = connection
                 opening = nil
@@ -179,7 +197,7 @@ actor LiveSocket {
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
         let attempt = await api.serverConnection?.attempt(server: api.baseURL)
         do {
-            try await connection.send(try api.liveHello())
+            try await connection.send(try api.liveHello(deviceID: deviceID ?? NativeClientIdentity.deviceID()))
             while !Task.isCancelled, generation == self.generation {
                 let text = try await connection.receive()
                 guard generation == self.generation else { return }
@@ -215,7 +233,9 @@ actor LiveSocket {
             struct Ended: Decodable { let status: Int?; let detail: AnyDetail? }
             let ended = envelope.data.flatMap { try? JSONDecoder().decode(Ended.self, from: $0) }
             if let status = ended?.status {
-                subscription.continuation.finish(throwing: APIError(status: status, message: ended?.detail?.message ?? "Server returned HTTP \(status)."))
+                let message = ended?.detail?.message
+                let refusal = status == 503 ? message.map(APIError.unavailable) : nil
+                subscription.continuation.finish(throwing: refusal ?? APIError(status: status, message: message ?? "Server returned HTTP \(status)."))
             } else { subscription.continuation.finish() }
             return
         }
@@ -225,7 +245,7 @@ actor LiveSocket {
     /// The one place a socket ends. Every open stream is told, and each owner recovers itself.
     private func end(_ generation: Int, _ error: Error) {
         guard generation == self.generation else { return }
-        let failure = Self.failure(error, server: api.baseURL)
+        let failure = Self.failure(error, server: api.baseURL, deviceID: deviceID)
         stop()
         let open = subscriptions.values, watching = watchers.values
         subscriptions = [:]; watchers = [:]
@@ -244,13 +264,15 @@ actor LiveSocket {
 
     /// "Update needed" uses the existing update flow, and "device removed" erases this iPhone.
     /// Every other close is a drop.
-    private static func failure(_ error: Error, server: URL) -> Error {
+    private static func failure(_ error: Error, server: URL, deviceID: String?) -> Error {
         if case LiveSocketError.closed(let code) = error, code == 4001 {
             NativeBuildGate.requireUpdate(server)
             return APIError(status: 426, message: NativeBuildGate.message)
         }
         if case LiveSocketError.closed(let code) = error, code == DeviceRemoval.liveCloseCode {
-            DeviceRemoval.refused(by: server)
+            DeviceRemoval.refused(by: server, deviceID: deviceID)
+            // The home closed a socket with an ID from before. The next one carries the new ID.
+            guard DeviceRemoval.isRemoved(from: server) else { return error }
             return APIError(status: 410, message: DeviceRemoval.message)
         }
         return error
@@ -309,8 +331,9 @@ private struct AnyDetail: Decodable {
 
 extension APIClient {
     /// The first frame: who this phone is, in the shape of the `X-Panels-Client` header.
-    func liveHello() throws -> String {
-        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header().utf8))
+    /// It carries the ID of its own request, so it never makes one during an erase.
+    func liveHello(deviceID: String) throws -> String {
+        let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))
         let data = try JSONSerialization.data(withJSONObject: ["op": "hello", "client": identity], options: [.sortedKeys])
         return String(decoding: data, as: UTF8.self)
     }

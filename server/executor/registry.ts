@@ -6,6 +6,7 @@ import { owners_with_awaited_home } from '../work_moves/homes_data.ts';
 import { MovingHomes } from './moving_homes.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type {
   BackendChildFactory,
@@ -38,6 +39,7 @@ import type {
   CommandRunStopRequest,
   PreviewRequest,
   ServerMoveNotice,
+  KeptWork,
   WorkMoveSourceRequest,
   WorkMoveSourceResult,
 } from './wire.generated.ts';
@@ -120,7 +122,7 @@ export class HomeExecutorRegistry {
   load(sql: ReadSql): void {
     this.admit();
     for (const { machine_id } of sql.all<{ machine_id: string }>(
-      'SELECT machine_id FROM machine_executor_credentials WHERE credential_sha256 IS NOT NULL',
+      'SELECT machine_id FROM machine_executor_credentials JOIN machines USING(machine_id) WHERE removed_at_ms IS NULL AND credential_sha256 IS NOT NULL',
     )) {
       if (!this.owners.has(machine_id)) this.owners.set(machine_id, this.new_owner(machine_id));
     }
@@ -226,6 +228,20 @@ export class HomeExecutorRegistry {
       },
       owner,
     );
+  }
+  /** The move of the server and the removal of a machine exclude each other. */
+  server_moves(): boolean {
+    return this.server_move?.is_running() ?? false;
+  }
+  /** What only this machine has. It can read each Ticket folder and ask origin about it. */
+  async kept_work(machine_id: string): Promise<KeptWork> {
+    const answer = await this.ask_until_answered(machine_id, {
+      owner_kind: 'machine',
+      owner_id: randomUUID(),
+    });
+    if (!answer.kept_work)
+      throw new HttpError(409, 'The machine did not say which work only it has.');
+    return answer.kept_work;
   }
   private async ask_work_move_source(
     machine_id: string,

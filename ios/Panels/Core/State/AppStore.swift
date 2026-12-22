@@ -14,7 +14,33 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    /// Edits of Worker types that this home does not have yet. No other home gets them.
+    private let workerTypes = WorkerTypeEditors()
+    func workerTypeEditor(_ type: String) -> WorkerTypeEditor {
+        _ = baseURL
+        return workerTypes.editor(type) { [client, resources] in
+            let handle = resources.handle(SettingsResources.workerType(type)), types = resources.handle(SettingsResources.workerTypes)
+            return .init(read: { try await client.workerType(type) },
+                         save: { try await client.saveWorkerType($0, editedFrom: $1) },
+                         saved: { record in
+                             handle.accept(record)
+                             // The list shows the number of stages.
+                             if types.value != nil { Task { await types.refreshNow() } }
+                         })
+        }
+    }
+    func saveWorkerTypes() async { await workerTypes.saveAll() }
+    /// The model list of a machine. An unknown machine means the owner's own.
+    func modelCatalog(_ owner: ConversationOwner = .chief, machineID: String?) -> ResourceHandle<TicketBackendCatalog> {
+        // Reading the address moves each screen to the new home's list after a server switch.
+        _ = baseURL
+        return resources.handle(ModelResources.catalog(owner, machineID: machineID))
+    }
+
     var restartingWorkers: Set<String> = []
+    /// The last Manager that this phone deleted. The shell leaves its pages.
+    private(set) var deletedManager: DeletedManager?
+    var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
     private(set) var homeCompatibility: HomeCompatibility
@@ -36,7 +62,10 @@ import SwiftUI
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
     var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
-    private var healthResource: ResourceHandle<ExecutorHealth> { resources.handle(ChiefResources.executorHealth) }
+    var joinedMachines: [MachineCatalog.Machine] { machines.filter { $0.isHome != true } }
+    var healthResources: [ResourceHandle<ExecutorHealth>] {
+        joinedMachines.map { resources.handle(ChiefResources.executorHealth($0.machineId)) }
+    }
     private var machinesResource: ResourceHandle<MachineCatalog> { resources.handle(ChiefResources.machines) }
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
@@ -52,16 +81,15 @@ import SwiftUI
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
-    /// The Settings page's tab. The store holds it, so the tab lasts while the page is away.
-    /// A server switch returns it to Config.
-    var settingsTab = AppStore.firstSettingsTab
-    static let firstSettingsTab = "Config"
     /// Workers running now, from the navigation stream's global counts. Nil unless the stream
     /// is following changes: a count saved with the checkpoint is not shown as current.
     var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
     /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
-    var executorHealth: ExecutorHealth? { healthResource.value }
+    func executorHealth(_ machineId: String?) -> ExecutorHealth? {
+        guard let machineId, joinedMachines.contains(where: { $0.machineId == machineId }) else { return nil }
+        return resources.handle(ChiefResources.executorHealth(machineId)).value
+    }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
@@ -77,7 +105,12 @@ import SwiftUI
     var isLoading = false
     /// The view stream's health: "Following changes" once the current stream delivered
     /// its snapshot, "Reconnecting" after a failure until the next snapshot.
-    var connection = "Connecting"
+    var connection = "Connecting" {
+        didSet { serverConnection.liveUpdates(arriving: followsChanges) }
+    }
+    /// Live updates arrive now. Without them a failed read waits for the connection and
+    /// offers no Try again of its own.
+    var followsChanges: Bool { connection == "Following changes" }
     /// Counts connection sessions after the first: each return to the foreground and each
     /// recovery from a dropped connection. Screens read their detail again at each, so a
     /// read that failed offline is retried, and never on an unrelated change.
@@ -159,6 +192,8 @@ import SwiftUI
     func changeHome(to home: URL) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
+        // The same address again. A new start of its live updates would wait for the next foreground.
+        if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
         let answer = await HomeCheck.ask(home, session: session)
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
@@ -197,11 +232,12 @@ import SwiftUI
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
+        sidebarCards = SidebarCards()
         updateActions.reset()
+        workerTypes.close()
         resources.configure(api: client)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
-        settingsTab = AppStore.firstSettingsTab
         errors = [:]
         updateScope(opening: false)
         restore()
@@ -214,6 +250,7 @@ import SwiftUI
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]
+        workerTypes.close()
         closeStreams()
     }
 
@@ -358,6 +395,7 @@ import SwiftUI
 
     private func openStream(_ request: ViewRequest) -> ViewStream {
         streamsOpened += 1
+        resources.followChanges()
         let id = streamsOpened, api = client
         return ViewStream(id: id, request: request, task: Task { await self.consume(request, api: api, stream: id) })
     }
@@ -399,6 +437,34 @@ import SwiftUI
             guard let ticket = presentation?.ticketsById[id] else { return nil }
             return .some(ticket.conversationId)
         }
+    }
+
+    /// When the Manager was archived, or nil while it is in use. The live row knows first, then
+    /// its page, then the list in Settings that opened the page.
+    func archivedAt(_ managerID: String) -> Double? {
+        if let row = presentation?.managersById[managerID] { return row.archivedAt }
+        if let page = resources.handle(ManagerResources.detail(managerID)).value { return page.archivedAt }
+        return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
+    }
+
+    /// Ends an archive or a delete that this phone asked for.
+    func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
+        if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
+        resources.invalidate([ManagerResources.archived.key])
+        Task {
+            // An archived Manager has no live row when its page opens from Settings.
+            if !outcome.deleted { await resources.handle(ManagerResources.detail(id)).refresh() }
+            await refresh()
+        }
+    }
+
+    /// Nil when the server restored the Manager. The live view can bring its row a moment later.
+    func restoreManager(_ id: String) async -> String? {
+        if let failure = await client.restoreManager(id) { return failure }
+        await resources.handle(ManagerResources.detail(id)).refresh()
+        resources.invalidate([ManagerResources.archived.key])
+        await refresh()
+        return nil
     }
 
     // MARK: Reload identities
@@ -466,8 +532,8 @@ import SwiftUI
         let generation = runGeneration
         running = true
         serverConnection.begin()
-        let chief = chiefResource, updates = updateResource, health = healthResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
-        chief.acquire(); updates.acquire(); health.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
+        let chief = chiefResource, updates = updateResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
+        chief.acquire(); updates.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
         // An earlier run's streams close now, so a new run never follows beside them.
         closeStreams()
@@ -479,7 +545,7 @@ import SwiftUI
         hasRun = true
         defer {
             updateReads.cancel()
-            chief.release(); updates.release(); health.release(); drivers.release(); machines.release(); reviewQueue.release()
+            chief.release(); updates.release(); drivers.release(); machines.release(); reviewQueue.release()
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
@@ -570,6 +636,8 @@ import SwiftUI
                     if connection == "Reconnecting" { connectionSession += 1 }
                     connection = "Following changes"
                     errors["Navigation"] = nil
+                    // A stream that opened just after a drop can find the old signal not yet ended.
+                    resources.followChanges()
                     Task { await Outbox.shared.drain(api: api) }
                 } else { admit(next, request: request) }
                 // A page that waited for the next stream was carried by another screen's
@@ -595,6 +663,8 @@ import SwiftUI
     /// stream, one snapshot is read.
     func pull() async {
         guard !Task.isCancelled else { return }
+        resources.invalidate([chiefResource.key, updateResource.key, machinesResource.key, reviewQueueResource.key]
+            + healthResources.map(\.key))
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         let api = client
@@ -627,9 +697,10 @@ import SwiftUI
 
     /// Refresh after confirmed writes. Chief settings and update status read again. The
     /// view follows its stream, which carries the write; a stream that is not current reconnects now. Without a
-    /// foreground stream, one snapshot is read.
-    func refresh() async {
+    /// foreground stream, one snapshot is read. A return of the network follows no write.
+    func refresh(afterWrite: Bool = true) async {
         guard !Task.isCancelled else { return }
+        if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         if connection != "Following changes" { reconnectRequested = true }
@@ -646,11 +717,14 @@ import SwiftUI
         if probing { await resources.reconcile() }
         else {
             async let chief: Void = chiefResource.refresh()
-            async let health: Void = healthResource.refresh()
             async let updates: Void = updateResource.refresh()
             async let machines: Void = machinesResource.refresh()
             async let reviewQueue: Void = reviewQueueResource.refresh()
-            _ = await (chief, health, updates, machines, reviewQueue)
+            await machines
+            await withTaskGroup(of: Void.self) { group in
+                for handle in healthResources { group.addTask { await handle.refresh() } }
+            }
+            _ = await (chief, updates, reviewQueue)
         }
     }
 

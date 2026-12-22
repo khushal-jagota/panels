@@ -19,7 +19,6 @@
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { queries } from "../lib/queryCatalogue";
   import { buildLifecycle, canSendBack, isCommandStage } from "../lib/lifecycle";
-  import { navigationApplication } from "../lib/navigation/application.svelte";
   import { reviewProposalIdentity, reviewProposalDetailMatches } from "../lib/navigation/presentation";
 
   import type { NavigationReviewProposalItem, TicketDetail } from "../lib/types";
@@ -82,7 +81,6 @@
 
   // The Ticket behind the proposal on screen. The key follows the Ticket, so
   // moving to the next ask switches the query rather than re-opening a handle.
-  const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
   const detail = createQuery(() => queries.workspaceTicket(ticketId));
@@ -168,7 +166,7 @@
     reconciledMismatch = mismatch;
     // Detail can be behind or ahead. Only the shared queue can settle membership.
     void detail.refetch().then(({ data }) => {
-      if (data && !isBrokenTicket(data) && isStale(data)) return navigation.owner.recover();
+      if (data && !isBrokenTicket(data) && isStale(data)) return reviewQueueQuery.refetch();
     }).catch(() => undefined);
   });
 

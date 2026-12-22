@@ -18,6 +18,8 @@ extension APIClient {
     /// Read live, or from the phone's saved copy while the server cannot be reached.
     private(set) var loaded = false
     var error: String?
+    /// The read got no answer over the connection, and nothing saved stands in for it.
+    private(set) var readLost = false
     /// Chosen labels per question.
     private(set) var selected: [String: [String]] = [:]
     private(set) var editors: [String: ConversationModel] = [:]
@@ -28,7 +30,7 @@ extension APIClient {
     private var server: String?
     private(set) var operation: OutgoingStore.Summary?
     var saved: Bool { operation.map { !$0.refused } ?? false }
-    var deliveryUncertain: Bool { operation?.gaveUp == true && operation?.attempted == true }
+    var deliveryUncertain: Bool { operation?.mayHaveReachedServer == true }
     var retryTitle: String {
         guard let server, let operation, let answer = Outbox.shared.work(server, id: operation.id)?.askAnswer,
               case .permission = answer.request, let label = answer.questions.first?.labels.first else { return "Retry saved answer" }
@@ -83,7 +85,11 @@ extension APIClient {
         self.owner = owner
         conversationID = id
         server = LocalStore.server(api.baseURL)
-        error = nil
+        error = nil; readLost = false
+        if let saved = api.savedReviewAsk(id), let match = saved.value.matching(request) {
+            accept(match, knownAt: saved.saved, api: api)
+            return
+        }
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
@@ -95,7 +101,7 @@ extension APIClient {
             }
             accept(match, knownAt: .now, api: api)
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { showReadFailure(error) }
         }
     }
 
@@ -138,16 +144,22 @@ extension APIClient {
             if stateKnownAt.map({ $0 < raised }) ?? true { accept(windowAsk, knownAt: raised, api: api); windowFreshAt = viewFreshAt }
         }
         loading = true; defer { loading = false }
+        readLost = false
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
             accept(read, knownAt: .now, api: api)
-            error = nil
+            error = nil; readLost = false
         } catch {
             // Offline the saved copy stays; the answer is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
-            if state == nil { self.error = error.localizedDescription }
+            if state == nil { showReadFailure(error) }
         }
+    }
+    private func showReadFailure(_ error: any Error) {
+        let failure = ServerReadFailure(error)
+        readLost = failure.cannotReach
+        self.error = failure.note
     }
     /// When the shown ask was known to wait: a read's time, or the view's ask's raised time.
     private var stateKnownAt: Date?
@@ -207,18 +219,25 @@ extension APIClient {
         return question.multiSelect ? chosen + [own] : [own]
     }
 
+    var chatQuestionIndex = 0
+
+    /// He chose or wrote something for at least one question.
+    var started: Bool { selected.values.contains { !$0.isEmpty } || editors.values.contains { $0.hasDraft || $0.preparingPhoto } }
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
-        return questions.allSatisfy { question in
-            let editor = editors[question.questionId]
-            let values = answers(for: question)
-            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
-                  question.multiSelect || values.count <= 1 else { return false }
-            if !question.allowOther {
-                return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
-            }
-            return !values.isEmpty || editor?.attachments.isEmpty == false
+        return questions.allSatisfy { isAnswered($0) }
+    }
+
+    func isAnswered(_ question: ReviewAskState.Question) -> Bool {
+        let editor = editors[question.questionId]
+        let values = answers(for: question)
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+              question.multiSelect || values.count <= 1 else { return false }
+        if !question.allowOther {
+            return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
         }
+        return !values.isEmpty || editor?.attachments.isEmpty == false
     }
 
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {

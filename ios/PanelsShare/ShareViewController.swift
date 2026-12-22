@@ -6,6 +6,7 @@ import UIKit
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        NativeClientIdentity.readAgain()
         // The extension owns this controller. Its host app keeps its own appearance.
         overrideUserInterfaceStyle = switch PanelsAppearance.shared {
         case .system: .unspecified

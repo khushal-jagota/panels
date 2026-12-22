@@ -36,6 +36,8 @@ import WebKit
                       defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
                       temporary: URL = FileManager.default.temporaryDirectory) -> [DeviceErasePlan.Step] { [
         .init(name: "address and id") {
+            // First, so that no registration makes a new ID after this step.
+            NotificationController.shared.forgetHomes()
             // Every forget runs, so a refused one never keeps the others; the first failure fails the step.
             SettingsServerAddress.forget(in: defaults)
             let address = Result { try SharedServerAddress.forget() }
@@ -52,6 +54,7 @@ import WebKit
                 try FileManager.default.removeItem(at: directory)
             }
             try await copies.eraseAll()
+            try await ScenePictures.shared.eraseAll()
         },
         .init(name: "notifications") {
             NotificationController.shared.forget()
@@ -94,13 +97,13 @@ struct DeviceRemovedView: View {
             Spacer()
             Image(systemName: "iphone.slash")
                 .font(.system(size: 44, weight: .regular))
-                .foregroundStyle(.secondary)
+                .quietOnPaper().foregroundStyle(.secondary)
             Text("This iPhone was removed from your Regular Staff")
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
             Text(detail)
                 .font(.body)
-                .foregroundStyle(.secondary)
+                .quietOnPaper().foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer()
             if state == .failed {

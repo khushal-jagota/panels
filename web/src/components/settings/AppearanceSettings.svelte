@@ -5,7 +5,6 @@
   import SettingsSection from "./SettingsSection.svelte";
   import { APPEARANCE_CHOICES, appearance, setAppearance, type AppearanceChoice } from "../../lib/appearance.svelte";
 
-  /* Appearance: light or dark for this device. System follows the device's own setting. */
 </script>
 
 <SettingsPage title="Appearance">

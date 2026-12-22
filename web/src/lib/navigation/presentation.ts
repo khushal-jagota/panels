@@ -33,13 +33,11 @@ function conversationAgentState(knowledge: ConversationKnowledge | undefined): A
   const activity=knowledge?.activity;
   return activity && activity.state !== 'unknown' ? supervisor_agent_state(activity.value) : null;
 }
-/** What the server decided about a Ticket, copied as sent. Every Ticket the view sends carries it. */
 function decided(row: object): TicketPresentation {
   const value=row as TicketPresentation;
   return {group:value.group,awaiting_approval:value.awaiting_approval,awaiting_agent_approval:value.awaiting_agent_approval,assigned:value.assigned,agent_state:value.agent_state};
 }
 
-/** One coherent source view, including the canonical bounded preview strings. */
 export function navigationWorkspacePresentation(view: EffectiveNavigationView): NavigationPresentation {
   const records=view.publication.records;
   const conversationSignals=new Map([...view.conversations].map(([id,knowledge])=>[id,signal(knowledge)]));
@@ -60,7 +58,6 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     else if(record.kind==='address') {const addresses=addressesByConversation.get(record.value.conversation_id) ?? [];addresses.push(record);addressesByConversation.set(record.value.conversation_id,addresses);}
   }
   const projects=new Map([...rawProjectsById].map(([id,record])=>[id,record.value]));
-  // Rail members carry the shared order. Other loaded Managers remain available to detail consumers.
   const railMembers=view.publication.view?.windows.find(window=>window.request.section==='rail_parents')?.members ?? [];
   const railIds=new Set(railMembers.map(key=>key.id));
   const managerRecords=[...railMembers.flatMap(key=>{
@@ -175,7 +172,6 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
 
 function compareIdentity(a:string,b:string):number { return a<b ? -1 : a>b ? 1 : 0; }
 
-/** Workspace-wide count. A scoped view supplies its exact total without a resident-row scan. */
 export function navigationWorkingAgentCount(view:EffectiveNavigationView | null | undefined):number | null {
   if(!view?.runtimeCurrent)return null;
   const counts=view.publication.view?.counts;
@@ -221,7 +217,6 @@ export type NavigationTicketMasthead = {
   readonly workflow_label?:string;
   /** The name of the Ticket's Manager, or the Chief's name for a Chief Ticket. */
   readonly manager:string;
-  /** Whose avatar leads that name. */
   readonly managerOwner:{readonly kind:'chief'} | {readonly kind:'manager';readonly id:string};
   readonly conversation_id:string | null;
   readonly conversation_signal:Partial<ConversationSignal>;

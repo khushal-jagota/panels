@@ -22,6 +22,7 @@ import type {
   CommandRunCredentialRead,
   ChildReference,
   ItemBatch,
+  KeptWork,
   LeaseRequest,
   LiveReadRequest,
   JsonObject,
@@ -227,6 +228,18 @@ export class MachineHttpClient {
       `/api/executor/previews/${generation}/connect?port=${port}`,
       this.headers,
     );
+  }
+  /** The one report that the server takes from a removed machine. */
+  async report_kept_work(kept: KeptWork, signal?: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: '/api/executor/kept-work',
+      body: encode_bounded(kept, 'KeptWork'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 204) throw http_error(reply.status, reply.body);
   }
   async backend_changed(key: string, signal: AbortSignal): Promise<void> {
     const reply = await this.json({

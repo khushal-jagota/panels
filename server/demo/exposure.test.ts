@@ -134,7 +134,7 @@ const refused: Record<string, readonly RouteCase[]> = {
   'outbound requests through server move, provider operations, or transcription': [
     ['POST', `/api/machines/${HOME_MACHINE_ID}/move`, { server_url: 'https://example.invalid' }],
     ['POST', '/api/executor/server-move/held/probe', {}],
-    ['POST', '/api/work-moves/everything', {}],
+    ['POST', '/api/work-moves/operations', {}],
     [
       'POST',
       '/api/projects',

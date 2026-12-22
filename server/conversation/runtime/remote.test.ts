@@ -157,7 +157,6 @@ test('retained-run admission drops explicit rejections and propagates programmin
   const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     expect(retained_open_runs([factory]).size).toBe(0);
-    // A malformed internal turn triggers a real property-read TypeError in admission.
     Reflect.set(run, 'turn', undefined);
     expect(() => retained_open_runs([factory])).toThrow(TypeError);
   } finally {
@@ -303,7 +302,6 @@ test('a refused remote take restores runtime before the global finalizer and pub
     );
     expect(result.taken).toBe(false);
     expect(result.result.disposition).toBe('refused');
-    // Positive current-turn activity proves agent acceptance before record admission.
     expect(f.core.start_admission.snapshots()).toEqual([]);
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
     expect(f.core.runtime_turn('core')).toBe(running);
@@ -482,9 +480,8 @@ test('kill during an unanswered prompt keeps its result unknown after a late suc
   }
 });
 
-// Risk: a retained remote child whose backend has no live instance on this home loses its
-// prompts to "unknown agent backend" and its steer to a refusal.
-// Gap: every other test runs a remote child on a backend that is live here.
+// Risk: a retained remote child whose backend has no live instance here loses its prompts to
+// "unknown agent backend" and its steer to a refusal.
 test('a retained remote child takes prompts and steers without a live instance here', async () => {
   const f = setup();
   try {

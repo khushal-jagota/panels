@@ -2,11 +2,12 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// A validated original, retained while its viewer needs the file.
-/// Its temporary file disappears when neither presentation needs it.
+/// A downloaded file disappears when neither presentation needs it. A saved folder copy stays.
 final class ConversationMediaFile: Sendable {
     let url: URL
-    init(url: URL) { self.url = url }
-    deinit { try? FileManager.default.removeItem(at: url) }
+    let owned: Bool
+    init(url: URL, owned: Bool = true) { self.url = url; self.owned = owned }
+    deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }
 
 extension APIClient {
@@ -20,8 +21,8 @@ extension APIClient {
         return result
     }
 
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?) async throws -> ConversationMediaFile {
-        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName)
+    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
+        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
     }
 
     /// The original URL keeps its normal authorization. The preview has its own representation.
@@ -53,10 +54,10 @@ extension APIClient {
         }
     }
 
-    func downloadChatOriginal(_ original: URL, fileName: String?) async throws -> ConversationMediaFile {
+    func downloadChatOriginal(_ original: URL, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
         var request = try self.request(original)
-        request.timeoutInterval = 60
-        let (download, response) = try await self.download(for: request)
+        request.timeoutInterval = FileWait.readLimit
+        let (download, response) = try await self.download(for: request, arriving: arriving)
         do {
             // Error bodies contain server validation notes, never a media payload.
             let errorData = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true ? Data() : (try Data(contentsOf: download))

@@ -18,15 +18,11 @@ describe('Manager and chart palettes', () => {
       expect(token(`--${colour}-${step}`)).toMatch(/^(oklch\(.+\)|#[0-9a-f]{6})$/);
     const theme = readFileSync(new URL('../../ios/Panels/Core/Theme/Theme.swift', import.meta.url), 'utf8') as string;
     expect(JSON.parse(theme.match(/static let seriesNames = (\[.*\])/)?.[1] ?? '[]')).toEqual(LINE_PALETTE);
-    // The iPhone paints avatars from its own copy of each colour's steps, in AVATAR_COLOURS
-    // order. Until the ticket "Use 14 Manager colors on iPhone" lands, the copy has the old Pink and
-    // lacks the three new colours.
-    const waiting = ['colour-1', 'colour-14', 'colour-15', 'colour-16'];
-    const shared = AVATAR_COLOURS.filter(colour => !waiting.includes(colour));
+    // The iPhone paints avatars from its own copy of each colour's steps, in AVATAR_COLOURS order.
     const rootToken = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1] ?? 'missing';
     const avatars = readFileSync(new URL('../../ios/Panels/Core/Theme/AvatarPalette.swift', import.meta.url), 'utf8') as string;
     const copies = [...avatars.matchAll(/ColourSteps\(("[^\n]*")\)/g)].map(line => [...line[1].matchAll(/"([^"]+)"/g)].map(step => step[1]));
-    expect(shared.map(colour => copies[AVATAR_COLOURS.indexOf(colour)])).toEqual(shared.map(colour => ['deep','rest','lit','fill','light'].map(step => rootToken(`--${colour}-${step}`))));
+    expect(copies).toEqual(AVATAR_COLOURS.map(colour => ['deep','rest','lit','fill','light'].map(step => rootToken(`--${colour}-${step}`))));
     const reading: CategoryChartValue = { status: 'value', value: 1, numerator: null, denominator: null, partial: false, missing_dates: [], reasons: [] };
     const parts = [{code:'project_b', label:'Birch'}, {code:'project_a', label:'Apple'}, {code:'tools', label:'tools'}];
     const range = (axis: 'date' | 'category'): CategoryChartRange => ({

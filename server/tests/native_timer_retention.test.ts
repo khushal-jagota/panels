@@ -77,11 +77,9 @@ async function retention_and_ticket_rule(): Promise<void> {
       });
     }
     const core = hosts[0];
-    // The backend can report the same timer again.
     await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: true }), {
       conversation_id: core.record.conversation_id,
     });
-    // Let any queued notices reach the agent before we check its prompts.
     await Promise.all(hosts.flatMap((state) => [...state.settlement_tasks]));
     await f.core.sweep_idle_children();
     for (const state of hosts) {
@@ -90,7 +88,6 @@ async function retention_and_ticket_rule(): Promise<void> {
       expect(events.filter((row) => row.kind === 'prompt')).toHaveLength(1);
     }
 
-    // The usual idle stop applies as soon as the last timer ends.
     const fifth = hosts[4];
     await f.core.take_backend_event(null, new NativeTimersReported({ timers_can_fire: false }), {
       conversation_id: fifth.record.conversation_id,
@@ -112,7 +109,6 @@ async function retention_and_ticket_rule(): Promise<void> {
   }
 }
 
-/** A timer run refused only because another turn runs tells its agent. */
 async function refusal_by_another_turn(): Promise<void> {
   const f = setup();
   try {
@@ -142,7 +138,6 @@ async function refusal_by_another_turn(): Promise<void> {
   }
 }
 
-/** A slot is freed when the wire ends or no child holds it. */
 async function release_facts(): Promise<void> {
   const f = setup();
   try {
@@ -156,7 +151,6 @@ async function release_facts(): Promise<void> {
     });
     expect(slots(f)).toEqual([]);
 
-    // A slot left by a previous process, with no child here, is freed by the next sweep.
     await f.core.kill('core');
     f.database.write((tx) =>
       tx.run(

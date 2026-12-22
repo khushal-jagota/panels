@@ -2,7 +2,6 @@ import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
-/** Product conversation HTTP surface, sharing the record and process runtime. */
 import { read_machine } from '../machines/data.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
@@ -98,7 +97,6 @@ function start_request(raw: unknown): ConversationStartRequest {
   }
   let workspace_folder = fields.text('workspace_folder', true, false);
   const access = fields.choice('access', ['full'], true, false);
-  // The machine that runs this conversation, fixed at its start. Default: the server's own.
   const machine_id = fields.text('machine_id', true, false);
   fields.finish();
   if (identity.length > 0)
@@ -207,7 +205,6 @@ function direct_send_body(body: unknown, reply: FastifyReply) {
     reasoning_effort: 'reasoning_effort_change',
   });
 }
-/** The change a direct send names, against what the conversation runs. */
 function direct_selection_change(
   database: Database,
   conversation_id: string,
@@ -230,7 +227,6 @@ function send_error(error: unknown): never {
     throw new HttpError(422, error.message);
   throw error;
 }
-/** An answer's operation ID is optional. Without one, the answer has no receipt. */
 function answer_operation_id(fields: Fields): string | null {
   const value = fields.text('operation_id', false, false);
   if (value === '') {
@@ -601,7 +597,6 @@ export function createConversationRoutes(
     }>('/conversations/:conversation_id/held-prompts/:held_prompt_id', async (request) => {
       const { conversation_id, held_prompt_id } = request.params;
       mutable_conversation(runtime, conversation_id);
-      // ?for=edit: the person took the message back into the composer to edit it.
       return {
         discarded: await runtime.core.discard_held_prompt(
           conversation_id,

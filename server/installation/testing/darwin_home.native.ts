@@ -1,5 +1,4 @@
 import { supervised_installer } from '../../environments/updates/installation_command.ts';
-/** Native-only fixture payloads use real sealed archives and the retained installer. */
 import assert from 'node:assert/strict';
 import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';

@@ -11,7 +11,7 @@ final class SidebarMotionTests: XCTestCase {
     // needs it even when narrow. A stacked name sits below the illustration.
     func testSidebarFadeFollowsTheLocalLabelAtBothThresholds() {
         func fade(width: CGFloat, height: CGFloat, stacked: Bool = false) -> CGRect? {
-            StoryPrint(character: "wizard", colours: [], light: true, scale: 3,
+            StoryPrint(character: "wizard", colours: [], day: nil, scale: 3,
                        card: CGSize(width: 320, height: 96), stacked: stacked,
                        label: CGSize(width: width, height: height), leading: 116,
                        lineHeight: 24, direction: .leftToRight)?.title
@@ -20,6 +20,32 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(fade(width: 124, height: 24), CGRect(x: 116, y: 36, width: 124, height: 24))
         XCTAssertEqual(fade(width: 90, height: 24.5), CGRect(x: 116, y: 35.75, width: 90, height: 24.5))
         XCTAssertNil(fade(width: 200, height: 48, stacked: true))
+    }
+
+    // After a new start, a card reads its stored picture without a drawing step. A picture from
+    // older drawing code is not shown, and its file goes.
+    @MainActor func testAStoredPictureIsReadyAfterANewStartUntilTheDrawingCodeChanges() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 2, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let image = try XCTUnwrap(context.makeImage())
+        let place = ScenePlace(card: "m_one/two", light: false)
+        await SceneFiles(folder: folder, stamp: "1").write(ScenePicture(print: "wizard", image: image), for: place)
+
+        let started = ScenePictures(files: SceneFiles(folder: folder, stamp: "1"))
+        await started.load()
+        let stored = try XCTUnwrap(started.picture(place))
+        XCTAssertEqual(stored.print, "wizard")
+        XCTAssertEqual(stored.image?.dataProvider?.data as Data?, image.dataProvider?.data as Data?)
+
+        let updated = ScenePictures(files: SceneFiles(folder: folder, stamp: "2"))
+        await updated.load()
+        XCTAssertNil(updated.picture(place))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
     func testFlickGoesTheWayTheFingerMovedAndASlowReleaseGoesToTheNearerSide() {
@@ -165,21 +191,5 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(log.events, [], "A dropped switch ran")
         close.slideEnded()
         XCTAssertEqual(log.events, ["end"])
-    }
-
-    /// A long press marks its own press only. A release after it does not open the page, and a
-    /// press that ends without an action (a cancel) leaves no mark for the next activation.
-    func testALongPressTakesOnlyItsOwnPress() {
-        var gate = SidebarChoiceGate()
-        XCTAssertTrue(gate.opens(), "A tap did not open the page")
-
-        gate.pressBegan(); gate.longPressed = true
-        XCTAssertFalse(gate.opens(), "The release after Copy opened the page")
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens())
-
-        gate.pressBegan(); gate.longPressed = true
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens(), "A cancelled long press swallowed the next VoiceOver activation")
     }
 }

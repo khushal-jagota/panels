@@ -131,7 +131,7 @@ final class ReviewMessagesTests: XCTestCase {
         let back = app.backButton
         let parentInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(parentInput.waitForExistence(timeout: 8))
-        parentInput.tap(); parentInput.typeText("Retain Chief draft without focus")
+        parentInput.tap(); app.tapKeys("retain")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         capture(app, "chief-parent-focused-before-chat")
         let line = app.buttons["conversation-line"]
@@ -142,7 +142,7 @@ final class ReviewMessagesTests: XCTestCase {
         let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
         XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
         // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
-        app.scrollViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         back.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
@@ -150,7 +150,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["conversation-actions"].exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Back must not restore the retained parent's keyboard")
         XCTAssertTrue(line.isHittable)
-        XCTAssertEqual(parentInput.value as? String, "Retain Chief draft without focus")
+        XCTAssertEqual(parentInput.value as? String, "Retain")
         capture(app, "chief-parent-return-without-keyboard")
         app.openDestination("sidebar-review", timeout: 8)
         app.openReviewCards()

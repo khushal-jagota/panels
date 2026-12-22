@@ -3,6 +3,8 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
+    @Entry var selectionMenuAction: UIAction?
+    @Entry var wholeMessageCopy: (() -> Void)? = nil
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
@@ -43,10 +45,12 @@ struct PanelsSelectableText: UIViewRepresentable {
     var lineLimit: Int?
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
+    @Environment(\.wholeMessageCopy) private var wholeMessageCopy
     @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.selectionMenuAction) private var menuAction
     @Environment(\.panelsTextSelectionChanged) private var selectionChanged
 
     init(_ text: String, font: UIFont = .preferredFont(forTextStyle: .body), color: UIColor = .label,
@@ -85,11 +89,22 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        (view as? SelectionTextView)?.linksOnly = wholeMessageCopy != nil
+        if let copy = wholeMessageCopy {
+            view.isAccessibilityElement = true
+            view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy message") { _ in
+                copy()
+                return true
+            }]
+        } else {
+            view.accessibilityCustomActions = nil
+        }
         context.coordinator.onSelectionChanged = { active in
             onSelectionChanged(active)
             selectionChanged(active)
         }
-        context.coordinator.openURL = { url in openURL(url) }
+        context.coordinator.menuAction = menuAction
+        context.coordinator.openURL = { [openURL] url in openURL(url) }
         // UIKit adds its own attributes during selection. Reapplying the
         // same prepared text would clear the native range and menu.
         if let prepared, context.coordinator.applied === prepared.text { return }
@@ -244,6 +259,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var onSelectionChanged: (Bool) -> Void = { _ in }
         var openURL: (URL) -> Void = { _ in }
+        var menuAction: UIAction?
         var applied: NSAttributedString?
         var updating = false
         private var selected = false
@@ -253,6 +269,12 @@ struct PanelsSelectableText: UIViewRepresentable {
             selected = value
             onSelectionChanged(value)
         }
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let menuAction else { return nil }
+            return UIMenu(children: [menuAction] + suggestedActions)
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !updating else { return }
             setSelection(textView.selectedRange.length > 0)
@@ -260,12 +282,34 @@ struct PanelsSelectableText: UIViewRepresentable {
         func textViewDidEndEditing(_ textView: UITextView) { setSelection(false) }
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
-            // Only the primary link tap changes routes. UIKit retains its native
-            // long-press menu because no menu configuration is overridden.
             guard case .link(let url) = textItem.content else { return defaultAction }
-            return UIAction(title: defaultAction.title, image: defaultAction.image) { [weak self] _ in
-                self?.openURL(url)
+            return linkAction(for: url, replacing: defaultAction)
+        }
+
+        func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem,
+                      defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+            guard case .link(let url) = textItem.content else {
+                return .init(preview: .default, menu: defaultMenu)
             }
+            return .init(preview: .default, menu: linkMenu(for: url, replacing: defaultMenu))
+        }
+
+        func linkMenu(for url: URL, replacing defaultMenu: UIMenu) -> UIMenu {
+            // UIKit supplies a separate Open Link action. Match its accessibility
+            // identifier so the localized title, preview and other actions stay native.
+            let children = defaultMenu.children.map { item -> UIMenuElement in
+                if let group = item as? UIMenu { return linkMenu(for: url, replacing: group) }
+                guard let action = item as? UIAction, action.accessibilityIdentifier == "dd-open-url" else { return item }
+                return linkAction(for: url, replacing: action)
+            }
+            return defaultMenu.replacingChildren(children)
+        }
+
+        func linkAction(for url: URL, replacing action: UIAction) -> UIAction {
+            // A lazy chat row can disappear before UIKit invokes the action.
+            let link = UIAction(title: action.title, image: action.image) { [openURL] _ in openURL(url) }
+            link.accessibilityIdentifier = action.accessibilityIdentifier
+            return link
         }
     }
 }
@@ -273,6 +317,29 @@ struct PanelsSelectableText: UIViewRepresentable {
 /// A read-only text view can retain its range after the native menu resigns. Clear
 /// that range with its responder so an ancestor's swipe guard cannot stay latched.
 @MainActor private class SelectionTextView: UITextView {
+    // The message owns long presses. Keep UIKit's native link actions on linked text.
+    var linksOnly = false
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        return !linksOnly || isOnLink(point)
+    }
+
+    /// Without this margin, a press on the edge of a link does not open it.
+    private static let linkReach = CGSize(width: 8, height: 2)
+
+    private func isOnLink(_ point: CGPoint) -> Bool {
+        var found = false
+        textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: textStorage.length)) { link, range, stop in
+            guard link != nil, let start = position(from: beginningOfDocument, offset: range.location),
+                  let end = position(from: start, offset: range.length), let letters = textRange(from: start, to: end) else { return }
+            found = selectionRects(for: letters).contains {
+                !$0.rect.isEmpty && $0.rect.insetBy(dx: -Self.linkReach.width, dy: -Self.linkReach.height).contains(point)
+            }
+            stop.pointee = ObjCBool(found)
+        }
+        return found
+    }
+
     var selectionEnded: (() -> Void)?
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -424,9 +491,14 @@ extension EnvironmentValues {
 
 /// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
 /// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
-private struct CardHold: UIGestureRecognizerRepresentable {
+struct CardHold: UIGestureRecognizerRepresentable {
+    var excludingLinks = false
     let present: () -> Void
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.excludingLinks = excludingLinks
+        return coordinator
+    }
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
         hold.delegate = context.coordinator
@@ -436,35 +508,27 @@ private struct CardHold: UIGestureRecognizerRepresentable {
         if recognizer.state == .began { present() }
     }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var excludingLinks = false
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard excludingLinks else { return true }
+            // A links-only text view passes every non-link touch to the message.
+            var view = touch.view
+            while let current = view {
+                if let text = current as? SelectionTextView, text.linksOnly { return false }
+                view = current.superview
+            }
+            return true
+        }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
 private struct SystemCopyText: ViewModifier {
     let text: String
-    var tookPress: Binding<Bool>? = nil
-    var usesNativeHold = false
     @State private var anchor = CopyMenuAnchorView()
-    @ViewBuilder func body(content: Content) -> some View {
-        let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-        if usesNativeHold, let tookPress {
-            anchored.gesture(CardHold {
-                tookPress.wrappedValue = true
-                anchor.present()
-            })
-        } else if let tookPress {
-            anchored.simultaneousGesture(LongPressGesture()
-                // Keep the touch-down report: a walk without it showed the control's pressed
-                // look about 140 ms into the press, not at its start.
-                .onChanged { _ in tookPress.wrappedValue = false }
-                .onEnded { _ in
-                    // A long press never opens the control's page, even if the menu cannot show.
-                    tookPress.wrappedValue = true
-                    anchor.present()
-                })
-        } else {
-            anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
-        }
+    func body(content: Content) -> some View {
+        content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
+            .highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
     }
 }
 
@@ -477,10 +541,4 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
-    /// The long press runs beside the control's own press, so the control shows its pressed look at once.
-    /// A recognized hold marks the press even if the menu cannot show. The control skips its action
-    /// for that press and clears the mark when the press ends or a drag cancels it.
-    func systemCopyText(_ text: String, tookPress: Binding<Bool>, usesNativeHold: Bool = false) -> some View {
-        modifier(SystemCopyText(text: text, tookPress: tookPress, usesNativeHold: usesNativeHold))
-    }
 }

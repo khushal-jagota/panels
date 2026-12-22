@@ -1,4 +1,3 @@
-/** One card probe for every driver: its recipe, executable rule, identity and catalog readers. */
 import {
   model_read_facts,
   type BackendIdentity,
@@ -14,12 +13,9 @@ import { update_advisory } from './advisory.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS, IDENTITY_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 import { cli_version_recorder } from '../backends/cli_compatibility.ts';
 
-/** What one driver gives the card probe. */
 export interface CardProbeParts {
   readonly driver_kind: string;
-  /** Its executable rule and status recipe. */
   readonly manifest: DriverManifest;
-  /** Reads the answer to the recipe's identity command. Null: no command; the catalog may tell. */
   readonly read_identity: ((outcome: CommandOutcome) => BackendIdentity) | null;
   readonly read_catalog: CatalogReader;
 }
@@ -76,7 +72,6 @@ export async function probe_card(
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
-  // One wording for every driver, whichever read found the identity.
   if (identity?.status === 'unauthenticated')
     diagnoses.push(
       `\`${recipe.executable_name}\` is not signed in.` +

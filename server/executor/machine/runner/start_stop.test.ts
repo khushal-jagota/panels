@@ -136,7 +136,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           },
         }),
         event_sink: () => ({ async report() {} }),
-        // Every attempt declares its setup steps to the home server, in order.
         async report_worker_setup(child, step) {
           expect(child).toEqual(reference);
           setup_reports.push(step);
@@ -183,7 +182,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
       if (mode === 'recover') {
-        // The native child can remain retained after its process closes.
         const signal = AbortSignal.timeout(2000);
         const writing = new Deferred<void>();
         const finish = new Deferred<void>();
@@ -191,7 +189,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           writing.resolve();
           await finish.promise;
         });
-        // A queued update blocks only this installation, including its aliases.
         const resumed = vi.fn();
         const blocked = guard.begin_launch('claude', signal).then((release) => {
           resumed();
@@ -686,7 +683,6 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);
-    // Reuse the same repo and launch through both cleanup boundaries.
     const folder = cloned.workspace_folder;
     mkdirSync(join(folder, 'logs'), { recursive: true });
     mkdirSync(join(folder, 'artifacts'), { recursive: true });
@@ -767,7 +763,6 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
         model: 'test',
         reasoning_effort: null,
         access: 'full',
-        // The server's own path, which another machine does not have.
         workspace_folder: '/server/data/files/chief',
         workspace_path_policy: 'home_relative',
         role_materials: { role_text: 'role', identity_environment_variables: identity },
@@ -797,7 +792,6 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
       ['PLAN_MANAGER_ID', 'm_one'],
     ]);
 
-    // Another machine keeps its own folders and writes the Manager's home files itself.
     const own = new ExecutorPaths(join(root, 'machine'));
     const { localized: remote } = await localize(own, manager);
     const home = join(root, 'machine', 'managers', 'm_one');
@@ -811,10 +805,8 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     const environment = new Map(remote.role_materials!.identity_environment_variables);
     expect(environment.has('PLAN_TICKET_ARTIFACTS_DIR')).toBe(false);
     expect(environment.get('PLAN_MANAGER_ID')).toBe('m_one');
-    // Worker priority, scratch and per-Ticket process records follow this identity.
     expect(worker_ticket_id(remote)).toBeNull();
 
-    // The replacement start binds the private directory before the provider sees it.
     writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
     writeFileSync(
       join(own.root, 'manager-workspaces.json'),
@@ -895,7 +887,6 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     );
     expect((await localize(returned, replacement)).localized.workspace_folder).toBe(former_home);
 
-    // Machine code also prepares the Manager home on the local link.
     const served = join(root, 'data', 'files');
     const shared = new ExecutorPaths(join(root, 'shared'), {
       tickets: join(served, 'tickets'),
@@ -912,7 +903,6 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
       'Your job is in the `panels-manager` skill',
     );
     expect(existsSync(join(served_home, 'rules'))).toBe(true);
-    // A fresh install: the first Chief starts with no home, and Panels sets one up.
     const chief_home = join(served, 'chief');
     const chief_start = start([['PLAN_ACTOR', 'chief']]);
     const { localized: chief } = await localize(shared, chief_start);

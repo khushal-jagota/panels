@@ -91,7 +91,6 @@ export function startShellUpdates(
   }
 
   async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate | null> {
-    // Let an earlier background check finish before looking up the current release.
     if (checking) await checking;
     await check();
     if (issue) throw issue;
@@ -120,7 +119,6 @@ export function startShellUpdates(
     installing = true;
     lifecycle.downloadPending();
     try {
-      // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
       if (!candidate || stopped || quitWithoutInstall || (confirmedRun && !runActive())) return false;
       if (requireMachineResume && !candidate.resumesMachines) return false;

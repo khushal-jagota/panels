@@ -4,6 +4,9 @@ import { MachineFailures } from '../transport/failures.ts';
 import { SimulatorClones } from '../simulators/clones.ts';
 import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { server_install_root } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
@@ -48,7 +51,9 @@ import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
-import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { MachineArtifactSync, artifact_sync_folders } from '../transport/artifact_sync.ts';
+import { KeptWorkSearch } from '../removal/kept_work.ts';
+import { order_removal } from '../removal/order.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
@@ -111,6 +116,7 @@ export class MachineHostService {
   readonly home_departures: HomeDepartures;
   readonly updates: MachineHostUpdates;
   readonly server_move: MachineServerMove;
+  private readonly server_link: MachineServerLink;
   private readonly controller = new AbortController();
   private starting: Promise<void> | undefined;
   private cleanup: Promise<void> | undefined;
@@ -149,10 +155,11 @@ export class MachineHostService {
     this.presence = new MachinePresence(identity, Date.now, process.pid, () => ({
       ...outbox.delivery_status(),
     }));
-    const http_options = {
-      ...configuration.http,
-      server_link: new MachineServerLink(configuration.paths.root, configuration.panels_server_url),
-    };
+    const server_link = (this.server_link = new MachineServerLink(
+      configuration.paths.root,
+      configuration.panels_server_url,
+    ));
+    const http_options = { ...configuration.http, server_link };
     this.client =
       bindings.client?.(
         configuration.panels_server_url,
@@ -175,6 +182,7 @@ export class MachineHostService {
       files: this.files,
       transfer: this.transfer,
       list_folder: configuration.paths.run,
+      departed_folder: configuration.paths.departed_homes,
       warn: console.warn,
     });
     const adapters = bindings.adapters(this);
@@ -229,6 +237,16 @@ export class MachineHostService {
           ? { problem: null }
           : this.ticket_file_sync.send_before_move(ticket_id),
       home_departures: this.home_departures,
+      kept_work: () =>
+        new KeptWorkSearch({
+          paths: configuration.paths,
+          home: expand_executor_path('~', adapters.environment),
+          tickets: this.ticket_file_sync,
+          managers: this.manager_file_sync,
+          departures: this.home_departures,
+          git: workspace_git,
+          server: () => this.server_link.current(),
+        }).find(this.controller.signal),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -342,28 +360,17 @@ export class MachineHostService {
       warn: console.warn,
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
     });
-    const artifact_sync = (scope: 'ticket' | 'manager', owners_root: string) =>
+    const artifact_sync = (scope: 'ticket' | 'manager') =>
       new MachineArtifactSync({
-        scope,
+        ...artifact_sync_folders(configuration.paths, scope),
         store: outbox,
         files: this.files,
         transfer: this.transfer,
-        owners_root,
-        ...(scope === 'manager'
-          ? {
-              owner_for_folder: (folder: string) =>
-                configuration.paths.manager_workspaces.owner_for_folder(folder),
-              home_for_owner: (owner: string) => configuration.paths.manager_home(owner),
-              inventory_owner: (owner: string) =>
-                configuration.paths.manager_workspaces.existing_folder(owner) ?? owner,
-              former_owners_root: configuration.paths.former_manager_root,
-            }
-          : {}),
         now_ns: () => BigInt(Date.now()) * 1_000_000n,
         warn: console.warn,
       });
-    this.ticket_file_sync = artifact_sync('ticket', configuration.paths.ticket_folders);
-    this.manager_file_sync = artifact_sync('manager', configuration.paths.managers);
+    this.ticket_file_sync = artifact_sync('ticket');
+    this.manager_file_sync = artifact_sync('manager');
     this.updates = bindings.updates(context);
     this.server_move = production_server_move({
       root: configuration.paths.root,
@@ -395,6 +402,17 @@ export class MachineHostService {
       after_lease: () => this.follow_file_sync(),
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
+      holds_old_server:
+        configuration.paths.server_folders !== null ||
+        existsSync(
+          server_install_root(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()),
+        ),
+      known_server: () => this.server_link.current().server_id,
+      removed: async (server_id) => {
+        // The same process goes on with the removal after everything here stopped. A restart does too.
+        await order_removal(configuration.paths, { server_id });
+        this.request_exit(1);
+      },
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
       warn: console.warn,
     });

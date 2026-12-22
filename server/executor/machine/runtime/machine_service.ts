@@ -1,4 +1,3 @@
-/** Discover the machine's own installed service and retain its native settings. */
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { userInfo } from 'node:os';
@@ -41,7 +40,6 @@ export type MachineService = {
   candidate: string;
   installed_app?: string;
   previous_app?: string;
-  /** Mac only: the signed Panels app executable that starts the machine's jobs. */
   launcher?: string;
 };
 

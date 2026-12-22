@@ -38,7 +38,6 @@ export function createMetricsController(api: MetricsApi = createMetricsApi()): M
     }
   }
   async function readProcesses(signal: AbortSignal, sequence: number | null = null): Promise<ProcessPage> {
-    // First page discovers a snapshot, later pages pin its immutable sequence.
     let first = await api.processes(sequence, 0, signal);
     const records = [...first.processes];
     while (first.next_offset !== null) {

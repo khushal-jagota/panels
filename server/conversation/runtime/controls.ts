@@ -72,6 +72,7 @@ import {
   kill_initial_delivery,
   retained_factory,
   schedule_child_retirement,
+  confirm_remote_child_termination,
 } from './remote.ts';
 import { same_reference } from '../../executor/child_reference.ts';
 import { decode_json } from '../../executor/protocol.ts';
@@ -417,6 +418,26 @@ function recover_retained_child(
       retained_factory(child_factory_for(host, state.record.backend_key))?.recover(
         state.retained_child_reference,
       ) ?? null;
+}
+/**
+ * End what a removed machine ran for this conversation. The removal closed the run and settled
+ * its commands already, so no proof can come. What waits is discarded here. The removal saved the
+ * messages of a person before. A message that possibly arrived keeps its own sign.
+ */
+export async function leave_removed_machine(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  for_good: boolean,
+): Promise<void> {
+  const lease = await host.acquire_settled(state);
+  try {
+    await discard_all(host, state);
+    if (for_good) state.restart_retired = true;
+  } finally {
+    lease.release();
+  }
+  const reference = state.retained_child_reference;
+  if (reference !== null) await confirm_remote_child_termination(host, reference);
 }
 /**
  * End the process of a conversation that a delete or an archive stops. A turn is not asked to end

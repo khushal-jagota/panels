@@ -13,7 +13,8 @@ import {
 } from '../managers/supervisors.ts';
 import { name_list } from '../files/logic/name_list.ts';
 import { requireAbove } from '../core/authority/service.ts';
-import { panels, workTarget } from '../core/authority/logic.ts';
+import { HttpError } from '../core/http/errors.ts';
+import { workTarget } from '../core/authority/logic.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -26,11 +27,12 @@ import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
-import { read_machine } from '../machines/data.ts';
+import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import {
@@ -49,11 +51,10 @@ import type {
   WorkMoveOwner,
   WorkMoveRequest,
   WorkMoveResult,
-  WorkMoveBatchResult,
   WorkMovePhase,
   WorkMoveSource,
 } from './contracts.ts';
-import { read_work, write_work_destination, work_move_status, unfinished_work } from './data.ts';
+import { read_work, write_work_destination } from './data.ts';
 
 export interface WorkMoveServices {
   database: Database;
@@ -64,6 +65,8 @@ export interface WorkMoveServices {
   >;
   now: () => number;
   principal: Principal;
+  /** "This machine is gone" already recorded the new machine, so each work starts new there. */
+  left_removed_machine?: boolean;
 }
 function join_words(...words: (string | undefined)[]): string | undefined {
   return words.filter(Boolean).join(' ') || undefined;
@@ -196,12 +199,14 @@ export async function move_work(
     delivery_pending?: boolean,
     note?: string,
   ) => void = () => {},
-): Promise<WorkMoveResult> {
+): Promise<WorkMoveResult & { failure_code?: string }> {
   const { database, system, registry, now } = services;
   const { owner, machine_id } = request;
   let title = owner.kind === 'chief' ? 'The Boss' : owner.id;
   let moved = false;
   let note: string | undefined;
+  let source_removed = false;
+  let left_removed_machine = services.left_removed_machine === true;
   const read_movable_work = () =>
     database.read((sql) => {
       requireAbove(sql, services.principal, workTarget(owner));
@@ -209,12 +214,15 @@ export async function move_work(
       title = work.title;
       if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
         throw new PlannerError('validation', 'Restore this archived Manager before a move.');
-      read_machine(sql, machine_id);
+      read_present_machine(sql, machine_id);
       if (work.machine_id === machine_id) return work;
-      for (const selected of [machine_id, work.machine_id])
+      // A removed machine gives no answer and no proof. The person said that it is gone.
+      source_removed = machine_is_removed(sql, work.machine_id);
+      const machines = source_removed ? [machine_id] : [machine_id, work.machine_id];
+      for (const selected of machines)
         if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
           throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
-      for (const selected of [machine_id, work.machine_id])
+      for (const selected of machines)
         if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)
           throw new PlannerError(
             'validation',
@@ -229,7 +237,7 @@ export async function move_work(
           "Update the destination machine code before a move. It cannot bring the Ticket's files.",
         );
       if (owner.kind !== 'ticket')
-        for (const selected of [machine_id, work.machine_id])
+        for (const selected of machines)
           if (read_presence(sql, selected)?.lease?.brings_homes !== true)
             throw new PlannerError(
               'validation',
@@ -249,9 +257,11 @@ export async function move_work(
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();
-    if (owner.kind === 'ticket' && source.machine_id !== machine_id)
+    if (source_removed) {
+      // Nothing there can answer, and a home that waits at the server needs no collection.
+    } else if (owner.kind === 'ticket' && source.machine_id !== machine_id)
       await registry.work_move_files_sent(source.machine_id, owner.id);
-    if (owner.kind !== 'ticket' && source.machine_id !== machine_id) {
+    else if (owner.kind !== 'ticket' && source.machine_id !== machine_id) {
       home_move = registry.begin_home_move(owner);
       await home_move.prepare(source.machine_id, machine_id);
     }
@@ -259,7 +269,17 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${supervisor_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id !== machine_id) {
+        if (previous.machine_id !== machine_id && source_removed) {
+          progress('recording');
+          const branches = await pushed_branches(database, [owner]);
+          database.write((tx) => {
+            requireAbove(tx, services.principal, workTarget(owner));
+            leave_removed_machine(tx, owner, machine_id, branches, now());
+          });
+          left_removed_machine = true;
+          if (previous.conversation_id !== null)
+            await system.leave_removed_machine(previous.conversation_id, { for_good: true });
+        } else if (previous.machine_id !== machine_id) {
           const from_conversation = previous.conversation_id;
           const keep_messages = (tx: TransactionSql) => {
             if (from_conversation !== null) keep_waiting_messages(tx, from_conversation, recipient);
@@ -328,6 +348,7 @@ export async function move_work(
           stays_on = undefined;
           release_agent();
         } else if (
+          !left_removed_machine &&
           // Messages of an earlier move still wait for the first message of their new agent.
           !database.read((sql) => needs_a_first_prompt(sql, recipient)) &&
           // An earlier move recorded this machine, but the files did not arrive. Start again.
@@ -409,6 +430,14 @@ export async function move_work(
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'The move failed.';
     return {
+      failure_code:
+        error instanceof PlannerError
+          ? error.code
+          : error instanceof HttpError
+            ? 'HTTP ' + error.statusCode
+            : error instanceof TypeError
+              ? 'TypeError'
+              : 'Error',
       owner,
       title,
       machine_id,
@@ -440,21 +469,4 @@ export async function move_work(
       ?.end()
       .catch((error: unknown) => console.warn('Cannot remove the copy of a moved home', error));
   }
-}
-export async function move_everything(
-  services: WorkMoveServices,
-  machine_id: string,
-): Promise<WorkMoveBatchResult> {
-  const owners = services.database.read((sql) => {
-    requireAbove(sql, services.principal, panels);
-    if (work_move_status(sql).move_everything_machine_id !== machine_id)
-      throw new PlannerError(
-        'validation',
-        'Move everything is available on the new server machine after a successful server move.',
-      );
-    return unfinished_work(sql);
-  });
-  const results: WorkMoveResult[] = [];
-  for (const owner of owners) results.push(await move_work(services, { owner, machine_id }));
-  return { results };
 }

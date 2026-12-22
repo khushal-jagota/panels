@@ -30,6 +30,8 @@ import Observation
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
+    /// A send of this message got no answer, so the server can already hold it.
+    private var mayHaveArrived = false
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private let saved: SavedShareManagers
     @ObservationIgnored private let finish: () -> Void
@@ -160,7 +162,13 @@ import Observation
                 body = try ConversationSendBody(outgoing)
                 frozenBody = body
             }
-            let delivery = try await client.sendConversation(owner, body: body)
+            let checked = try await client.checkedForSend()
+            let delivery: ConversationDelivery
+            do { delivery = try await checked.sendConversation(owner, body: body) }
+            catch {
+                if ServerConnectionFailure(error) == .uncertain || (error as? APIError)?.homeDidNotAnswer == true { mayHaveArrived = true }
+                throw error
+            }
             switch delivery.fate {
             case "refused":
                 phase = .failed("Not delivered: " + ConversationDelivery.refusalText(delivery.refusalReason) + ".")
@@ -178,10 +186,10 @@ import Observation
                 ShareFiles.clear()
                 finish()
             }
-        } catch is URLError {
-            phase = .failed("Not sent. Your home could not be reached.")
         } catch {
-            phase = .failed("Not sent. " + error.localizedDescription)
+            let result = mayHaveArrived ? ConversationDelivery.unconfirmedNote + "." : "Not sent."
+            if ServerConnectionFailure(error) == nil { phase = .failed(result + " " + error.localizedDescription) }
+            else { phase = .failed(mayHaveArrived ? result : result + " Your home could not be reached.") }
         }
     }
 
@@ -191,5 +199,6 @@ import Observation
         sentAt = Date()
         uploads = [:]
         frozenBody = nil
+        mayHaveArrived = false
     }
 }

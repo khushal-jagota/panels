@@ -38,7 +38,8 @@ import Observation
     /// The home being tried, if any.
     var pendingHome: URL? {
         switch phase {
-        case .scanning: nil
+        // A home that needs a newer app is not tried again by itself, so its link asks again.
+        case .scanning, .waiting(_, .updateNeeded): nil
         case .connecting(let home), .waiting(let home, _): home
         }
     }
@@ -62,6 +63,9 @@ import Observation
                     return
                 case .failed(let problem):
                     if phase != .waiting(home, problem) { phase = .waiting(home, problem) }
+                    // Only another app version changes this answer. The home being tried stays on
+                    // disk, so the updated app tries it again at its first launch.
+                    if problem == .updateNeeded { return }
                 }
                 try? await Task.sleep(for: retryInterval)
             }

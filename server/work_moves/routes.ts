@@ -4,7 +4,6 @@ import { OWNER, PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { WorkMoveOwner, WorkMoveRequest } from './contracts.ts';
 import { work_move_status } from './data.ts';
-import { move_work, move_everything } from './service.ts';
 import {
   create_operation,
   resume_moves_with_messages,
@@ -71,7 +70,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   };
   app.get('/work-moves/operations', (request) => {
     const actor = services.identity(request).principal;
-    return { operations: services.database.read((sql) => visible_operations(sql, actor)) };
+    const { operation_id } = request.query as { operation_id?: unknown };
+    if (operation_id !== undefined && typeof operation_id !== 'string')
+      throw new PlannerError('validation', 'Select one move.');
+    return {
+      operations: services.database.read((sql) => visible_operations(sql, actor, operation_id)),
+    };
   });
   app.post('/work-moves/operations', (request, reply) => {
     runtime.assert_open();
@@ -88,13 +92,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/work-moves', (request) => {
     return services.database.read(work_move_status);
   });
-  app.post('/work-moves', async (request) => {
-    return move_work(move_services(request), request_input(request.body));
-  });
-  app.post('/work-moves/everything', async (request) => {
-    const machine_id = machine_input(request.body);
-    if (Object.keys(request.body as object).length !== 1)
-      throw new PlannerError('validation', 'Select one destination for Move everything.');
-    return move_everything(move_services(request), machine_id);
-  });
+  // Old commands must never start work or fall through to a generic HTTP error.
+  const retired = async () => {
+    throw new PlannerError(
+      'validation',
+      'This move command has retired. Update the CLI and run panels machine move-work again. No move started.',
+    );
+  };
+  app.post('/work-moves', retired);
+  app.post('/work-moves/everything', retired);
 };

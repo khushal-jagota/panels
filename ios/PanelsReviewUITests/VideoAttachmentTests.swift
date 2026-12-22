@@ -42,6 +42,8 @@ final class VideoAttachmentTests: XCTestCase {
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
             if kind == "Video" { capture("system-photos-picker") }
             media.tap()
+            // A picker for several files stays open until its Add button.
+            app.buttons["Add"].tap()
         }
         chooseMedia("Photo")
         let composer = app.otherElements["conversation-composer-region"]
@@ -89,7 +91,7 @@ final class VideoAttachmentTests: XCTestCase {
         }
         XCTAssertEqual(landed["own_rows"] as? Int, 1)
         XCTAssertEqual((landed["sends"] as? [[String: Any]])?.count, 1)
-        let thread = app.scrollViews["conversation-thread"]
+        let thread = app.collectionViews["conversation-thread"]
         await fulfillment(of: [
             expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),
             expectation(for: ready, evaluatedWith: thread.buttons["conversation-video"])

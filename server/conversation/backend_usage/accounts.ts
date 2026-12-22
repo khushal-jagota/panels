@@ -18,28 +18,20 @@ import { remaining_percent } from './logic/windows.ts';
 import { usage_refresh_pair_key, type UsageRefreshView } from './refresh_run.ts';
 
 export interface UsageAccount {
-  /** Stable while the account stays signed in: the driver and the email, or the sign-in's own. */
   readonly account_key: string;
   readonly backend_key: BackendInstanceId;
-  /** Usually an email. Null when no card or reading named one. */
   readonly account_label: string | null;
-  /** The plan the provider names, such as `Max`. Null when it names none. */
   readonly plan: string | null;
-  /** When the freshest figures were read. Null: no figures yet. */
   readonly observed_at: Date | null;
   readonly windows: readonly BackendUsageWindow[];
-  /** A refresh is asking at least one machine for this account now. */
   readonly checking: boolean;
-  /** Every machine's newest attempt for this account failed. The newest failure. */
   readonly failure: FailedBackendUsage | null;
 }
 export interface UsageAccounts {
   readonly accounts: readonly UsageAccount[];
   readonly refresh: {
     readonly running: boolean;
-    /** Accounts whose machines the running refresh still waits for. */
     readonly accounts_checking: number;
-    /** Accounts the running refresh asks for. */
     readonly accounts_in_run: number;
   };
 }
@@ -63,7 +55,6 @@ interface Building {
   detail: string | null;
   figures: CachedBackendUsage | null;
   checking: boolean;
-  /** One per machine. Null means the machine has no failure for this account. */
   failures: (FailedBackendUsage | null)[];
 }
 
@@ -182,7 +173,6 @@ function account_of_pair(
   return accounts.find((account) => account.account_key === wanted) ?? null;
 }
 
-/** The account that one machine's backend signs in to now, as the popover shows it. */
 export function read_machine_usage_account(
   sql: ReadSql,
   run: UsageRefreshView | null,
@@ -202,14 +192,12 @@ function failure_reason({ outcome, detail }: FailedBackendUsage): string {
 export function usage_failure_json(failure: FailedBackendUsage) {
   return {
     outcome: failure.outcome,
-    /** A short reason for a line such as `Couldn't refresh · not signed in`. */
     reason: failure_reason(failure),
     detail: failure.detail,
     failed_at: datetime_json(failure.failed_at),
   };
 }
 
-/** `GET /api/conversation/usage/accounts`, in the server's backend order. */
 export function usage_accounts_json(value: UsageAccounts, backend_ids: readonly string[]) {
   const order = (key: string) => {
     const index = backend_ids.indexOf(key);
@@ -230,7 +218,6 @@ export function usage_accounts_json(value: UsageAccounts, backend_ids: readonly 
   );
   return {
     refresh: value.refresh,
-    /** The freshest figures of any account: the page's one observed time. */
     observed_at: newest === null ? null : datetime_json(newest),
     accounts: accounts.map((account) => ({
       account_key: account.account_key,

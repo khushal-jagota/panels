@@ -1,6 +1,4 @@
 <script lang="ts">
-  /* The one Settings switch. It has the Focus switch's geometry. On is the neutral primary
-     fill, not the accent: the accent means "needs you". */
   let { checked, label, disabled = false, onchange }: {
     checked: boolean;
     label: string;

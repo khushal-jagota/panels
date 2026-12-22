@@ -204,7 +204,10 @@ test('configured restart adopts before reconciliation and Mac locality never sel
     expect(check).toHaveBeenCalledTimes(1);
     const named_machine = '66666666-6666-4666-8666-666666666666';
     context.database.write((tx) => {
-      tx.run("INSERT INTO machines VALUES (?,'Named','server','cyan',0)", [named_machine]);
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,'Named','server','cyan',0)",
+        [named_machine],
+      );
       tx.run('INSERT INTO machine_executor_credentials(machine_id) VALUES (?)', [named_machine]);
     });
     const [named, same_named] = await Promise.all([

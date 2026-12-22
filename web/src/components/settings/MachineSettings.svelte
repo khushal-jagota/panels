@@ -15,6 +15,7 @@
   import { canMoveServerTo, serverMoveActive, serverMovePhaseText } from "../../lib/machines/logic/serverMove";
   import { machinePresenceLabel } from "../../lib/ticketMachines";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
+  import { settingsHref } from "../../lib/settings/address";
   import { machineStatus } from "../../lib/settings/statusText";
   import { saveFields } from "../../lib/settings/saveEdit";
   import { saveFailureText } from "../../lib/settings/saveFailure";
@@ -22,12 +23,17 @@
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import PageActionsMenu from "../pageHeader/PageActionsMenu.svelte";
+  import KeptWorkList from "./KeptWorkList.svelte";
+  import MachinePage, { forgetRemovedMachine, removedMachineName } from "./MachinePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSheet from "./SettingsSheet.svelte";
 
+  /** The page of one machine, where Remove is. */
+  let { detail = null }: { detail?: string | null } = $props();
+  $effect(() => { if (detail === null) return forgetRemovedMachine; });
   /* Machines: one row per machine with its mark, name and status, one "…" menu for what can be
      done with it, an inline edit form, and the Add a machine sheet that makes a join command. */
   const machines = createQuery(() => queries.machines());
@@ -108,6 +114,7 @@
     if (moveMachineId === machine.machine_id) entries.push(
       { id: "move-everything", label: "Move everything", run: () => everythingDialog?.openDialog() },
       { id: "move-boss", label: "Move the Boss here", run: () => bossDialog?.openDialog() });
+    if (!machine.is_home) entries.push({ id: "remove", label: "Remove…", run: () => { location.hash = settingsHref("machines", machine.machine_id); } });
     return entries;
   }
 
@@ -137,6 +144,9 @@
 
 {#snippet symbol(option: MachineIcon)}<MachineSymbol icon={option} />{/snippet}
 
+{#if detail !== null}
+{#key detail}<MachinePage machineId={detail} />{/key}
+{:else}
 <SettingsPage title="Machines">
   {#snippet actions()}
     <Button variant="secondary" onclick={() => void startAdding()}>Add a machine</Button>
@@ -147,13 +157,13 @@
         {@const status = machineStatus(machine)}
         {@const health = executorHealth.get(machine.machine_id)}
         {@const editingThis = editing === machine.machine_id}
-        {@const presence = machine.is_home || health?.presence === "refused" ? null : machinePresenceLabel(health, undefined, undefined, machine.name)}
+        {@const presence = machine.is_home || !machine.joined || health?.presence === "refused" ? null : machinePresenceLabel(health, undefined, undefined, machine.name)}
         <SettingsRow label={machine.name} tag={machine.is_home ? "Home" : undefined} rowId={`machines:${machine.machine_id}`}>
           {#snippet lead()}
             <span class="machine-mark" data-machine-color={editingThis ? color : machine.color} data-machine-id={machine.machine_id}><MachineSymbol icon={editingThis ? icon : machine.icon} /></span>
           {/snippet}
           {#snippet description()}
-            <div>{#if status.away}<span class="machine-away">Away</span>{:else}Available{/if} · {status.rest}</div>
+            <div>{#if !machine.joined}{status.rest}{:else}{#if status.away}<span class="machine-away">Away</span>{:else}Available{/if} · {status.rest}{/if}</div>
             {#if presence}<div data-machine-presence>{presence}</div>{/if}
           {/snippet}
           {#snippet actions()}
@@ -186,6 +196,7 @@
                 {#if error}<div class="machine-error" role="alert">{error}</div>{/if}
               </form>
             {:else}
+              {#if machine.removal_problem}<p class="machine-error" role="alert">{machine.removal_problem}</p>{/if}
               {#if move?.target_machine_id === machine.machine_id}
                 <div class="machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
@@ -203,8 +214,28 @@
         </SettingsRow>
       {/each}
     </SettingsSection>
+    {#if removedMachineName()}<p class="settings-note machine-removed" role="status">{removedMachineName()} removed</p>{/if}
+    {#if machines.data?.removed_with_work.length}
+      <SettingsSection title="Removed, but not finished">
+        {#each machines.data.removed_with_work as machine (machine.machine_id)}
+          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error ? "Regular Staff stopped there, but could not delete everything." : "It came back and does no work. This is only there:"}>
+            {#snippet lead()}<span class="machine-mark" data-machine-color={machine.color}><MachineSymbol icon={machine.icon} /></span>{/snippet}
+            {#snippet after()}
+              {#if machine.erase_error}
+                <p class="machine-error" role="alert">{machine.erase_error}</p>
+                <p class="settings-note">Correct this on {machine.name}. It tries again every ten minutes, and then this row goes.</p>
+              {:else}
+                <KeptWorkList kept={machine.kept} count={machine.count} />
+                <p class="settings-note">Push or copy it, or delete it on {machine.name}. Then {machine.name} removes the rest itself, and this row goes.</p>
+              {/if}
+            {/snippet}
+          </SettingsRow>
+        {/each}
+      </SettingsSection>
+    {/if}
   </SettingsRead>
 </SettingsPage>
+{/if}
 
 <!-- The dialogs stand outside the rows, because a row hides its place for buttons while it is empty. -->
 <ServerMoveDialog bind:this={moveDialog} />
@@ -250,13 +281,14 @@
 
 <style>
   .machine-mark { display:flex; color:var(--machine-color); }
+  .machine-removed { margin-top:var(--space-3); }
   .machine-away { color:var(--accent-attention); }
   .machine-move { font-size:var(--type-row); color:var(--tone-secondary); overflow-wrap:anywhere; }
   .machine-address { font-size:var(--type-small); color:var(--tone-secondary); }
   .machine-address summary { cursor:pointer; }
   .machine-address p { margin:var(--space-2) 0; }
   .machine-move--failed, .machine-error { color:var(--accent-error); }
-  .machine-error { font-size:var(--type-small); line-height:1.45; }
+  .machine-error { margin:0; font-size:var(--type-small); line-height:1.45; }
   .machine-edit { max-width:360px; }
   .machine-add { gap:var(--space-4); }
   .machine-swatches { display:flex; flex-wrap:wrap; gap:var(--space-1); margin-left:-7px; }

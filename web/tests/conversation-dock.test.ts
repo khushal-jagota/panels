@@ -24,12 +24,10 @@ describe('dock unread reply', () => {
 describe('the dock edge', () => {
   it('fades out at the start of opening and in over the end of the return', () => {
     const half = DOCK_EDGE_FADE_SHARE / 2;
-    // Opening: gone a fade in, half gone halfway through it.
     expect(dockEdgeOpacity(1, 0, 0)).toBe(1);
     expect(dockEdgeOpacity(1, 0, half)).toBeCloseTo(0.5);
     expect(dockEdgeOpacity(1, 0, DOCK_EDGE_FADE_SHARE)).toBe(0);
     expect(dockEdgeOpacity(1, 0, 1)).toBe(0);
-    // Returning: nothing while the layer is still tall, fully there as the dock lands.
     const start = 1 - DOCK_EDGE_FADE_SHARE;
     expect(dockEdgeOpacity(0, 1, start)).toBe(0);
     expect(dockEdgeOpacity(0, 1, start + half)).toBeCloseTo(0.5);

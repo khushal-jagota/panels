@@ -1,6 +1,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { supports_executor_versions } from '../execution_identity.ts';
-import { read_machine } from '../machines/data.ts';
+import { machine_is_removed, read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { ExecutorRefusal } from '../executor/contracts.ts';
@@ -49,9 +49,9 @@ export function can_execute_machine(machine_id: string, connection: ReadSql): bo
 }
 
 /**
- * A machine that can never lease again under current records: it holds no credential, and
- * it is not the home machine, which enrolls at install. A replaced credential is not this: its
- * join is pending.
+ * A machine that can never lease again under current records: it was removed, or it holds no
+ * credential and is not the home machine, which enrolls at install. A replaced credential is not
+ * this: its join is pending.
  */
 export function machine_can_never_join(machine_id: string, sql: ReadSql): boolean {
   if (machine_id === home_machine_id(sql)) return false;
@@ -68,6 +68,11 @@ export function machine_never_joins_refusal(
   detail: Record<string, unknown>,
 ): PlannerError | null {
   if (!machine_can_never_join(machine_id, sql)) return null;
+  if (machine_is_removed(sql, machine_id))
+    return new PlannerError(MACHINE_UNAVAILABLE, machine_unavailable_reason(machine_id, sql), {
+      ...detail,
+      machine_id,
+    });
   return new PlannerError(
     MACHINE_UNAVAILABLE,
     `${read_machine(sql, machine_id).name} can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".`,
@@ -78,6 +83,8 @@ export function machine_never_joins_refusal(
 /** Why the machine cannot run work now, naming it: its version refusal, or a wait for it. */
 export function machine_unavailable_reason(machine_id: string, connection: ReadSql): string {
   const name = read_machine(connection, machine_id).name;
+  if (machine_is_removed(connection, machine_id))
+    return `${name} was removed. Move this work to another machine first.`;
   const refusal = read_presence(connection, machine_id)?.refusal;
   return refusal ? render_refusal(name, refusal) : `Waiting for ${name}`;
 }

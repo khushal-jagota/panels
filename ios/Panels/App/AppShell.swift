@@ -12,12 +12,15 @@ struct AppShell: View {
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
+    @State private var rowActions = RowActions()
     @State private var destination: AppDestination = .review
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     /// The panel's width, from the shell's geometry, for the Sidebar button.
     @State private var sidebarWidth: CGFloat = 0
+    /// The time that iOS gives to a save after the app leaves the screen.
+    @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     /// Card closes still sliding over the page they opened.
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
@@ -29,6 +32,17 @@ struct AppShell: View {
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
+
+    private var cardRequests: [SidebarCard] {
+        var cards: [SidebarCard] = []
+        if let status = store.updateStatus {
+            if let update = status.sidebarCard(busy: store.updateActions.busy(status)) { cards.append(update) }
+            if !store.contentCovered, let receipt = status.sidebarReceipt(observed: store.updateActions.observedAttempt) {
+                cards.append(receipt)
+            }
+        }
+        return cards
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -62,12 +76,20 @@ struct AppShell: View {
         }
         .background {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired,
+                ServerConnectionCoverPresenter(store: store, savedWork: savedReviewWork, updateRequired: updateRequired,
                     update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
             }
         }
         .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in
             store.updateActions.observe(store.updateStatus)
+        }
+        .onChange(of: cardRequests, initial: true) { _, cards in store.sidebarCards.show(cards) }
+        .task(id: store.sidebarCards.confirmation) {
+            guard let id = store.sidebarCards.confirmation else { return }
+            let remaining = store.sidebarCards.visible?.expiresAt?.timeIntervalSinceNow
+            let hold = min(remaining ?? SidebarCard.confirmationSeconds, SidebarCard.confirmationSeconds)
+            do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
+            store.sidebarCards.expire(id)
         }
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
@@ -75,6 +97,8 @@ struct AppShell: View {
         // same session and saved work as the card.
         .environment(savedReviewWork)
         .environment(reviewSession)
+        .environment(rowActions)
+        .resourceDemand(store.healthResources)
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -85,15 +109,22 @@ struct AppShell: View {
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
         }
+        .onChange(of: waitingInputs, initial: true) { _, inputs in
+            if !inputs.lingers { savedReviewWork.refreshWaiting(inputs.saved.server) }
+        }
+        // Success is quiet. A decision that came back is felt on any page.
+        .onChange(of: reviewSession.decisionReturns) { old, new in if new > old { Haptics.play(.error) } }
         // The shell keeps Review's queue current wherever the owner is, so the card on
         // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
-            reviewSession.update(store: store, savedWork: savedReviewWork,
-                                 freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
+            reviewSession.update(store: store, savedWork: savedReviewWork)
         }
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { reviewSession.leaveApp(session: store.connectionSession) }
+            if phase == .background {
+                reviewSession.leaveApp(session: store.connectionSession)
+                saveWorkerTypes()
+            }
         }
         // Owner override: a destination change selects; pushes and back navigation give a light impact.
         .onChange(of: destination) { _, _ in Haptics.play(.selection) }
@@ -103,10 +134,18 @@ struct AppShell: View {
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }
         }
+        .onChange(of: store.deletedManager) { _, deleted in
+            guard let deleted else { return }
+            paths[.manager(deleted.id)] = nil
+            for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
+            if destination == .manager(deleted.id) { showDestination(.chief) }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
+        .modifier(SidebarPictures())
+        .modifier(RowActionSheets(actions: rowActions, store: store))
         .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
             fakeNetwork = ConnectionTestHooks.networkAvailable
         }
@@ -117,7 +156,7 @@ struct AppShell: View {
             store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
-                Task { await store.refresh() }
+                Task { await store.refresh(afterWrite: false) }
             }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
@@ -141,8 +180,24 @@ struct AppShell: View {
             guard [.authorized, .provisional, .ephemeral].contains(await center.notificationSettings().authorizationStatus) else { return }
             let content = UNMutableNotificationContent()
             content.body = "\(name) is back."
-            try? await center.add(UNNotificationRequest(identifier: "connection-home-back", content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: NotificationActions.homeBack, content: content, trigger: nil))
         }
+    }
+
+    /// A text of a Worker type saves when the person leaves it, and that includes the app.
+    private func saveWorkerTypes() {
+        endSavingTime()
+        savingTime = UIApplication.shared.beginBackgroundTask { endSavingTime() }
+        Task {
+            await store.saveWorkerTypes()
+            endSavingTime()
+        }
+    }
+
+    private func endSavingTime() {
+        guard savingTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(savingTime)
+        savingTime = .invalid
     }
 
     // MARK: Destinations
@@ -249,12 +304,22 @@ struct AppShell: View {
          store.connection, String(store.connectionSession)]
     }
 
+    private struct WaitingInputs: Equatable {
+        let saved: ReviewSavedWork.Key
+        let lingers: Bool
+    }
+    private var waitingInputs: WaitingInputs {
+        let server = LocalStore.server(store.baseURL)
+        return WaitingInputs(saved: .init(server: server, revision: LocalStore.shared.outgoingRevision(server)),
+                             lingers: store.serverConnection.bannerLingers)
+    }
+
     private var reviewBadge: Int {
         let count = store.counts?.review ?? store.review?.entryTotal ?? 0
         guard let review = store.review else { return count }
         let pending = ReviewSavedWork.pendingDecisionTickets(in: review.items,
             decisions: savedReviewWork.decisions(LocalStore.server(store.baseURL)))
-        return review.reviewBadge(count: count, pendingDecisionTickets: pending)
+        return review.reviewBadge(count: count, pendingDecisionTickets: pending) + reviewSession.cards.count(where: \.isReturned)
     }
 
     // MARK: Sidebar

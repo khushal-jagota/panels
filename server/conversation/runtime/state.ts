@@ -88,12 +88,10 @@ export class ConversationState {
   reserved_turn: ReservedTurn | null = null;
   running_turn: RunningTurn | null = null;
   last_ended_turn_token: TurnToken | null = null;
-  /** In memory only: a turn whose steer was refused for lack of a running turn, and the timer that ends it. */
   no_turn_fallback: {
     readonly turn: TurnToken;
     readonly timer: ReturnType<typeof setTimeout>;
   } | null = null;
-  /** The turn that the no-turn timer ended. Its late closing events are still taken in. */
   late_events_turn: TurnToken | null = null;
   last_ended_turn_was_automatic_compaction = false;
   child: BackendChild | null = null;
@@ -132,7 +130,6 @@ export class ConversationState {
     return this.moving || this.child_is_quarantined || this.stop_hold !== null;
   }
   recovered_failed_child = false;
-  /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
   delivery_uncertain = false;
   has_delivered_prompt = false;

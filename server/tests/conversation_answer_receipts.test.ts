@@ -237,7 +237,6 @@ test('answer uploads retain readable files and their identity across retries and
     expect(ordinary).toMatchObject({ request_id, questions: [{}, {}] });
     expect(ordinary).not.toHaveProperty('can_decline');
     for (const question of ordinary.questions) expect(question).not.toHaveProperty('text_only');
-    // Missing streamed files keep their client error and do not consume the pending ask.
     const missing = await app.inject({
       method: 'POST',
       url: '/api/conversation/conversations/core/user-input-answers',

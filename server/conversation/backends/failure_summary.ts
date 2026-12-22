@@ -1,4 +1,5 @@
 import { capped_failure_text, redacted_failure_text } from '../logic/backend_events.ts';
+import { without_known_keys } from './known_keys.ts';
 const SECRET_ASSIGNMENT =
   /(["']?\b(?:authorization|password|api[ -]key|(?:[a-z0-9]+[_-])*(?:api[_-]?key|authorization|password|secret|token)(?:[_-][a-z0-9]+)*)\b["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:bearer\s+)?[^,;}]+)/gi;
 const BEARER_VALUE = /\bbearer\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi;
@@ -18,7 +19,9 @@ export function normalized_failure_summary(
     detail === null || detail === undefined
       ? ''
       : display_text(detail).trim().split(/\s+/u).join(' ');
-  text = text.replace(SECRET_ASSIGNMENT, '$1[redacted]').replace(BEARER_VALUE, 'Bearer [redacted]');
+  text = without_known_keys(text)
+    .replace(SECRET_ASSIGNMENT, '$1[redacted]')
+    .replace(BEARER_VALUE, 'Bearer [redacted]');
   if (!text)
     return http_status === null
       ? 'the turn failed for an unknown reason'

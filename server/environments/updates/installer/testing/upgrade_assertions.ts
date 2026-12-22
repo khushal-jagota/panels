@@ -8,6 +8,7 @@ import {
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
+import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
 import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
@@ -790,6 +791,112 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [],
     };
   },
+  ts_20270208_retire_paired(tx) {
+    const workflow = (mode: string, type = false) =>
+      JSON.stringify({
+        ...(type && { profile: { specialist_skill: 'garden-post' } }),
+        stages: [
+          {
+            id: 'needs_idea',
+            gating_field: 'idea',
+            ownership_mode: mode,
+            instructions: 'Keep paired in this text.',
+          },
+          { id: 'needs_discussion', ownership_mode: 'user' },
+          { id: 'needs_making', gating_field: 'making', ownership_mode: mode },
+        ],
+      });
+    const old = workflow('paired');
+    const updated = workflow('worker');
+    const proposal = '{"field":"making","body":"First draft"}';
+    tx.run(
+      "INSERT INTO worker_types(worker_type,position,definition_json,updated_at) VALUES('garden_post',99,?,1)",
+      [workflow('paired', true)],
+    );
+    const skill = (idea: string, making: string) =>
+      `Stage: \`needs_idea\`. Owner: ${idea}. Result: \`idea\`.\nKeep these notes paired.\nStage: \`needs_making\`. Owner: ${making}. Result: \`making\`.\n`;
+    tx.run(
+      "INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES('garden-post',?,1)",
+      [skill('paired (saved mode)', 'paired')],
+    );
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('garden_post','codex','garden','full',0,'[]',1)`);
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,conversation_id,pending_proposal)
+      VALUES ('draft','Draft','codex','needs_idea','needs_making','{}',1,2,?,'garden_post',NULL),
+      ('review_post','Review','codex','needs_making','needs_making','{}',1,2,?,NULL,?)`,
+      [old, old, proposal],
+    );
+    // Earlier releases create the first attempt during the upgrade.
+    const attempt = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? Number(
+          tx.run(`INSERT INTO ticket_step_attempts(ticket_id,stage,state,opened_at,updated_at)
+        VALUES('draft','needs_idea','active',1,2)`).lastInsertRowid,
+        )
+      : null;
+    return {
+      read: (sql) => {
+        const attempts = sql.all<{ attempt_id: number }>(
+          "SELECT attempt_id FROM ticket_step_attempts WHERE ticket_id='draft'",
+        );
+        return {
+          type: sql.get("SELECT definition_json FROM worker_types WHERE worker_type='garden_post'"),
+          skill: sql.get("SELECT source_text FROM managed_skills WHERE skill_name='garden-post'"),
+          tickets: sql.all(
+            "SELECT stage,ceiling,pending_proposal,workflow_json FROM tickets WHERE id IN ('draft','review_post') ORDER BY id",
+          ),
+          starts: attempts.length,
+          resumes: read_resume_attempt(sql, attempt ?? attempts[0].attempt_id, 'garden_post')
+            ?.stage,
+        };
+      },
+      expected: {
+        type: { definition_json: workflow('worker', true) },
+        skill: {
+          source_text: skill(
+            'worker (display name Worker owned)',
+            'worker (display name Worker owned)',
+          ),
+        },
+        tickets: [
+          {
+            stage: 'needs_idea',
+            ceiling: 'needs_making',
+            pending_proposal: null,
+            workflow_json: updated,
+          },
+          {
+            stage: 'needs_making',
+            ceiling: 'needs_making',
+            pending_proposal: proposal,
+            workflow_json: updated,
+          },
+        ],
+        starts: 1,
+        resumes: 'needs_idea',
+      },
+    };
+  },
+  ts_20270207_machine_removal(tx) {
+    // Each machine from before the update stays on the list.
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('fern-machine','Fern','laptop','sand',0)",
+    );
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT name,icon,color,is_home,removed_at_ms,kept_work_json FROM machines WHERE machine_id='fern-machine'",
+        ),
+      expected: {
+        name: 'Fern',
+        icon: 'laptop',
+        color: 'sand',
+        is_home: 0,
+        removed_at_ms: null,
+        kept_work_json: null,
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -1401,8 +1508,12 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
+  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  const snapshot = (step: { revision: string }) =>
+    Number(step.revision === 'ts_20270112_command_runs');
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
+    .sort((a, b) => snapshot(a) - snapshot(b))
     .map((step) => ({ revision: step.revision, check: assertions[step.revision](tx) }));
   return (sql: ReadSql) => {
     for (const { revision, check } of checks) {

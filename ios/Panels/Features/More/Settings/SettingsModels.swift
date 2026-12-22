@@ -13,16 +13,36 @@ struct SettingsWorker: Decodable, Sendable, Identifiable {
     let launchDefaults: EmployeeConfiguration
 }
 struct SettingsSkills: Decodable, Sendable { let skills: [ManagedSkill] }
-struct SettingsSchedules: Decodable, Sendable { let schedules: [SettingsSchedule] }
-struct SettingsSchedule: Decodable, Sendable, Identifiable {
-    var locale: String? = nil
-    let id: String
-    let title: String
-    let enabled: Bool
-    let cadence: String
-    let localTime: String
-    let workerType: String
-    let kickoffNote: String
+/// The Worker types that this home can start, for the number of stages of each.
+struct SettingsWorkerTypes: Decodable, Sendable {
+    struct Manifest: Decodable, Sendable {
+        struct Stage: Decodable, Sendable {}
+        let workerType: String
+        let stages: [Stage]
+    }
+    let workerTypes: [Manifest]
+}
+/// What a launch uses, in words: the model, or its backend when none is set, and the reasoning
+/// level. Nothing stands in for a level that is not set, or that the model does not have.
+struct SettingsModelWords: Equatable {
+    let model: String
+    let effort: String?
+
+    init(_ configuration: EmployeeConfiguration, in backend: TicketBackend?, backendLabel: String) {
+        func set(_ value: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } }
+        let id = set(configuration.employeeLaunchModel)
+        model = ModelName.display(id, in: backend) ?? backendLabel
+        let hasLevels = backend.map { !$0.efforts(for: id ?? $0.defaultModelId ?? "").isEmpty } ?? true
+        effort = hasLevels ? set(configuration.employeeLaunchReasoningEffort) : nil
+    }
+
+    var text: String { [model, effort].compactMap { $0 }.joined(separator: " ") }
+
+    /// The web's search: each word must be in the name, the model or the level.
+    static func matches(_ search: String, in values: [String]) -> Bool {
+        let text = values.joined(separator: " ").lowercased()
+        return search.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy { text.contains($0) }
+    }
 }
 struct SettingsNotifications: Codable, Sendable {
     struct Subject: Codable, Sendable {
@@ -43,7 +63,6 @@ struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {
     func settingsWorkers() async throws -> SettingsWorkers { try await get("/api/workers") }
     func settingsSkills() async throws -> SettingsSkills { try await get("/api/skills") }
-    func settingsSchedules() async throws -> SettingsSchedules { try await get("/api/schedules") }
     func settingsNotifications() async throws -> SettingsNotifications { try await get("/api/notifications/settings") }
     func settingsDangerousMode() async throws -> SettingsDangerousMode { try await get("/api/dangerous-mode") }
     func setNotificationPreference(subjectKey: String, type: String, enabled: Bool) async throws -> SettingsNotifications {
@@ -57,6 +76,51 @@ extension APIClient {
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return try Self.decoder().decode(SettingsNotifications.self, from: data)
+    }
+    func managerLaunchDefaults() async throws -> EmployeeConfiguration { try await get("/api/managers/launch-defaults") }
+    /// `editedFrom` is the setup that the person saw. The home refuses the save if it holds another one.
+    func saveLaunchModel(_ next: EmployeeConfiguration, editedFrom: EmployeeConfiguration, for owner: LaunchModelOwner) async throws {
+        /// The home wants every key, so a value that is not set goes as null.
+        struct Setup: Encodable {
+            let value: EmployeeConfiguration
+            var editedFrom: EmployeeConfiguration?
+            enum CodingKeys: String, CodingKey {
+                case backend = "employee_backend", model = "employee_launch_model", effort = "employee_launch_reasoning_effort", editedFrom = "edited_from"
+            }
+            func encode(to encoder: Encoder) throws {
+                var out = encoder.container(keyedBy: CodingKeys.self)
+                try out.encode(value.employeeBackend, forKey: .backend)
+                try out.encode(value.employeeLaunchModel, forKey: .model)
+                try out.encode(value.employeeLaunchReasoningEffort, forKey: .effort)
+                if let editedFrom { try out.encode(Setup(value: editedFrom), forKey: .editedFrom) }
+            }
+        }
+        var endpoint = try url("/api")
+        for part in owner.path { endpoint.append(component: part) }
+        var request = try self.request(endpoint)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 25
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Setup(value: next, editedFrom: editedFrom))
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+    func workerType(_ type: String) async throws -> WorkerTypeRecord {
+        let (data, _) = try await responseData(SettingsResources.workerType(type).key)
+        return try Self.decoder().decode(WorkerTypeRecord.self, from: data)
+    }
+    /// The home refuses the save if it holds another record than `editedFrom`.
+    func saveWorkerType(_ next: WorkerTypeRecord, editedFrom: WorkerTypeRecord) async throws -> WorkerTypeRecord {
+        guard case .object(var body) = next.raw else { throw URLError(.cannotParseResponse) }
+        body["edited_from"] = editedFrom.raw
+        var request = try self.request(try url("/api/worker-types"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 25
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(PageJSON.object(body))
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.decoder().decode(WorkerTypeRecord.self, from: data)
     }
     func setDangerousMode(enabled: Bool) async throws -> SettingsDangerousMode {
         struct Body: Encodable { let enabled: Bool }
@@ -91,6 +155,16 @@ enum SettingsServerAddress {
         defaults.removeObject(forKey: key)
     }
 
+    /// What a person typed, pasted or scanned. A bare name means HTTPS, as a Tailscale address
+    /// is. The saved server keeps its saved spelling, and a new one gets one spelling.
+    static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
+        let server = LocalStore.server(url)
+        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        return URL(string: server)
+    }
+
     static func validated(_ text: String) -> URL? {
         guard let components = originComponents(text), components.scheme == "https" else { return nil }
         return components.url
@@ -116,10 +190,84 @@ enum SettingsServerAddress {
 
 enum SettingsResources {
     static let workers = ResourceRegistration<SettingsWorkers>(key: "/api/workers")
+    static let workerTypes = ResourceRegistration<SettingsWorkerTypes>(key: "/api/worker-types?supported=true")
+    static func workerType(_ type: String) -> ResourceRegistration<WorkerTypeRecord> {
+        .init(key: "/api/worker-types/" + (type.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(["_", "-"])) ?? type),
+              versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    }
+    static let managerDefaults = ResourceRegistration<EmployeeConfiguration>(key: "/api/managers/launch-defaults", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let skills = ResourceRegistration<SettingsSkills>(key: "/api/skills")
-    static let schedules = ResourceRegistration<SettingsSchedules>(key: "/api/schedules", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let notifications = ResourceRegistration<SettingsNotifications>(key: "/api/notifications/settings", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
     static let dangerousMode = ResourceRegistration<SettingsDangerousMode>(key: "/api/dangerous-mode", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+}
+
+/// Whose model a launch model sheet changes.
+enum LaunchModelOwner: Hashable, Sendable {
+    case boss, manager, workerType(String)
+
+    var path: [String] {
+        switch self {
+        case .boss: ["workers", "chief-of-staff", "launch-defaults"]
+        case .manager: ["managers", "launch-defaults"]
+        case .workerType(let type): ["workers", type, "launch-defaults"]
+        }
+    }
+    /// What the home holds now. Nil when the Worker type is gone.
+    func stored(_ client: APIClient) async throws -> EmployeeConfiguration? {
+        switch self {
+        case .boss: try await client.settingsWorkers().chiefOfStaff.launchDefaults
+        case .manager: try await client.managerLaunchDefaults()
+        case .workerType(let type): try await client.settingsWorkers().workers.first { $0.workerType == type }?.launchDefaults
+        }
+    }
+    @MainActor func refresh(_ resources: ResourceOwner) async {
+        if self == .manager { await resources.handle(SettingsResources.managerDefaults).refreshNow() }
+        else { await resources.handle(SettingsResources.workers).refreshNow() }
+    }
+}
+
+/// The save of one open launch model sheet. It keeps the setup from when the sheet opened, so
+/// that a choice made somewhere else in the meantime is not lost.
+@MainActor final class LaunchModelSave {
+    enum Refusal: LocalizedError {
+        case changedElsewhere, refused
+        var errorDescription: String? { self == .changedElsewhere ? "Not saved · This changed somewhere else." : "Not saved" }
+    }
+    let owner: LaunchModelOwner
+    private(set) var opened: EmployeeConfiguration
+    private var sent: EmployeeConfiguration?
+
+    init(_ owner: LaunchModelOwner, opened: EmployeeConfiguration) { self.owner = owner; self.opened = opened }
+
+    /// The picks as the home stores them. An edit of the level alone keeps the saved model's own
+    /// ID. The home needs a named model, so one that was never set goes with its name.
+    func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
+        guard let row = picks.picked(in: card) else { return nil }
+        let saved = card.id == opened.employeeBackend ? opened.employeeLaunchModel : nil
+        let model = saved.flatMap { card.keeps($0, picked: row.id) ? $0 : nil } ?? row.id
+        return .init(employeeBackend: card.id, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort)
+    }
+
+    /// After a lost answer: true when the home already holds `next`.
+    func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {
+        let stored = try await owner.stored(client)
+        // The answer was lost, but the save arrived. The next one starts from it.
+        if let stored, stored == sent { opened = stored }
+        return stored == next
+    }
+
+    func send(_ next: EmployeeConfiguration, using client: APIClient) async throws {
+        sent = next
+        do { try await client.saveLaunchModel(next, editedFrom: opened, for: owner) }
+        catch let refusal as APIError where refusal.status == 409 {
+            // The home also refuses a repeat of a save that worked, so its record decides.
+            guard let stored = try await owner.stored(client) else { throw refusal }
+            if stored == next { return }
+            if stored == opened { throw Refusal.refused }
+            opened = stored
+            throw Refusal.changedElsewhere
+        }
+    }
 }
 
 /// The Dangerous mode switch keeps the confirmed value until the server accepts a change.
@@ -142,7 +290,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.dangerousMode).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             failedChange = enabled
         }
     }
@@ -181,7 +329,7 @@ enum SettingsResources {
             resources.handle(SettingsResources.notifications).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
-            self.error = error.localizedDescription
+            self.error = ServerActionFailure.message(error)
             failedChange = change
         }
     }

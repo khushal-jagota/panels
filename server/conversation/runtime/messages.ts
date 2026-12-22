@@ -1,4 +1,3 @@
-/** Canonical sender facts stay identical across admission, queue, and durable receipt. */
 import { isDeepStrictEqual } from 'node:util';
 import {
   DEFAULT_DELIVERY_MODE,

@@ -157,14 +157,19 @@ extension APIClient {
         }
         var messages: [ReviewMessageEvent]
         var fromSavedCopy = false
+        var note: String?
         do {
             messages = try await api.reviewMessages(id, after: item.ownerReadThroughSequence)
         } catch {
             // Offline, the run the phone saved when it last read it stands in, so Mark read
-            // and a reply work on it. The next connection reads it again.
-            guard !Task.isCancelled, error is URLError, let cached = api.savedReviewMessages(id, after: item.ownerReadThroughSequence) else {
-                if !Task.isCancelled, !(error is URLError) { self.error = error.localizedDescription }
-                if !Task.isCancelled, error is URLError, !loaded, let bound = item.latestOwnerMessageSequence,
+            // and a reply work on it. The next connection reads it again. A fault that does not
+            // pass by itself, such as a bad certificate, says why beside that copy.
+            guard !Task.isCancelled else { return }
+            note = ServerReadFailure.note(error)
+            let noAnswer = note == nil || error is URLError
+            guard noAnswer, let cached = api.savedReviewMessages(id, after: item.ownerReadThroughSequence) else {
+                if let note { self.error = note }
+                if noAnswer, !loaded, let bound = item.latestOwnerMessageSequence,
                    bound > item.ownerReadThroughSequence { windowBound = bound }
                 return
             }
@@ -187,7 +192,7 @@ extension APIClient {
                 }
             }
         }
-        loaded = true; loadedFreshness = fromSavedCopy ? nil : Self.freshness(item); readStarted = started; error = nil
+        loaded = true; loadedFreshness = fromSavedCopy ? nil : Self.freshness(item); readStarted = started; error = note
     }
     /// Waits for a read in flight for subsequent reads and Mark read.
     private func settled() async {
@@ -206,7 +211,7 @@ extension APIClient {
         let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
         let retryOriginal = refused.map {
-            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.gaveUp == true
+            (try? LocalStore.shared.outgoing.summary(server: server, id: $0.id))??.mayHaveReachedServer == true
         } ?? false
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard retryOriginal || !text.isEmpty || !composer.attachments.isEmpty else { return nil }
@@ -214,7 +219,7 @@ extension APIClient {
         sendError = nil
         return Task {
             defer { composer.sending = false }
-            // A reply that gave up may already be on the server, so Try Again sends it as it
+            // This reply may already be on the server, so Try Again sends it as it
             // was, under its own ID, as the conversation's Try Again does.
             var content: [ConversationSend.Piece]?
             if !retryOriginal {

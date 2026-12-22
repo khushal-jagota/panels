@@ -22,6 +22,8 @@ export interface OwnerSendOutcome {
   readonly conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   readonly saved_session_missing?: true;
+  /** Present when the iPhone that sent this reply gets a push of the refusal. */
+  readonly refusal_has_push?: true;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

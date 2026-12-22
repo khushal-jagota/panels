@@ -55,6 +55,59 @@ import XCTest
         XCTAssertFalse(older.needsAttention)
         XCTAssertEqual(older.allowedActions, ["update", "retry"], "An older server still offers its presses")
     }
+    func testSidebarInterruptionDismissalAndCompletionAcrossOpenings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let queue = SidebarCards(defaults: defaults)
+        let cleanup = SidebarCard(id: "old", kind: .cleanup, size: .slim, title: "Remove Old iPhone")
+        var other = SidebarCard(id: "mac", kind: .otherDevice, size: .medium, title: "Add computer")
+        let local = SidebarCard(id: "notify", kind: .setup, size: .slim, title: "Turn on notifications")
+        let waiting = [cleanup, other, local]
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        queue.show(waiting + [offer, problem])
+        XCTAssertEqual(queue.visible?.action, .retryMachines)
+        queue.dismiss()
+        XCTAssertEqual(queue.visible, problem)
+        queue.show(waiting + [offer])
+        XCTAssertEqual(queue.visible?.action, .install)
+        queue.show(waiting)
+        XCTAssertEqual(queue.visible, local)
+        queue.dismiss()
+        XCTAssertNil(queue.visible)
+
+        let next = SidebarCards(defaults: defaults)
+        next.show(waiting)
+        XCTAssertEqual(next.visible, other)
+        other.phase = .done
+        next.show([cleanup, other])
+        XCTAssertEqual(next.confirmation, other.id)
+        next.expire(other.id)
+        next.show([])
+        next.show([cleanup, other])
+        XCTAssertNil(next.visible)
+    }
+
+    #if !SWIFT_PACKAGE
+    /// A name with no file in the app draws a card without its scene, and nothing reports it.
+    func testEveryCardPictureIsInTheApp() throws {
+        let offer = try XCTUnwrap(status(["machines": []]).sidebarCard(busy: false))
+        let problem = try XCTUnwrap(status().sidebarCard(busy: false))
+        let receipt = try XCTUnwrap(status(["state": "up_to_date", "writes_admitted": true, "machines": [], "attempt": [
+            "attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+            "interruption": ["stops_agents": false, "agents": [], "machine_ids": []]
+        ]]).sidebarReceipt(observed: "new-attempt"))
+        let named = ["update", "cant-reach", "back-again", "add-iphone", "iphone-added", "another-computer",
+                     "notifications", "old-iphone"].map {
+            SidebarCard(id: $0, kind: .setup, size: .medium, picture: $0, title: $0)
+        }
+        for card in [offer, problem, receipt] + named { XCTAssertNotNil(card.pictureFile, card.id) }
+    }
+    #endif
+
     func testForegroundStatusReadsContinueAfterUnchangedAnswers() async throws {
         let idle: [String: Any] = ["state": "up_to_date", "allowed_actions": [], "app_sha": "running",
                                   "machines": [], "available_machines": [], "client_versions": [],
@@ -92,6 +145,18 @@ import XCTest
         XCTAssertEqual(actions.cover(failed, connected: true)?.lead, "", "An older server without a settled outcome cannot assert restoration")
         actions.proceed(failed)
         XCTAssertNil(actions.cover(failed, connected: true))
+        let finished: [String: Any] = ["state": "up_to_date", "writes_admitted": true,
+            "attempt": ["attempt_id": "new-attempt", "state": "done", "to_sha": "running-sha",
+                        "completed_at": "1970-01-01T00:01:52Z"]]
+        let done = try status(finished)
+        XCTAssertNil(done.sidebarReceipt(observed: nil, now: after))
+        XCTAssertEqual(done.sidebarReceipt(observed: nil, now: before)?.expiresAt, after)
+        actions.observe(try status(["state": "updating", "attempt": ["attempt_id": "new-attempt", "state": "installing"]]))
+        XCTAssertEqual(done.sidebarReceipt(observed: actions.observedAttempt, now: after)?.phase, .done)
+        var pending = finished
+        pending["machines"] = [["machine_id": "mac", "name": "Studio", "state": "updating",
+                                "attempt_id": "new-attempt", "can_retry": false]]
+        XCTAssertNil(try status(pending).sidebarReceipt(observed: actions.observedAttempt))
     }
     func testUpdateRoutesUseCapturedOfferAndMachineOwnedAttemptWithIdentityHeaders() async throws {
         let snapshot = try status()
@@ -169,6 +234,30 @@ import XCTest
         _ = try await app.responseData("/api/tickets")
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.suffix(2).compactMap { $0.url?.path } },
                        ["/api/meta", "/api/tickets"])
+    }
+
+    /// Risk: an action that needs a newer home closes the whole app, as the cover does.
+    func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
+        let app = api, home = app.homeCompatibility
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
+        // The last connection left a read behind, which this one joins and which then fails.
+        let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
+        let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }
+        for await _ in started.stream {}
+        let next = Task { try await app.readHomeLevel(home, session: app.session) }
+        await Task.yield()
+        lost.continuation.finish()
+        _ = await left.result
+        try await next.value
+        XCTAssertEqual(home.level, 1, "A home that sends no level has the first one")
+        XCTAssertEqual(HomeNeed.level(2).reason(homeLevel: home.level), "Update Regular Staff on your home first")
+        XCTAssertFalse(home.requiresUpdate)
+        let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: "older-home", sentAtUnixMilliseconds: 0)
+        // The fixture has no delivery to answer with. The request is the proof.
+        _ = try? await app.sendConversation(.chief, message: message)
+        XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.last?.httpMethod }, "POST", "Chat still goes out")
+        try await home.readLevel(fresh: true) { Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level))
     }
 
     func testDuplicatePressAndUncertainResultNeverReplayWriteAndOldServerCannotChangeNewState() async throws {

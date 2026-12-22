@@ -1114,7 +1114,11 @@ it('the machine names and worker type name steps rewrite only old defaults and k
   const seed_old = new BetterSqlite3(upgraded_path);
   try {
     seed_old.prepare('UPDATE alembic_version SET version_num=?').run(before_names.at(-1)!.revision);
-    seed_old.prepare("INSERT INTO machines VALUES ('home','Home','server','jade',1)").run();
+    seed_old
+      .prepare(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES ('home','Home','server','jade',1)",
+      )
+      .run();
     const coding_def = JSON.parse(
       mk_type('coding', 'Coding', 'Implementation', 'panels-worker-coding', 'Follow the Brief.'),
     );

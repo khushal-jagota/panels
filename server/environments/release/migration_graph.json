@@ -342,6 +342,12 @@
     "ts_20270206_chief_manager": [
       "ts_20270204_worker_type_names"
     ],
+    "ts_20270207_machine_removal": [
+      "ts_20270206_chief_manager"
+    ],
+    "ts_20270208_retire_paired": [
+      "ts_20270207_machine_removal"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

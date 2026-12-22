@@ -6,4 +6,6 @@ Every native request identifies its build, and one server boundary checks it bef
 
 A check before publication requires a fresh compatibility review when backend code changes. A signed-device check is a separate release step. The [release procedure](../ops/ios/compatibility.md) explains the checks and the review record.
 
-The code is in `server/ios_compatibility/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.
+A home can be new enough for the app and too old for one action. Then only that action is off, and its screen says "Update Regular Staff on your home first" before the press. Each action names what it needs in `HomeNeed`: a home level, or something that each newer home sends. Approve needs a review plan on the Ticket. The app reads the home's level again on each connection.
+
+The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.

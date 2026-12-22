@@ -69,7 +69,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await keepHttpRequests(context);
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await context.route(new RegExp(`/conversation/conversations/${nextId}$`), async route => {
+  await context.route(new RegExp(`/conversation/conversations/${nextId}/unread-messages$`), async route => {
     await pending;
     await route.continue();
   });

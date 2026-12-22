@@ -10,7 +10,7 @@ struct HolderContent: View {
     private var documentBlocks: [PageJSON] { (pageSession?.page?["blocks"].array ?? []).filter { $0.type != "tickets" } }
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
-            HolderTickets(holder: holder)
+            HolderTickets(holder: holder, first: store.resources.handle(ActiveTickets.read(holder)))
             if let session = pageSession {
                 if !documentBlocks.isEmpty {
                     PageBlocks(blocks: documentBlocks, session: session)
@@ -20,7 +20,7 @@ struct HolderContent: View {
                 if let error = session.readError { LoadErrorView(message: error) { await session.refresh() } }
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
-            .reload(onChangeOf: holderStamp) { await pageSession?.refresh() }
+            .reload(onChangeOf: holderStamp) { await pageSession?.refresh(afterServerChange: true) }
             .modifier(ProseLinkNavigation(dock: .conversation(holder.conversationOwner)))
     }
     private func follow() async {
@@ -37,23 +37,25 @@ struct HolderContent: View {
 /// them from the moment it is chosen, so the parts that mount after the Sidebar closes
 /// draw with their data instead of one after another.
 @MainActor struct HolderFirstReads {
+    let active: ResourceHandle<ActiveTickets>
     let tickets: [ResourceHandle<TicketsResponse>]
     let page: ResourceHandle<HolderPage>
     /// Charts fill their own frames, so the page does not wait for their readings.
     let readings: ResourceHandle<PageReadings>
     init(_ holder: PageHolder, resources: ResourceOwner) {
-        tickets = TicketFilter.allCases.map { resources.handle(HolderTicketResources.page(holder, filter: $0, offset: 0)) }
+        active = resources.handle(ActiveTickets.read(holder))
+        tickets = [TicketFilter.backlogged, .done].map { resources.handle(HolderTicketResources.page(holder, filter: $0, offset: 0)) }
         page = resources.handle(PageResources.holder(holder))
         readings = resources.handle(PageResources.holderReadings(holder, part: 0))
     }
     /// Each read the page waits for has its body or its failure.
-    var answered: Bool { tickets.allSatisfy(\.answered) && page.answered }
+    var answered: Bool { active.answered && tickets.allSatisfy(\.answered) && page.answered }
     /// Starts the reads that `answered` waits for; see `ResourceHandle.open()`.
-    func open() -> [OpenedRead] { tickets.map { $0.open() } + [page.open()] }
+    func open() -> [OpenedRead] { [active.open()] + tickets.map { $0.open() } + [page.open()] }
 }
 
 extension View {
     func holderFirstReads(_ reads: HolderFirstReads) -> some View {
-        resourceDemand(reads.tickets).resourceDemand(reads.page).resourceDemand(reads.readings)
+        resourceDemand(reads.active).resourceDemand(reads.tickets).resourceDemand(reads.page).resourceDemand(reads.readings)
     }
 }

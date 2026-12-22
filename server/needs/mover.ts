@@ -77,18 +77,15 @@ export interface MoverOptions {
     db_path: string;
     workspace_root: string | null;
   };
-  /** Worker steps, when this mover starts them. Without it the mover sends notices only. */
   steps?:
     | (Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> & {
         /** Carries command stages to their machines. Without it a command stage never starts. */
         command_runs?: CommandRunTransport | null;
       })
     | null;
-  /** True holds every pass back, as an update in progress does. */
   before_poll?: () => boolean;
 }
 
-/** A database view that refuses work once the lifecycle owner released the database. */
 function owned_database(database: Database, assert_owned: () => void): Database {
   return {
     read: (work) => {
@@ -107,7 +104,6 @@ function owned_database(database: Database, assert_owned: () => void): Database 
 
 const recipient_key = (recipient: NoticeRecipient) => `${recipient.kind}:${recipient.id}`;
 
-/** Where one notice submission goes: a Ticket's Worker, a Manager or the Chief. */
 interface NoticeRoute {
   /** The conversation link lock that every send to this recipient takes. */
   readonly lock: string;
@@ -192,7 +188,6 @@ async function send_submission(
       let resolved: ReturnType<typeof conversation_start.agent_resolve>;
       if (recipient.kind === 'manager') {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);
-        // An archived Manager hears nothing. Its notices finish, as for one that is gone.
         if (item.archived_at !== null) {
           database.write((tx) =>
             needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
@@ -228,7 +223,6 @@ async function send_submission(
       };
     }
   } catch (error) {
-    // A recipient that is gone cannot hear the notice. Its notices finish.
     if (error instanceof PlannerError && error.code === 'not_found') {
       database.write((tx) =>
         needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
@@ -345,14 +339,12 @@ export class Mover {
   private readonly logged_errors = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly actual = new Set<Promise<void>>();
-  /** Step and notice sends in progress. */
   private readonly tasks = new Set<Promise<unknown>>();
   private closing: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
 
   constructor(options: MoverOptions) {
     this.options = options;
-    // Notices that a stopped process took and never handed to delivery are open again.
     options.database.write((tx) => needs.release_unsent_submissions(tx), {
       changeSignal: 'silent',
     });
@@ -411,7 +403,6 @@ export class Mover {
       else database.write((tx) => needs.end_wait(tx, recipient), { changeSignal: 'silent' });
     }
   }
-  /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
   private async stop_turns(): Promise<void> {
     const { database, conversation_system } = this.options;
     for (const stop of database.read(needs.stopping_turns)) {
@@ -465,7 +456,6 @@ export class Mover {
       }
     }
   }
-  /** Ready Tickets with an open step opener, taking machines in turn and admission's order. */
   private ready_ticket_ids(destinations: Map<string, string>): string[] {
     const database = this.options.database;
     return database.read((sql) => {
@@ -539,7 +529,6 @@ export class Mover {
       this.run_ticket_task(id, destinations.get(id)!, 'step'),
     );
   }
-  /** Send each open memory notice: its Worker hears what compaction took. */
   send_memory_notices(): string[] {
     return this.options.database.read(needs.open_memory_notice_tickets).filter((id) => {
       const machine = this.options.database.read(
@@ -607,14 +596,12 @@ export class Mover {
       });
     return true;
   }
-  /** Wait for the step and notice sends the passes started. */
   async drain(): Promise<void> {
     const results = await Promise.allSettled([...this.tasks]);
     for (const result of results)
       if (result.status === 'rejected' && !(result.reason instanceof ConversationStartAborted))
         throw result.reason;
   }
-  /** Offer each recipient one message. The sends run on after the pass; `drain` waits for them. */
   private send_notices(): string[] {
     const { database, clock, conversation_system } = this.options;
     const read_options = {
@@ -709,10 +696,8 @@ export class Mover {
     if (this.stopped) throw new Error('mover is stopped');
     this.started = true;
     this.interval = interval;
-    // The first pass runs now, as the server starts.
     this.pass_now();
   }
-  /** A commit, a free start slot or the timer: try the open needs again. */
   wake(): void {
     if (!this.started || this.stopped) return;
     if (this.pass) {

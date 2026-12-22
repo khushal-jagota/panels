@@ -7,7 +7,6 @@ export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
 import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
-import { subscribeLive } from "../liveSocket";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
 import type { CredentialRequestRowBody, RefusalCode } from "./view/contracts";
 /** The conversation system's HTTP wire, as the browser speaks it.
@@ -17,16 +16,11 @@ import type { CredentialRequestRowBody, RefusalCode } from "./view/contracts";
  * anything — a refusal is a fate the caller renders, not an error thrown at it, because
  * the server already said a refused delivery is an answer rather than a broken request.
  *
- * Reading a conversation is two doors that fit together, so this module offers exactly
- * those two: the rows after a position, and a tail that replays those same rows and then
- * keeps going. Opening, reloading, and opening a second tab are all the same act.
+ * The view reader carries the transcript and live status. The queue and unread
+ * messages are separate reads.
  */
 
 export const CONVERSATION_BASE = "/api/conversation";
-
-/** The two things a tail carries, named so a reader never has to guess which it holds. */
-export const COMMITTED_EVENT_STREAM_NAME = "conversation-event";
-export const LIVE_FRAME_STREAM_NAME = "conversation-frame";
 
 /** A backend instance id. The server's driver list says which ones it runs. */
 export type ConversationBackendKey = string;
@@ -395,19 +389,6 @@ export type ConversationEvent =
     >;
 
 export type ConversationEventKind = ConversationEvent["kind"];
-
-/** Half-finished output. Shown and then forgotten; never a row.
- *
- * ``model_thinking`` carries nothing on purpose. Private reasoning is not stored and is
- * not shown, so the only thing this frame says is that the model was thinking just now —
- * which is enough to tell a person the silence is not a stall. A backend may send none of
- * these on a turn, or none ever, and the pane reads the same either way.
- */
-export type ConversationLiveFrame =
-  | { frame: "agent_message_delta"; text_delta: string }
-  | { frame: "tool_call_progress"; tool_call_id: string; detail: string }
-  | { frame: "model_thinking" }
-  | { frame: "held_prompts_changed" };
 
 /** A send answers at acceptance with ``accepted``: home holds the message, and its outcome
  * comes later under the same message ID. An owner send route names that ID; a recap request
@@ -787,14 +768,12 @@ export async function advanceOwnerRead(
   return answer.owner_read_through_sequence;
 }
 
-export async function readEventsAfter(
-  conversationId: string,
-  after: number
-): Promise<ConversationEvent[]> {
-  const answer = await request<{ events: ConversationEvent[] }>(
-    `/conversations/${encodeURIComponent(conversationId)}/events?after=${after}`
+export type OwnerMessage = StoredMessageContent & { sequence: number };
+
+export function readUnreadMessages(conversationId: string) {
+  return request<{ owner_read_through_sequence: number; messages: OwnerMessage[] }>(
+    `/conversations/${encodeURIComponent(conversationId)}/unread-messages`
   );
-  return answer.events;
 }
 
 /** The whole output of one finished tool call, which an open does not carry. */
@@ -998,44 +977,4 @@ export function signOutBackend(backendKey: ConversationBackendKey, machineId?: s
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
     { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
-}
-
-export type ConversationTailHandlers = {
-  onCommittedEvent: (event: ConversationEvent) => void;
-  onLiveFrame: (frame: ConversationLiveFrame) => void;
-  /** The tail ended. `dropped` is true when the socket went, which the connection card reports. */
-  onTrouble: (dropped: boolean) => void;
-};
-
-/** Open the live tail from a position and return the way to close it.
- *
- * A tail that ends, for any reason, is closed and reported: reconnecting is a fetch from where
- * the reader actually got to, followed by a fresh tail, and that is the caller's business
- * rather than this one's. Resuming from the position this tail opened at would replay the
- * whole conversation over again.
- */
-export function openConversationTail(
-  conversationId: string,
-  after: number,
-  handlers: ConversationTailHandlers
-): () => void {
-  let closed = false;
-  const stop = subscribeLive(
-    { kind: "conversation_events", conversationId, params: { after: String(after) } },
-    {
-      frame: (event, data) => {
-        if (event === COMMITTED_EVENT_STREAM_NAME) handlers.onCommittedEvent(data as ConversationEvent);
-        else if (event === LIVE_FRAME_STREAM_NAME) handlers.onLiveFrame(data as ConversationLiveFrame);
-      },
-      lost: (loss) => {
-        if (closed) return;
-        closed = true;
-        handlers.onTrouble(loss === "dropped");
-      }
-    }
-  );
-  return () => {
-    closed = true;
-    stop();
-  };
 }

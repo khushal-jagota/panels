@@ -105,7 +105,6 @@ describe("sending again a message that was not delivered", () => {
     const html = drawWith(refused, { available: () => true, resend });
     expect(html).toContain('data-conversation-resend-refused="e7"');
     expect(html).toContain(">Try again</button>");
-    // The line under the bubble says the cause; its actions say the rest.
     expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start/);
     expect(html).not.toContain("Try again, or choose another model in the composer first.");
   });

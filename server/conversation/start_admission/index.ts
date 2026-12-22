@@ -1,4 +1,3 @@
-/** Admission owns pending launch reservations, independently of running turns. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference, TurnToken } from '../backends/contracts.ts';
 import {

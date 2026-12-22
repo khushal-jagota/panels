@@ -51,5 +51,7 @@ struct NotificationReply: Equatable, Sendable {
 enum NotificationActions {
     static let messageCategory = "PANELS_MESSAGE_REPLY"
     static let reply = "PANELS_REPLY"
+    /// "studio is back." from this iPhone. A tap only opens the app where it was.
+    static let homeBack = "connection-home-back"
     static let backgroundAttemptSeconds: Double = 15
 }

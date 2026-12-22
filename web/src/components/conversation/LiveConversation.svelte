@@ -88,6 +88,7 @@
   let {
     locale,
     machineId,
+    savedMachineName,
     conversationId = null,
     ownerLoading = false,
     persistenceKey,
@@ -121,6 +122,7 @@
     /** The conversation to show, or null for a caller that has not started one. */
     locale?: TicketLocale;
     machineId?: string;
+    savedMachineName?: string | null;
     conversationId?: string | null;
     /** The owner is still reading which conversation belongs here. */
     ownerLoading?: boolean;
@@ -179,7 +181,7 @@
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
   const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines));
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
@@ -221,6 +223,7 @@
   let fateNoteIsTerminal = $state(false);
   let fateNoteMessageId = $state<string | null>(null);
   let visibleFateNote = $derived(fateNote);
+  let queueError = $state<string | null>(null);
   let errorNote = $state<string | null>(null);
   let askNote = $state<string | null>(null);
   let askNoteSaved = $state<"answer" | "decline" | null>(null);
@@ -240,6 +243,7 @@
 
   function selectConversation(id: string | null): void {
     openedId = id;
+    queueError = null;
     lens = conversationLensPreference(id);
   }
 
@@ -725,10 +729,14 @@
             // An acknowledgement can overtake this read.
             refreshed.owner_read_through_sequence = Math.max(refreshed.owner_read_through_sequence, readThrough);
             if (view === null) void refreshComposerCatalog(requestedId);
+            queueError = null;
             view = refreshed;
           }
         } catch (error) {
-          if (openedId === requestedId && view === null) reportOpenError(error);
+          if (openedId === requestedId && view === null) {
+            if (error instanceof ConversationWireError && (error.status === 404 || error.status === 0)) reportOpenError(error);
+            else queueError = sentenceFor(error);
+          }
         }
       }while(viewReadDirty&&openedId===requestedId);
     };
@@ -1073,6 +1081,7 @@
     const onVisible = (): void => {
       if (document.visibilityState !== "visible") return;
       void ledger.check();
+      if (reader?.loading) void refreshView();
       // Coming back to the tab is the same read as opening it: what has happened since
       // the row this reader holds?
       readTheRecordAgain();
@@ -1106,7 +1115,7 @@
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}
   bind:viewAnchor
   draftKey={persistenceKey}
-  uploadDestination={uploadOwner ? {...uploadOwner, expected_conversation_id: started ? openedId : null} : null}
+  uploadDestination={uploadOwner ? {...uploadOwner, expected_conversation_id: started || userInput ? openedId : null} : null}
   transcriptVisible={documentIsVisible}
   {rows}
   {visibleRows}
@@ -1135,7 +1144,7 @@
   {waitingOnPage}
   {answerShowsOnPage}
   fateNote={visibleFateNote}
-  errorNote={errorNote ?? pickerReadError}
+  errorNote={errorNote ?? queueError ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
   {readOnlyNotice}

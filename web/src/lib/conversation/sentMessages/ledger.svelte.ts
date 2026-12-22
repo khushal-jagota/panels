@@ -29,7 +29,6 @@ export function sentMessageLedgerKey(owner: SendOwner): string {
   return owner.kind === "chief" ? "owner:chief" : `owner:${owner.kind}:${owner.id}`;
 }
 
-/** The ledger for one destination. Every screen that sends there gets the same one. */
 export function sentMessageLedger(key: string, owner: SendOwner | null = null): SentMessageLedger {
   let ledger = ledgers.get(key);
   if (!ledger) { ledger = new SentMessageLedger(key, owner); ledgers.set(key, ledger); }
@@ -40,7 +39,6 @@ export function sentMessageLedgerFor(owner: SendOwner): SentMessageLedger {
   return sentMessageLedger(sentMessageLedgerKey(owner), owner);
 }
 
-/** The words for a limit a message passes. */
 export const NOT_SAVED_NOTE = "The file could not be saved in this browser.";
 /** How long the ledger waits before each new try of a dropped upload. Once these are used up,
  *  the message steps out of the line. */
@@ -58,7 +56,6 @@ export class SentMessageLedger {
   readonly key: string;
   readonly owner: SendOwner | null;
   messages = $state.raw<readonly SentMessage[]>([]);
-  /** Whether what this tab saved before has been read back. */
   ready = $state(false);
   #state: SentMessageState = { messages: [], settledIds: [] };
   #loading: Promise<boolean> | null = null;
@@ -78,7 +75,6 @@ export class SentMessageLedger {
   #saving = 0;
   #uploadAdapter: AttachmentUploadAdapter;
   #transfers: AttachmentTransfers | null = null;
-  /** How many times each file was started again, and the wait before its next try. */
   #uploadTries = new WeakMap<PendingAttachment, number>();
   #uploadWaits = new Map<PendingAttachment, ReturnType<typeof setTimeout>>();
 
@@ -119,7 +115,6 @@ export class SentMessageLedger {
     if (await this.apply({ kind: "recalled", messages })) forget();
   }
 
-  /** Feed one input. Hands back whether the saved copy holds the result. */
   apply(input: SentMessageInput, save = true): Promise<boolean> {
     return this.#apply(input, save, true);
   }
@@ -165,7 +160,6 @@ export class SentMessageLedger {
     return this.#state.messages.find(message => message.messageId === messageId);
   }
 
-  /** Take a new message, saved before it goes. Hands back why it could not be taken, or null. */
   async add(message: SentMessage, { pump = true } = {}): Promise<string | null> {
     // Reserve a place before the first await. A second screen cannot overtake the file save.
     this.#saving++;
@@ -192,14 +186,12 @@ export class SentMessageLedger {
     }
   }
 
-  /** The way out for messages this ledger sends by itself. The newest screen's way is used. */
   useTransport(transport: SentMessageTransport): () => void {
     this.#transports.push(transport);
     void this.pump();
     return () => { this.#transports = this.#transports.filter(candidate => candidate !== transport); };
   }
 
-  /** Hear each message whose fate moves, with the fate it had. A message just added has none. */
   onFateMoved(listener: FateMoved): () => void {
     this.#fateMoved.add(listener);
     return () => this.#fateMoved.delete(listener);
@@ -210,7 +202,6 @@ export class SentMessageLedger {
     return () => this.#answered.delete(listener);
   }
 
-  /** Send one message now, and hand back its fate once home answered or did not. */
   async post(messageId: string, transport = this.#transports.at(-1)): Promise<SentMessageFate | null> {
     const message = this.find(messageId);
     if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
@@ -294,7 +285,6 @@ export class SentMessageLedger {
           this.#stepOut(message, upload.error ?? "The file could not be uploaded.");
           break;
         }
-        // A file that failed waits before its next try. One the page left behind starts now.
         const failed = upload.phase === "failed";
         if (failed) this.#uploadTries.set(upload, tries + 1);
         const wait = failed ? UPLOAD_RETRY_WAITS_MILLISECONDS[tries]! : 0;
@@ -320,8 +310,6 @@ export class SentMessageLedger {
     void this.apply({ kind: "refused", messageId: message.messageId, reason, local: true });
   }
 
-  /** Try again a message that stepped out of the line. Hands back false when a file has to be
-   *  attached again, which only Edit can do. */
   async retry(messageId: string): Promise<boolean> {
     const message = this.find(messageId);
     if (!message) return false;
@@ -337,7 +325,6 @@ export class SentMessageLedger {
     return true;
   }
 
-  /** Take a message that has not gone out of the line, and stop its uploads. */
   async discard(messageId: string): Promise<void> {
     const message = this.find(messageId);
     if (!message) return;
@@ -345,13 +332,14 @@ export class SentMessageLedger {
     for (const upload of messageUploads(message)) this.#uploads().remove(upload);
   }
 
-  /** Whether a new send has to wait behind one already in the line. */
   get lineIsBusy(): boolean {
     return this.#saving > 0 || this.#state.messages.some(message => this.#inLine(message));
   }
 
-  /** Upload handles moved. Their messages are saved and sent if they can go. Plain handles
-   *  are not reactive, so their messages are drawn again unless the caller's handles are. */
+  /**
+   * Plain upload handles are not reactive, so their messages are drawn again unless the caller's
+   * handles are reactive.
+   */
   touch(redraw = true): void {
     if (redraw && this.#state.messages.some(message => messageUploads(message).length)) {
       this.#state = { ...this.#state, messages: this.#state.messages.map(message => messageUploads(message).length ? { ...message } : message) };
@@ -361,7 +349,6 @@ export class SentMessageLedger {
     void this.pump();
   }
 
-  /** Ask home what became of messages that have no settled answer. */
   async check(ids?: readonly string[]): Promise<boolean> {
     const owner = this.owner;
     if (!owner) return false;
@@ -421,7 +408,6 @@ export class SentMessageLedger {
     if (refused.length) void this.check(refused);
   }
 
-  /** Messages in one conversation that no row has answered for yet. */
   receiptCandidates(conversationId: string): string[] {
     return this.#state.messages.filter(message => !message.fromServer && message.conversationId === conversationId
       && ["sending", "checking", "no_answer", "accepted", "held"].includes(message.fate.kind)).map(message => message.messageId);
@@ -431,7 +417,6 @@ export class SentMessageLedger {
     clearTimeout(this.#deadline);
     const at = nextSendDeadline(this.#state.messages);
     if (at === null) return;
-    // A send that ran out of time is asked about, so the line knows whether it arrived.
     this.#deadline = setTimeout(() => void this.apply({ kind: "deadline", now: Math.max(Date.now(), at) }).then(() => this.check()),
       Math.max(0, at - Date.now()));
   }

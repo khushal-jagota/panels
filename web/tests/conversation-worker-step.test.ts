@@ -1,8 +1,7 @@
-/** Risk: a Worker step opener draws as one "Message received from loop", Focus shows the
- * Chief's decision or the brief, or Full loses the brief. SSR proves the body reaches the
- * decision lines and that each lens keeps its part; the server test proves the split.
- * Risk: a step that did not reach the Worker reads as a failed turn or a raw code, calls the
- * Boss's decision the reader's note, or warns about a repeat that cannot happen. */
+/**
+ * Risk: A Worker step opener draws as one Message received from loop, Focus shows the Chief's
+ * decision or the brief, or Full loses the brief.
+ */
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
@@ -29,7 +28,6 @@ function draw(lens: "focus" | "full"): string {
   }).body;
 }
 
-/** A refused opener as the live pane draws a message row. */
 function drawRefused(step = opener.worker_step): string {
   const value = { ...opener, worker_step: step, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusal_detail: "backend_did_not_start: link to the home timed out" };
   const item = { kind: "row", key: "e4", row_kind: "prompt_refused", source_sequence: 4, created_at: 4, body: { kind: "inline", value } };
@@ -57,7 +55,6 @@ describe("a Worker step opener", () => {
   });
 
   it("that did not arrive says so in plain words, in chat and on the Ticket page", () => {
-    // Chat: every decision in Focus, the thread's Not delivered line, no Try again without a Ticket page.
     const html = drawRefused();
     expect(html).toContain("Approved Plan");
     expect(html).toContain("by The Boss");
@@ -65,12 +62,10 @@ describe("a Worker step opener", () => {
     expect(html).not.toContain(">backend_did_not_start");
     expect(html).not.toContain("This turn failed");
     expect(html).not.toContain("Try again");
-    // One recorded before refused openers kept their decisions shows its brief, so its line has context.
     const older = drawRefused({ ...opener.worker_step, decisions: [], brief: "Whole opener" });
     expect(older).toContain("Worker brief");
     expect(older).toContain("the Worker did not start");
 
-    // Ticket page: who decided what, never "your note", and the repeat warning only when it may have arrived.
     const bossApproval = (status: UnresolvedDecisionFeedback["status"]): UnresolvedDecisionFeedback => ({
       decision_id: "d1", status, message: "Chief approved the Brief proposal.",
       decision: "approve", field_label: "Brief", decided_by: { kind: "chief", id: "chief" }, decided_by_label: "Chief",

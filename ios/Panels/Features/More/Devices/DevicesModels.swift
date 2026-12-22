@@ -2,7 +2,7 @@ import Foundation
 
 /// The apps that reach this Regular Staff, and the home they reach. Times are Unix seconds.
 struct DevicesList: Decodable, Sendable {
-    struct Home: Decodable, Sendable { let name: String }
+    struct Home: Decodable, Sendable { let name: String; var icon: String? = nil }
     let home: Home
     let devices: [DeviceEntry]
 
@@ -37,6 +37,15 @@ struct DeviceEntry: Decodable, Sendable, Hashable, Identifiable {
         case "desktop": "laptopcomputer"
         default: "globe"
         }
+    }
+    /// The line under the device's name in the list.
+    func line(now: Date = .now) -> String {
+        (thisDevice ? "This device" : "Last used \(AgeText.ago(lastUsed, now: now))") + " · " + kindLabel
+    }
+    var lastUsedLabel: String {
+        if thisDevice { return "Now, on this device" }
+        let age = AgeText.ago(lastUsed)
+        return age.prefix(1).uppercased() + age.dropFirst()
     }
     var added: Date { Date(timeIntervalSince1970: addedAt) }
     var lastUsed: Date { Date(timeIntervalSince1970: lastUsedAt) }

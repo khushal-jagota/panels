@@ -10,6 +10,9 @@ playwright-report/
 .DS_Store
 *.egg-info/
 .gstack/
+# A checkout from before releases stopped carrying agents still holds these large files.
+agent_backends/node_modules
+agent_backends/package-lock.json
 web/dist/
 web/node_modules
 # The one place the web browser tests build their throwaway Svelte hosts. A killed run

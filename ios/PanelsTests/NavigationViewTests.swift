@@ -50,7 +50,7 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(advanced.content.records.count, 3)
 
         var full = lean
-        full["value"] = ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "conversation_id": "c", "recap": "Retained for selection", "recap_preview": "Retained", "project_id": "p", "recap_reference": NSNull()]
+        full["value"] = ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "archived_at": 5, "conversation_id": "c", "recap": "Retained for selection", "recap_preview": "Retained", "project_id": "p", "recap_reference": NSNull()]
         let window = viewWindow("rail_parents", members: [["kind": "manager", "id": "settled"]])
         let patch = try frame(["event": "patch", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "full", "previous_content_version": "one",
                                "upserts": [full], "evictions": [["kind": "conversation", "id": "c"]], "windows": [window], "counts": counts(review: 3)])
@@ -61,6 +61,7 @@ final class NavigationViewTests: XCTestCase {
         let presentation = NavigationPresentation(promoted.content.records)
         XCTAssertEqual(presentation.managersById["settled"]?.recap, "Retained for selection")
         XCTAssertEqual(presentation.managersById["settled"]?.project, "one")
+        XCTAssertEqual(presentation.managersById["settled"]?.archivedAt, 5)
 
         // Any discontinuity requires a fresh snapshot.
         XCTAssertEqual(refusal(NavigationViewFrames.apply(advanced, try frame(["event": "checkpoint", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "other"]))), .checkpointChangedContent)
@@ -95,6 +96,40 @@ final class NavigationViewTests: XCTestCase {
                 XCTAssertEqual(current, expected)
             }
         }
+    }
+
+    func testActiveGroupsKeepServerTotalsAndIndependentReviewRows() throws {
+        let read = ActiveTickets.read(.manager("parent"))
+        XCTAssertEqual(read.signalRefreshInterval, 10)
+        let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems?.first?.value)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(query.utf8)) as? [String: Any])
+        let windows = try XCTUnwrap(request["windows"] as? [[String: Any]])
+        func window(_ group: String, total: Int, members: [[String: Any]]) throws -> [String: Any] {
+            var result = viewWindow("children", members: members, total: total)
+            result["request"] = try XCTUnwrap(windows.first { $0["group"] as? String == group })
+            return result
+        }
+        let staff = try window("agent", total: 31, members: [["kind": "ticket", "id": "a"]])
+        let review = try window("awaiting_approval", total: 1, members: [["kind": "ticket", "id": "source-ticket"]])
+        let snapshot = try snapshot([ticket(["group": "agent"]), sourceTicket(["group": "awaiting_approval"])], windows: [staff, review])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let pages = try read.decode(encoder.encode(snapshot)).pages
+        XCTAssertEqual(pages[.agent]?.total, 31)
+        XCTAssertEqual(pages[.approval]?.tickets.map(\.id), ["source-ticket"])
+    }
+
+    func testChangedAnchorKeepsLoadedRowsUntilReplacementArrives() throws {
+        let records = try snapshot([ticket([:]), sourceTicket([:])]).content.records
+        let tickets = NavigationPresentation(records).ticketsById
+        let first = try XCTUnwrap(tickets["a"]?.summary)
+        let second = try XCTUnwrap(tickets["source-ticket"]?.summary)
+        let old = [ActiveTickets.Page(total: 2, tickets: [first], next: "old"),
+                   ActiveTickets.Page(total: 2, tickets: [second], next: nil)]
+        let changed = ActiveTickets.Page(total: 2, tickets: [second], next: "new")
+        XCTAssertEqual(ActiveTickets.rows([changed], retaining: old).map(\.id), ["a", "source-ticket"])
+        let replacement = ActiveTickets.Page(total: 2, tickets: [first], next: nil)
+        XCTAssertEqual(ActiveTickets.rows([changed, replacement], retaining: old).map(\.id), ["source-ticket", "a"])
     }
 
     // MARK: Ticket and manager facts (presentation.ts)

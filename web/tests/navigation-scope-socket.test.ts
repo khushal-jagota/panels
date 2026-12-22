@@ -13,7 +13,7 @@ it('recovers a silent navigation scope without dropping another socket feed',asy
   vi.stubGlobal('fetch',fetch);const owner=createScopedNavigationOwner();
   try {
     startLiveSocket({ready:vi.fn(),change:vi.fn(),updateNeeded:vi.fn()});await vi.advanceTimersByTimeAsync(0);const socket=FakeWebSocket.current;socket.ready();
-    const other={frame:vi.fn(),lost:vi.fn()};const stopOther=subscribeLive({kind:'conversation_events',conversationId:'c'},other);
+    const other={frame:vi.fn(),lost:vi.fn()};const stopOther=subscribeLive({kind:'conversation_view',conversationId:'c'},other);
     const started=owner.start();const sub=socket.subscribes().find(item=>item.kind==='navigation') as {id:string};
     socket.serve(sub.id,'snapshot',frame(owner.getRequest().scope_generation,'initial'));await started;
     owner.setDemand('unread',{windows:[viewWindow('unread')]});await Promise.resolve();
@@ -21,7 +21,7 @@ it('recovers a silent navigation scope without dropping another socket feed',asy
     await vi.advanceTimersByTimeAsync(14000);socket.heartbeat();await vi.advanceTimersByTimeAsync(1000);await recovery;
     expect(fetch).toHaveBeenCalledTimes(1);expect(fetch).toHaveBeenCalledWith('/api/navigation/view/snapshot',expect.objectContaining({method:'POST',body:JSON.stringify(owner.getRequest()),headers:expect.objectContaining({'Content-Type':'application/json'})}));expect(socket.closed).toBe(false);expect(other.lost).not.toHaveBeenCalled();
     expect(owner.getState().publication!.view!.scopeGeneration).toBe(owner.getRequest().scope_generation);
-    const otherId=(socket.subscribes().find(item=>item.kind==='conversation_events') as {id:string}).id;
-    socket.serve(otherId,'conversation-event',{sequence:1});expect(other.frame).toHaveBeenCalled();stopOther();
+    const otherId=(socket.subscribes().find(item=>item.kind==='conversation_view') as {id:string}).id;
+    socket.serve(otherId,'changes',{from_sequence:1});expect(other.frame).toHaveBeenCalled();stopOther();
   } finally {owner.dispose();stopLiveSocket();vi.useRealTimers();vi.unstubAllGlobals();}
 });

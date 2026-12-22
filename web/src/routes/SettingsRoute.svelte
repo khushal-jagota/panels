@@ -29,7 +29,7 @@
   {:else if section === "archived"}<ArchivedSettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
   {:else if section === "devices"}<DeviceSettings {detail} />
-  {:else if section === "machines"}<MachineSettings />
+  {:else if section === "machines"}<MachineSettings {detail} />
   {:else if section === "backends"}<BackendSettings />
   {:else if section === "github"}<GitHubSettings />
   {:else}<DiagnosticsSettings />{/if}

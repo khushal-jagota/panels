@@ -20,6 +20,8 @@ struct OrchestratorView: View {
     /// The recap, Tickets and sections show together, once each of their reads has answered.
     private var settled: Bool { detail != nil && contentResource.answered && firstReads.answered }
 
+    private var mover: WorkMoveOwner { WorkMoveOwner(Principal(kind: "manager", id: currentManagerID)) }
+    @State private var moveOpen = false
     private var summary: ManagerSummary? { store.managers.first { $0.id == currentManagerID } }
 
     var body: some View {
@@ -28,8 +30,11 @@ struct OrchestratorView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
-                        AgentRecap(recap: contentResource.value?.recap ?? detail.recap)
+                        AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
+                            // Nobody can write a new recap for an archived Manager.
+                            .modifier(RecapMenu(target: store.archivedAt(currentManagerID) == nil ? Principal(kind: "manager", id: currentManagerID) : nil, refresh: load))
                             .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
+                        WorkMoveLine(owner: mover) { moveOpen = true }
                     }
                 }
                 if settled, let detail {
@@ -37,6 +42,8 @@ struct OrchestratorView: View {
                         HolderContent(holder: .manager(detail.id), editOwner: editOwner)
                         VStack(spacing: 0) {
                             Divider().overlay(PanelsTheme.border)
+                            ManagerGoalRow(goal: contentResource.value?.goal ?? detail.goal)
+                                .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                             ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
                         }.font(PanelsTheme.TypeScale.body)
                     }
@@ -50,6 +57,7 @@ struct OrchestratorView: View {
             }
         }
         .panelsScreen()
+        .modifier(WorkMoveHost(owner: mover, currentMachineID: contentResource.value?.machineId, isPresented: $moveOpen))
         .conversationNavigation(owner: .manager(currentManagerID), conversationID: detail?.manager.conversationId, refreshError: error, retry: { await load() })
         .navigationDemand("manager:\(currentManagerID)", selected: .manager(currentManagerID), windows: [NavigationScope.children(of: .manager(currentManagerID))])
         // Rebind the dock and navigation demand if the workspace replaces the link's ID.
@@ -57,7 +65,7 @@ struct OrchestratorView: View {
         .resourceDemand(resource)
         .resourceDemand(contentResource)
         .holderFirstReads(firstReads)
-        .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refresh() }
+        .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refreshAfterServerChange() }
         .panelsRefreshable { await load() }
         .screenLoadState("orchestrator", hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")
@@ -70,6 +78,41 @@ struct OrchestratorView: View {
         _ = await (detail, content)
     }
 
+}
+
+/// The Manager's Goal, closed until a tap opens it in place, as on the web.
+private struct ManagerGoalRow: View {
+    let goal: String
+    @Environment(AppStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var opened = false
+    private var isSet: Bool { !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { opened.toggle() }
+            } label: {
+                HStack(spacing: PanelsTheme.Space.sm) {
+                    Image(systemName: "flag").foregroundStyle(PanelsTheme.faint)
+                    Text("Goal")
+                    Spacer()
+                    if !isSet { Text("Not set").foregroundStyle(PanelsTheme.faint) }
+                    Image(systemName: opened ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(PanelsTheme.faint)
+                }
+                .font(.body).foregroundStyle(PanelsTheme.text).frame(minHeight: 50).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("Goal")
+                .accessibilityValue((isSet ? "" : "Not set, ") + (opened ? "expanded" : "collapsed"))
+                .accessibilityIdentifier("manager-goal")
+            if opened {
+                Group {
+                    if isSet { PanelsMarkdown(source: goal, baseURL: store.baseURL) }
+                    else { Text("No goal set.").foregroundStyle(PanelsTheme.muted) }
+                }.padding(.bottom, PanelsTheme.Space.md).transition(.opacity)
+            }
+        }.clipped()
+    }
 }
 
 /// A Chief or Manager page title. It carries no status mark: the conversation dock shows

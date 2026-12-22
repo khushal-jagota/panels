@@ -2,7 +2,6 @@ import { BackendUpdates } from './backend_updates.ts';
 import { VersionWatch } from './version_watch.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
-/** Standalone machine catalogs reuse each driver's probes without a VPS database or login service. */
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
 import type {
@@ -36,7 +35,6 @@ export function create_machine_catalog(options: {
   readonly on_failure: (error: Error) => void;
   readonly environment?: BackendProbeEnvironment;
   readonly now?: () => Date;
-  /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
   readonly github?: GitHubMachine;
 }): MachineCatalog {
@@ -232,8 +230,8 @@ export function create_machine_catalog(options: {
       closed = true;
       const reason = new DOMException('Mac catalogs stopped.', 'AbortError');
       for (const controller of controllers) controller.abort(reason);
-      // Start the invocation barrier, but retry failed native closes before
-      // joining it: its process-close wait can depend on exactly that retry.
+      // Retry failed native closes before joining the barrier, since its wait depends on that
+      // retry.
       environment_stop ??= Promise.allSettled([
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);

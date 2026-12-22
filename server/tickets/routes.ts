@@ -192,7 +192,6 @@ export function write_create_ticket(
   });
   return ticket_creation_json(sql, ticket, now);
 }
-/** The fact that the chat which asked for a new Ticket keeps about it. */
 export function ticket_created_event(created: Json): TicketCreatedEventPayload {
   return new TicketCreatedEventPayload({
     ticket_id: created.id as string,
@@ -506,7 +505,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         filed_stage,
         filed_parts: parts,
       });
-      // The chat of the agent that filed it keeps a "Proposal filed" row.
       const { conversationId } = services.identity(request);
       return write_with_chat_rows(
         services.conversationSystem,

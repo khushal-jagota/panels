@@ -362,7 +362,7 @@
             stateFact={pageState?.group === "backlog" ? "Backlogged" : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
-            {#snippet mark()}<MachineIdentity machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
+            {#snippet mark()}<MachineIdentity savedName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
             {#snippet controls()}{#if section && whole}<TicketLifecycleControls ticket={section.detail} terminal={section.record.value.terminal}
               machineId={masthead.machine_id} locale={masthead.locale} bind:cleanupNote bind:error={actionError} />{/if}{/snippet}
           </PageLine>
@@ -390,7 +390,7 @@
             </div>
             {/if}
           </div>
-          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
           <div class:page-arrives={bodyComesLate}>
@@ -484,7 +484,7 @@
         data-conversation-layer-host
       >
         <div class="conversation-column">
-          <LiveConversation machineId={masthead.machine_id} locale={masthead.locale}
+          <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
             waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}

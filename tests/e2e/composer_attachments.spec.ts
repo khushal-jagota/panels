@@ -336,16 +336,16 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await captureSuccess(page, 'attachments-review-final-chief.png');
   const chiefSends: string[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().endsWith('/api/chief/conversation/send')) chiefSends.push(request.url());
+    if (request.method() === 'POST' && request.url().endsWith('/api/managers/chief/conversation/send')) chiefSends.push(request.url());
   });
-  const response = await sent(page, '/api/chief/conversation/send', () => chief.locator('[data-review-send]').click());
+  const response = await sent(page, '/api/managers/chief/conversation/send', () => chief.locator('[data-review-send]').click());
   expect((await response.json()).fate).toBe('accepted');
   expectUploadPieces(response.request().postDataJSON().content, attachments);
   expect(response.request().postDataJSON().owner_read_through_sequence).toBe(0);
   await expectPromptFiles(server, chiefConversation, attachments);
   await expect.poll(async () => ((await getJson(server, `/api/test/signals/${chiefConversation}/delivered`)).texts as string[])
     .filter((text) => text.includes(chiefText)).length, { timeout: WAIT_MS }).toBe(1);
-  expect(chiefSends).toEqual([`${server.base}/api/chief/conversation/send`]);
+  expect(chiefSends).toEqual([`${server.base}/api/managers/chief/conversation/send`]);
   const chiefRecord = await getJson(server, `/api/conversation/conversations/${chiefConversation}`);
   expect(chiefRecord.latest_sequence).toBeGreaterThan(0);
   expect(chiefRecord.owner_read_through_sequence).toBe(0);
