@@ -453,10 +453,13 @@
     for (const question of questions) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
     if (destroyed) {
       // This page closed. A newer one can hold the draft, so take only sent files out of the stored copy.
+      // A file that finished under the question is ready only in the held copy.
+      const finished = recallDraftVideo(followUpKey(requestId)).filter((file) => file.phase === "validating");
       const stored = recallDraftVideo(localStorageKey);
-      const unsent = filesNotInAnswer(answers, [], [], stored).uploads;
+      const current = stored.map((file) => file.phase === "validating" ? file : finished.find((each) => each.fileKey !== undefined && each.fileKey === file.fileKey) ?? file);
+      const unsent = filesNotInAnswer(answers, [], [], current).uploads;
       // Reading marks a ready file for a new check. Store it as ready again.
-      if (unsent.length !== stored.length) rememberDraftVideo(localStorageKey, unsent.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
+      if (unsent.length !== stored.length || unsent.some((file) => !stored.includes(file))) rememberDraftVideo(localStorageKey, unsent.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
       forgetFollowUp(requestId);
       return;
     }
@@ -488,6 +491,8 @@
         left.uploads.push(...filesNotInAnswer(answers, [], [], held.uploads).uploads.filter((file) => !inBox(file)));
         forgetFollowUp(requestId);
         followUp = null;
+        // A message that is being saved now must not take these files with it.
+        recordDraftChange();
       }
     }
     if (followUp) {
@@ -730,6 +735,17 @@
       }
       lastSubmitted = context.messageId;
       restoredSendContext = null;
+      const { pendingImages: sentImages, pendingFiles: sentFiles } = attempt.draftBeforeSend;
+      const unsentImages = (images: PendingConversationImage[]) => images.filter(image => !sentImages.some(item => item.id === image.id));
+      const unsentFiles = (files: PendingConversationFile[]) => files.filter(file => !sentFiles.some(item => item.id === file.id));
+      const sent = (file: PendingVideo) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
+      // A held follow-up can wait for a late reply. It must not bring a sent file back.
+      if (followUp) {
+        followUp.uploads = followUp.uploads.filter(file => !sent(file));
+        followUp.images = unsentImages(followUp.images);
+        followUp.files = unsentFiles(followUp.files);
+        saveFollowUp(followUp);
+      }
       if (!userInput && compositionRevision === attempt.draftBeforeSend.compositionRevision && text === submitted) {
         applyComposerDraft(attempt.draftAfterSend);
         releasePendingImages(attempt.draftBeforeSend.pendingImages);
@@ -737,16 +753,6 @@
       } else {
         // The draft changed or a question arrived during the save. Only what was sent leaves the box.
         messageDraft.clearSubmitted(submitted);
-        const { pendingImages: sentImages, pendingFiles: sentFiles } = attempt.draftBeforeSend;
-        const unsentImages = (images: PendingConversationImage[]) => images.filter(image => !sentImages.some(item => item.id === image.id));
-        const unsentFiles = (files: PendingConversationFile[]) => files.filter(file => !sentFiles.some(item => item.id === file.id));
-        const sent = (file: PendingVideo) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
-        if (followUp) {
-          followUp.uploads = followUp.uploads.filter(file => !sent(file));
-          followUp.images = unsentImages(followUp.images);
-          followUp.files = unsentFiles(followUp.files);
-          saveFollowUp(followUp);
-        }
         releasePendingImages(sentImages);
         pendingImages = unsentImages(pendingImages);
         pendingFiles = unsentFiles(pendingFiles);

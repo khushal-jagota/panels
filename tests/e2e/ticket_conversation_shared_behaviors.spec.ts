@@ -252,6 +252,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(option('Now')).toBeEnabled();
   await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
   await expect(input).toHaveValue('After the review.');
+  await expect(file).toHaveCount(0);
   expect(replies).toEqual(['answers', 'declines']);
   // The same controls work again, and the earlier choice is still there.
   await panel.locator('[data-user-input-back]').click();
