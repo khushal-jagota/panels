@@ -144,6 +144,18 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertEqual(relaunched.connectedHome, home)
         XCTAssertNil(defaults.string(forKey: FirstConnection.pendingKey))
 
+        // A home that needs a newer app is asked once. It stays on disk for the updated app.
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let outdated = FirstConnection(resume: false, check: { _ in asked.withLock { $0 += 1 }; return .failed(.updateNeeded) },
+                                       retryInterval: .milliseconds(1), defaults: defaults)
+        outdated.connect(to: home)
+        while outdated.phase == .connecting(home), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(outdated.phase, .waiting(home, .updateNeeded))
+        XCTAssertEqual(asked.withLock { $0 }, 1)
+        XCTAssertNil(outdated.pendingHome, "A link for this home asks again")
+        XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home.absoluteString)
+
         // A launch with a saved home drops a left-over pending home.
         defaults.set(home.absoluteString, forKey: FirstConnection.pendingKey)
         XCTAssertEqual(FirstConnection(resume: false, check: { _ in .ready(newDeviceID: nil) }, defaults: defaults).phase, .scanning)
@@ -167,7 +179,7 @@ final class FirstConnectionTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        session.invalidateAndCancel()
+        // The session stays open: work that a test left behind must not end the process.
         HomesStub.reset()
         DeviceRemoval.startAgain()
         if let savedBefore { SettingsServerAddress.save(savedBefore) } else { SettingsServerAddress.forget() }
@@ -182,6 +194,13 @@ final class FirstConnectionTests: XCTestCase {
             message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional unsent words")], senderMessageId: "unsent",
                                       sentAtUnixMilliseconds: 1)), server: server)
         kept.saveDraft("Fictional draft", server: server, id: "chief")
+        // The question before the change counts what goes by itself: not a message that needs a tap, nor a read.
+        try kept.outgoing.enqueue(PendingWork(id: "refused", created: .now, kind: .message, owner: .manager("m_oak"),
+            message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional refused words")], senderMessageId: "refused",
+                                      sentAtUnixMilliseconds: 1)), server: server)
+        try kept.outgoing.settle(server: server, id: "refused", state: .failed, note: "Not sent")
+        XCTAssertEqual(Outbox(store: kept).waitingMessages(server), 1)
+        XCTAssertEqual(Outbox(store: kept).waitingMessages(LocalStore.server(new)), 0)
         // The app's own rule for a refusal, with this store in place of the app's.
         let entry = AppEntry(home: old, erasePending: false, effects: .init(
             saved: { SettingsServerAddress.saved() }, save: { SettingsServerAddress.save($0) },
@@ -225,7 +244,14 @@ final class FirstConnectionTests: XCTestCase {
 
     func testAHomeThatIsNotReadyLeavesTheOldHomeInPlace() async throws {
         let id = try NativeClientIdentity.deviceID()
+        // Not a Tailscale address, so the answer does not depend on the machine that runs the test.
+        let new = URL(string: "https://oak-home.example:8443")!
         let store = AppStore(baseURL: old, session: session)
+        // The same address keeps the open live updates.
+        let live = store.client.live
+        let same = await store.changeHome(to: old)
+        XCTAssertEqual(same, .changed)
+        XCTAssertTrue(store.client.live === live)
         HomesStub.answer { _ in .fails(.timedOut) }
         let change = await store.changeHome(to: new)
         XCTAssertEqual(store.baseURL, old)
@@ -250,7 +276,10 @@ final class FirstConnectionTests: XCTestCase {
             (.fails(.notConnectedToInternet), false, .failed(.offline)),
             (.fails(.cannotFindHost), false, .failed(.tailscaleOff)),
             (.fails(.cannotFindHost), true, .failed(.unreachable)),
+            (.fails(.internationalRoamingOff), false, .failed(.offline)),
             (.status(403), true, .failed(.refused)),
+            (.updateNeeded, true, .failed(.updateNeeded)),
+            (.status(426), true, .failed(.unreachable)),
             (.status(502), true, .failed(.unreachable)),
             (.json("{}"), true, .ready(newDeviceID: nil)),
         ]
@@ -259,11 +288,23 @@ final class FirstConnectionTests: XCTestCase {
             let got = await HomeCheck.ask(new, session: session, tunnelUp: { tunnel })
             XCTAssertEqual(got, expected, "\(answer)")
         }
+        XCTAssertFalse(NativeBuildGate.requiresUpdate(new), "A home that the app does not use never closes the app")
         XCTAssertEqual(HomeCheck.name(new), "oak-home.example.ts.net:8443", "The question names the port")
         XCTAssertEqual(HomeCheck.name(old), "fern-home.example.ts.net")
     }
 
 #if canImport(UIKit)
+    /// Risk: after a change of home, the share sheet still names the Managers of the old home.
+    func testAChangeOfHomeRemovesTheOldNamesAndPicturesFromTheShareSheet() async throws {
+        let names = Data(#"{"id":{"name":"Fictional Manager"}}"#.utf8)
+        try SharedServerAddress.store(names, for: "Share portraits")
+        try SharedServerAddress.store(names, for: "Share managers")
+        let change = await AppStore(baseURL: old, session: session).changeHome(to: new)
+        XCTAssertEqual(change, .changed)
+        XCTAssertNil(try SharedServerAddress.read("Share portraits"))
+        XCTAssertNil(try SharedServerAddress.read("Share managers"))
+    }
+
     /// The app's own erase steps. Risk: a step that leaves a Manager name, a message or a copy behind.
     func testTheRealEraseStepsLeaveNothingOfTheHome() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("erase-\(UUID().uuidString)")
@@ -314,15 +355,28 @@ private extension AppStore {
 
 /// Fictional homes behind one session. A test says how each request is answered.
 final class HomesStub: URLProtocol, @unchecked Sendable {
-    enum Answer: Sendable { case json(String), status(Int), removed, fails(URLError.Code) }
+    /// `held` waits for `release`, so a test decides which of two answers comes first.
+    enum Answer: Sendable { case json(String), status(Int), removed, updateNeeded, fails(URLError.Code), held(String) }
     private struct State: Sendable {
         var answer: @Sendable (URLRequest) -> Answer = { _ in .json("{}") }
         var requests: [URLRequest] = []
+        var held: [HeldAnswer] = []
     }
+    private struct HeldAnswer: Sendable { let stub: HomesStub; let body: String }
     private static let state = OSAllocatedUnfairLock(initialState: State())
     static var requests: [URLRequest] { state.withLock { $0.requests } }
     static func reset() { state.withLock { $0 = State() } }
     static func answer(_ answer: @escaping @Sendable (URLRequest) -> Answer) { state.withLock { $0.answer = answer } }
+    static func held(_ method: String) -> Int { state.withLock { $0.held.count { $0.stub.request.httpMethod == method } } }
+    /// Sends the held answers of one method.
+    static func release(_ method: String) {
+        let ready = state.withLock { state in
+            let ready = state.held.filter { $0.stub.request.httpMethod == method }
+            state.held.removeAll { $0.stub.request.httpMethod == method }
+            return ready
+        }
+        for answer in ready { answer.stub.send(200, answer.body) }
+    }
     static func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [HomesStub.self]
@@ -338,13 +392,16 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let request = self.request
         let answer = Self.state.withLock { $0.requests.append(request); return $0.answer }
-        let (status, body): (Int, String)
         switch answer(request) {
-        case .json(let text): (status, body) = (200, text)
-        case .status(let code): (status, body) = (code, "{}")
-        case .removed: (status, body) = (410, #"{"error":{"code":"device_removed","message":"Removed","detail":{}}}"#)
-        case .fails(let code): client?.urlProtocol(self, didFailWithError: URLError(code)); return
+        case .json(let text): send(200, text)
+        case .status(let code): send(code, "{}")
+        case .removed: send(410, #"{"error":{"code":"device_removed","message":"Removed","detail":{}}}"#)
+        case .updateNeeded: send(426, #"{"error":{"code":"ios_update_required","message":"Update","detail":{}}}"#)
+        case .fails(let code): client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .held(let text): Self.state.withLock { $0.held.append(HeldAnswer(stub: self, body: text)) }
         }
+    }
+    private func send(_ status: Int, _ body: String) {
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)

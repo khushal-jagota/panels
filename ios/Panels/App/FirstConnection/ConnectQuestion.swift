@@ -29,12 +29,24 @@ enum ConnectionWindowLevel {
     /// False when no question could be shown: one is already open, or no scene exists.
     static func ask(home: URL, replacing current: URL?, connect: @escaping () -> Void) -> Bool {
         let host = HomeCheck.name(home)
-        let message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
+        var message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
             ?? "This iPhone will use the Regular Staff at \(host)."
+        if let current, let waiting = waiting(for: current) { message += "\n\n" + waiting }
         let alert = QuestionAlert(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in connect() })
         return show(alert)
+    }
+
+    /// Messages to the home that the person leaves stay on this iPhone, and go when it uses that home again.
+    private static func waiting(for home: URL) -> String? {
+        let count = Outbox.shared.waitingMessages(LocalStore.server(home))
+        let name = ServerConnectionBanner.serverName(home)
+        return switch count {
+        case 0: nil
+        case 1: "1 message waits for \(name). It sends when you go back to it."
+        default: "\(count) messages wait for \(name). They send when you go back to it."
+        }
     }
 
     /// Changes the home after Connect. The person sees the wait when it is long, and why the

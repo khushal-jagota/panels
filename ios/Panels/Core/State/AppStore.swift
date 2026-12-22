@@ -174,6 +174,8 @@ import SwiftUI
     func changeHome(to home: URL) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
+        // The same address again. A new start of its live updates would wait for the next foreground.
+        if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
         let answer = await HomeCheck.ask(home, session: session)
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
