@@ -157,6 +157,25 @@ test('normal staged server serves the reconciled record through real publication
     tx.run(schema.statements.find((sql) => sql.startsWith('CREATE TABLE alembic_version ('))!);
     tx.run('INSERT INTO alembic_version VALUES(?)', [schema.alembicRevision]);
   });
+  // A crash cut one Manager delete short. The process of another deleted Manager wrote its folder
+  // again and is gone now. Nothing else checks that a start clears both.
+  const files = join(dirname(f.path), 'files');
+  const crashed = join(files, '.manager-quarantine', `m_crashed.${'0'.repeat(32)}`);
+  const written_again = join(files, 'managers', 'm_deleted');
+  const of_nobody_known = join(files, 'managers', 'm_unknown');
+  for (const folder of [crashed, written_again, of_nobody_known])
+    mkdirSync(folder, { recursive: true });
+  f.database.write((tx) => {
+    const machine = '11111111-1111-4111-8111-111111111111';
+    tx.run(
+      'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,0,?)',
+      [machine, HOME_MACHINE_ID],
+    );
+    tx.run(
+      "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,revoked_at_ms,closed_at_ms) VALUES(?,'child','retained','manager','m_deleted',0,1,2)",
+      [machine],
+    );
+  });
   const previous_handlers = process.listeners('SIGTERM');
   let publish_address!: (address: string) => void;
   let release_listen!: () => void;
@@ -238,6 +257,7 @@ test('normal staged server serves the reconciled record through real publication
       await server.close({ deadline: performance.now() / 1000 + 1 });
     }
   }
+  expect([crashed, written_again, of_nobody_known].map(existsSync)).toEqual([false, false, true]);
   const replacement = acquireRuntimeOwnership(f.path);
   replacement.close();
 });

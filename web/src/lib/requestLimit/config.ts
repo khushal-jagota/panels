@@ -22,8 +22,6 @@ export const BACKEND_SIGN_IN_LIMIT_MS = 120_000;
 export const VOICE_TRANSCRIPTION_LIMIT_MS = 25_000;
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
-/** Archive and delete stop a Manager. Delete can also stop each of its Workers in turn. */
-export const MANAGER_RETIREMENT_LIMIT_MS = 300_000;
 /**
  * A work move stops the source conversation, waits up to 60 s for the source machine
  * to prove that the work stopped, and starts a conversation on the destination.
