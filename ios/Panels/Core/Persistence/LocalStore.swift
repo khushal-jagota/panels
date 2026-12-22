@@ -123,7 +123,7 @@ import SwiftData
             try admitWrite()
             guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
             return OutgoingStore(container: container, writes: durableWrites, beforeSave: beforeSave,
-                onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0) },
+                onPayloadDecode: onPayloadDecode, changed: { [weak self] in self?.outgoingChanged($0, taken: $1) },
                 failed: { [weak self] in self?.outgoingFailed($0) })
         }
     }
@@ -133,12 +133,12 @@ import SwiftData
         try admitWrite()
         guard let container else { throw startupError ?? CocoaError(.fileWriteUnknown) }
         let writes = durableWrites
-        let (result, saved) = await withCheckedContinuation { continuation in
+        let (result, saved, taken) = await withCheckedContinuation { continuation in
             outgoingWriter.async {
-                var saved = false
-                let outgoing = OutgoingStore(container: container, writes: writes, changed: { _ in saved = true })
+                var saved = false, taken: [String] = []
+                let outgoing = OutgoingStore(container: container, writes: writes, changed: { saved = true; taken += $1 })
                 let result = Result { try operation(outgoing) }
-                continuation.resume(returning: (result, saved))
+                continuation.resume(returning: (result, saved, taken))
             }
         }
         do {
@@ -146,7 +146,7 @@ import SwiftData
             if saved {
                 // Review pins the saved card before the queue sees the new fact.
                 beforePublish()
-                outgoingChanged(server)
+                outgoingChanged(server, taken: taken)
             }
             return value
         } catch {
@@ -163,13 +163,19 @@ import SwiftData
         }.value
     }
 
-    private func outgoingChanged(_ server: String) {
+    private func outgoingChanged(_ server: String, taken: [String]) {
+        // The outbox holds these words now, so nothing is left to save under their drafts.
+        if !failedSaves.isEmpty { settled(taken.flatMap { [Self.key(server, "draft", $0), Self.key(server, "attachments", $0)] }) }
         outgoingRevisions[server, default: 0] += 1
         workRevision += 1
         if saveError == outgoingError { saveError = failedSaves.values.first }
         outgoingError = nil
     }
 
+    private func settled(_ keys: [String]) {
+        for key in keys { failedSaves[key] = nil }
+        if failedSaves.isEmpty { saveError = nil }
+    }
     private func outgoingFailed(_ error: Error) {
         outgoingError = "Couldn’t save outgoing work: \(error.localizedDescription)"
         saveError = outgoingError
@@ -250,14 +256,13 @@ import SwiftData
                         if index >= Self.cacheLimit || bytes > Self.cacheByteLimit { context.delete(row) }
                     }
                 }
+                try beforeSave?()
                 try context.save()
             }
             // A plain draft save is read back only by its own composer. Waking every
             // saved-work observer on each key press made typing lag.
             if (kind != "cache" && kind != "draft") || draft != nil { workRevision += 1 }
-            failedSaves[Self.key(server, kind, id)] = nil
-            if let draft { failedSaves[Self.key(server, "draft", draft.0)] = nil }
-            if failedSaves.isEmpty { saveError = nil }
+            settled([Self.key(server, kind, id)] + (draft.map { [Self.key(server, "draft", $0.0)] } ?? []))
         } catch {
             let reason = "Couldn’t save on this phone: \(error.localizedDescription)"
             failedSaves[Self.key(server, kind, id)] = reason
@@ -281,9 +286,7 @@ import SwiftData
             try context.save()
         }
         if kind != "cache" { workRevision += 1 }
-        guard !failedSaves.isEmpty else { return }
-        for id in ids { failedSaves[Self.key(server, kind, id)] = nil }
-        if failedSaves.isEmpty { saveError = nil }
+        if !failedSaves.isEmpty { settled(ids.map { Self.key(server, kind, $0) }) }
     }
     /// False when the store could not open. Its files can then be deleted from disk.
     var isOpen: Bool { container != nil }

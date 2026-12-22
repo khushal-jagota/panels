@@ -40,7 +40,8 @@ struct ServerReadFailure: LocalizedError, Sendable {
     init(_ error: any Error) {
         if let failure = error as? ServerReadFailure { self = failure; return }
         let fault = ServerConnectionFailure(error)
-        isServerUnreachable = fault == .unreachable
+        // Only a network fault. The open chat follows this, and a home that restarts must not restart it.
+        isServerUnreachable = fault == .unreachable && !(error is APIError)
         cannotReach = fault != nil || Self.isCancel(error) || Self.isLiveSocketLoss(error)
         message = error.localizedDescription
     }
