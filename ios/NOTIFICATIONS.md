@@ -382,3 +382,9 @@ task bundle. It holds the lane lock
 and does not boot, erase, or shut down a Simulator. It surveys its loopback port
 and stops its own host when the review exits. The current Ticket records measured
 execution cost and evidence. Keep result bundles and build output outside artifacts.
+
+A notification never selects a home. If its reply address differs, the phone checks the
+saved home for a move and verifies the destination before matching the reply. A verified
+move carries the push registration to the new address without sending a revoke to the old
+one. A required app update keeps the reply queued. The share sheet reads the published
+selection again before a send, including a retry from a sheet that was already open.
