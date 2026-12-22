@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
+/// How long an open chat waits between two streams that the server ended or refused.
+struct ConversationTailWaits {
+    private var misses = 0
+    /// The server ended two streams in a row before their first frame.
+    var statusUnknown: Bool { misses > 1 }
+
+    /// A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a failed
+    /// stream, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
+    /// first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
+    /// not cost it a request every 2 s.
+    mutating func next(applied: Bool, failed: Bool) -> Duration {
+        misses = applied || failed ? 0 : misses + 1
+        return failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+    }
+}
+
 @MainActor @Observable final class ConversationModel: DraftFilesPage, DraftTextPage {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }

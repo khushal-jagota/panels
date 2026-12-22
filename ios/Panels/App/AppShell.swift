@@ -25,9 +25,6 @@ struct AppShell: View {
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
     @State private var cardClose: SidebarCardClose?
-    /// Screen tests only: the network path that `ConnectionTestHooks` fakes.
-    @State private var fakeNetwork = ConnectionTestHooks.networkAvailable
-    private var networkAvailable: Bool { fakeNetwork ?? Outbox.shared.networkAvailable }
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
@@ -161,18 +158,18 @@ struct AppShell: View {
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
-        .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
-            fakeNetwork = ConnectionTestHooks.networkAvailable
-        }
         .onChange(of: store.serverConnection.banner) { _, banner in
             if banner == .homeBack { tellHomeIsBack() }
         }
-        .onChange(of: networkAvailable, initial: true) { _, available in
-            store.serverConnection.networkAvailable = available
+        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
+            Outbox.shared.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
                 Task { await store.refresh(afterWrite: false) }
             }
+        }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await store.serverConnection.watchNetwork() }
         }
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await Outbox.shared.run(api: store.client) }
@@ -316,7 +313,7 @@ struct AppShell: View {
     private var reviewInputs: [String] {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
-         store.connection, String(store.connectionSession)]
+         String(store.followsChanges), String(store.connectionSession)]
     }
 
     private struct ShownPage: Equatable {

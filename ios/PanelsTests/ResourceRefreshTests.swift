@@ -18,9 +18,16 @@ import XCTest
         var evidence = ServerConnectionEvidence()
         evidence.fail(.unreachable, started: 0, now: 0)
         evidence.fail(.unreachable, started: 1, now: 1)
-        XCTAssertEqual(evidence.deadline, 8)
-        evidence.evaluate(now: 7.99)
+        XCTAssertEqual(evidence.deadline, 5)
+        evidence.evaluate(now: 4.99)
         XCTAssertFalse(evidence.isCovered)
+        evidence.evaluate(now: 5)
+        XCTAssertTrue(evidence.isCovered)
+        // "Tailscale is off" covers the app, so it keeps its longer time, also when Tailscale
+        // goes off after the home was named.
+        evidence.fail(.unreachable, started: 6, now: 6, tunnelMissing: true)
+        XCTAssertFalse(evidence.isCovered)
+        XCTAssertEqual(evidence.deadline, 8)
         evidence.evaluate(now: 8)
         XCTAssertTrue(evidence.isCovered)
         evidence.continueOffline()
@@ -188,9 +195,12 @@ import XCTest
         func outage(from start: TimeInterval) throws {
             at(start)
             connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
-            at(start + 8)
+            at(start + 1)
             connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
-            at(start + 9.5)
+            at(start + 4.9)
+            XCTAssertNil(connection.banner)
+            at(start + 5)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
             XCTAssertEqual(connection.banner, .homeUnreachable)
         }
         try outage(from: 30)
@@ -215,7 +225,11 @@ import XCTest
         XCTAssertEqual(connection.banner, .homeUnreachable, "The background keeps the outage and the choice")
         XCTAssertTrue(connection.tellWhenBack)
         connection.begin()
+        XCTAssertEqual(connection.banner, .homeUnreachable, "It stays until the home answers")
+        XCTAssertTrue(connection.tellWhenBack, "The choice stays until the home answers")
         connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(402.9)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The note waits until the app is on the screen, or it comes twice")
         at(403)
         XCTAssertEqual(connection.banner, .homeBack, "The return shows the note he asked for")
         at(408)
@@ -277,6 +291,110 @@ import XCTest
         away.answered(try XCTUnwrap(away.attempt(server: tailnet)))
         time = 216.5; away.settleBanner()
         XCTAssertEqual(away.banner, .backOnline)
+    }
+
+    /// Risk: after a return to the app, an outage that goes on leaves and comes back, or an old
+    /// count shows a wrong reason.
+    func testAReturnToTheAppKeepsTheOutageUntilTheHomeAnswers() throws {
+        var time: TimeInterval = 0
+        var tunnel = true
+        let home = URL(string: "https://home.example-tailnet.ts.net")!
+        let connection = ServerConnection(server: home, now: { time }, tunnelUp: { tunnel })
+        func fail(at moment: TimeInterval) throws {
+            time = moment
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+        }
+        func leaveAndReturn(at moment: TimeInterval) { connection.pause(); time = moment; connection.begin() }
+        connection.begin()
+        try fail(at: 0); try fail(at: 20)
+        XCTAssertEqual(connection.loss, .homeUnreachable)
+        leaveAndReturn(at: 100)
+        XCTAssertEqual(connection.banner, .homeUnreachable)
+        try fail(at: 101)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The first try failed, so nothing changes on the screen")
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        XCTAssertNil(connection.loss)
+
+        tunnel = false
+        try fail(at: 200); try fail(at: 220)
+        XCTAssertTrue(connection.isCovered)
+        leaveAndReturn(at: 300)
+        XCTAssertTrue(connection.isCovered, "The screen waits for the first try")
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        XCTAssertFalse(connection.isCovered, "It leaves when that try works")
+        try fail(at: 400); try fail(at: 420)
+        connection.continueOffline()
+        leaveAndReturn(at: 500)
+        try fail(at: 501)
+        XCTAssertEqual(connection.loss, .tailscaleOff)
+        XCTAssertFalse(connection.isCovered, "Continue offline lasts through a return")
+        tunnel = true
+        leaveAndReturn(at: 600)
+        try fail(at: 601)
+        XCTAssertNil(connection.loss, "Tailscale is on again, so its old count says nothing about the home")
+        try fail(at: 606)
+        XCTAssertEqual(connection.loss, .homeUnreachable)
+        tunnel = false
+        leaveAndReturn(at: 700)
+        try fail(at: 701)
+        XCTAssertNil(connection.loss, "Tailscale went off, and the home's old count must not cover the app at once")
+    }
+
+    /// Risk: the app asks a server that is down without a pause, or keeps waiting after a return.
+    /// The clock stands still here, so each wait is read, not slept.
+    func testTheOwnerWaitsLongerAfterEachLossAndStartsAgainOnAReturn() async throws {
+        let home = URL(string: "http://127.0.0.1:8080")!
+        var time: TimeInterval = 0
+        let connection = ServerConnection(server: home, now: { time })
+        func lose() async throws {
+            let attempt = await connection.nextTry(server: home)
+            // A removed device or a refused certificate is no outage, and waits all the same.
+            connection.lost(APIError(status: 410, message: ""), attempt: try XCTUnwrap(attempt))
+        }
+        connection.begin()
+        XCTAssertEqual(connection.state, .connecting)
+        var waits: [TimeInterval?] = []
+        for _ in 0..<5 {
+            try await lose()
+            waits.append(connection.nextTryAt)
+            XCTAssertEqual(connection.state, .lost)
+            connection.tryNow()
+        }
+        XCTAssertEqual(waits, [1, 2, 4, 8, 8], "One try now does not start the waits again")
+        let attempt = await connection.nextTry(server: home)
+        let old = try XCTUnwrap(attempt)
+        connection.begin()
+        connection.lost(URLError(.cannotConnectToHost), attempt: old)
+        XCTAssertNil(connection.nextTryAt, "A try from before the return changes nothing")
+        XCTAssertEqual(connection.state, .connecting)
+        try await lose()
+        XCTAssertEqual(connection.nextTryAt, 1)
+        // The network returns: the first wait again, and the old socket goes even if it looks open.
+        connection.tryNow()
+        let good = await connection.nextTry(server: home)
+        connection.connected(good)
+        XCTAssertTrue(connection.isConnected)
+        var replaced = 0
+        connection.replaceSocket = { replaced += 1 }
+        connection.networkAvailable = false
+        XCTAssertEqual(replaced, 0)
+        connection.networkAvailable = true
+        XCTAssertEqual(replaced, 1)
+        connection.networkAvailable = true
+        XCTAssertEqual(replaced, 1, "Another path with a network, such as Wi-Fi to cellular, changes nothing")
+        XCTAssertEqual(connection.state, .lost)
+        XCTAssertNil(connection.nextTryAt)
+        // The app left the screen offline and returned with a network. iOS says so a moment later,
+        // and the connection from after the return stays.
+        connection.networkAvailable = false
+        connection.pause(); time = 100; connection.begin()
+        let fresh = await connection.nextTry(server: home)
+        connection.connected(fresh)
+        connection.networkAvailable = true
+        XCTAssertEqual(replaced, 1, "A return must not connect twice")
+        XCTAssertTrue(connection.isConnected)
+        let elsewhere = await connection.nextTry(server: URL(string: "http://127.0.0.1:9090")!)
+        XCTAssertNil(elsewhere, "The old home's socket stays closed")
     }
 
     /// A healthy response or heartbeat must defeat older failures, and an old
@@ -390,7 +508,7 @@ import XCTest
             XCTAssertNil(ServerReadFailure.note(lost), "\(status)")
             XCTAssertFalse(ServerReadFailure(lost).isServerUnreachable, "The open chat does not start again")
             XCTAssertEqual(ServerActionFailure.message(lost), "Not confirmed. It may be done.")
-            XCTAssertFalse(ServerReadFailure.isPassing(lost), "The outbox's resend rule does not change")
+            XCTAssertFalse(ServerReadFailure.isPassing(lost), "An answer from the proxy is not a network fault")
             let contact = connection.contact
             connection.answered(connection.attempt(server: url), response: response(status))
             XCTAssertEqual(connection.contact, contact, "The proxy is not contact with the home")
@@ -528,7 +646,7 @@ import XCTest
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         let run = Task { await store.run() }
         defer { run.cancel() }
-        try await until { store.connection == "Following changes" }
+        try await until { store.followsChanges }
         // A new name each run, so no saved list from an earlier run answers.
         let machine = UUID().uuidString
         let list = store.modelCatalog(machineID: machine)
@@ -695,7 +813,7 @@ import XCTest
         }
         // The gap opens stream 2, whose first frame is a fresh snapshot.
         try await until { store.view?.contentVersion == "7" }
-        XCTAssertEqual(store.connection, "Following changes")
+        XCTAssertTrue(store.followsChanges)
         var events = RefreshProtocol.state.withLock { $0.events }
         XCTAssertEqual(events.count, 2)
         XCTAssertEqual(events.map(\.generation), [0, 0])
@@ -778,7 +896,7 @@ import XCTest
         defer { run.cancel() }
         func open() -> Int { RefreshProtocol.state.withLock { $0.openStreams } }
         func opened() -> Int { RefreshProtocol.state.withLock { $0.events.count } }
-        try await until { store.view?.contentVersion == "1" && store.connection == "Following changes" }
+        try await until { store.view?.contentVersion == "1" && store.followsChanges }
 
         let pull = Task { await store.pull() }
         // The new stream opens beside the followed one, which keeps the view live meanwhile.
@@ -804,10 +922,47 @@ import XCTest
         XCTAssertEqual(store.view?.contentVersion, "3")
         XCTAssertEqual(open(), 1)
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 2)
-        XCTAssertEqual(store.connection, "Following changes")
+        XCTAssertTrue(store.followsChanges)
         time = 9
         await store.pull()
         XCTAssertNil(connection.loss, "Repeated failed replacements cannot cover the healthy followed stream between heartbeats")
+    }
+
+    /// Risk: with the connection lost, a pull spins until its limit, or asks the server again
+    /// and again. It starts one try, and ends when that try fails.
+    func testAPullWithTheConnectionLostStartsOneTryAndEndsWithIt() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        func refused() -> Int { RefreshProtocol.state.withLock { $0.refusedSockets } }
+        try await until { store.followsChanges }
+        RefreshProtocol.state.withLock { $0.refuseSockets = true }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        // Tries after 1, 2 and 4 seconds, and then a wait of 8.
+        try await until { refused() == 3 }
+        try await until { store.serverConnection.nextTryAt != nil }
+        XCTAssertEqual(store.serverConnection.state, .lost)
+        XCTAssertEqual(store.viewState, .reopening)
+        XCTAssertEqual(store.view?.contentVersion, "1", "The saved view stays on screen")
+        let started = ContinuousClock.now
+        await store.pull()
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(4))
+        XCTAssertEqual(refused(), 4)
+        // The view, the change signal and the screens return together on the next try.
+        let session = store.connectionSession
+        RefreshProtocol.state.withLock { $0.refuseSockets = false; $0.revision = "2" }
+        store.serverConnection.tryNow()
+        try await until(within: .seconds(3)) { store.followsChanges && store.chief?.label == "Chief 2" }
+        XCTAssertEqual(store.connectionSession, session + 1)
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 1)
+        // The network returns: the store replaces a socket that still looks open.
+        let old = try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket })
+        store.serverConnection.networkAvailable = false
+        store.serverConnection.networkAvailable = true
+        try await until(within: .seconds(3)) { store.connectionSession == session + 2 && store.followsChanges }
+        XCTAssertFalse(try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }) === old)
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.maxOpenStreams }, 1)
     }
 
     /// Risk: a run that ends must not leave the view marked as following. Otherwise the
@@ -817,10 +972,10 @@ import XCTest
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         let run = Task { await store.run() }
         defer { run.cancel() }
-        try await until { store.connection == "Following changes" }
+        try await until { store.followsChanges }
         run.cancel()
         await run.value
-        XCTAssertEqual(store.connection, "Connecting")
+        XCTAssertEqual(store.viewState, .opening)
         try await until { RefreshProtocol.state.withLock { $0.openStreams } == 0 }
     }
 
@@ -831,11 +986,11 @@ import XCTest
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
         let run = Task { await store.run() }
         defer { run.cancel() }
-        try await until { store.connection == "Following changes" && store.chief?.label == "Chief 1" }
+        try await until { store.followsChanges && store.chief?.label == "Chief 1" }
         RefreshProtocol.state.withLock { $0.revision = "2" }
         try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
-        try await until { store.connection != "Following changes" }
-        try await until { store.connection == "Following changes" }
+        try await until { !store.followsChanges }
+        try await until { store.followsChanges }
         try await until(within: .seconds(1)) { store.chief?.label == "Chief 2" }
         RefreshProtocol.state.withLock { $0.revision = "3" }
         try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).change()
@@ -844,15 +999,20 @@ import XCTest
 
     /// Risk: a server that closes each stream after its snapshot starts a loop of full
     /// snapshots. A stream that was current waits one second before the next one opens.
+    /// The same holds when it closes the whole connection each time.
     func testAServerThatClosesEveryStreamDoesNotStartALoopOfSnapshots() async throws {
-        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true }
-        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
-        let run = Task { await store.run() }
-        defer { run.cancel() }
-        try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
-        let first = ContinuousClock.now
-        try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
-        XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8))
+        for wholeConnection in [false, true] {
+            RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true; $0.closeSockets = wholeConnection }
+            let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+            let run = Task { await store.run() }
+            defer { run.cancel() }
+            try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
+            let first = ContinuousClock.now
+            try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
+            XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8), wholeConnection ? "connection" : "stream")
+            run.cancel()
+            await run.value
+        }
     }
 
     private func until(within limit: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
@@ -892,6 +1052,11 @@ private struct RefreshFixture {
     var maxOpenStreams = 0
     /// Every stream sends one snapshot, and then the server closes it.
     var closeStreams = false
+    /// With `closeStreams`, the server closes the whole connection instead of the stream.
+    var closeSockets = false
+    /// The server cannot be reached: each new connection fails, and is counted.
+    var refuseSockets = false
+    var refusedSockets = 0
     /// The connection in use, so a test can drop it or send a change ping.
     var socket: RefreshLiveConnection?
     static var authority: [String: Any] { ["delivery_session_id": "d", "availability": ["state": "current", "generation": "1", "reason": NSNull()], "permit": ["scope": "s", "runtime_epoch": "r", "installation_id": "i", "generation": "1"]] }
@@ -1792,6 +1957,12 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         switch frame["op"] as? String {
         case "hello":
+            let refused = RefreshProtocol.state.withLock { fixture in
+                guard fixture.token == token, fixture.refuseSockets else { return false }
+                fixture.refusedSockets += 1
+                return true
+            }
+            if refused { throw URLError(.cannotConnectToHost) }
             RefreshProtocol.state.withLock { if $0.token == token { $0.socket = self } }
             emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
         case "subscribe": try subscribe(frame)
@@ -1840,6 +2011,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         guard let plan else { return emit(sub: id, kind: "ended", data: #"{"status":503,"detail":"offline"}"#) }
         // An earlier test's store stays silent.
         guard let (schedule, finish) = plan else { return }
+        let closesSocket = RefreshProtocol.state.withLock { $0.closeSockets }
         open.withLock { _ = $0.counted.insert(id) }
         for (index, step) in schedule.enumerated() {
             DispatchQueue.global().asyncAfter(deadline: .now() + step.delay) { [self] in
@@ -1851,6 +2023,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
                     let json = text[data.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
                     emit(sub: id, kind: name, data: json)
                 }
+                if finish, closesSocket { return close() }
                 if finish, index == schedule.count - 1 { emit(sub: id, kind: "ended", data: #"{"reason":"closed"}"#) }
             }
         }

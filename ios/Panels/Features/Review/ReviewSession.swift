@@ -372,7 +372,7 @@ struct ReviewQueue: Equatable, Sendable {
     func update(store: AppStore, savedWork: ReviewSavedWork) {
         let rawQueue = store.reviewQueueResource.value
         update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork,
-               session: store.connectionSession, connected: store.connection == "Following changes")
+               session: store.connectionSession, connected: store.followsChanges)
     }
 
     /// Updates the session from an explicit projected `ReviewResponse` (used by tests and `update(store:...)`).

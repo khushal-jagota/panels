@@ -27,7 +27,7 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
     private var failureNote: String? {
-        guard store.connection == "Following changes" else { return nil }
+        guard store.followsChanges else { return nil }
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
@@ -231,7 +231,7 @@ struct ReviewProposalDock: View {
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
         // A read-ahead or a change that arrived under a sheet can leave an older plan here.
-        let current = store.connection == "Following changes"
+        let current = store.followsChanges
             && decision.planIsCurrent(stamp: store.ticketStamp(captured.ticket.id))
         if captured.manifest.approvesInOneTap(captured.ticket, isCurrent: current) {
             Haptics.prepare(.success)

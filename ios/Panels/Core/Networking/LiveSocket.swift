@@ -4,10 +4,11 @@ import Foundation
 // subscription (navigation view, conversation view tail). The contract is
 // `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
 //
-// This type only moves frames. A consumer keeps its own recovery: when the socket ends,
-// each open stream ends with an error, and its owner reopens it from its own cursors, as it
-// did with an event stream. The change signal reopens with the navigation view. The server
-// replays nothing.
+// This type only moves frames. `ServerConnection` decides when the socket opens again. When the
+// socket ends, each open stream ends with an error and its reader asks again at once, from its
+// own cursor. The request waits here until the next socket is ready. If the server ends or
+// refuses one stream on a good connection, its reader keeps its own wait. The server replays
+// nothing.
 
 /// One server frame. `data` holds the payload bytes exactly as the server wrote them.
 struct LiveEnvelope: Sendable {
@@ -106,8 +107,9 @@ struct URLSessionLiveTransport: LiveSocketTransport {
 }
 
 actor LiveSocket {
-    /// Two missed heartbeats and a margin: a socket that sends nothing for this long is replaced.
-    static let silence: Duration = .seconds(35)
+    /// Two and a half heartbeats of 15 seconds, as on the web: a socket that sends nothing for
+    /// this long is replaced.
+    static let silence: Duration = .milliseconds(37_500)
     static let path = "/api/live"
 
     private struct Subscription {
@@ -121,10 +123,15 @@ actor LiveSocket {
     /// The same server, session and identity as the client that made it. It carries no socket.
     private let api: APIClient
     private let transport: any LiveSocketTransport
+    private let silence: Duration
     private var connection: (any LiveSocketConnection)?
     /// The device ID that the open connection carried.
     private var deviceID: String?
     private var generation = 0
+    /// The owner's name for the open connection.
+    private var attempt: ServerConnection.Attempt?
+    /// The owner hears of a loss before the readers do, and no socket opens in that moment.
+    private var reporting = false
     private var ready = false
     private var lastSequence = 0
     private var subscriptions: [String: Subscription] = [:]
@@ -133,7 +140,8 @@ actor LiveSocket {
     private var opening: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
 
-    init(api: APIClient, transport: (any LiveSocketTransport)? = nil) {
+    init(api: APIClient, transport: (any LiveSocketTransport)? = nil, silence: Duration = LiveSocket.silence) {
+        self.silence = silence
         var plain = api; plain.live = nil
         self.api = plain
         self.transport = transport ?? URLSessionLiveTransport(session: api.session)
@@ -169,18 +177,26 @@ actor LiveSocket {
     // MARK: Connection
 
     private func open() {
-        guard connection == nil, opening == nil else { return }
+        guard connection == nil, opening == nil, !reporting else { return }
         generation += 1
         let generation = generation
         ready = false
         lastSequence = 0
         opening = Task {
             do {
+                if let owner = api.serverConnection {
+                    let attempt = await owner.nextTry(server: api.baseURL)
+                    guard generation == self.generation, !Task.isCancelled, let attempt else { return }
+                    self.attempt = attempt
+                }
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
                 // An update restarts the home, so each connection reads the level again. It does
                 // not wait for the answer.
-                Task { [api] in try? await api.readHomeLevel(api.homeCompatibility, session: api.session) }
+                Task { [api, attempt] in
+                    do { try await api.readHomeLevel(api.homeCompatibility, session: api.session) } catch { return }
+                    await api.serverConnection?.reached(attempt)
+                }
                 let request = try api.request(try api.url(Self.path))
                 deviceID = NativeClientIdentity.deviceID(in: request)
                 let connection = transport.connect(request)
@@ -189,24 +205,42 @@ actor LiveSocket {
                 armSilence(generation)
                 await run(connection, generation)
             } catch {
-                end(generation, error)
+                await end(generation, error)
             }
         }
     }
 
+    /// The app returned, or the network did. The old socket can be dead and still look open, so
+    /// its streams end and their readers ask again. A request that was not sent yet stays.
+    func replace() {
+        guard connection != nil || opening != nil else { return }
+        let sent = subscriptions.filter { $0.value.sent }, watching = ready ? watchers : [:]
+        for id in sent.keys { subscriptions[id] = nil }
+        for id in watching.keys { watchers[id] = nil }
+        stop()
+        for subscription in sent.values { subscription.continuation.finish(throwing: URLError(.networkConnectionLost)) }
+        for watcher in watching.values { watcher.finish(throwing: URLError(.networkConnectionLost)) }
+        openIfAsked()
+    }
+
+    private func openIfAsked() { if !subscriptions.isEmpty || !watchers.isEmpty { open() } }
+
     private func run(_ connection: any LiveSocketConnection, _ generation: Int) async {
-        let attempt = await api.serverConnection?.attempt(server: api.baseURL)
+        let owner = api.serverConnection, attempt = attempt
         do {
             try await connection.send(try api.liveHello(deviceID: deviceID ?? NativeClientIdentity.deviceID()))
             while !Task.isCancelled, generation == self.generation {
                 let text = try await connection.receive()
                 guard generation == self.generation else { return }
                 // Every frame is contact with the server, as a stream line was.
-                await api.serverConnection?.answered(attempt)
-                try handle(try LiveEnvelope.parse(text), generation)
+                await owner?.answered(attempt)
+                let envelope = try LiveEnvelope.parse(text)
+                if envelope.sub == nil, envelope.kind == "ready" { await owner?.connected(attempt) }
+                guard generation == self.generation else { return }
+                try handle(envelope, generation)
             }
         } catch {
-            end(generation, error)
+            await end(generation, error)
         }
     }
 
@@ -242,21 +276,30 @@ actor LiveSocket {
         if let data = envelope.data { subscription.continuation.yield(LiveEvent(kind: envelope.kind, data: data)) }
     }
 
-    /// The one place a socket ends. Every open stream is told, and each owner recovers itself.
-    private func end(_ generation: Int, _ error: Error) {
+    /// The one place a socket ends. The owner hears of it once, however many streams were open.
+    /// Then every stream is told, so a reader that asks the owner finds the connection lost.
+    private func end(_ generation: Int, _ error: Error) async {
         guard generation == self.generation else { return }
         let failure = Self.failure(error, server: api.baseURL, deviceID: deviceID)
+        let attempt = attempt
         stop()
         let open = subscriptions.values, watching = watchers.values
         subscriptions = [:]; watchers = [:]
+        if let owner = api.serverConnection {
+            reporting = true
+            await owner.lost(failure, attempt: attempt)
+            reporting = false
+        }
         for subscription in open { subscription.continuation.finish(throwing: failure) }
         for watcher in watching { watcher.finish(throwing: failure) }
+        openIfAsked()
     }
 
     /// Close without telling anyone: the caller already decided.
     private func stop() {
         generation += 1
         ready = false
+        attempt = nil
         opening?.cancel(); opening = nil
         silenceTask?.cancel(); silenceTask = nil
         connection?.close(); connection = nil
@@ -280,8 +323,8 @@ actor LiveSocket {
 
     private func armSilence(_ generation: Int) {
         silenceTask?.cancel()
-        silenceTask = Task { [weak self] in
-            do { try await Task.sleep(for: Self.silence) } catch { return }
+        silenceTask = Task { [weak self, silence] in
+            do { try await Task.sleep(for: silence) } catch { return }
             await self?.end(generation, URLError(.timedOut))
         }
     }

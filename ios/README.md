@@ -68,14 +68,31 @@ a gap, a reset or an ended subscription all start a
 fresh subscription, whose first frame is a fresh snapshot. A brief inactive moment, such as
 Control Center or a notification pull-down, keeps the socket. The socket closes when no
 stream is left to follow, as in the background. Every frame, a heartbeat too, is contact
-with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
+with the server. A socket with no frame for 37.5 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
-"update needed" is a drop: every open stream ends with an error and its owner reopens it
-from its own cursor, and the server replays nothing. The change signal reopens with the
-navigation subscription and has no retry clock of its own. "Update needed" sets the
-same update latch as a refused request. A subscription that was current
-reconnects after one second, as the web does; failures retry after 1, 2, 4 and
-then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
+"update needed" is a drop: every open stream ends with an error, and the server replays
+nothing. "Update needed" sets the same update latch as a refused request.
+
+One owner, `ServerConnection`, decides when the socket opens again. Its state is connecting,
+connected or lost. After a loss it waits 1, 2, 4 and then 8 seconds. The navigation view, the
+change signal and each open conversation ask again at once from their own cursors, and
+`LiveSocket` holds these requests until the next socket is ready. So all of them return on the
+same try, and none has its own clock for a lost connection. A return to the app or of the
+network starts the waits again with a try at once, and replaces a socket that still looks
+open. A pull, or a refresh after a save, starts one try at once. A pull ends when that try fails.
+The [outbox](Offline.md#the-outbox) follows the same tries for work that did not reach the server.
+
+"Connected" says only that the socket is open. Each screen keeps its own mark for fresh data:
+`AppStore.viewState` for the navigation view, and `isStale` for each ordinary response.
+
+Some waits answer the server and not the connection, so they stay with their reader. A
+navigation subscription that the server ends reopens after one second, as on the web, and
+one that it refuses after 1, 2, 4 and then 8 seconds. A conversation that the server ends
+before its first frame waits 2, 4, 8 and then 30 seconds.
+
+Short interruptions stay quiet. A sustained loss shows what
+[Saved data and interrupted connections](Offline.md) describes. When the connection
+returns, saved work drains.
 
 Ordinary responses have one shared owner per server and exact resource key. Mounted
 screens acquire handles for their documents. A payload-free change signal probes

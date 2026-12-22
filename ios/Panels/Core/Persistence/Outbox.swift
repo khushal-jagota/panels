@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import Network
 import Observation
 #if DEBUG && targetEnvironment(simulator)
 import os
@@ -20,10 +19,16 @@ import os
     /// A notification callback can join a drain that the foreground already started.
     private var backgroundReplies: [String: [String: AsyncStream<Void>.Continuation]] = [:]
     private var drainWakes: [String: AsyncStream<DrainWake>.Continuation] = [:]
-    private var foregroundRunID = UUID()
     private var foregroundWakes: [String: (id: UUID, continuation: AsyncStream<Void>.Continuation)] = [:]
-    /// Live only while the foreground loop watches the network path.
-    var networkAvailable = true
+    /// The connection's network path, live only while the app is on the screen. Its return tries
+    /// everything again at once.
+    var networkAvailable = true {
+        didSet {
+            guard networkAvailable != oldValue else { return }
+            if networkAvailable { backoff = [:]; unreached = [:] }
+            for wake in foregroundWakes.values { wake.continuation.yield(()) }
+        }
+    }
     /// Recordings whose transcription request is in flight now. A saved recording outside
     /// it waits for its turn, offline included. Memory only.
     private(set) var transcriptionsInFlight: Set<String> = []
@@ -34,14 +39,18 @@ import os
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
     nonisolated static let maximumRetryDelay: TimeInterval = 30
-    /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
-    /// enough to ride out a server restart, short enough that the lane soon moves on.
+    /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds), short
+    /// enough that the lane soon moves on. A server restart does not count.
     nonisolated static let unsettledAttemptBound = 5
     nonisolated static let refusalQuestionTimeoutBound = 2
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingFileNote = "Not sent · the file is gone."
     /// Foreground memory only: a relaunch or a regained network path tries again at once.
     @ObservationIgnored private var backoff: [String: [String: Backoff]] = [:]
+    /// Items whose last attempt did not reach the server. While the connection is lost they go when
+    /// the server answers one of the connection's tries. A try can hang, so they also go by
+    /// themselves after the longest wait.
+    @ObservationIgnored private var unreached: [String: Set<String>] = [:]
     init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
 
     // MARK: Reads
@@ -204,7 +213,7 @@ import os
     // MARK: Foreground loop
 
     func run(api: APIClient) async {
-        let runID = UUID(); foregroundRunID = runID
+        let runID = UUID()
         let server = LocalStore.server(api.baseURL)
         let (wakes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         foregroundWakes[server] = (runID, continuation)
@@ -212,26 +221,15 @@ import os
             backoff[server]?[row.id] = nil
         }
         var wake = wakes.makeAsyncIterator()
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let available = path.status == .satisfied
-            Task { @MainActor in
-                guard let self, self.foregroundRunID == runID else { return }
-                if available && !self.networkAvailable { self.backoff[server] = nil }
-                self.networkAvailable = available
-                continuation.yield(())
-            }
-        }
-        monitor.start(queue: DispatchQueue(label: "app.panels.connection"))
         defer {
-            monitor.cancel(); continuation.finish()
-            if foregroundRunID == runID { foregroundRunID = UUID() }
+            continuation.finish()
             if foregroundWakes[server]?.id == runID { foregroundWakes[server] = nil }
         }
         while !Task.isCancelled {
             await drain(api: api, wakeForeground: false)
             let timer: Task<Void, Never>?
-            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate, let delay = retryDelay(server: server) {
+            if networkAvailable && !NativeBuildGate.requiresUpdate(api.baseURL) && !api.homeCompatibility.requiresUpdate,
+               let delay = retryDelay(server: server, connectionLost: connectionLost(api)) {
                 timer = Task {
                     do { try await Task.sleep(for: .seconds(delay)); continuation.yield(()) } catch { }
                 }
@@ -242,9 +240,25 @@ import os
         }
     }
     /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
-    func retryDelay(server: String) -> TimeInterval? {
+    func retryDelay(server: String, connectionLost: Bool = false) -> TimeInterval? {
         let rows = drainRows(server)
-        return rows.map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
+        return rows.map { max(1, due($0.id, server: server, connectionLost: connectionLost).timeIntervalSince(now())) }.min()
+    }
+    private func due(_ id: String, server: String, connectionLost: Bool) -> Date {
+        guard let wait = backoff[server]?[id] else { return .distantPast }
+        guard connectionLost, unreached[server]?.contains(id) == true else { return wait.deadline }
+        return wait.deadline.addingTimeInterval(Self.maximumRetryDelay - wait.delay)
+    }
+    /// The server can be reached again. A wait that ends here is no attempt, and an item that the
+    /// server answered without settling keeps its own wait.
+    func serverAnswered(_ server: String) {
+        guard let released = unreached.removeValue(forKey: server), !released.isEmpty else { return }
+        for id in released { backoff[server]?[id] = nil }
+        foregroundWakes[server]?.continuation.yield(())
+    }
+    /// Outside the foreground loop nothing watches the connection, so a notification reply just tries.
+    private func connectionLost(_ api: APIClient) -> Bool {
+        foregroundWakes[LocalStore.server(api.baseURL)] != nil && api.serverConnection?.state == .lost
     }
     // A read follows acceptance, even in the same drain. It never submits the message again.
     private func drainRows(_ server: String) -> [OutgoingStore.Summary] {
@@ -428,10 +442,12 @@ import os
                 let rows = drainRows(server)
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
+                unreached[server]?.formIntersection(open)
+                let lost = connectionLost(api)
                 let ready = rows.filter {
                     !visited.contains($0.state + $0.id)
                         && (($0.state == "sent" && backgroundReplies[server]?[$0.id] != nil)
-                            || (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now())
+                            || due($0.id, server: server, connectionLost: lost) <= now())
                 }
                 // Result reads share one slot independent of both send lanes.
                 if !reading, let row = ready.first(where: { $0.state == "sent" }) {
@@ -444,6 +460,7 @@ import os
                 }
                 for row in ready where row.state == "waiting" && activeLanes.count < 2 && !activeLanes.contains(row.lane) {
                     visited.insert(row.state + row.id); activeLanes.insert(row.lane)
+                    unreached[server]?.remove(row.id)
                     group.addTask {
                         await self.process(row, api: api, server: server)
                         continuation.yield(.finished(row.lane))
@@ -475,16 +492,21 @@ import os
         // 507 comes only from an upload: the home has no space for the file.
         !error.isUpdateRequired && ((400..<500).contains(error.status) || error.status == 507) && ![408, 429].contains(error.status)
     }
+    /// A network fault, or an answer that Tailscale gave in place of a home that restarts.
+    private static func didNotReachHome(_ error: Error) -> Bool {
+        (error as? APIError)?.homeDidNotAnswer == true || ServerReadFailure.isPassing(error)
+    }
     private static func classify(_ error: Error) -> Failure {
         if let error = error as? APIError {
             if error.isUpdateRequired { return .updateRequired }
+            if didNotReachHome(error) { return .later }
             if isRefusal(error) { return .refused("Not sent · " + error.message) }
             return error.status == 0 ? .refused(error.message) : .unsettled("Not sent · " + error.message)
         }
         if error is MissingSavedFile { return .refused(missingFileNote) }
         if error is DecisionResponseError { return .refused("The server returned an invalid decision response. Refresh and review again.") }
         if error is DecodingError { return .unreadable }
-        if ServerReadFailure.isPassing(error) { return .later }
+        if didNotReachHome(error) { return .later }
         return .unsettled("Not sent · " + error.localizedDescription)
     }
     /// A connection that drops or times out while a file travels counts toward the bound,
@@ -498,7 +520,9 @@ import os
     }
     private func settleFailure(_ failure: Failure, id: String, server: String, restoreMessageDraft: Bool = false) async {
         switch failure {
-        case .later: deferAttempt(server: server, id: id)
+        case .later:
+            deferAttempt(server: server, id: id)
+            unreached[server, default: []].insert(id)
         case .updateRequired: break
         case .unsettled(let note):
             if (try? await store.writeOutgoing(server: server) { try $0.countUnsettledAttempt(server: server, id: id, bound: Self.unsettledAttemptBound, note: note) }) == false {
@@ -564,8 +588,7 @@ import os
               let conversationID = work.refusedConversationID ?? work.message?.conversationId else { return nil }
         func known<T: Sendable>(_ read: () async throws -> T?) async throws -> T? {
             do { return try await read() }
-            catch let error as APIError where !error.homeDidNotAnswer && !error.isUpdateRequired { return nil }
-            catch where error is APIError || ServerReadFailure.isPassing(error) { throw error }
+            catch where Self.didNotReachHome(error) || (error as? APIError)?.isUpdateRequired == true { throw error }
             catch { return nil }
         }
         var destination = work.message?.conversationId
@@ -717,9 +740,7 @@ import os
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed, note: "The recording could not be read.") }
         } catch {
             let failure: Failure
-            if let apiError = error as? APIError, apiError.homeDidNotAnswer {
-                failure = .later
-            } else if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
+            if (error as? URLError)?.code == .timedOut, api.serverConnection?.answeredSince(attempt) == true {
                 failure = .unsettled("The transcription took too long. Try again.")
             } else {
                 failure = Self.classify(error)
@@ -792,7 +813,7 @@ import os
             let waits: Bool
             do { waits = try await Self.askStillWaits(answer, api: api) }
             catch {
-                await settleFailure(ServerReadFailure.isPassing(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
+                await settleFailure(Self.didNotReachHome(error) ? .later : .unsettled("Not sent · " + error.localizedDescription), id: work.id, server: server)
                 return
             }
             if waits {

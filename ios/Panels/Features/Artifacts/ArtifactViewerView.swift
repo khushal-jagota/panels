@@ -143,9 +143,9 @@ struct ArtifactViewerView: View {
                 conversationID = nil
             }
         }
-        // A page on its copy goes back to the server's page once the app follows it again.
-        .onChange(of: store.connection) { _, connection in
-            if connection == "Following changes", pageSource != nil, let remote = try? store.client.artifactURL(target) { showServerPage(remote) }
+        // A page on its copy goes back to the server's page once the connection is back.
+        .onChange(of: store.serverConnection.state) { _, state in
+            if state == .connected, pageSource != nil, let remote = try? store.client.artifactURL(target) { showServerPage(remote) }
         }
         // Until the server's file was read, the next connection reads again. A page keeps a load
         // that still runs, in `loadPage`. Another file keeps it through its wait.
@@ -278,10 +278,10 @@ struct ArtifactViewerView: View {
         document = nil
         let remote = try store.client.artifactURL(target)
         if pageSource != nil {
-            if store.connection == "Following changes" { showServerPage(remote) }
+            if store.serverConnection.isConnected { showServerPage(remote) }
             return
         }
-        if store.connection == "Reconnecting", await openCopy() { return }
+        if store.serverConnection.state == .lost, await openCopy() { return }
         // A server page still loading or already drawn is left alone.
         if htmlURL == remote, !serverPageFailed { return }
         showServerPage(remote)

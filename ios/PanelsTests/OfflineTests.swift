@@ -2400,6 +2400,109 @@ import UserNotifications
         XCTAssertNil(outbox.retryDelay(server: server), "A delivered reply needs no further read")
     }
 
+    /// Risk: while the server does not answer, each wake of the outbox reads the saved photos
+    /// again and writes to storage.
+    func testUnreachableServerBackoffSkipsPayloadAndSavesUntilRetryDeadline() async throws {
+        var clock = Date.now
+        var decodes = 0
+        let local = LocalStore(url: directory.appendingPathComponent("backoff.store"), onPayloadDecode: { decodes += 1 })
+        let outbox = Outbox(store: local, now: { clock })
+        let photo = ConversationSend.Piece(piece: "image", data: Data(repeating: 7, count: 512 * 1024).base64EncodedString(), mediaType: "image/jpeg", fileName: "photo.jpg")
+        for id in ["outage-a", "outage-b"] {
+            try local.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id), photo], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.retryDelay(server: server), Outbox.initialRetryDelay)
+        let read = decodes, revision = local.outgoingRevision(server), requests = OfflineProtocol.state.requests.count
+        for _ in 0..<4 { clock += 1; await outbox.drain(api: api) }
+        XCTAssertEqual(decodes, read)
+        XCTAssertEqual(local.outgoingRevision(server), revision)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests)
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting])
+        OfflineProtocol.state.offline = false
+        clock += 1
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages.sorted(), ["outage-a", "outage-b"])
+    }
+
+    /// Risk: the outbox keeps its own clock while the connection is lost, or stays quiet when it
+    /// returns. An item that the server answered must keep its own wait, and nothing goes twice.
+    func testUnreachedWorkFollowsTheConnectionAndAnsweredWorkKeepsItsWait() async throws {
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let connection = ServerConnection(server: api.baseURL, now: { 0 })
+        let client = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        connection.serverAnswered = { [server] in outbox.serverAnswered(server) }
+        connection.begin()
+        func save(_ id: String) throws {
+            try store.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        func wait(until done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done())
+        }
+        // The server answers this one three times without settling it, so it waits 20 seconds now.
+        // The loop's own timer sleeps in real time, and that is too long to help this test pass.
+        try save("busy")
+        OfflineProtocol.state.messageStatus = 503
+        for pause in [5.0, 10, 0] { await outbox.drain(api: client); clock += pause }
+        XCTAssertEqual(OfflineProtocol.state.writes, ["busy", "busy", "busy"])
+
+        // The connection is lost. A new message still tries once, and then waits for it.
+        let first = await connection.nextTry(server: client.baseURL)
+        connection.lost(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(first))
+        OfflineProtocol.state.offline = true
+        try save("new")
+        let loop = Task { await outbox.run(api: client) }
+        defer { loop.cancel() }
+        // An item that did not try yet asks for the shortest wait, 1 second.
+        func everyItemTried() -> Bool { (outbox.retryDelay(server: server, connectionLost: true) ?? 0) > 2 }
+        try await wait(until: everyItemTried)
+        let requests = OfflineProtocol.state.requests.count
+        clock += 6
+        await outbox.drain(api: client)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests, "Its own time passed, and it asks nothing")
+        // The home restarts, and Tailscale answers this one in its place.
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.messageStatus = 502
+        try save("late")
+        await outbox.drain(api: client)
+        try await wait(until: everyItemTried)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests + 1)
+
+        // The server answers the connection's next try. "late" goes before its own time.
+        OfflineProtocol.state.messageStatus = 200
+        connection.tryNow()
+        let second = await connection.nextTry(server: client.baseURL)
+        connection.connected(second)
+        try await wait { ["new", "late"].allSatisfy { outbox.work(server, id: $0)?.state == .sent } }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "late", "late", "new"], "The answered item keeps its own wait")
+        clock += 14
+        await outbox.drain(api: client)
+        try await wait { outbox.work(server, id: "busy")?.state == .sent }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "busy", "late", "late", "new"], "Each goes once more")
+
+        // A try of the connection hangs. A message waits for it 30 seconds at most.
+        connection.lost(URLError(.networkConnectionLost), attempt: second)
+        OfflineProtocol.state.offline = true
+        try save("held")
+        await outbox.drain(api: client)
+        try await wait(until: everyItemTried)
+        let held = OfflineProtocol.state.requests.count
+        clock += 27
+        await outbox.drain(api: client)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(OfflineProtocol.state.requests.count, held)
+        OfflineProtocol.state.offline = false
+        clock += 4
+        await outbox.drain(api: client)
+        try await wait { outbox.work(server, id: "held")?.state == .sent }
+    }
+
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })
@@ -2413,6 +2516,9 @@ import UserNotifications
             OfflineProtocol.state.offline = true
             await outbox.drain(api: api); clock += 60 // No network does not count.
             OfflineProtocol.state.offline = false
+            OfflineProtocol.state.messageStatus = 502
+            await outbox.drain(api: api); clock += 60 // A home that restarts does not count.
+            OfflineProtocol.state.messageStatus = 503
         }
         XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting], "The second waits behind the first")
         await outbox.drain(api: api); clock += 60
@@ -2426,7 +2532,7 @@ import UserNotifications
         XCTAssertEqual(retried, "first", "The server may hold it already, so Try Again keeps its identity")
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "first")?.state, .sent)
-        XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: Outbox.unsettledAttemptBound) + ["second", "second", "first"])
+        XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: 2 * Outbox.unsettledAttemptBound - 1) + ["second", "second", "first"])
         XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["mode"] as? String, "queue", "and its first choice")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"])
     }
@@ -3571,7 +3677,10 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
     private func finish(_ data: Data) {
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.state.status(request), httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        // The home writes JSON. A 502 comes from Tailscale, in place of a home that restarts.
+        let status = Self.state.status(request)
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+            headerFields: status == 502 ? nil : ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

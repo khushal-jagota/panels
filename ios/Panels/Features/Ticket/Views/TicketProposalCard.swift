@@ -247,7 +247,7 @@ struct TicketDecisionDock: View {
     private var approvesInOneTap: Bool {
         let read = store.resources.handle(TicketResources.detail(presentation.ticket.id))
         return ReviewWorkerManifest(workflow: presentation.manifest).approvesInOneTap(presentation.ticket,
-            isCurrent: !read.isStale && store.connection == "Following changes"
+            isCurrent: !read.isStale && store.followsChanges
                 && read.value?.detail.stageReviewers == presentation.ticket.stageReviewers)
     }
 
