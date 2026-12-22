@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
 import { dockPreviewText, latestUnreadReply } from '../src/lib/conversation/dockPresentation';
 import type { TranscriptRow } from '../src/lib/conversation/transcript';
-import { dockEdgeOpacity, DOCK_EDGE_FADE_SHARE } from '../src/lib/conversation/layout/dock';
+import { conversationDock, dockEdgeOpacity, DOCK_EDGE_FADE_SHARE, DOCK_TRANSITION_END } from '../src/lib/conversation/layout/dock';
 
 describe('dock unread reply', () => {
   it('separates Markdown blocks and preserves link text without markup', () => {
@@ -34,4 +35,27 @@ describe('the dock edge', () => {
     expect(dockEdgeOpacity(0, 1, start + half)).toBeCloseTo(0.5);
     expect(dockEdgeOpacity(0, 1, 1)).toBe(1);
   });
+});
+
+it('ends its move when a file opens over a conversation that is still opening', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 100));
+  document.body.innerHTML = '<main><div class="conversation-layer"><div data-conversation-pane data-conversation-state="rest"></div></div></main>';
+  const host = document.querySelector('main')!, pane = document.querySelector<HTMLElement>('[data-conversation-pane]')!;
+  const ended = vi.fn();
+  host.addEventListener(DOCK_TRANSITION_END, ended);
+  const dock = conversationDock(host);
+  await vi.waitFor(() => expect(host.dataset.conversationDockState).toBe('rest'));
+  pane.dataset.conversationState = 'opened';
+  await vi.waitFor(() => expect(host.hasAttribute('data-conversation-dock-transition')).toBe(true));
+  // The file's fade puts the conversation away at once, without a move.
+  document.documentElement.setAttribute('data-artifact-viewer-swap', '');
+  pane.dataset.conversationState = 'rest';
+  await vi.waitFor(() => expect(host.dataset.conversationDockState).toBe('rest'));
+  expect(host.hasAttribute('data-conversation-dock-transition')).toBe(false);
+  expect(ended).toHaveBeenCalledTimes(1);
+  dock.destroy();
+  document.documentElement.removeAttribute('data-artifact-viewer-swap');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
