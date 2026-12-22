@@ -66,7 +66,7 @@ const bridge: PanelsBridge = {
     return () => { ipcRenderer.removeListener(SERVER_SETUP_CHANNEL, receive); };
   },
   serverSetupCommand: () => call('serverSetupCommand'),
-  findNewServer: () => call('findNewServer'),
+  findNewServer: (notMine) => call('findNewServer', notMine),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

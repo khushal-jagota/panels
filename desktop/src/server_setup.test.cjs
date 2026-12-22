@@ -800,6 +800,14 @@ test('the terminal way names this account, and connects by itself only to a home
   online = ['asleep', 'new'];
   homes = ['asleep', 'new'];
   assert.deepEqual(await sees(), [['asleep', 'new'], false]);
+  // The old one woke up first. The person passes it over, and the new one still connects.
+  await watch.look(['https://asleep.fictional.ts.net']);
+  assert.deepEqual(await sees(), [['new'], true]);
+  // The person switched this Mac to another account, where every home looks new.
+  const own = account.login;
+  account.login = 'other@example.com';
+  assert.deepEqual(await sees(), [[], false]);
+  account.login = own;
   // After the app connected to a home, or with another account, a new search begins.
   watch.end();
   await watch.begin(command, account.devices);

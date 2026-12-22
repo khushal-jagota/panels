@@ -30,7 +30,7 @@ export interface NewServerHost {
 
 /** Finds the homes that came after `begin`. */
 export class NewServerWatch {
-  private before: { readonly command: string; readonly homes: ReadonlySet<string>; readonly devices: ReadonlySet<string> } | null = null;
+  private before: { readonly command: string; readonly account: string; readonly homes: Set<string>; readonly devices: ReadonlySet<string> } | null = null;
 
   constructor(private readonly host: NewServerHost) {}
 
@@ -42,9 +42,11 @@ export class NewServerWatch {
   async begin(command: string, devices: readonly string[]): Promise<void> {
     if (this.before?.command === command) return;
     const search = await findTailscaleHomes(await this.host.status(), this.host.answers);
+    if (search.kind !== 'searched') return;
     this.before = {
       command,
-      homes: new Set(search.kind === 'searched' ? search.homes.map((home) => home.address) : []),
+      account: search.account,
+      homes: new Set(search.homes.map((home) => home.address)),
       devices: new Set(devices.map((name) => `https://${name}`)),
     };
   }
@@ -55,14 +57,16 @@ export class NewServerWatch {
 
   /**
    * `certain`: exactly one, on a device that is new too. An older device can be a home that was
-   * asleep or restarted, so then the person chooses.
+   * asleep or restarted, so then the person chooses. `notMine` are homes that the person passed over.
    */
-  async look(): Promise<NewServerSearch> {
+  async look(notMine: readonly string[] = []): Promise<NewServerSearch> {
     const { before } = this;
     if (!before) return { homes: [], certain: false };
+    for (const address of notMine) before.homes.add(address);
     const search = await findTailscaleHomes(await this.host.status(), async (address) =>
       !before.homes.has(address) && await this.host.answers(address) && await this.host.owns(address));
-    const homes = search.kind === 'searched' ? search.homes : [];
+    // The memory is about one account. Homes of another one say nothing about the new server.
+    const homes = search.kind === 'searched' && search.account === before.account ? search.homes : [];
     return { homes, certain: homes.length === 1 && !before.devices.has(homes[0]!.address.toLowerCase()) };
   }
 }

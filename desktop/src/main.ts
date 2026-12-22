@@ -772,9 +772,9 @@ function answerBridgeCalls(): void {
     await newServer.begin(command, mac.devices);
     return command;
   });
-  ipcMain.handle(bridgeChannel('findNewServer'), (event) => {
+  ipcMain.handle(bridgeChannel('findNewServer'), (event, notMine: string[] | undefined) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a new server.');
-    return newServer.look();
+    return newServer.look(notMine);
   });
   ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
     if (!fromAppOrAddressPage(event)) return false;
