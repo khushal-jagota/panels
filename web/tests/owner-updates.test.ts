@@ -36,12 +36,12 @@ afterEach(() => {
 });
 
 function setupRequests(press: () => void) {
-  const iphone: SidebarCard = { id: "phone", picture: "iphone", kind: "step", size: "medium", otherDevice: true,
+  const iphone: SidebarCard = { id: "phone", picture: "add-iphone", kind: "step", size: "medium", otherDevice: true,
     title: "Regular Staff on iPhone", line: "Know when agents need you.", action: "Add iPhone", press,
-    running: "Finish on your iPhone", done: { title: "iPhone added", line: "Mira's iPhone is connected." } };
-  const notifications: SidebarCard = { id: "notify", picture: "notify", kind: "step", size: "slim",
+    running: "Finish on your iPhone", done: { title: "iPhone added", line: "Mira's iPhone is connected.", picture: "iphone-added" } };
+  const notifications: SidebarCard = { id: "notify", picture: "notifications", kind: "step", size: "slim",
     title: "Turn on notifications", action: "Turn on", press, running: "Allow it in the prompt", done: { title: "Notifications on" } };
-  const computer: SidebarCard = { id: "mac", picture: "computer", kind: "step", size: "medium", otherDevice: true,
+  const computer: SidebarCard = { id: "mac", picture: "another-computer", kind: "step", size: "medium", otherDevice: true,
     title: "Add another computer", line: "Run agents on a Mac or Linux box.", action: "Add computer", press,
     running: "Waiting for Studio Mac", done: { title: "Studio Mac added" } };
   const old: SidebarCard = { id: "old", picture: "old-iphone", kind: "cleanup", size: "slim",

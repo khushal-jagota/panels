@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Page, Response } from '@playwright/test';
-import type { UploadDestination } from '../../server/conversation/video_uploads/contracts.ts';
+import type { UploadDestination } from '../../server/conversation/attachment_uploads/contracts.ts';
 import {
   bindConversation, captureSuccess, connectedMessage, expect, openPage, openReviewPass, test,
   ticketPrincipal, WAIT_MS, type JsonObject, type ServerHandle,
@@ -19,7 +19,7 @@ import { createVideoFixture, videoFixtureSize } from './support/video.ts';
 
 type Attached = { name: string; bytes: Buffer; mediaType: string; uploadId?: string };
 type UploadResponse = { ok: boolean; status: number; url: string; declaration?: JsonObject };
-const UPLOAD_ROOT = '/api/conversation/video-uploads';
+const UPLOAD_ROOT = '/api/conversation/attachment-uploads';
 const BINARY_PATTERN = [0, 255, 128, 1, 13, 10, 65];
 
 /** Dispatch native browser file events on a control and the textarea, rather than a picker. */

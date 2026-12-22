@@ -1,7 +1,8 @@
 /**
  * New boundary, no existing coverage: the package a move serves must be the running revision
- * for the target's platform. The cache comes first; a source fills it; altered bytes, another
- * revision or another platform are refused. Uses a synthetic archive in a private folder.
+ * for the target's platform. The cache comes first; a source fills it or replaces a damaged
+ * package; altered bytes, another revision or another platform are refused. Uses a synthetic
+ * archive in a private folder.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -66,10 +67,11 @@ test('the cache serves a checked package, a source fills it, and other bytes or 
   folders.push(root);
   const good = await archive(root, 'good');
   const downloads: string[] = [];
+  let sent = good;
   const source = {
     download: async (_platform: string, _revision: string, destination: string) => {
       downloads.push(destination);
-      copyFileSync(good, destination);
+      copyFileSync(sent, destination);
       return { manifest, archive_sha256: await sha256_file(good) };
     },
   };
@@ -85,25 +87,37 @@ test('the cache serves a checked package, a source fills it, and other bytes or 
   expect(downloads).toHaveLength(1);
   await expect(cache.get('darwin', revision, signal)).rejects.toThrow(/not a darwin server/);
 
+  // A damaged saved package is replaced. A bad download is refused and replaces nothing.
+  const saved = cache.archive_path('linux', revision);
   const receipt = join(cache.directory('linux', revision), SERVER_PACKAGE_RECEIPT);
-  copyFileSync(await archive(root, 'other', 'e'.repeat(40)), cache.archive_path('linux', revision));
-  await expect(cache.get('linux', revision, signal)).rejects.toThrow(/differs from its receipt/);
-  const other = await archive(root, 'other-receipt', 'e'.repeat(40));
-  copyFileSync(other, cache.archive_path('linux', revision));
+  const other = await archive(root, 'other', 'e'.repeat(40));
+  copyFileSync(other, saved);
+  sent = other;
+  await expect(cache.get('linux', revision, signal)).rejects.toThrow(
+    /is damaged \(.*differs from its receipt.*\)\. .*differs from its receipt/,
+  );
+  sent = good;
+  expect(await cache.get('linux', revision, signal)).toEqual(fetched);
+  expect(readFileSync(saved)).toEqual(readFileSync(good));
+
+  copyFileSync(other, saved);
   const { size } = statSync(other);
   writeFileSync(
     receipt,
     JSON.stringify({ manifest, archive_sha256: await sha256_file(other), archive_size: size }),
   );
-  await expect(cache.get('linux', revision, signal)).rejects.toThrow(/expected SHA|does not match/);
+  await expect(new ServerPackageCache(root, null).get('linux', revision, signal)).rejects.toThrow(
+    /is damaged \(.*(expected SHA|does not match).*No linux server package/,
+  );
+  expect(await cache.get('linux', revision, signal)).toEqual(fetched);
+  expect(readFileSync(saved)).toEqual(readFileSync(good));
   await expect(
     new ServerPackageCache(join(root, 'empty'), null).get('linux', revision, signal),
   ).rejects.toThrow(/No linux server package is cached/);
 });
 
-test.each(['anonymous', 'existing credential'])(
-  'the move cache downloads the released server package with %s access',
-  async (access) => {
+test('the move cache downloads the released server package with and without an existing credential', async () => {
+  for (const access of ['anonymous', 'existing credential']) {
     const root = mkdtempSync(join(tmpdir(), 'panels-move-release-'));
     folders.push(root);
     const repository = 'owner/product';
@@ -169,5 +183,5 @@ test.each(['anonymous', 'existing credential'])(
       [base + 'releases/assets/11', 'application/octet-stream'],
       [base + 'releases/assets/12', 'application/octet-stream'],
     ]);
-  },
-);
+  }
+});

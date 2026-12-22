@@ -3,6 +3,9 @@ import { lstatSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from 'no
 import { basename, join } from 'node:path';
 import { fsync_directory_sync } from '../../../core/fsync.ts';
 import { exchange_names } from '../../../core/locks/flock.ts';
+import { read_record_json } from '../attempts.ts';
+import { is_object } from '../codec.ts';
+import { assert_installer_path } from './configuration.ts';
 
 export function release_path(root: string, sha: string): string {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Invalid installed release revision');
@@ -15,6 +18,28 @@ export function selected_release(root: string): string {
   if (!/^\.release-[0-9a-f]{40}$/.test(target) || !lstatSync(join(root, target)).isDirectory())
     throw new Error('Invalid installed release selection');
   return join(root, target);
+}
+/** The revision that the stable link selects, or null while `app` is a plain directory. */
+export function selected_sha(root: string): string | null {
+  const name = basename(selected_release(root));
+  return name.startsWith('.release-') ? name.slice('.release-'.length) : null;
+}
+/** The revision in an app's own manifest, or null when it names none. */
+export function installed_sha(app: string): unknown {
+  assert_installer_path(app);
+  assert_installer_path(join(app, 'manifest.json'));
+  try {
+    const value = read_record_json(join(app, 'manifest.json'));
+    return is_object(value) ? (value.app_sha ?? null) : null;
+  } catch (error) {
+    if (
+      (error instanceof Error && 'code' in error) ||
+      error instanceof SyntaxError ||
+      error instanceof TypeError
+    )
+      return null;
+    throw error;
+  }
 }
 /** Before the exchange the link names itself. After the exchange it names the old directory. */
 export function pin_existing(root: string, sha: string): string {

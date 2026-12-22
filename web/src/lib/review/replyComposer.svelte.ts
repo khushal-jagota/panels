@@ -11,11 +11,11 @@ import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/se
 import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
-import { MAX_CONVERSATION_MESSAGE_FILE_BYTES, pendingConversationFileBytes, pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from '../conversation/pendingFiles';
-import { MAX_CONVERSATION_MESSAGE_IMAGE_BYTES, pendingConversationImageBytes, pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from '../conversation/pendingImages';
-import { attachmentTransfersFor, clearAttachmentDraft, openAttachmentDraft, pendingUploadsAsPieces, publishAttachmentDraft, restoredPendingUploads } from '../conversation/videoUploads/uploads';
-import { videoUploadAdapter } from '../conversation/videoUploads/adapter';
-import type { PendingAttachment, UploadDestination } from '../conversation/videoUploads/contracts';
+import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from '../conversation/pendingFiles';
+import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from '../conversation/pendingImages';
+import { attachmentTransfersFor, clearAttachmentDraft, openAttachmentDraft, pendingUploadsAsPieces, publishAttachmentDraft, restoredPendingUploads } from '../conversation/attachmentUploads/uploads';
+import { attachmentUploadAdapter } from '../conversation/attachmentUploads/adapter';
+import type { PendingAttachment, UploadDestination } from '../conversation/attachmentUploads/contracts';
 import { messageContentText, openConversationTail, readConversation, type SentMessagePiece } from '../conversation/wire';
 import { readReviewDraft, saveReviewDraft } from './messages';
 
@@ -135,7 +135,7 @@ export class ReviewReplyComposer {
     return this.attachmentReady && (this.uploadDestination.expected_conversation_id !== null || (this.#saving === 0
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
-  get #transfers() { return attachmentTransfersFor(this.draftKey, videoUploadAdapter); }
+  get #transfers() { return attachmentTransfersFor(this.draftKey, attachmentUploadAdapter); }
   get text() { return this.#draft.text; }
   set text(value: string) {
     this.#draft.text = value;
@@ -482,11 +482,6 @@ export class ReviewReplyComposer {
     const restoredFiles = restoredPendingFiles(pieces, restoredImages.nextId);
     const images = [...this.images, ...restoredImages.images];
     const files = [...this.files, ...restoredFiles.files];
-    if (pendingConversationImageBytes(images) > MAX_CONVERSATION_MESSAGE_IMAGE_BYTES
-      || pendingConversationFileBytes(files) > MAX_CONVERSATION_MESSAGE_FILE_BYTES) {
-      this.error = new Error('Send or remove attachments from the current draft before adding this reply.');
-      return false;
-    }
     this.#editing = true;
     this.error = null;
     try {
