@@ -33,8 +33,11 @@ struct BackendSignInSheet: View {
         }
     }
 
+    /// The machines whose install failed. A person can try them again without the others.
+    private var notInstalled: Set<String> { Set((run?.steps ?? []).filter(\.installFailed).map(\.id)) }
+
     var body: some View {
-        SheetForm(title: title, confirmTitle: run == nil ? "Start" : run?.finished == true ? "Done" : nil, canConfirm: run != nil || !ticked.isEmpty,
+        SheetForm(title: title, confirmTitle: run == nil ? "Start" : run?.finished != true ? nil : notInstalled.isEmpty ? "Done" : "Try again", canConfirm: run != nil || !ticked.isEmpty,
                   cancelTitle: run == nil ? "Cancel" : "Close", action: action, confirm: confirm) {
             if let run { progress(run) } else { choice }
         }
@@ -45,7 +48,7 @@ struct BackendSignInSheet: View {
     private var choice: some View {
         Section {
             ForEach(request.machines) { machine in
-                CheckRow(label: machine.name + (machine.available ? "" : " · away"), selected: ticked.contains(machine.machineID)) {
+                CheckRow(label: machine.name + (!machine.available ? " · away" : machine.card.installed ? "" : " · not installed"), selected: ticked.contains(machine.machineID)) {
                     if ticked.remove(machine.machineID) == nil { ticked.insert(machine.machineID) }
                 }
                 .disabled(!machine.available).foregroundStyle(machine.available ? PanelsTheme.text : PanelsTheme.faint)
@@ -56,12 +59,13 @@ struct BackendSignInSheet: View {
         }
     }
 
+    private var installs: Bool { request.action == .signIn && request.machines.contains { !$0.card.installed } }
     private var explanation: String {
         switch request.action {
         case .signOut: "Signs out on each ticked machine."
         case .switchAccount: "Signs out of \(request.label), then signs in again on each ticked machine. Choose the new account on the sign-in page."
-        case .signIn: request.machines.count == 1 ? "Signs in on \(request.machines[0].name)."
-            : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn."
+        case .signIn: request.machines.count == 1 ? "\(installs ? "Installs \(request.label) and signs in" : "Signs in") on \(request.machines[0].name)."
+            : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn." + (installs ? " Where \(request.label) is missing, it installs it first." : "")
         }
     }
 
@@ -71,7 +75,7 @@ struct BackendSignInSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(step.name + (run.steps.count > 1 ? " (\(index + 1) of \(run.steps.count))" : "")).fontWeight(.medium).foregroundStyle(PanelsTheme.strong)
                     HStack(spacing: PanelsTheme.Space.sm) {
-                        if step.status == .signingOut || (step.status == .signingIn && run.signIn == nil) { RingSpinner(size: .compact) }
+                        if [.installing, .signingOut].contains(step.status) || (step.status == .signingIn && run.signIn == nil) { RingSpinner(size: .compact) }
                         Text(line(step, started: run.signIn != nil)).font(PanelsTheme.TypeScale.small)
                             .foregroundStyle(step.status == .failed ? PanelsTheme.error : PanelsTheme.muted).textSelection(.enabled)
                     }
@@ -87,6 +91,7 @@ struct BackendSignInSheet: View {
     private func line(_ step: BackendSignInRun.Step, started: Bool) -> String {
         switch step.status {
         case .queued: "Waiting"
+        case .installing: "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later."
         case .signingOut: "Signing out…"
         case .signingIn: started ? "Signing in" : "Starting on \(step.name)…"
         case .done: step.detail ?? "Done."
@@ -95,8 +100,9 @@ struct BackendSignInSheet: View {
     }
 
     private func confirm() {
-        guard run == nil else { return dismiss() }
-        let next = BackendSignInRun(backend: request.backend, action: request.action, machines: request.machines.filter { ticked.contains($0.machineID) },
+        let chosen = run == nil ? ticked : notInstalled
+        guard !chosen.isEmpty else { return dismiss() }
+        let next = BackendSignInRun(backend: request.backend, action: request.action, machines: request.machines.filter { chosen.contains($0.machineID) },
                                     requests: requests, reload: reload)
         run = next
         Task { await next.run() }

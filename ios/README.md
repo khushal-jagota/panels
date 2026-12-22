@@ -518,6 +518,8 @@ signal comes. A new machine joins from the web or the Mac app.
 Backends shows the versions and the updates of the machine chosen at its top, and the logins
 on every machine. The machine owns the queue of updates, so the page only reads it.
 `BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+Where a machine has no such agent, it installs the agent first. The machine owns the install,
+so it goes on when the sheet closes, and the phone only asks again with the same number.
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
