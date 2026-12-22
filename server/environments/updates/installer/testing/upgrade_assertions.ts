@@ -8,6 +8,7 @@ import {
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
+import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
 // Keep the checks after publication so older homes still exercise them.
@@ -933,6 +934,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     deliver('old cleanup', 'awaiting_lifecycle');
     const agent = { kind: 'ticket', id: 't_rue' };
     const receipts: Record<string, string> = {};
+    const digests: Record<string, string> = {};
     const accept = (id: string, kind: string, disposition: string, result: object, text = id) => {
       const envelope = {
         sender_id: 'sender',
@@ -951,6 +953,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         result,
       };
       receipts[id] = JSON.stringify(receipt);
+      digests[id] = agent_request_digest(envelope as never, 'machine', agent as never);
       tx.run('INSERT INTO agent_message_acceptances VALUES(?,?,?,?,?,?,?,0,0,?)', [
         id,
         'machine',
@@ -999,19 +1002,18 @@ const assertions: Record<string, UpgradeAssertion> = {
       text: string | null,
       outcome: object | null = null,
       values: object = {},
-    ) => ({ id, state, text, outcome, digest: false, receipt: null, ...values });
-    const from_agent = (id: string) => ({ digest: true, receipt: receipts[id] });
+    ) => ({ id, state, text, outcome, digest: null, receipt: null, ...values });
+    const from_agent = (id: string) => ({ digest: digests[id], receipt: receipts[id] });
     return {
       read: (sql) => ({
         messages: sql
-          .all<{ outcome: string | null; digest: string | null; id: string }>(
+          .all<{ outcome: string | null }>(
             `SELECT message_id AS id,state,json_extract(payload,'$.text') AS text,outcome,request_digest AS digest,receipt
               FROM messages WHERE conversation_id='rue' OR message_id='too late' ORDER BY message_order`,
           )
           .map((message) => ({
             ...message,
             outcome: message.outcome && JSON.parse(message.outcome),
-            digest: message.digest !== null,
           })),
         queue: sql.all(
           "SELECT message_id AS id,json_extract(payload,'$.queue_reason') AS reason FROM messages WHERE conversation_id='rue' AND queue_order IS NOT NULL ORDER BY queue_order",
@@ -1039,7 +1041,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             'refused',
             'refused',
             { fate: 'refused', refusal_reason: 'backend_rejected_prompt', reason: 'Too long' },
-            { digest: true },
+            { digest: 'digest refused' },
           ),
           row('old cleanup', 'uncertain', 'old cleanup'),
           row(
@@ -1071,7 +1073,13 @@ const assertions: Record<string, UpgradeAssertion> = {
             { fate: 'refused', refusal_reason: 'timed_out', reason: 'Send again' },
             from_agent('too late'),
           ),
-          row('settled long ago', 'delivered', null, { fate: 'injected' }, { digest: true }),
+          row(
+            'settled long ago',
+            'delivered',
+            null,
+            { fate: 'injected' },
+            { digest: 'digest settled long ago' },
+          ),
         ],
         queue: [
           { id: 'sending', reason: 'steer_refused' },

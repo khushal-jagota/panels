@@ -141,7 +141,6 @@ export const messages_step: SchemaStepBody = {
       FROM receipts a`);
     tx.run('DROP TABLE receipts');
     tx.run('DROP TABLE to_user');
-    tx.run("UPDATE messages SET settled_at=NULL WHERE state='uncertain'");
 
     // A User's receipt without a delivery. One that home never took has no answer, so it goes, and
     // a repeat of that send is a new send.

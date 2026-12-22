@@ -4,7 +4,7 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  *
  * `reconcile_ticket_needs` runs inside `apply()` after every intent, for each Ticket the intent
  * touched. It diffs the needs that the rule set derives against the stored rows. The mover takes
- * open needs, marks them in flight under one submission, and the recipient ledger settles them
+ * open needs, marks them in flight under one submission, and the message record settles them
  * through `settle_submission`, in the same write as the ledger's own settle.
  */
 import { randomUUID } from 'node:crypto';
@@ -709,7 +709,7 @@ export function claim_notice_submission(
   };
 }
 
-/** The submission reached the recipient ledger, which records every message before it is sent. */
+/** The submission reached the message record, which records every message before it is sent. */
 const IN_LEDGER = 'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
@@ -802,7 +802,7 @@ export function end_wait(tx: TransactionSql, recipient: NoticeRecipient): void {
 }
 
 /**
- * The recipient ledger settled a prompt. A step opener's fate goes to the attempt that sent it,
+ * The message record settled a prompt. A step opener's fate goes to the attempt that sent it,
  * through `apply()`. Notices settle here: delivered and uncertain finish them (an uncertain notice
  * may have arrived, so it is not sent again), a refusal or a drop returns them to wait. Called in
  * the same write as the ledger's settle.
@@ -992,7 +992,7 @@ export function take_memory_notice(
 
 /**
  * Notices that a stopped process took and never handed to delivery are open again. A notice that
- * reached the recipient ledger stays in flight: the ledger's own recovery settles it.
+ * reached the message record stays in flight: the ledger's own recovery settles it.
  */
 export function release_unsent_submissions(tx: TransactionSql): void {
   tx.run(

@@ -399,7 +399,7 @@ async function _admitted_start_ready_worker_step(
           `worker step could not be started (ticket=${ticket_id} conversation=${conversation_id})`,
           error,
         );
-        // Once admitted, the recipient ledger owns the opener and settles its outcome, which
+        // Once admitted, the message record owns the opener and settles its outcome, which
         // reaches the step owner from there. Before admission, nothing was sent.
         if (!admitted)
           database.write((sql) =>

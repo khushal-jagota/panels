@@ -6,7 +6,7 @@
  * moves forward: queued, then active, then waiting or closed, or errored and then closed. A late
  * event names the attempt it belongs to, and an attempt that has moved on ignores it.
  *
- * The attempt's opener carries its decision notes into the conversation. The recipient ledger
+ * The attempt's opener carries its decision notes into the conversation. The message record
  * confirms delivery, and the attempt keeps that receipt with its notes. Notes not yet received
  * travel with the next attempt if they still apply.
  */
