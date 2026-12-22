@@ -367,7 +367,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private func publishEditsField() {
             Task { [weak self] in
                 guard let self, let scroll else { return }
-                let edits = editedField != nil
+                // The list keeps the cell of a field with the keyboard after a long drag, off screen.
+                let edits = editedField.map { $0.cell.frame.intersects(view.bounds) } ?? false
                 if scroll.editsField != edits { scroll.editsField = edits }
             }
         }
