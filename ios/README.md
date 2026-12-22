@@ -526,11 +526,12 @@ on every machine. The machine owns the queue of updates, so the page only reads 
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
-Diagnostics, the VPS page, reads machine measurements, CPU history, services and paged processes. Its
-15-second foreground poll preserves the loaded process window. CPU history offers
-5 minutes, 24 hours and 30 days; points do not connect across missing samples.
-The app never renews the server's activity lease. Stale readings keep their sample
-time and show “No feed”. Pull-to-refresh also reloads history.
+Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
+services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
+or 30 days. A line breaks at a missing sample and at a restart. Processes of one name are one
+row, summed over every process of one sample. The page reads every 15 seconds while it is in
+the foreground, and never renews the server's activity lease. Old readings stay, with their
+age and "No feed". The limits and words match `web/src/lib/vpsMetrics/presentation.ts`.
 
 `SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
 link that copies its words, the switch that saves on the server, and a model in words. A

@@ -125,6 +125,34 @@ final class SettingsPagesTests: XCTestCase {
         model.close()
     }
 
+    // Risk: a line crosses a time without samples or a restart, or memory in use takes two moments.
+    func testATrendBreaksWhereTheMachineWasNotRead() {
+        func points(_ values: [(Double, Double?, String)]) -> [VPSHistory.Point] { values.map { .init(timestamp: $0.0, value: $0.1, bootId: $0.2) } }
+        let trends = VPSTrends(["cpu_percent": points([(0, 1, "a"), (15, 2, "a"), (60, 3, "a"), (75, nil, "a"), (90, 4, "a"), (105, 5, "b")]),
+                                "memory_total_bytes": points([(0, 10, "a"), (15, 10, "a"), (30, 10, "a")]),
+                                "memory_available_bytes": points([(0, 4, "a"), (30, 3, "a")])], window: .minutes, start: 0, end: 300)
+        XCTAssertEqual(trends[.cpu]?.primary.map { $0.map(\.value) }, [[1, 2], [3], [4], [5]])
+        XCTAssertEqual(trends[.memory]?.primary.map { $0.map(\.value) }, [[6], [7]])
+        XCTAssertEqual(trends[.cpu]?.primary.first?.last?.x, 0.05)
+    }
+
+    // Risk: rows of one name add up wrong, change places at each sample, or hide a new busy process.
+    func testProcessesOfOneNameAreOneRowThatKeepsItsPlace() throws {
+        func process(_ pid: Int, _ name: String, _ cpu: String, _ memory: Int) -> String {
+            #"{"identity":{"boot_id":"b","pid":\#(pid),"start_ticks":1},"name":"\#(name)","metrics":{"cpu_percent":{"value":\#(cpu),"unit":"%","reason":null},"rss_bytes":{"value":\#(memory),"unit":"bytes","reason":null}}}"#
+        }
+        func groups(_ rows: [String], shown: [String] = [], top: Int = 20) throws -> [VPSProcessGroup] {
+            VPSProcessGroup.all(try APIClient.decoder().decode([VPSProcess].self, from: Data("[\(rows.joined(separator: ","))]".utf8)), cores: 4, shown: shown, top: top)
+        }
+        let first = try groups([process(1, "node", "40", 100), process(2, "node", "20", 50), process(3, "codex", "80", 10), process(4, "sh", "null", 1)])
+        XCTAssertEqual(first, [.init(name: "codex", count: 1, cpu: 20, memory: 10, partial: false), .init(name: "node", count: 2, cpu: 15, memory: 150, partial: false),
+                               .init(name: "sh", count: 1, cpu: nil, memory: 1, partial: true)])
+        let next = try groups([process(1, "node", "90", 100), process(3, "codex", "8", 10), process(5, "git", "99", 1)], shown: first.map(\.name))
+        XCTAssertEqual(next.map(\.name), ["codex", "node", "git"])
+        let short = try groups([process(1, "node", "90", 100), process(3, "codex", "8", 10), process(5, "git", "99", 1)], shown: ["codex", "node"], top: 2)
+        XCTAssertEqual(short.map(\.name), ["node", "git", "codex"])
+    }
+
     @MainActor private func until(_ done: () -> Bool) async throws {
         for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(done())

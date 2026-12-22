@@ -67,7 +67,9 @@ enum BackendWords {
         PanelsUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
+    /// Nil for an agent that no machine has: then an away machine says nothing about it.
     static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)]) -> String? {
+        guard machines.contains(where: { $0.card?.installed == true }) else { return nil }
         var groups: [(text: String, names: [String])] = []
         for machine in machines {
             let text: String
