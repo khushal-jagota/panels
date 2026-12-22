@@ -10,6 +10,7 @@ import {
   restore_manager,
   set_manager_settled,
 } from '../managers/data.ts';
+import { save as save_schedule, schedule, settings } from '../schedules/data.ts';
 import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { archive_manager, delete_manager } from '../managers/service.ts';
 import { list_managers, list_manager_summaries } from '../managers/views.ts';
@@ -83,6 +84,25 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     send_message(f.core, db, clock, { principal: OWNER, conversationId: null }, to, text);
   const state = (id: string) => db.read((sql) => read_manager(sql, id).item);
 
+  // The clock never polls inside either pause. A one-time wake still needs a visible result.
+  const wake = (name: string, rule: Record<string, unknown>) =>
+    db.write((tx) =>
+      save_schedule(
+        tx,
+        holder,
+        name,
+        { zone: 'UTC', times: ['12:01'], note: 'Check the beds.', ...rule },
+        now,
+        false,
+      ),
+    ).next_at!;
+  const once = { once: '2026-07-04' };
+  const due = wake('Water', once);
+  const skipped = (name: string, reason: string) =>
+    expect(db.read(settings)[0].schedules).toContainEqual(
+      expect.objectContaining({ name, last_at: due, next_at: null, result: 'skipped', reason }),
+    );
+
   // Only the owner and the Chief settle, archive and restore.
   const settle = (principal: Principal, settled: boolean, id = garden) =>
     db.write((tx) => set_manager_settled(tx, id, { settled, principal, clock }).settled);
@@ -91,6 +111,16 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   const restore = (principal: Principal) =>
     db.write((tx) => restore_manager(tx, garden, { principal, now: time() }));
   const forbidden = expect.objectContaining({ code: 'agent_forbidden' });
+  expect(settle(CHIEF, true)).toBe(true);
+  expect(db.read(settings)).toEqual([]);
+  db.write((tx) =>
+    set_manager_settled(tx, garden, {
+      settled: false,
+      principal: CHIEF,
+      clock: new TestClock(new Date(due * 1000).toISOString()),
+    }),
+  );
+  skipped('Water', 'The Manager was settled.');
   for (const principal of [CHIEF, OWNER]) {
     expect(settle(principal, true)).toBe(true);
     expect(settle(principal, false)).toBe(false);
@@ -118,6 +148,8 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 
+  wake('Weed', once);
+  wake('Daily', { daily: true });
   // Archive stops it in the middle of a turn and hands over its open work.
   expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([paths]);
   expect(await f.core.is_running(conversation)).toBe(false);
@@ -149,7 +181,11 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   });
 
   // Restore brings back the same chat. The Ticket that moved stays where it went.
-  restore(OWNER);
+  expect(db.read(settings)).toEqual([]);
+  db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: due + 86400 }));
+  skipped('Water', 'The Manager was settled.');
+  skipped('Weed', 'The Manager was archived.');
+  expect(db.read((sql) => schedule(sql, holder, 'Daily')).next_at).toBe(due + 2 * 86400);
   expect(state(garden)).toMatchObject({ settled: false, archived_at: null });
   expect(read(db, paths).manager_id).toBeNull();
   expect((await say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
@@ -195,6 +231,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect(read(db, beds)).toMatchObject({ manager_id: orchard, stage: 'done' });
   expect(notices_to(db, orchard)).toEqual([seeds]);
   expect(() => state(garden)).toThrow();
+  expect(() => db.read((sql) => schedule(sql, holder, 'Daily'))).toThrow('Schedule not found');
 
   // A delete with Tickets warns about each open Ticket elsewhere that it leaves without a blocker.
   // Not about its own Tickets, one that something else still blocks, or a block that is done.

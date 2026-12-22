@@ -1,27 +1,44 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { withdraw_schedule_wake } from '../needs/data.ts';
 import { occurrences } from './logic/timing.ts';
+import type { Timing } from './contracts.ts';
 
-/** Settlement and its time boundary commit together, even if no clock tick sees the pause. */
-export function settle_schedules(
+const owned = "FROM manager_schedules WHERE actor_kind='manager' AND actor_id=?";
+
+/** Pause and resume share the Manager write, even if no clock tick sees the pause. */
+export function pause_schedules(tx: TransactionSql, manager: string) {
+  for (const { id } of tx.all<{ id: string }>('SELECT id ' + owned, [manager]))
+    withdraw_schedule_wake(tx, id);
+}
+
+export function resume_schedules(
   tx: TransactionSql,
   manager: string,
-  settled: boolean,
   now: number,
+  from: 'settled' | 'archived',
 ) {
-  for (const row of tx.all<{ id: string; timing: string; next_at: number | null }>(
-    "SELECT id,timing,next_at FROM manager_schedules WHERE actor_kind='manager' AND actor_id=?",
-    [manager],
-  )) {
-    if (settled) withdraw_schedule_wake(tx, row.id);
-    else if (row.next_at !== null)
+  const missed = tx.all<{ id: string; timing: string }>(
+    'SELECT id,timing ' + owned + ' AND next_at<=?',
+    [manager, now],
+  );
+  for (const row of missed) {
+    const rule: Timing = JSON.parse(row.timing);
+    if ('once' in rule.repeat) {
+      // A missed one-time run has no next date to explain what happened.
+      tx.run(
+        "UPDATE manager_schedules SET last_at=next_at,next_at=NULL,result='skipped',reason=? WHERE id=?",
+        [`The Manager was ${from}.`, row.id],
+      );
+    } else {
       tx.run('UPDATE manager_schedules SET next_at=? WHERE id=?', [
-        occurrences(JSON.parse(row.timing), now).next,
+        occurrences(rule, now).next,
         row.id,
       ]);
+    }
   }
 }
+
 export function remove_schedules(tx: TransactionSql, manager: string) {
-  settle_schedules(tx, manager, true, 0);
-  tx.run("DELETE FROM manager_schedules WHERE actor_kind='manager' AND actor_id=?", [manager]);
+  pause_schedules(tx, manager);
+  tx.run('DELETE ' + owned, [manager]);
 }

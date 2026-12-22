@@ -1,5 +1,5 @@
 import { admitCommand } from '../core/authority/intake.ts';
-import type { Principal } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { ticket_creation_options, write_create_ticket } from '../tickets/routes.ts';
 import { resolve_ticket_creation_context } from '../tickets/data/index.ts';
@@ -9,6 +9,25 @@ import type { SavedTicket } from './contracts.ts';
 /** Patch the original creation input. Review choices and workflows each replace a whole plan. */
 export function ticket_input(changes: Json, prior?: SavedTicket | null) {
   const input = { ...prior?.input };
+  // A new workflow can reuse stage IDs with a different meaning. Never inherit
+  // a review decision or question silently, even when the keys happen to fit.
+  const replacesWorkflow =
+    'workflow' in changes ||
+    ('worker_type' in changes &&
+      (changes.worker_type !== input.worker_type || 'workflow' in input));
+  if (prior && replacesWorkflow) {
+    const missing: string[] = [];
+    if (
+      ('stage_reviewers' in input || input.ceiling != null) &&
+      !('stage_reviewers' in changes || 'ceiling' in changes)
+    )
+      missing.push('Set stage_reviewers or a ceiling for the new stages.');
+    if ('stage_review_questions' in input && !('stage_review_questions' in changes))
+      missing.push(
+        'Supply stage_review_questions for the new stages, or {} to clear the questions.',
+      );
+    if (missing.length) throw new PlannerError('validation', missing.join(' '));
+  }
   if ('stage_reviewers' in changes) {
     delete input.ceiling;
     delete input.ceiling_holder;

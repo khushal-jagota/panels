@@ -1,4 +1,4 @@
-import { settle_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 /** Manager readers and launch writer used by Ticket message delivery. */
 import { apply } from '../tickets/core/apply.ts';
@@ -357,6 +357,7 @@ export function archive_manager_rows(
     principal,
     now,
   });
+  pause_schedules(tx, id);
   drop_notices_to_manager(tx, id);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
@@ -377,6 +378,7 @@ export function restore_manager(
     options.now,
     id,
   ]);
+  resume_schedules(tx, id, options.now, 'archived');
   return read_manager(tx, id).item;
 }
 export function delete_manager_rows(
@@ -422,13 +424,15 @@ export function set_manager_settled(
     now,
     id,
   ]);
-  if (manager.settled !== options.settled) settle_schedules(tx, id, options.settled, now);
   // The parent changes whether its current conversations need an answer, even without a new event.
-  if (manager.settled !== options.settled)
+  if (manager.settled !== options.settled) {
+    if (options.settled) pause_schedules(tx, id);
+    else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(
       "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
       [id],
     ))
       capture_ticket_attention(tx, ticket.id, now);
+  }
   return read_manager(tx, id).item;
 }

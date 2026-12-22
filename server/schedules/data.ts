@@ -60,7 +60,7 @@ export function settings(sql: ReadSql): ScheduleGroup[] {
     ScheduleRow & { manager: string }
   >(`SELECT s.*,COALESCE(m.title,'The Boss') AS manager FROM manager_schedules s
  LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
- WHERE (${active}) AND (s.next_at IS NOT NULL OR s.result='failed') ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
+ WHERE (${active}) AND (s.next_at IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
   const groups: ScheduleGroup[] = [];
   for (const row of rows) {
     if (groups.at(-1)?.manager_id !== row.actor_id)

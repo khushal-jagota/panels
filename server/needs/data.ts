@@ -303,13 +303,16 @@ export function turn_stopped(tx: TransactionSql, need_key: string): void {
 }
 
 /** Invalidate a held batch through the same pre-dispatch check as a withdrawn review. */
-export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
-  const key = 'schedule_wake:' + id;
+function withdraw_schedule_notice(tx: TransactionSql, key: string) {
   tx.run("DELETE FROM needs WHERE need_key=? AND state='open'", [key]);
   tx.run(
     "UPDATE needs SET state='stopping',need_key=need_key||':stopping:'||submission_id WHERE need_key=? AND state='in_flight'",
     [key],
   );
+}
+
+export function withdraw_schedule_wake(tx: TransactionSql, id: string) {
+  withdraw_schedule_notice(tx, 'schedule_wake:' + id);
 }
 
 export function write_schedule_notice(
@@ -318,14 +321,14 @@ export function write_schedule_notice(
   recipient: Principal,
   summary: string,
   now: number,
-  failed_at?: number,
+  kind: 'schedule_failure' | 'schedule_wake',
 ) {
-  const kind = failed_at === undefined ? 'schedule_wake' : 'schedule_failure';
-  if (kind === 'schedule_wake') withdraw_schedule_wake(tx, id);
+  const key = kind + ':' + id;
+  withdraw_schedule_notice(tx, key);
   insert(
     tx,
     {
-      need_key: kind + ':' + id + (failed_at === undefined ? '' : ':' + failed_at),
+      need_key: key,
       kind,
       recipient,
       ticket_id: null,
@@ -527,8 +530,8 @@ const TICKET_PAUSED =
 /** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
 const OFFERABLE =
   "n.state='open' AND (n.not_before IS NULL OR n.not_before<=?) " +
-  // While a superseded wake is in delivery, keep only the latest replacement open.
-  "AND (n.kind!='schedule_wake' OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
+  // While a superseded schedule notice is in delivery, keep only the latest replacement open.
+  "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
   TICKET_PAUSED +
   ')) ' +

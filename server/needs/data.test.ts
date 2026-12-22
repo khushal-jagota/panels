@@ -158,6 +158,24 @@ test('the mover reopens unsent notices and reaches online Managers while offline
           false,
         ).next_at!;
         run_due(tx, schedule(tx, actor, name).id, first);
+        // Keep only the newest failure for each schedule in the same held batch.
+        for (let day = 1; day <= 6; day++)
+          needs.write_schedule_notice(
+            tx,
+            'harvest',
+            actor,
+            'Failure day ' + day,
+            now - (7 - day) * 86400,
+            'schedule_failure',
+          );
+        needs.write_schedule_notice(
+          tx,
+          'compost',
+          actor,
+          'Other failure',
+          now - 86400,
+          'schedule_failure',
+        );
       }
       // A stopped process took these notices but never handed them to delivery.
       const claimed = needs.claim_notice_submission(
@@ -188,7 +206,10 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
     expect.stringContaining('Online'),
   ]);
-  expect(message_content_text(send.mock.calls[0]![1])).not.toContain('Old wake');
+  const sent = message_content_text(send.mock.calls[0]![1]);
+  expect(sent).not.toContain('Old wake');
+  expect(sent.match(/Failure day \d/g)).toEqual(['Failure day 6']);
+  expect(sent).toContain('Other failure');
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
     starts.limit,
   );

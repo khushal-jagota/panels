@@ -41,9 +41,9 @@ A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md
 
 A schedule runs once or at selected local times every day or on selected weekdays. The time zone follows local clock changes. A missing time moves forward by the clock change. A repeated time runs once, at its first occurrence.
 
-The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Only the latest undelivered wake waits. The [mover](needs.md) delivers the note or a failure notice. To check a condition, a Manager schedules a wake and checks it on receipt.
+The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition, a Manager schedules a wake and checks it on receipt.
 
-A settled or archived Manager skips its runs. On return, its schedules resume at the next normal time. Delete removes its schedules. Existing Tickets follow their own rules.
+A settled or archived Manager skips its runs. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
 
 ## The page and its headline
 
@@ -86,7 +86,7 @@ Only the owner and the Chief can archive, restore or delete a Manager. The Manag
 
 **Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder.
 
-**Delete removes the Manager, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets. A delete of the Tickets stops each Worker in turn, before the Manager goes. If a Worker does not stop, the Manager and the remaining Tickets stay, and the error names the Ticket. Tickets that are already deleted do not come back. Before a delete with Tickets, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start.
+**Delete removes the Manager, its schedules, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets. A delete of the Tickets stops each Worker in turn, before the Manager goes. If a Worker does not stop, the Manager and the remaining Tickets stay, and the error names the Ticket. Tickets that are already deleted do not come back. Before a delete with Tickets, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start.
 
 Reviews that the Manager held on its Tickets move to the new holder with them. Its measure sources go to the same holder, or to the Chief when the Tickets are deleted. If the stop itself cannot be confirmed, the Manager takes no message until the same action succeeds.
 

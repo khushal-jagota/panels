@@ -11,6 +11,14 @@ import type { ScheduleResult } from './contracts.ts';
 const due = `FROM manager_schedules s LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
  WHERE (${active}) AND s.next_at<=?`;
 
+function failure_reason(error: unknown) {
+  if (!(error instanceof PlannerError)) return 'An internal error stopped the run.';
+  if (error.code === 'ticket_block_invalid' && error.detail.blocking_ticket_id)
+    return 'A Ticket that blocks this one no longer exists.';
+  const message = error.message.trim();
+  return /[.!?]$/.test(message) ? message : message + '.';
+}
+
 /** Re-read under the writer lock. Advancing next_at and recording the effect share one commit. */
 export function run_due(tx: TransactionSql, id: string, now: number) {
   const row = tx.get<ScheduleRow>('SELECT s.* ' + due + ' AND s.id=?', [now, id]);
@@ -41,13 +49,15 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
         result = 'created';
       } else {
         const text = `Scheduled wake “${name}” · ${when(latest, timing.zone, 'year')} ${timing.zone}\n${note}`;
-        tx.savepoint((scope) => write_schedule_notice(scope, id, actor, text, now));
+        tx.savepoint((scope) =>
+          write_schedule_notice(scope, id, actor, text, now, 'schedule_wake'),
+        );
         result = 'sent';
       }
     } catch (error) {
       // A refused action still has a durable outcome. A failed commit leaves the slot due.
       result = 'failed';
-      reason = error instanceof PlannerError ? error.message : 'An internal error stopped the run.';
+      reason = failure_reason(error);
       if (!(error instanceof PlannerError)) console.error('Scheduled action failed', id, error);
       const upcoming =
         next === null
@@ -60,7 +70,7 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
         actor,
         `“${name}” failed on ${when(latest, timing.zone, 'year')} ${timing.zone}. Panels could not ${action}. ${reason} ${upcoming}`,
         now,
-        latest,
+        'schedule_failure',
       );
     }
   }
