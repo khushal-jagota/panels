@@ -1,11 +1,20 @@
 /** Gap: a retained assignment can outlive its start journal and process record.
  * Prove stop-only evidence through the real journal and runner command door.
- * No provider, process, or HTTP listener is required for this boundary.
+ * No provider or HTTP listener is required for this boundary.
+ *
+ * Gap: no test stops an agent that hangs in a call. A fake process cannot prove that the stop
+ * certificate waits for the exit, so this phase starts one real process that ignores SIGTERM.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { PromptWriteFailed } from '../../../conversation/backends/contracts.ts';
+import {
+  ChildProcesses,
+  spawn_owned_process,
+  type OwnedProcess,
+} from '../../../lifecycle/owned_processes.ts';
 import type { ChildCommand, ChildReference } from '../../wire.generated.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import {
@@ -18,6 +27,11 @@ import {
 } from '../testing/runner_fixture.ts';
 import { snapshot_cleanup } from '../cleanup_reconciliation.ts';
 import { MachineRunner } from './index.ts';
+
+vi.mock('./configuration.ts', async (original) => ({
+  ...(await original<typeof import('./configuration.ts')>()),
+  OPEN_CALLS_WAIT_SECONDS: 0.3,
+}));
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 
@@ -32,6 +46,12 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
   );
   const paths = new ExecutorPaths(join(root, 'executor'));
   const cleanup = fixture_cleanup_dependencies(stores.journal);
+  const processes = new ChildProcesses();
+  let agent: OwnedProcess | undefined;
+  let hangs = false;
+  const unexpected = async (): Promise<never> => {
+    throw new Error('Outside this fixture');
+  };
   const runner = new MachineRunner({
     ...unexpected_workspaces,
     incarnation: 'inc',
@@ -51,9 +71,32 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
-      factory: () => () => {
-        throw new Error('No provider belongs to cleanup');
-      },
+      factory: () => () => ({
+        stop_outside_lock: false,
+        withdraw_delivery: unexpected,
+        detach: unexpected,
+        steer: unexpected,
+        cancel_running_turn: unexpected,
+        answer_permission_ask: unexpected,
+        answer_user_input: unexpected,
+        async start() {
+          const program =
+            "process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('ready')";
+          agent = await spawn_owned_process([process.execPath, '-e', program], {
+            child_processes: processes,
+            environment: {},
+            working_directory: root,
+          });
+          await new Promise((resolve) => agent!.child.stdout.once('data', resolve));
+        },
+        // The call ends only when its process is gone.
+        async write_prompt() {
+          hangs = true;
+          await agent!.exited;
+          throw new PromptWriteFailed('the agent ended');
+        },
+        stop: () => agent!.stop({ grace_seconds: 0.2 }),
+      }),
     }),
   });
   let sequence = 0;
@@ -140,8 +183,64 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       disposition: 'uncertain',
       result: { complete: false },
     });
+
+    // An agent hangs in a call and ignores a polite stop. The proof of its stop, which lets a
+    // restart start the next Worker, comes after its process is gone and not before.
+    const child = { executor_incarnation: 'inc', child_id: 'hangs', conversation_id: 'hangs' };
+    const turn = { conversation_id: 'hangs', turn_number: 1 };
+    const started = await run({
+      command_id: 'start',
+      child,
+      turn: null,
+      operation: 'start',
+      arguments: {
+        kind: 'start',
+        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+        resolved_start: {
+          conversation_id: 'hangs',
+          backend_key: 'claude',
+          model: 'sample-small',
+          reasoning_effort: null,
+          access: 'full',
+          workspace_folder: root,
+          workspace_path_policy: 'absolute',
+          role_materials: { role_text: '', identity_environment_variables: [] },
+        },
+      },
+    });
+    expect(started).toMatchObject({ disposition: 'succeeded' });
+    const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
+    const call = run({
+      command_id: 'call',
+      child,
+      turn,
+      operation: 'write_prompt',
+      arguments: {
+        kind: 'write_prompt',
+        content: [],
+        sender_content: [],
+        sender_label: 'owner',
+        mode: 'queue',
+      },
+    });
+    await vi.waitFor(() => expect(hangs).toBe(true));
+    expect(alive()).toBe(true);
+    const stopped_child = await run({
+      command_id: 'stop-hanging',
+      child,
+      turn: null,
+      operation: 'stop',
+      arguments: { kind: 'stop' },
+    });
+    expect(alive()).toBe(false);
+    expect(agent!.child.signalCode).toBe('SIGKILL');
+    expect(stopped_child).toMatchObject({ disposition: 'succeeded' });
+    expect(await call).not.toMatchObject({ disposition: 'succeeded' });
     expect(failures).toEqual([]);
   } finally {
+    await agent?.stop({ grace_seconds: 0 });
+    processes.seal();
+    await processes.settled();
     await runner.stop(stop_options());
     await runner.settled();
     await close_fixture_stores(stores, stop_options());

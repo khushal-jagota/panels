@@ -9,6 +9,8 @@ import type {
 import { error_message, error_outcome, outcome, same_wire } from './logic/outcomes.ts';
 import { same_reference } from '../../child_reference.ts';
 import { reference_key } from './state.ts';
+import { observe_promise } from '../../../core/promise_observer.ts';
+import { OPEN_CALLS_WAIT_SECONDS } from './configuration.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
@@ -148,22 +150,38 @@ export class MachineRetirement implements MachineRetirementContract {
       same_reference(failure.reference, reference),
     );
     const errors = previous?.errors ?? new Set<unknown>();
+    const collect = async (operation: () => Promise<void>) => {
+      try {
+        await operation();
+        return true;
+      } catch (error) {
+        remember_model_catalog_failure(errors, error);
+        return false;
+      }
+    };
     // A rejection must not let another actual command escape the native-stop barrier.
-    const joined = await Promise.allSettled(
+    const calls = Promise.allSettled(
       records
         .filter((record) => record.command.operation !== 'stop' && record.task !== null)
         .map((record) => record.task!),
     );
-    for (const result of joined)
-      if (result.status === 'rejected') remember_model_catalog_failure(errors, result.reason);
+    const limit = OPEN_CALLS_WAIT_SECONDS * 1000;
+    let joined = await observe_promise(calls, limit);
+    if (!joined.completed) {
+      // An agent that hangs never ends its call, and the call holds the lock of the child. So the
+      // process ends first, and its calls end with it. The retired child takes no other call.
+      const ended = await collect(() => {
+        invoking();
+        return this.dependencies.native_children.stop_native(reference);
+      });
+      if (!ended)
+        return outcome(command, 'uncertain', error_outcome(command, [...errors][0]).result);
+      joined = await observe_promise(calls, limit);
+    }
+    if (joined.completed)
+      for (const result of joined.value)
+        if (result.status === 'rejected') remember_model_catalog_failure(errors, result.reason);
     if (!previous && errors.size) this.joined_failures.push({ reference, errors });
-    const collect = async (operation: () => Promise<void>) => {
-      try {
-        await operation();
-      } catch (error) {
-        remember_model_catalog_failure(errors, error);
-      }
-    };
     await collect(() => this.dependencies.sources.finish(reference));
     await collect(() => this.dependencies.native_children.stop_child(reference, invoking));
     await collect(() => this.dependencies.sources.finish(reference));
