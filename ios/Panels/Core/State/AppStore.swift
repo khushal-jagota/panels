@@ -18,10 +18,16 @@ import SwiftUI
     private let workerTypes = WorkerTypeEditors()
     func workerTypeEditor(_ type: String) -> WorkerTypeEditor {
         _ = baseURL
-        return workerTypes.editor(type) { [client, resources] in
+        return workerTypes.editor(type) { [resources] in
+            let server = resources.server
+            // The editor can outlive a rename. Resolve the client when a read or save starts.
+            let current: @MainActor () throws -> APIClient = { [weak self] in
+                guard let self, self.resources.server == server else { throw CancellationError() }
+                return self.client
+            }
             let handle = resources.handle(SettingsResources.workerType(type)), types = resources.handle(SettingsResources.workerTypes)
-            return .init(read: { try await client.workerType(type) },
-                         save: { try await client.saveWorkerType($0, editedFrom: $1) },
+            return .init(read: { try await current().workerType(type) },
+                         save: { try await current().saveWorkerType($0, editedFrom: $1) },
                          saved: { record in
                              handle.accept(record)
                              // The list shows the number of stages.
