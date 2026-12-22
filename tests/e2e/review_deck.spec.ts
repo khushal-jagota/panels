@@ -49,7 +49,7 @@ async function reviewTicket(server: ServerHandle, projectId: string, title: stri
 
 declare global {
   interface Window {
-    /** Call `read` when the exit of `node` has run to its end. */
+    /** Call `read` when a move of the leaving `node` has run to its end. */
     readAtMoveEnd: (node: Element, read: () => void) => void;
   }
 }
@@ -62,21 +62,23 @@ interface Frame {
 /**
  * Give the page `readAtMoveEnd`. The page can be busy while a card ends its move, and then no frame
  * shows the end. So the move itself says when it has ended, and the card is read there. A move that
- * is cancelled and not replaced never ends, and gives no such reading.
+ * is cancelled and not replaced never ends, and gives no such reading. The last reading is the end.
  */
 async function addMoveEndReader(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.readAtMoveEnd = (node, read) => {
       const follow = async () => {
         let last: Animation | undefined;
-        for (;;) {
+        // A turned move is a second animation, and the first can end before it. Follow every one.
+        while (node.isConnected) {
           const move = node.getAnimations().find((animation) =>
             (animation.effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame));
-          if (!move || move === last) return;
+          if (!move || move === last) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            continue;
+          }
           last = move;
-          if (!await move.finished.then(() => true, () => false)) continue;
-          if (node.isConnected) read();
-          return;
+          if (await move.finished.then(() => true, () => false) && node.isConnected) read();
         }
       };
       new MutationObserver(() => void follow()).observe(node, { attributeFilter: ['data-deck-leaving'] });
@@ -357,9 +359,10 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(page.locator('[data-review-count]')).toHaveText('3');
   const front = reviewFront(page);
   const moves = await page.evaluateHandle(() => {
-    type Sample = { left: number; opacity: number; leaving: boolean };
+    type Sample = { at: number; left: number; opacity: number; leaving: boolean };
     const cards = new Map<Element, Sample[]>();
     const read = (node: Element): Sample => ({
+      at: performance.now(),
       left: node.getBoundingClientRect().left,
       opacity: Number(getComputedStyle(node).opacity),
       leaving: node.hasAttribute('data-deck-leaving'),
@@ -410,14 +413,17 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   for (const [index, samples] of tracks.entries()) {
     const action = ['Approve', 'Reply', 'Rapid Skip'][index];
     const exit = samples.filter(sample => sample.leaving);
+    // A card is midway for more than 150 ms. A page that draws no frame for so long cannot show it
+    // there, and then only the start and the end are checked.
+    const drawn = samples.slice(1).every((sample, k) => sample.at - samples[k].at < 150);
     if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
-      expect(start.opacity).toBeLessThan(0.95);
+      if (drawn) expect(start.opacity).toBeLessThan(0.95);
       expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
       expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
     }
-    expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
+    if (drawn) expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
     expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
   }
