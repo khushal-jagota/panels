@@ -223,7 +223,7 @@ export class ConversationStorePrimitives {
             value.automatic_compaction_attempted_through_sequence,
             value.owner_read_through_sequence,
             value.created_at,
-            machine_id,
+            machine_id ?? home_machine_id(tx),
           ],
         );
       });

@@ -695,5 +695,21 @@ test.each(['darwin', 'linux'])(
         f.archive.sha + '.tar.gz',
       ].sort(),
     );
+    // The update prepares the package of the machine with the home mark, and names its system.
+    const broken = with_archive('4'.repeat(64));
+    const download = f.context.provider.download_artifact as ReturnType<typeof vi.fn>;
+    download.mockImplementation(async (_id: number, path: string) => writeFileSync(path, 'no zip'));
+    await f.service.prepare_home(broken);
+    expect(download).not.toHaveBeenCalled();
+    f.set_machines(
+      f.context.machines().map((machine) => ({
+        ...machine,
+        machine_id: '33333333-3333-4333-8333-333333333333',
+        is_home: true,
+      })),
+    );
+    await expect(f.service.prepare_home(broken)).rejects.toThrow(
+      `The ${platform === 'linux' ? 'Linux' : 'Mac'} runtime archive is invalid.`,
+    );
   },
 );

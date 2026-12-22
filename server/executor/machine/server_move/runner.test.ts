@@ -196,7 +196,7 @@ function fixture(
         : undefined;
       // The instruction still names the ended run, so the machine learns that it failed.
       if (ended && this.target === OLD) instruction.phase = 'failed';
-      const answer =
+      const answer: Answer =
         ended && path.includes(MOVE)
           ? { status: 404, body: { error: { code: 'not_found', message: 'No active move.' } } }
           : route(body);
