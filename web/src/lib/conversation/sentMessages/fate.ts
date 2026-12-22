@@ -29,7 +29,7 @@ export type SentMessageFate =
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean }
   | { kind: "uncertain"; heldPromptId?: string };
 
 export type SentMessage = {
@@ -129,6 +129,16 @@ const STEP: Record<SentMessageFate["kind"], number> = {
 };
 function settled(fate: SentMessageFate): boolean { return STEP[fate.kind] === 4; }
 
+/** Refused by the server, not by this browser. */
+export function refusedByHome(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && !message.fate.local;
+}
+
+/** Refused because the conversation lost its saved session. Every later copy is refused too. */
+export function savedSessionIsMissing(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && message.fate.savedSessionMissing === true;
+}
+
 /** What one answer from the server says, as a fate. Null: the message left on purpose. */
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
   switch (answer.fate) {
@@ -141,7 +151,7 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}) };
   }
 }
 
@@ -152,7 +162,7 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
     case "delivered": return { kind: "delivered" };
     case "uncertain": return { kind: "uncertain" };
     case "discarded": return null;
-    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason });
+    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason, saved_session_missing: outcome.saved_session_missing });
   }
 }
 
@@ -211,8 +221,11 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
   const moveTo = (message: SentMessage, fate: SentMessageFate | null, conversationId?: string | null): SentMessage | null => {
     if (fate === null) return null;
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
-    // An answer never moves a message back a step, and a settled message stays settled.
-    const holds = settled(message.fate) ? fate.kind !== message.fate.kind : STEP[fate.kind] < STEP[message.fate.kind];
+    // An answer never moves a message back a step, and a settled message stays settled. A refusal
+    // whose saved session is missing keeps that cause: a later refusal can only say less.
+    const holds = settled(message.fate)
+      ? fate.kind !== message.fate.kind || savedSessionIsMissing(message)
+      : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
     if (fate.kind === "held" && message.fate.kind === "held" && fate.heldPromptId === null) {
       fate = { ...message.fate, position: fate.position || message.fate.position };
@@ -267,6 +280,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const index = next.messages.findIndex(message => message.messageId === receipt.sender_message_id);
         if (index < 0) continue;
         const message = next.messages[index]!;
+        // A receipt gives no reason, so it adds nothing to a refusal home already explained.
+        if (receipt.fate === "prompt_refused" && refusedByHome(message)) continue;
         const moved = moveTo(message, fateOfReceipt(receipt.fate));
         if (moved === message) continue;
         const list = [...next.messages];

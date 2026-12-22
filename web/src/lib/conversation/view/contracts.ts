@@ -117,6 +117,8 @@ export interface RefusedPromptRowBody {
   sender: ViewPrincipal | null;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
   /** Present when the refused prompt opened a Ticket's Worker step. */
   worker_step?: ViewWorkerStepOpener;
 }
@@ -233,6 +235,8 @@ export interface TurnEndingRowBody {
   ending: ConversationTurnEnding;
   error_summary: string | null;
   automatic_compaction_result: AutomaticCompactionResult | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 }
 
 export interface MarkerRowBody {

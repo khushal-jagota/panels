@@ -432,7 +432,9 @@ test('a dequeued sender writes once and late events cannot end its turn', async 
 // or that two queued automatic messages share one permit when the core dequeues them.
 test('automatic capacity waits for exact agent activity and queued messages share a permit', async () => {
   let now = 0;
-  const f = setup({ core: { monotonic_now: () => now } });
+  // A cursor-resuming driver reports a cursor on its first start, so its rebind resumes rather than
+  // looking like a lost binding.
+  const f = setup({ core: { monotonic_now: () => now }, binds_session_cursor: true });
   try {
     await f.start();
     const offer = async (id: string) =>
@@ -632,6 +634,8 @@ test('a saved session must pass the CLI floor and continuity check before launch
       kind: 'turn_ended',
       ending: 'failed',
       error_summary: expect.stringContaining('The saved account changed.'),
+      // Only a missing saved ID rules out a retry. The account can change back.
+      saved_session_missing: false,
     });
   } finally {
     release.resolve();
@@ -686,6 +690,8 @@ function expect_session_load_refusal(
   expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
+  // A session that did not load can load later, so clients still offer a retry.
+  expect(observed.refusals[0]).toMatchObject({ saved_session_missing: false });
   expect(observed.logged).toHaveLength(1);
   expect(observed.logged[0]).toContain('conversation_id=core');
   expect(observed.logged[0]).toContain('error_class=SessionLoadFailed');
@@ -814,7 +820,9 @@ function written_prompts(child: ScriptedChild) {
 }
 
 test('a restart plan retires the child and writes once on a fresh one', async () => {
-  const f = setup();
+  // A cursor-resuming driver reports a cursor on its first start, so retiring and rebinding its child
+  // resumes rather than looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   try {
     await f.start();
     const first = stub_selection_plan(f, { type: 'apply_on_next_turn' });

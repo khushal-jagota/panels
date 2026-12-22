@@ -245,7 +245,9 @@ async function compose(
       recovery.push(run.catch(() => {}));
       return run;
     });
-  const registry = new ScriptedBackendRegistry();
+  // A cursor-resuming driver reports a cursor on its first start, so a restart, deploy or resume
+  // reopens that saved session rather than looking like a conversation that lost its binding.
+  const registry = new ScriptedBackendRegistry({ binds_session_cursor: true });
   if (!steering) registry.set_active_steering([]);
   let captured: TestCompositionContext | undefined;
   let conversations: SqliteProcessConversationSystem | undefined;

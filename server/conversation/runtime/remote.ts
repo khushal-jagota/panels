@@ -28,6 +28,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
@@ -73,7 +74,11 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
+import {
+  child_dangerous_mode,
+  write_replayed_prompt,
+  missing_saved_session_identifier,
+} from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -850,7 +855,19 @@ async function interrupt_rewritten(
     error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
+    // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+    const start_never_recorded = host.options.store
+      .lifecycle_facts(state.record.conversation_id)
+      .some(
+        (fact) =>
+          fact.kind === K.turn &&
+          fact.turn_number === running.token.turn_number &&
+          fact.status === S.intent,
+      );
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure, null, {
+      start_never_recorded,
+      saved_session_missing: error instanceof SavedSessionMissing,
+    });
     if (failure) {
       if (state.held_prompts.length) state.stop_hold = 'load_failed';
       if (state.child) await host.discard_child(state, state.child);
@@ -940,6 +957,10 @@ export async function resume_undelivered_prompt(
           host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
             .requiresVerifiedResume;
         if (start_needed) {
+          // A machine restart would start a fresh session here. Recognize a prior binding first, so
+          // a lost identifier ends this turn through the failure branch instead of binding anew.
+          if (missing_saved_session_identifier(host.options.store, state.record))
+            throw new SavedSessionMissing();
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
           const resolved = new ResolvedConversationStart({

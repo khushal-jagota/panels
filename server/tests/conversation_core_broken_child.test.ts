@@ -19,7 +19,9 @@ afterEach(() => {
 // reaches a second child before the first is stopped.
 // Gap: nothing ended a child at turn end before rule 4.
 test('a send while a broken child stops is held and starts exactly one new child', async () => {
-  const f = setup();
+  // A cursor-resuming driver bound a cursor on its first start, so recovery resumes it rather than
+  // looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   expect(await f.send('one', 'first')).toBeInstanceOf(PromptDeliveryStarted);
   const broken = f.children[0];
@@ -52,7 +54,9 @@ test('a send while a broken child stops is held and starts exactly one new child
 // Risk: a failed stop leaves a conversation that can never be used again.
 // Gap: the janitor's quarantine recovery was proven only for children it had idled out.
 test('a failed stop of a broken child keeps the quarantine until the idle sweep recovers it', async () => {
-  const f = setup();
+  // A cursor-resuming driver bound a cursor on its first start, so recovery resumes it rather than
+  // looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send('one', 'first');
   const broken = f.children[0];
@@ -83,7 +87,9 @@ test('a failed stop of a broken child keeps the quarantine until the idle sweep 
 // next prompt went to the dead child.
 // Gap: both cases above report the broken ending on a turn the child still owns.
 test('a child that reports a broken ending after Stop is replaced for the next prompt', async () => {
-  const f = setup();
+  // A cursor-resuming driver bound a cursor on its first start, so the replacement resumes it rather
+  // than looking like a lost binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   expect(await f.send('one', 'first')).toBeInstanceOf(PromptDeliveryStarted);
   const broken = f.children[0];

@@ -29,10 +29,12 @@ export class ScriptedBackendRegistry {
   private readonly ready = new Map<ScriptedChild, Promise<void>>();
   private readonly pending = new Map<string, { command: string; behavior: ScriptedBehavior }[]>();
 
-  constructor() {
+  constructor(options: { binds_session_cursor?: boolean } = {}) {
     const factory: BackendChildFactory = ({ resolved_start, event_sink }) => {
       const id = resolved_start.conversation_id;
-      const child = new ScriptedChild(event_sink, this.runtime ?? this.custody.runtime);
+      const child = new ScriptedChild(event_sink, this.runtime ?? this.custody.runtime, {
+        binds_session_cursor: options.binds_session_cursor,
+      });
       this.current.set(id, child);
       this.children.set(child, id);
       const queued = this.pending.get(id) ?? [];

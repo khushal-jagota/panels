@@ -257,6 +257,8 @@ export class PromptDeliveryRefusedEventPayload {
   readonly mode: PromptDeliveryMode;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
+  /** The saved session identifier is gone, so only a new conversation can continue. */
+  readonly saved_session_missing: boolean;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly sender: Principal | null;
@@ -270,6 +272,7 @@ export class PromptDeliveryRefusedEventPayload {
     mode: PromptDeliveryMode;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
+    saved_session_missing?: boolean;
     sender_message_id?: string | null;
     sent_at_unix_milliseconds?: number | null;
     sender?: Principal | null;
@@ -282,6 +285,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.mode = values.mode;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
+    this.saved_session_missing = values.saved_session_missing ?? false;
     this.sender_message_id =
       values.sender_message_id === undefined ? null : values.sender_message_id;
     this.sent_at_unix_milliseconds =
@@ -688,15 +692,19 @@ export class TurnEndedEventPayload {
   readonly ending: ConversationTurnEnding;
   readonly error_summary: string | null;
   readonly automatic_compaction_result: AutomaticCompactionResult | null;
+  /** The saved session identifier is gone, so only a new conversation can continue. */
+  readonly saved_session_missing: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
+    saved_session_missing?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.automatic_compaction_result =
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
+    this.saved_session_missing = values.saved_session_missing ?? false;
   }
 }
 

@@ -30,6 +30,9 @@ const deny = new PermissionAskOption({
 async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
   const f = setup({
     core: { dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on },
+    // A cursor-resuming driver reports a cursor on its first start, so an agent restart resumes it
+    // rather than looking like a lost binding.
+    binds_session_cursor: true,
   });
   await f.start();
   await f.send();

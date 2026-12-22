@@ -540,8 +540,9 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ending: import('./events.ts').ConversationTurnEnding,
     error: string | null,
     cancel_fact: LifecycleFact | null = null,
+    options: turns.TurnEndingOptions = {},
   ): Promise<StoredConversationEvent | null> {
-    return turns.end_turn(this, state, running, ending, error, cancel_fact);
+    return turns.end_turn(this, state, running, ending, error, cancel_fact, options);
   }
   acquire_after_steers(state: ConversationState): Promise<LockLease> {
     return acquire_after_steers(state);

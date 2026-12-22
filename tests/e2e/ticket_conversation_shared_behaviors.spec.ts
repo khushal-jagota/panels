@@ -316,6 +316,110 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   await captureSuccess(page, 'ticket-failed-send.png');
   await field.fill('Edited after refusal');
   await expect(field).toHaveValue('Edited after refusal');
+
+  // A receipt says that a message was refused, not why. The real Try again must ask home first and
+  // send only when a copy can arrive. Home never gets these words, so no row explains the refusal.
+  // The answers here belong to the test. Server tests prove the guard that names a missing session.
+  const words = 'Synthetic words for one retry.';
+  const sent: { id: string; words: string }[] = [];
+  const refused = new Map<string, { reads: number; asked: PromiseWithResolvers<void> }>();
+  const olderReply = Promise.withResolvers<void>();
+  let home: 'silent' | 'ordinary' | 'missing' = 'silent';
+  const retry = (id: string) => page.locator(`[data-conversation-held-send-again="${id}"]`);
+  // Every send counts, with these words or not.
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/conversation/send')) return;
+    const body = request.postDataJSON();
+    sent.push({ id: body.sender_message_id, words: body.content[0]?.text });
+  });
+  await page.route(sendPath, route => {
+    const body = route.request().postDataJSON();
+    if (body.content[0]?.text !== words) return route.fallback();
+    return route.fulfill({ json: { conversation_id: conversationId, fate: 'accepted', message_id: body.sender_message_id } });
+  });
+  await page.route('**/api/conversation/owner-sends/*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    const message = refused.get(id);
+    if (!message) return route.fallback();
+    const read = ++message.reads;
+    message.asked.resolve();
+    const answer = (outcome: JsonObject) => route.fulfill({
+      json: { outcome: { message_id: id, conversation_id: conversationId, refusal_reason: null, reason: null, ...outcome } },
+    });
+    // The second message's first read left before the refusal, and lands after the press.
+    if (id === sent[1]?.id && read === 1) {
+      await olderReply.promise;
+      return answer({ outcome: 'pending' });
+    }
+    if (home === 'silent') return route.abort('connectionreset');
+    return answer({
+      outcome: 'refused', refusal_reason: 'backend_did_not_start', reason: 'Synthetic refusal.',
+      ...(home === 'missing' ? { saved_session_missing: true } : {}),
+    });
+  });
+  await page.route(/\/view\/receipts\?/, async route => {
+    const asked = JSON.parse(new URL(route.request().url()).searchParams.get('message_ids') ?? '[]') as string[];
+    const ours = asked.filter(id => refused.has(id));
+    if (ours.length === 0) return route.fallback();
+    await Promise.all(ours.map(id => refused.get(id)!.asked.promise));
+    const response = await route.fetch();
+    const body = await response.json();
+    body.receipts.push(...ours.map(id => ({ sender_message_id: id, source_sequence: 1, fate: 'prompt_refused' })));
+    return route.fulfill({ response, json: body });
+  });
+  /** The tab comes back, so the pane asks home about the message and then reads its receipt. */
+  const refuseByReceipt = async (id: string) => {
+    // The pane asks about a message only after it has taken the answer to that message's own send.
+    await expect(page.locator(`[data-conversation-outgoing="${id}"][data-conversation-accepted="true"]`)).toHaveCount(1, { timeout: WAIT_MS });
+    refused.set(id, { reads: 0, asked: Promise.withResolvers<void>() });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(retry(id)).toHaveText('Try again', { timeout: WAIT_MS });
+  };
+  try {
+    await field.fill(words);
+    await send.click();
+    await expect.poll(() => sent.length, { timeout: WAIT_MS }).toBe(1);
+    const first = sent[0]!.id;
+    await refuseByReceipt(first);
+    // The read as the tab came back, and the one that the receipt asked for.
+    await expect.poll(() => refused.get(first)!.reads, { timeout: WAIT_MS }).toBe(2);
+
+    // Home does not answer: the button is ready again only when the press has ended.
+    await retry(first).click();
+    await expect.poll(() => refused.get(first)!.reads, { timeout: WAIT_MS }).toBe(3);
+    await expect(retry(first)).toHaveText('Try again', { timeout: WAIT_MS });
+    await expect(retry(first)).toBeEnabled();
+    expect(sent).toHaveLength(1);
+
+    // An ordinary refusal: the words go once, as a new message that takes over the bubble.
+    home = 'ordinary';
+    await retry(first).click();
+    await expect.poll(() => sent.length, { timeout: WAIT_MS }).toBe(2);
+    await expect(page.locator(`[data-conversation-outgoing="${first}"]`)).toHaveCount(0, { timeout: WAIT_MS });
+    const second = sent[1]!.id;
+    expect(second).not.toBe(first);
+    expect(sent.map(message => message.words)).toEqual([words, words]);
+
+    // The saved session is missing, and the older reply is still on its way at the press.
+    home = 'missing';
+    await refuseByReceipt(second);
+    await retry(second).click();
+    await expect(retry(second)).toHaveText('Sending…');
+    expect(refused.get(second)!.reads).toBe(1);
+    olderReply.resolve();
+    // The older read, the one that the receipt asked for, and the press's own.
+    await expect.poll(() => refused.get(second)!.reads, { timeout: WAIT_MS }).toBe(3);
+    // The message's menu is shut while the press runs, so an open one means that it ended.
+    const copy = page.locator(`[data-conversation-outgoing="${second}"]`);
+    await expect(copy.locator('[data-conversation-message-more]')).toBeEnabled({ timeout: WAIT_MS });
+    await expect(retry(second)).toHaveCount(0);
+    await expect(copy).toHaveCount(1);
+    expect(sent).toHaveLength(2);
+  } finally {
+    // A held answer would keep the page from closing.
+    olderReply.resolve();
+    for (const message of refused.values()) message.asked.resolve();
+  }
 });
 
 test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire', async ({
