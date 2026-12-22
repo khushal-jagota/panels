@@ -1,4 +1,3 @@
-/** This envelope travels over the existing command reply wire event. */
 const MARKER = '\n[Headroom safety refusal] ';
 const PREFIX = 'The safety check blocked ';
 export interface SafetyRefusal {

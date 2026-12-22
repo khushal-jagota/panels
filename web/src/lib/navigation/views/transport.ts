@@ -9,7 +9,6 @@ export function createViewTransport() {
       if(!response.ok) throw new Error(`Navigation view unavailable (${response.status})`);
       return await response.json() as ViewSnapshot;
     },
-    /** `error` is this feed's own failure. `dropped` is the socket's, which the connection card reports. */
     connect(view:ViewRequest,callbacks:{frame(value:ViewFrame):void;error():void;dropped():void},signal:AbortSignal):ViewConnection {
       const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view),window_deltas:'true'}},{
         frame(event,data){
@@ -25,6 +24,5 @@ export function createViewTransport() {
     },
   };
 }
-/** Ends the stream. `update` changes its scope in place, and is false when the stream cannot take it now. */
 export type ViewConnection=(()=>void)&{update?:(view:ViewRequest)=>boolean};
 export type ViewTransport=ReturnType<typeof createViewTransport>;

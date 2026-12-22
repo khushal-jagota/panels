@@ -3,8 +3,6 @@ import type { ReviewAskItem, ReviewMessageItem } from '../navigation/contracts';
 import { askKey } from './queue';
 import { unreadOwnerMessages } from './messages';
 
-// Only the next card observes these reads. Mount takes its snapshot once, including
-// an in-flight read. A new queue mark needs a different snapshot.
 const snapshot = {
   gcTime: 0,
   staleTime: Infinity,

@@ -1,4 +1,3 @@
-/** Native turn identities and provisional activity before correlated admission. */
 import type { TurnToken } from '../../../conversation/backends/contracts.ts';
 import type { CodexLoginGeneration } from './contracts.ts';
 import type * as P from './protocol.ts';
@@ -19,10 +18,7 @@ export class TurnInFlight {
   pending_notifications: [string, P.ConsumedNotification][] = [];
   pending_requests: [string, unknown, P.HandledServerRequest][] = [];
   awaiting_start_response = false;
-  /**
-   * The ids of the steers that this turn took and Codex has not repeated, which it does on reading.
-   * Null after Codex read a message without an id while a steer waited: that can be any of them.
-   */
+  /** Null after Codex read a message without an id while a steer waited: it can be any of them. */
   unread_steers: Set<string> | null = new Set();
   constructor(
     token: TurnToken,

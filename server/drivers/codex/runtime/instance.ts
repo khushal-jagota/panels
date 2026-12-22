@@ -1,4 +1,3 @@
-/** One Codex instance: its launch and child factory, card, sign-in, allowance usage and transcripts. */
 import type { DriverCreateInput, DriverInstance } from '../../core/driver.ts';
 import type { DriverHost } from '../../core/host.ts';
 import { backend_io_is_test } from '../../../conversation/snapshot/environment.ts';
@@ -38,11 +37,9 @@ export async function create_codex_instance(
     child_factory: create_codex_backend_child_factory(codex_launch(host), {
       child_processes: host.child_processes,
       worker_supervision: host.worker_supervision,
-      // Separate instances share this database's durable rejection row.
       remembered_login_rejection: create_durable_codex_login_rejection(host.database, host.now),
     }),
   };
-  // A test instance reads no catalog, login or account, and cannot sign in.
   if (host.test_mode || backend_io_is_test())
     return {
       ...base,

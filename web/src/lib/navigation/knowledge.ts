@@ -29,7 +29,6 @@ export type EffectiveNavigationView = {
 };
 const unknown: KnownFact<never> = Object.freeze({ state: 'unknown' });
 
-/** Shared knowledge bookkeeping: never modifies canonical records or invents a value. */
 export function createNavigationKnowledge() {
   let view: EffectiveNavigationView | undefined;
   const invalidated = new Map<string, Partial<Record<DurableFact, number>>>();

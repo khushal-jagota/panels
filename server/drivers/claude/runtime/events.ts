@@ -1,5 +1,4 @@
 import { encode_safety_refusal } from '../../../conversation/safety_refusal.ts';
-/** Native Claude facts enter the unchanged backend event seam here. */
 import { is_record } from '../../../core/records.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../../conversation/contracts.ts';
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
@@ -17,7 +16,6 @@ function required(fields: Record<string, unknown>, key: string, kind: string): u
     throw new Error(`Missing required field in ${kind} message: '${key}'`);
   return fields[key];
 }
-/** Require the native fields consumed by the event mapper. */
 export function validate_message(message: ClaudeSdkMessage): void {
   const kind = message.type;
   if (kind === 'assistant' || kind === 'user') {
@@ -136,7 +134,6 @@ const CLAUDE_TOOL_KINDS: ReadonlyMap<string, B.ToolKind> = new Map(
     ] as const
   ).flatMap(([kind, names]) => names.map((name) => [name, kind] as const)),
 );
-/** The kind of a Claude tool, by its name. Any other tool, `mcp__*` included, is `other`. */
 export function claude_tool_kind(name: string): B.ToolKind {
   return CLAUDE_TOOL_KINDS.get(name) ?? 'other';
 }
@@ -184,7 +181,6 @@ function blocks(message: ClaudeSdkMessage): Record<string, unknown>[] {
         )
     : [];
 }
-/** Plain background deliveries are distinct from human/catalog command input. */
 export function is_background_result(message: ClaudeSdkMessage): boolean {
   const origin = record(message.origin);
   return (
@@ -192,7 +188,6 @@ export function is_background_result(message: ClaudeSdkMessage): boolean {
     (origin?.kind === 'task-notification' && origin.subkind == null)
   );
 }
-/** Result origin names the background delivery even when its output is delayed. */
 export function result_matches_background_task(
   message: ClaudeSdkMessage,
   task_id: string,

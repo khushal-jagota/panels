@@ -1,4 +1,3 @@
-/** Boot the exact sealed payload through its real foreground launcher, then stop it. */
 import { writeSync } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -123,7 +122,6 @@ try {
       })());
     try {
       if (process.platform === 'darwin') {
-        // Siblings survive boot-root cleanup and the outer command's temporary capture cleanup.
         phase_log = await open(join(dirname(work), 'boot.phase.log'), 'wx', 0o600);
         output = await open(join(dirname(work), 'boot.supervisor.stdout.log'), 'wx', 0o600);
         errors = await open(join(dirname(work), 'boot.supervisor.stderr.log'), 'wx', 0o600);

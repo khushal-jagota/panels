@@ -1,4 +1,3 @@
-/** Revision metadata belongs to write admission, not the editable document. */
 import { PlannerError } from '../../core/contracts.ts';
 import { JsonNumber, numeric_kind } from '../../core/http/numeric_json.ts';
 

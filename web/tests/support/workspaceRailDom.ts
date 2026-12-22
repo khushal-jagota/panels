@@ -18,7 +18,6 @@ function ticketMatches(row:HTMLElement,ticket:WorkItemTicketFacts) {
     && row.dataset.ticketStatus===ticket.ticket_status && row.querySelector('.ticket-row-text')?.textContent===ticket.title
     && JSON.stringify(actualMark(row))===JSON.stringify(expectedMark(ticket.conversation_signal,ticket.conversation_id,row));
 }
-/** Read actual rendered values, including motion-controlled membership and marks. */
 export function railDomMatches(root:HTMLElement,rail:WorkspaceRail,chief:WorkspaceChief | null | undefined,settledOpen:boolean,settledCount=rail.settledItems.length):boolean {
   const cards=[...root.querySelectorAll<HTMLElement>('.active-work-scroll > .manager-card-slot > .manager-card')];
   if(cards.length!==rail.items.length+1) return false;

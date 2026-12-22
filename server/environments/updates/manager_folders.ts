@@ -6,7 +6,6 @@ import { move_served_folder } from './installer/folder_moves.ts';
 const legacy_root = 'sprint-items';
 const legacy_quarantine = '.sprint-item-quarantine';
 
-/** The prepared installer invokes this candidate after its stopped database step. */
 export function move_manager_folders(database: string, prepared: boolean): void {
   const data = dirname(database);
   const files = join(data, 'files');

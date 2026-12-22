@@ -1,4 +1,3 @@
-/** Sign the qualified Mac executable and compare the final archive against the qualified payload. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
@@ -45,7 +44,6 @@ async function unsignedHash(executable: string, work: string) {
   return hash_archive(copy);
 }
 
-// This comparison includes provenance bytes normally excluded from machine identity.
 export async function compareSignedPayload(
   original: string,
   signed: string,
@@ -176,7 +174,6 @@ async function promote(input: string, output: string, identity: string, previous
     assert.equal(await digest_machine_build(final), newId);
     const launcherHash = await digest_machine_build(finalApp);
     assert.equal(launcherHash, await digest_machine_build(app));
-    // Exchange the two complete bundles in a disposable installation and start a worker through it.
     const installed = join(work, 'installed.app');
     const staged = join(work, 'staged.app');
     await run('/usr/bin/ditto', [previousApp, installed]);

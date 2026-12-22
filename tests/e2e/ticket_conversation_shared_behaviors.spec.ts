@@ -218,6 +218,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   await expect(queue.locator(`[data-conversation-held-menu] [data-conversation-held-discard="${discardId}"]`)).toBeVisible();
   await expect(page.locator('[data-page-actions-menu], [data-conversation-options-menu]')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(queue.locator('[data-conversation-held-menu]')).toHaveCount(0);
   // A queued line carries its own actions.
   const discardControl = page.locator(`[data-conversation-held-discard="${discardId}"]`);
   await discardControl.click();

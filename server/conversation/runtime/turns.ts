@@ -64,8 +64,8 @@ export async function end_turn(
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
   await host.revoke_turn_requests(state, running);
-  // An accepted cancel brings the agent's own answer later. Nothing else will name the steers. The
-  // ending can open the next attempt of a step, so the notes to carry must be known before it.
+  // Before the ending: it can open the next attempt of a step, which takes the unread notes. An
+  // accepted cancel brings the agent's own answer later.
   if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
     await doubt_unproven_steers(host, state, running.token);
   const interpreted = interpret_backend_event(

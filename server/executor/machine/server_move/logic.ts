@@ -13,7 +13,6 @@ import type {
   ServerMoveProbeJob,
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
-import { SERVER_MOVE_DEFAULT_SERVICE } from '../../../server_move/contracts.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { is_record } from '../../../core/records.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
@@ -180,14 +179,19 @@ export function server_install_root(platform: ServerMovePlatform, home: string):
 }
 export function install_request(
   record: ServerMoveRunRecord,
-  paths: { readonly root: string; readonly archive: string; readonly data_directory: string },
+  paths: {
+    readonly root: string;
+    readonly service: string;
+    readonly archive: string;
+    readonly data_directory: string;
+  },
   machine_id: string,
 ): ServerMoveInstallRequest {
   const { instruction } = record;
   return {
     command: 'install',
     root: paths.root,
-    service: SERVER_MOVE_DEFAULT_SERVICE,
+    service: paths.service,
     port: instruction.port,
     archive: paths.archive,
     archive_sha256: instruction.package.archive_sha256,

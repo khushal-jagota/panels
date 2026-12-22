@@ -24,8 +24,8 @@ import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 type Position = { sequence: number };
 const calls = "kind IN ('tool_call_started','tool_call_finished')";
 
-// A link or outcome can arrive in a different turn. Read only the task
-// identities and positions once per selection, never once per launch.
+// A link or outcome can arrive in a different turn, so read task identities and positions once
+// per selection, never once per launch.
 function read_task_positions(sql: ReadSql, id: string) {
   const starts = new Map<string, number>();
   const launches = new Map<string, number>();
@@ -53,8 +53,6 @@ function read_task_positions(sql: ReadSql, id: string) {
      ORDER BY sequence`,
     [id],
   );
-  // A start repeated with the missing parent updates the original row.
-  // Preserve its order and settlement even when the link arrives in another turn.
   const active = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
     const key = JSON.stringify([row.task, row.run_id]);
@@ -66,8 +64,8 @@ function read_task_positions(sql: ReadSql, id: string) {
       enriched.set(prior.sequence, row.sequence);
     } else active.set(key, row);
   }
-  // A list can report the child first. The first linked launch supplies
-  // that missing parent. Later runs of the same agent own only new children.
+  // A list can report the child first. The first linked launch supplies the missing parent; later
+  // runs of the same agent own only new children.
   for (const row of rows)
     if (row.tool_call_id && !agents.has(row.task)) agents.set(row.task, row.sequence);
   for (const { sequence, kind, task, run_id, tool_call_id, parent } of rows) {
@@ -164,8 +162,7 @@ export class Selection {
       )?.sequence ?? (older ? 0 : this.latest)
     );
   }
-  // These identities can outlive a turn. In particular a task can finish after
-  // another turn starts. Only unmatched ends and still-open starts need the seek.
+  // These identities can outlive a turn: a task can finish after another turn starts.
   private neighbor(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind, lookup_id } = fact.effect;
     let predicate: string;
@@ -193,8 +190,8 @@ export class Selection {
   private partner(fact: Pick<Source, 'sequence' | 'effect'>, previous: boolean) {
     const { lookup_kind } = fact.effect;
     const match = this.neighbor(fact, previous);
-    // A provider can reuse an ID in a later turn. A finish belongs only
-    // to the nearest start, even if that start lies outside this page.
+    // A provider can reuse an ID in a later turn, so a finish belongs only to the nearest start,
+    // even if that start lies outside this page.
     if (
       !previous &&
       match !== undefined &&
@@ -243,8 +240,8 @@ export class Selection {
       }
       if (!effect.lookup_kind) continue;
       if (this.saved && !prior && effect.lookup_kind === 'tool') {
-        // A provider can repeat a terminal update. The first finish releases
-        // a send command, while the final outcome supplies the tool body.
+        // A provider can repeat a terminal update; the first finish releases a send command,
+        // while the final outcome supplies the tool body.
         if (fact.sends_message) fact.first_finish = this.neighbor(fact, false);
         continue;
       }
@@ -256,8 +253,8 @@ export class Selection {
         effect.row_kind = null;
         continue;
       }
-      // A provisional copy never owns the result of a linked run, even if
-      // the list arrived last. Leave the linked start in the open set.
+      // A provisional copy never owns a linked run's result, even if the list arrived last; leave
+      // the linked start in the open set.
       if (payload.kind === 'background_task_started' && payload.run_id && !payload.tool_call_id) {
         const linked = this.task_positions().linked_runs.get(effect.lookup_id!);
         if (linked !== undefined) {
@@ -328,8 +325,8 @@ export class Selection {
         );
       }
     }
-    // The linked task owns the row, including when its link arrived after
-    // the launch result or a list already reported the same run.
+    // The linked task owns the row, including when its link arrived after the launch result or a
+    // list already reported the same run.
     for (const fact of events) {
       const p = fact.payload;
       if (p.kind !== 'tool_call_started' || !fact.subagent) continue;
@@ -445,9 +442,6 @@ export class Selection {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.latest) return;
     return this.batch(sequence, true, 1, sequence)[0];
   }
-  // If a whole batch is silent, seek to the next possible Focus or Team row.
-  // This is a superset: layout still decides about retries, send commands, and
-  // turns. A completed silent turn cannot have a Focus head by itself.
   private nextShown(
     sequence: number,
     older: boolean,
@@ -508,7 +502,6 @@ export class Selection {
       seeks.set(kind, match?.sequence ?? (older ? 0 : this.latest));
       if (match) next = older ? Math.max(next, match.sequence) : Math.min(next, match.sequence);
     }
-    // A forward seek always visits the open turn, even without a visible prompt.
     return next;
   }
   *segments(
@@ -556,8 +549,8 @@ export class Selection {
     for (const e of events) {
       switch (e.payload.kind) {
         case 'prompt': {
-          // A new steer extends this turn. A replacement can remove a prior
-          // row and must go through the ordinary layout and repair pass.
+          // A new steer extends this turn, but a replacement can remove a prior row and must go
+          // through the ordinary layout and repair pass.
           const p = e.payload;
           if (
             p.mode !== 'steer' ||
@@ -632,8 +625,6 @@ export class Selection {
       if (scope.kind === 'work_group' && s.compact) {
         const group = s.groups.get(scope.key!);
         if (!group) return;
-        // The layout already has the edges and all exceptional calls. Fill
-        // only the missing part of the requested page, never the entire run.
         const items = [...group.entries];
         if (older) items.reverse();
         for (const [index, row] of items.entries()) {
@@ -680,7 +671,6 @@ export class Selection {
     }
   }
 
-  // A tail must revisit an earlier segment when a new fact changes a row there.
   *affected(after: number) {
     const visited = new Set<number>();
     if (after >= this.latest) return;

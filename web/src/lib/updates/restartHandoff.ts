@@ -1,6 +1,7 @@
-/** A Mac app restart starts a new session, and session storage does not survive it. These keys hold
- *  typed drafts, unsent messages, saved fields, and the ids that find saved writes and attachments
- *  in IndexedDB. No credential enters them: the field capture skips passwords and credential requests. */
+/**
+ * Restart copies hold drafts and saved fields, never credentials; the field capture skips
+ * passwords and credential requests.
+ */
 const KEPT_PREFIXES = [
   "panels:composer-draft:",
   "panels:composer-local-sends:",
@@ -13,7 +14,7 @@ const KEPT_PREFIXES = [
 ] as const;
 /** Set beside the copy. A tab that still holds it reloaded without a restart. */
 const PENDING_KEY = "panels.update-restart-pending";
-/** Matches the Mac app's limit on one confirmation. An older copy belongs to no update. */
+/** Matches the Mac app's limit on one confirmation; an older copy belongs to no update. */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface RestartCopy { scope: string; savedAt: number; entries: [string, string][] }
@@ -22,8 +23,7 @@ export interface RestartCopyStore {
   take(scope: string): Promise<RestartCopy | null>;
 }
 
-/** Copy the session's edits to durable storage before the Mac app restarts. A failure throws, and
- *  the caller keeps the workspace open. */
+/** A failed copy throws, and the caller keeps the workspace open. */
 export async function keepForRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now()): Promise<void> {
   const entries: [string, string][] = [];
   for (let index = 0; index < session.length; index++) {
@@ -42,7 +42,6 @@ export async function discardRestartCopy(session: Storage, store: RestartCopySto
   await store.take(scope);
 }
 
-/** Read the copy once. Only a new session takes it, and it never replaces a value the session holds. */
 export async function restoreAfterRestart(session: Storage, store: RestartCopyStore, scope: string, now = Date.now()): Promise<number> {
   const copy = await store.take(scope);
   const sameSession = session.getItem(PENDING_KEY) !== null;

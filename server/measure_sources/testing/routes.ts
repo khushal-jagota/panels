@@ -1,4 +1,3 @@
-/** Explicit test-only scheduling and collection, without a background dispatcher. */
 import { setTimeout } from 'node:timers/promises';
 import type { Area, OwnedAreaContext } from '../../core/authority/register.ts';
 import { SourceDispatcher } from '../dispatcher.ts';
@@ -20,7 +19,6 @@ export function sourceTestArea(context: OwnedAreaContext): Area {
     routes: async (app) => {
       app.post<{ Body: { dispatch?: boolean } }>('/api/test/poll/sources', async (request) => {
         loop.poll_once();
-        // Admission comparisons intentionally leave runs pending; browsers request collection.
         if (!request.body?.dispatch) return { complete: true };
         const claimed = dispatcher.poll_once();
         while (

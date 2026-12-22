@@ -1,5 +1,4 @@
 import { CommandSettlementReason } from '../../contracts.ts';
-/** Native effects stay under the retained child lock. Exact retirement belongs to its owner. */
 import { same_reference } from '../../child_reference.ts';
 import {
   BackendPromptRejected,
@@ -134,7 +133,6 @@ async function invoke(
         },
       );
       if (result instanceof BackendSteerRefused)
-        // The backend's own text, redacted and capped, so the VPS logs it like a local refusal.
         return {
           kind: 'steer_refused',
           refusal_reason: result.refusal_reason,

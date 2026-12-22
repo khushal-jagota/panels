@@ -5,7 +5,9 @@ export type SwipeDirection = -1 | 1;
 
 export type WheelReading = { deltaX: number; deltaY: number; time: number;
   /** The fingers have lifted and the scroll runs on. Chromium marks these events on a Mac. */
-  momentum: boolean };
+  momentum: boolean;
+  /** The step is a whole number of mouse wheel steps. A trackpad can land on one too. */
+  wheelSteps: boolean };
 
 export type SwipeHandlers = {
   /** Asked as the fingers land: may this scroll turn the page that way? Null while the page of the
@@ -28,7 +30,9 @@ export function createSwipeGesture(handlers: SwipeHandlers) {
     gesture = null;
     if (!swipe) return;
     const recent = swipe.samples.filter(([at]) => time - at <= SPEED_WINDOW_MS);
-    const [first, last] = [recent[0], recent.at(-1)];
+    const last = recent.at(-1);
+    // A busy page gets the last movements as one event, so their speed is counted from the one before.
+    const first = recent.length > 1 ? recent[0] : swipe.samples.at(-2);
     swipe = null;
     handlers.lift(first && last && last[0] > first[0] ? (last[1] - first[1]) / (last[0] - first[0]) : 0);
   }
@@ -37,7 +41,7 @@ export function createSwipeGesture(handlers: SwipeHandlers) {
     if (!swipe) return;
     swipe.travel = Math.max(0, swipe.travel + deltaX * swipe.direction);
     swipe.samples.push([time, swipe.travel]);
-    while (time - swipe.samples[0][0] > SPEED_WINDOW_MS) swipe.samples.shift();
+    while (swipe.samples.length > 2 && time - swipe.samples[0][0] > SPEED_WINDOW_MS) swipe.samples.shift();
     handlers.travel(swipe.travel);
   }
 
@@ -49,6 +53,8 @@ export function createSwipeGesture(handlers: SwipeHandlers) {
       if (reading.momentum) { lifted(swipe?.samples.at(-1)?.[0] ?? time); return; }
       if (swipe) { follow(deltaX, time); return; }
       if (gesture && time - gesture.last > QUIET_MS) gesture = null;
+      // A mouse sends nothing but whole steps. After any other movement, the fingers are on a trackpad.
+      if (!gesture && reading.wheelSteps) return;
       gesture ??= { x: 0, y: 0, last: time, allowed: handlers.allows(), refused: false };
       gesture.last = time;
       if (gesture.refused) return;

@@ -173,7 +173,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly client: CodexClient;
   private thread_id: string | null = null;
   private thread_is_ephemeral = false;
-  /** This Codex repeats the id of each message that it reads. An older one does not. */
+  /** Codex before 0.136 does not repeat the id of a message that it reads. */
   private repeats_message_ids = false;
   default_model_ids?: string[];
   private model: string | null;

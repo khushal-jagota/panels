@@ -1,4 +1,3 @@
-/** Registry and transport boundary for application previews. */
 export class PreviewError extends Error {
   readonly status_code: number;
   constructor(message: string, status_code = 409, options?: ErrorOptions) {
@@ -6,7 +5,7 @@ export class PreviewError extends Error {
     this.status_code = status_code;
   }
 }
-/** The pinned listener or its process disappeared. Only this 410 allows rediscovery. */
+/** Only this 410, for a disappeared listener or process, allows rediscovery. */
 export class PreviewListenerLost extends PreviewError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, 410, options);

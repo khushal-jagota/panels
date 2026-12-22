@@ -1,9 +1,4 @@
-/**
- * An agent takes a steer before it reads it. An interrupt drops the ones that it still holds, so
- * the record says delivered for a message that nobody read. The agent's answer to the interrupt
- * names them: each goes back into the queue, as a late steer does. Without that answer the record
- * says that the delivery is uncertain, and nothing is sent again.
- */
+/** An agent takes a steer before it reads it, and an interrupt drops the ones that it still holds. */
 import type { WireValue } from '../../executor/contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
@@ -23,10 +18,7 @@ import { discarded_row, uncertain_row } from './messages.ts';
 import { own_settlement, type ConversationState } from './state.ts';
 import { acquire_after_steers, type LockLease } from './synchronization.ts';
 
-/**
- * Holds the queue until the agent says which steers it did not read, so a message that was queued
- * later cannot pass them. A machine that does not answer holds it only for the usual wait.
- */
+/** Holds the queue until the agent answers, so a later message cannot pass a returned steer. */
 export function await_unread_steers(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -46,7 +38,6 @@ export function await_unread_steers(
   state.late_steers.add(task);
 }
 
-/** The cancel has its result, or never reached the machine. The queue can move again. */
 export function release_unread_steers(state: ConversationState, command_id: string): void {
   state.cancelled_steers.get(command_id)?.answered.resolve();
   state.cancelled_steers.delete(command_id);
@@ -119,7 +110,6 @@ async function return_steer(
   const written = await host.persist(state, () =>
     host.options.store.append_events(state.record.conversation_id, [
       uncertain_row(message, 'steer'),
-      // A new conversation or a restarted Worker drops its queue, and the row says so.
       ...(discard ? [discarded_row(message)] : []),
     ]),
   );
@@ -128,10 +118,6 @@ async function return_steer(
   host.note_written(state, written);
 }
 
-/**
- * The turn stopped and the agent gave no list. A steer that the agent provably read stays
- * delivered. It can hold each other one unread, so those are uncertain.
- */
 export async function doubt_unproven_steers(
   host: SqliteProcessConversationSystem,
   state: ConversationState,

@@ -1,4 +1,3 @@
-/** Receipt barriers own turn replacement until the accepted record settles. */
 import { setTimeout as pause } from 'node:timers/promises';
 import { WRITE_LOCK_RETRY_MILLISECONDS } from './configuration.ts';
 import type { ConversationState } from './state.ts';
@@ -33,7 +32,6 @@ export class LockLease {
 export async function acquire_after_steers(
   state: ConversationState,
   deadline?: number,
-  /** An admitted native settlement retains runtime ownership after closing starts. */
   options: { admitted_settlement?: boolean } = {},
 ): Promise<LockLease> {
   while (true) {
@@ -59,7 +57,6 @@ export async function acquire_settled(state: ConversationState): Promise<LockLea
   }
 }
 
-/** A retained domain transaction retries contention only; semantic failures propagate. */
 export async function contention_only_write<T>(operation: () => T): Promise<T> {
   while (true) {
     try {
@@ -68,7 +65,6 @@ export async function contention_only_write<T>(operation: () => T): Promise<T> {
       const code =
         error !== null && typeof error === 'object' && 'code' in error ? error.code : null;
       if (!(typeof code === 'string' && code.startsWith('SQLITE_BUSY'))) throw error;
-      // Once this operation starts, shutdown joins its whole BUSY loop through its owner.
       await pause(WRITE_LOCK_RETRY_MILLISECONDS);
     }
   }

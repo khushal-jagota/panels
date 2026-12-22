@@ -2,8 +2,6 @@ import { alignSpin, pauseSpin } from "./spinnerClock";
 
 let observer: IntersectionObserver | undefined;
 
-// CSS rotates the mark on the compositor. Pause it outside the scrollport, and put it back on the
-// page's clock when it returns, so it turns in step with every other spinner (lib/spinnerClock.ts).
 export function visibleSpinner(node: HTMLElement, turning: boolean) {
   function stop() {
     observer?.unobserve(node);

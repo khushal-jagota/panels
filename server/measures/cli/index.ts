@@ -1,4 +1,3 @@
-/** Client-only measure commands. Domain validation remains at the HTTP boundary. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';

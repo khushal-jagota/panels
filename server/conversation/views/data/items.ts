@@ -13,8 +13,8 @@ export interface Fact {
   outcome?: 'completed' | 'failed' | null;
 }
 
-// These events have no transcript row. Keep their positions in the facts so
-// that a change to the reader never requires a rebuild.
+// Keep the positions of these events in the facts, so that a change to the reader never requires
+// a rebuild.
 const metadata = new Set<ConversationEventKind>([
   'plan_updated',
   'dangerous_mode_released',
@@ -64,9 +64,8 @@ function narrationGaps(borders: Border[], cursor: number) {
   return gaps;
 }
 
-// Preserve both edges of every consecutive stretch of ordinary calls. The gap
-// between ordinals counts the interior. Layout still decides which stretches
-// belong together, including across withdrawals, usage events and paired sends.
+// Preserve both edges of every consecutive stretch of ordinary calls; the gap between ordinals
+// counts the interior.
 export function read_items(
   sql: ReadSql,
   id: string,
@@ -99,8 +98,6 @@ export function read_items(
     )!.ordinal;
   const start = bound('ASC'),
     end = bound('DESC');
-  // Potential send commands and subagents need the same read-time recognition as
-  // raw events. A title match alone never decides whether to hide a command.
   const borders = sql.all<Border>(
     `SELECT ordinal,sequence,kind FROM conversation_fact_items
     WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND
@@ -136,8 +133,8 @@ export function read_items(
     WHERE i.conversation_id=? AND i.ordinal=j.value ORDER BY i.sequence`,
     [JSON.stringify([...ordinals]), id],
   );
-  // Calculate gaps before removing metadata. Otherwise an omitted metadata
-  // item between calls would count as another tool call.
+  // Calculate gaps before removing metadata, or an omitted metadata item between calls counts as
+  // a tool call.
   for (let i = 1; i < selected.length; i++) {
     const gap = skipped.get(selected[i].ordinal);
     if (gap) selected[i].skipped_work = gap;

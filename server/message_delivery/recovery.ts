@@ -56,7 +56,7 @@ async function receipt(
     return;
   }
   await state.lock.run(async () => {
-    // An interrupt can return the message while this waits. The old attempt then proves nothing.
+    // An interrupt can return the message to the queue while this waits for the lock.
     const current = host.options.store.start_admission_database.read((sql) =>
       sql.get<{ attempt_id: string }>(
         'SELECT attempt_id FROM recipient_deliveries WHERE submission_id=?',

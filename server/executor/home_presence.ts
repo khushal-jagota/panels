@@ -77,6 +77,7 @@ export class MachinePresenceService {
   server_move_notice: () => ServerMoveNotice | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
+  leased: (() => void) | null = null;
   private loaded_record: PresenceRecord | null = null;
   private record_loaded = false;
   private flushed_contact_ms: number | null = null;
@@ -247,6 +248,7 @@ export class MachinePresenceService {
       }
     }
     if (!this.closed && returned && this.returned !== null) this.returned();
+    if (!this.closed) this.leased?.();
     const server_move = this.closed ? null : this.server_move_notice();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
@@ -281,6 +283,7 @@ export class MachinePresenceService {
                 replaced: accepted.replaced_incarnation,
                 current: request.identity.executor_incarnation,
                 now_ms: now,
+                command_runs: request.command_runs === true,
               });
         const previous_lease = accepted.previous?.lease;
         const cleanup_changed =
@@ -516,6 +519,10 @@ export class MachinePresenceService {
   }
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
+  }
+  /** Machine code from before command runs leaves this out of its lease. */
+  supports_command_runs(): boolean {
+    return this.get_record()?.lease?.command_runs === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

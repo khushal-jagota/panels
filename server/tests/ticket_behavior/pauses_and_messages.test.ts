@@ -69,16 +69,18 @@ test('a block stops new steps, an unblock opens the next step, and only a confir
   // acting on its own Ticket can authorize a destructive stop.
   const before = await world.owner.preview_delete(ticket);
   expect(before.body).toMatchObject({ stop_required: true, blocks: [] });
-  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   expect((await world.owner.block(blocker, ticket)).status).toBe(200);
-  expect((await world.owner.delete(ticket, before.body.confirmation, true)).status).toBe(409);
+  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   const updated = await world.owner.preview_delete(ticket);
   expect(updated.body.blocks).toMatchObject([{ id: blocker }]);
-  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation, true);
+  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation);
   expect(refused.body.error.code).toBe('agent_forbidden');
   expect(await world.turn_running(ticket)).toBe(true);
-  const removed = await world.owner.delete(ticket, updated.body.confirmation, true);
+  // A confirmed delete goes ahead while the Worker is in a turn, and stops that turn.
+  const { conversation_id } = await world.ticket(ticket);
+  const removed = await world.owner.delete(ticket, updated.body.confirmation);
   expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  expect(await world.conversation_running(conversation_id)).toBe(false);
   expect((await world.owner.preview_delete(ticket)).status).toBe(404);
   expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });

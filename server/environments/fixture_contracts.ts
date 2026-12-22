@@ -1,4 +1,3 @@
-/** Counts describe the fictional payload, apart from the four shipped default projects. */
 export interface FakeFixtureReport {
   readonly fixture_version: string;
   readonly logical_summary: Readonly<

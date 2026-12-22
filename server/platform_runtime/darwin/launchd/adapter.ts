@@ -1,4 +1,3 @@
-/** The recorded launchd service target is the authority for a Mac Worker. */
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -103,14 +102,10 @@ export class DarwinWorkerJobs implements WorkerJobPrimitives {
     return this.#sweep(job.label, Math.min(deadline, this.#clock() + WORKER_SWEEP_SECONDS));
   }
   async #sweep(label: string, deadline: number): Promise<void> {
-    // This notice states a detection limit, not an observation of a survivor.
-    // A failed or incomplete sweep never changes the proven job absence.
     const notice = (message: string) => {
       try {
         this.#notice(message);
-      } catch {
-        /* Logging cannot revoke job absence. */
-      }
+      } catch {}
     };
     notice(WORKER_SWEEP_LIMIT_NOTICE);
     try {

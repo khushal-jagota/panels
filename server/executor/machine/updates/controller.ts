@@ -1,4 +1,3 @@
-/** Latest lease offers prepare an independent, durable runtime handoff. */
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { platform } from 'node:os';
@@ -30,7 +29,6 @@ import { ExecutorHttpError, HttpTimeout, http_error } from '../transport/errors.
 import type { MachineHttpOptions } from '../transport/contracts.ts';
 import { failure_detail } from '../failure_detail.ts';
 
-/** Only transient transport errors earn another attempt with the same verified offer. */
 function retryable_download(error: unknown): boolean {
   if (error instanceof HttpTimeout) return true;
   if (error instanceof ExecutorHttpError)
@@ -64,7 +62,6 @@ export interface MachineUpdateControllerOptions {
   >;
   presence: { readonly identity: ExecutorIdentity; leased(): boolean };
   outbox: { pending_count(): number };
-  /** The host owns this separate worker and closes it after controller settlement. */
   files: FilesService;
   authentication_headers(): Readonly<Record<string, string>>;
   runtime: MachineUpdateRuntimeSettings;
@@ -127,7 +124,6 @@ export class MachineUpdateController {
   offer(check: MacUpdateCheck): void {
     if (this.signal.aborted) return;
     this.latest = check;
-    // A newer target replaces a download in progress.
     if (
       check.target !== null &&
       this.downloading !== undefined &&
@@ -242,7 +238,6 @@ export class MachineUpdateController {
         const reply: { remaining_ms?: number } | null = JSON.parse(
           new TextDecoder('utf-8', { fatal: true }).decode(bytes),
         );
-        // Subtract the whole round trip. The executor does not need the home’s wall clock.
         const remaining = reply?.remaining_ms;
         return (
           typeof remaining === 'number' &&
@@ -313,7 +308,7 @@ export class MachineUpdateController {
           if (response.statusCode !== 200)
             throw new ExecutorHttpError(response.statusCode ?? 0, 'archive_unavailable');
           if (response.headers['content-encoding'])
-            throw new Error('Mac runtime archive uses transport encoding.');
+            throw new Error('The machine runtime archive uses transport encoding.');
           const handle: TransferHandle = await files.open_transfer(path, 'write');
           let complete = false,
             count = 0;
@@ -323,7 +318,7 @@ export class MachineUpdateController {
               const bytes = Buffer.from(data as Uint8Array);
               count += bytes.length;
               if (count > value.archive_size)
-                throw new Error('Mac runtime archive exceeds its published size.');
+                throw new Error('The machine runtime archive exceeds its published size.');
               for (let offset = 0; offset < bytes.length; offset += settings.TRANSFER_CHUNK_BYTES)
                 await files.write_transfer(
                   handle,
@@ -369,7 +364,7 @@ export class MachineUpdateController {
       /[^A-Za-z0-9_-]/.test(target.request_id) ||
       !this.valid_reference(target, `/api/executor/update/${target.request_id}/archive`)
     )
-      throw new TypeError('Invalid Mac runtime target.');
+      throw new TypeError('Invalid machine runtime target.');
     if (this.prefetch?.sha === target.archive_sha256)
       await observe_promise(this.prefetch.task, signal);
     signal.throwIfAborted();
@@ -444,8 +439,6 @@ export class MachineUpdateController {
     if (this.is_running_build(target)) {
       if (!target.activate || !this.options.presence.leased()) return;
       if (ready !== null && !this.supervisor_kept && this.confirmed !== target.request_id) {
-        // A response means the home accepted this exact leased identity. Only the
-        // fixed supervisor's later selection makes this machine current.
         await this.report(session, target, 'ready_to_restart');
         this.signal.throwIfAborted();
         await atomic_record(this.options.files, ready, {
@@ -476,10 +469,9 @@ export class MachineUpdateController {
       await this.report(session, target, 'waiting');
       return;
     }
-    // The home installs first and asks nothing. Workers here run until this replacement.
     if (!target.activate) return;
     if (!this.options.runtime.child)
-      throw new Error('Mac runtime update requires its fixed supervisor.');
+      throw new Error('The machine runtime update requires its fixed supervisor.');
     try {
       await this.report(session, target, 'downloading', null, check.trial_authorization === true);
     } catch (error) {
@@ -547,8 +539,6 @@ export class MachineUpdateController {
     this.signal.throwIfAborted();
     if (check.trial_authorization && !(await this.authorize_trial(session, target))) return;
     this.signal.throwIfAborted();
-    // The replacement is a restart under a new incarnation. Ordinary shutdown stops the
-    // Workers within its bound, and the home recovers their interrupted turns as after any restart.
     await atomic_record(
       this.options.files,
       join(this.root, 'handoff.json'),
@@ -584,7 +574,6 @@ export class MachineUpdateController {
       !this.supervisor_kept
     ) {
       this.supervisor_kept = true;
-      // Ask for the authoritative target again. Never infer success from a local file.
       this.on_selected?.();
     }
     return this.supervisor_kept;
@@ -603,6 +592,8 @@ export class MachineUpdateController {
     let delay = settings.MACHINE_UPDATE_POLL_SECONDS;
     while (!this.signal.aborted) {
       try {
+        // Close the handover only after the supervisor keeps the trial; closing at the trial's
+        // report once left a restored runtime that the home refuses.
         if (this.options.presence.leased() && (await this.kept_by_supervisor())) {
           await this.with_session((session) =>
             session.request(

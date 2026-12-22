@@ -1,4 +1,3 @@
-/** The public HTTP API and the TypeScript CLI, as a browser test reaches them. */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
@@ -12,7 +11,6 @@ async function send(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<JsonObject> {
-  // No X-Plan-* headers: the server treats the request as the unattributed owner.
   const response = await fetch(server.base + path, {
     method,
     headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
@@ -37,17 +35,10 @@ export interface DecisionCommand {
   decision: 'approve' | 'send_back';
   field: string;
   message?: string | null;
-  /** Approve only. */
   next_ceiling?: string | null;
-  /** Approve only. */
   next_holder?: { kind: string; id: string } | null;
 }
 
-/**
- * Approve or send back the Ticket's pending proposal as the owner, through the decision command,
- * the one route for both. It decides the proposal the Ticket shows now, under the caller's
- * operation id, expects the decision to apply, and returns the Ticket as it reads afterwards.
- */
 export async function decide(
   server: ServerHandle,
   ticketId: string,
@@ -67,11 +58,9 @@ export async function decide(
 }
 
 export interface CliOptions {
-  /** Run as this Ticket's Worker. */
   ticketId?: string;
   actor?: string;
   stdin?: string;
-  /** After `ticket create`, accept the supplied Brief with no ceiling. */
   settleBrief?: boolean;
 }
 
@@ -87,11 +76,9 @@ function runCli(server: ServerHandle, args: string[], env: Record<string, string
   return JSON.parse(result.stdout) as JsonObject;
 }
 
-/** `panels <args> --json` through the TypeScript CLI, against this test's server only. */
 export async function cli(server: ServerHandle, args: string[], options: CliOptions = {}): Promise<JsonObject> {
   const env: Record<string, string> = { ...server.environment, PLAN_SERVER_URL: server.base };
   if (options.ticketId !== undefined) {
-    // A launched Worker's identity is both variables together.
     env.PLAN_TICKET_ID = options.ticketId;
     env.PLAN_ACTOR = 'worker';
   }

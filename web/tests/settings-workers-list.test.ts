@@ -5,8 +5,7 @@ import type { WorkersResponse } from "../src/lib/types";
 import ScheduleSettings from "../src/components/settings/ScheduleSettings.svelte";
 import WorkerSettings from "../src/components/settings/WorkerSettings.svelte";
 
-// The Workers list reads its stage counts from a second read that can be pending or fail
-// while the Worker types are known. It must never show a count it did not read.
+// Risk: the list shows a stage count that it did not read.
 const reads = vi.hoisted(() => new Map<string, { data?: unknown; error: unknown; isFetching: boolean; isError?: boolean }>());
 
 vi.mock("@tanstack/svelte-query", async (importOriginal) => ({

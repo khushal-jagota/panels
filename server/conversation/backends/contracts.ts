@@ -448,11 +448,7 @@ export type CancellationResult = 'published' | 'unconfirmed' | 'publication_fail
 export interface PendingCancellation {
   readonly completion: Promise<CancellationResult>;
 }
-/**
- * The agent's own proof of what an interrupt dropped: the `message_id` of each steer in the turn
- * that it had not read. The list is complete, so it read each other steer. A driver without this
- * proof returns no list.
- */
+/** The `message_id` of each steer that the agent did not read. The list is complete. */
 export interface UnreadSteers {
   readonly unread_steers: readonly string[];
 }

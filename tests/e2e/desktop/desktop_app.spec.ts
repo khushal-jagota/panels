@@ -128,13 +128,14 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
 
-/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. The refused
- *  and put back places are not in this build yet. Returns what each place then holds. */
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. Returns
+ *  what each place then holds. */
 async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
   return page.evaluate(async (id) => {
     const identity = JSON.stringify([id, 7]);
     const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
-      command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 },
+      reason: { code: 'validation', message: 'The visible proposal changed.' } });
     const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
     const putBack = `panels:decision-put-back:${identity}`;
@@ -243,6 +244,21 @@ test('the screens reach the server through the app, and links leave it', async (
     const title = page.locator('.ticket-title');
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-ticket.png');
+
+    // The hidden sidebar preview stays open, and a backdrop is as large as the window. If either one is
+    // `no-drag`, a Mac window cannot be moved by its top strip. Only a menu on screen can be.
+    await test.step('only a menu on screen stops the window drag', async () => {
+      const popovers = () => page.evaluate(() => [...document.querySelectorAll('.popover-panel:popover-open')].map((panel) => [
+        panel.getAttribute('role') ?? 'preview',
+        ...[undefined, '::backdrop'].map((part) => getComputedStyle(panel, part).getPropertyValue('-webkit-app-region')),
+      ]));
+      await expect.poll(popovers).toEqual([['preview', 'none', 'none']]);
+      const actions = page.locator('[data-page-actions]').first();
+      await actions.click();
+      await expect.poll(popovers).toEqual(expect.arrayContaining([['menu', 'no-drag', 'none'], ['preview', 'none', 'none']]));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+    });
 
     // Live: a change made elsewhere reaches the open screen without a reload.
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });

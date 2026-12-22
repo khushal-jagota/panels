@@ -1,7 +1,3 @@
-/** Dedicated schemas, maintenance, and timeout restoration are absent from the
- * existing app-door tests. Use temporary SQLite files, a direct better-sqlite3
- * connection, and a writer in a separate Node process only.
- */
 import { afterEach, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -182,7 +178,6 @@ test('auxiliary overrides restore the configured timeout after success and callb
   expect(configured).toBeGreaterThan(0);
   expect(database.write(timeout, { busyTimeoutMs: 0 })).toBe(0);
   expect(database.write(timeout)).toBe(configured);
-  // The override's write fails at its lock, before any callback runs.
   const release = await holdWriter(filename);
   expect(() => database.write(() => {}, { busyTimeoutMs: 0 })).toThrow(/locked/);
   await release();
@@ -242,7 +237,6 @@ test('maintenance stays scoped and auxiliary writers preserve read functions, ro
   const before = database.storageStats();
   expect(before.freelistCount).toBeGreaterThan(1);
   database.write((tx) => tx.incrementalVacuum(128));
-  // Python ignores the returned cursor: 128 is a limit, not 128 consumed steps.
   expect(database.storageStats().freelistCount).toBe(before.freelistCount - 1);
   expect(database.storageStats().pageCount).toBe(before.pageCount - 1);
   expect(() => retained!.incrementalVacuum(1)).toThrow('no longer active');
@@ -272,8 +266,8 @@ test('numeric configuration and maintenance values refuse invalid PRAGMA interpo
   expect(database.storageStats().userVersion).toBe(2);
 });
 
-// SQLite FULL can abort the whole transaction and destroy every savepoint. The
-// cleanup errors must not hide its class and turn a retryable item into a refusal.
+// SQLite FULL can abort the whole transaction and destroy every savepoint; cleanup errors must
+// not hide its class and turn a retryable item into refusal.
 test('a whole-transaction storage failure inside savepoints remains retryable at inbox admission', async () => {
   const filename = path(),
     database = open(filename);
@@ -296,7 +290,6 @@ test('a whole-transaction storage failure inside savepoints remains retryable at
     }
   }
   const store = new InboxStore(database, new FileStaging(filename));
-  // This storage-only host replaces domain intake and does not create an executor schema.
   store.require_envelope = () => {};
   const inbox = new FullInbox(
     store,

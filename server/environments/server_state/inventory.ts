@@ -1,7 +1,3 @@
-/**
- * Read a stopped, checkpointed server folder, or a running one with a database copy. This
- * module never copies or changes it.
- */
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
@@ -22,7 +18,6 @@ async function info(path: string) {
   }
 }
 
-/** Only actual served files belong to a move. Ticket checkouts stay on their machine. */
 export function excluded_served_path(path: string): boolean {
   const parts = path.split('/');
   return (
@@ -65,7 +60,6 @@ export async function server_state_manifest(
   if (!running) await file(database, true);
   else if (options.database_copy !== null)
     await file(resolve(options.database_copy), true, database);
-  // Check each ancestor, so a configured key cannot escape through a directory link.
   let ancestor = dirname(key);
   while (ancestor !== root) {
     const present = await info(ancestor);

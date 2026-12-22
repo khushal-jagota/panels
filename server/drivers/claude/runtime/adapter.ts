@@ -616,8 +616,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (!turn && activation === null) return { unread_steers: [] };
     if (turn) turn.cancel_requested = true;
     const client = this.connected_client();
-    // Claude also reports a steer that it read as cancelled. Only the answer to the interrupt
-    // names the unread ones, and by then the turn can have let go of its steers.
+    // Claude reports a steer that it read as cancelled too. Only the interrupt names the unread ones.
     const owned = [...(turn?.owned_steer_uuids ?? [])];
     let cancelled: ReadonlySet<string>;
     let still_queued: ReadonlySet<string>;

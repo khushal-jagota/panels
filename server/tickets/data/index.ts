@@ -1,3 +1,4 @@
+import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
 import { isAbove, requireAbove, supervisor } from '../../core/authority/service.ts';
 import { proposalTarget } from '../../core/authority/logic.ts';
@@ -9,7 +10,7 @@ import { require_usable_model } from '../../conversation/backend_state.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
-import { PlannerError, OWNER } from '../../core/contracts.ts';
+import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
@@ -37,6 +38,7 @@ import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
 import { edit_reviews, initial_reviews, review_plan } from '../logic/rules/review_plan.ts';
 import * as review from '../logic/rules/review.ts';
+import { stage_ownership_mode } from '../logic/rules/stages.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
@@ -44,6 +46,7 @@ import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import type { Decision } from '../logic/rules/decisions.ts';
 import type {
   Ticket,
@@ -51,6 +54,7 @@ import type {
   StageReviewers,
   TicketFieldApproval,
   PendingTicketProposal,
+  ProposalCommandRun,
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
   TicketDeletion,
@@ -589,6 +593,8 @@ export function file_current_proposal(
     now: number;
     /** Refuse the proposal when the Ticket is not at this Stage. Takes the Stage or its field. */
     expected_stage?: string | null;
+    /** The command run whose output this is. A Worker's own proposal has none. */
+    command_run?: ProposalCommandRun & { attempt_id: number };
   },
 ): Ticket {
   requireAbove(tx, o.principal, proposalTarget(id));
@@ -605,7 +611,10 @@ export function file_current_proposal(
       { stage: t.stage, expected_stage: o.expected_stage },
     );
   const revision = step_attempts.current_send_back(tx, t);
-  if (revision !== null && revision.delivery !== 'delivered')
+  // A command reads its notes from its run, so nobody who files for it can lack a message.
+  const command_stage =
+    stage_ownership_mode(t.stage, { worker_type_definition: t.workflow }) === 'command';
+  if (revision !== null && revision.delivery !== 'delivered' && !command_stage)
     throw new PlannerError(
       'validation',
       'Delivery of the send-back reason is unconfirmed. Read it with panels ticket show --send-back.',
@@ -616,6 +625,13 @@ export function file_current_proposal(
     principal: o.principal,
     now: o.now,
     worker_type_definition: t.workflow,
+    command_run:
+      o.command_run === undefined
+        ? undefined
+        : {
+            run_record: o.command_run.run_record,
+            checkout_changed: o.command_run.checkout_changed,
+          },
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
@@ -717,22 +733,6 @@ export function accept_proposal(
   });
   return load_ticket_for_write(tx, id);
 }
-export function require_reject(
-  sql: ReadSql,
-  id: string,
-  o: {
-    principal: Principal;
-    has_guidance: boolean;
-  },
-): Ticket {
-  const t = load_ticket_for_write(sql, id);
-  decisions.decide_reject(t, {
-    principal: o.principal,
-    has_guidance: o.has_guidance,
-    worker_type_definition: t.workflow,
-  });
-  return t;
-}
 export function reject_proposal(
   tx: TransactionSql,
   id: string,
@@ -759,7 +759,6 @@ export function reject_proposal(
     });
   const d = decisions.decide_reject(t, {
     principal: o.principal,
-    has_guidance: o.message !== null || o.has_attachments,
     worker_type_definition: t.workflow,
   });
   const note = decision_messages.note_text(tx, t, {
@@ -1093,12 +1092,13 @@ export function clear_ticket_conversation_link(
 export function restart_worker_step(
   tx: TransactionSql,
   id: string,
-  o: { killed_conversation_id: string | null; now: number },
+  o: { killed_conversation_id: string | null; rerun_by_worker?: boolean; now: number },
 ): void {
   const ticket = load_ticket_for_write(tx, id);
   const revision = step_attempts.current_send_back(tx, ticket);
   step_attempts.open_next_attempt(tx, id, o.now, {
     retry_uncertain: revision?.delivery !== 'unknown',
+    rerun_by_worker: o.rerun_by_worker,
   });
   // An older schema could drop the attempt's note while keeping the decision. A restart is
   // explicit authority to recover the reason when the old delivery no longer has evidence.
@@ -1216,19 +1216,15 @@ export function delete_ticket_records(
   id: string,
   o: {
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   const t = tx.get<{
     title: string;
     manager_id: string | null;
-  }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
+    conversation_id: string | null;
+  }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
-  if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
-    throw new PlannerError('already_running', 'ticket activity is still running', {
-      ticket_id: id,
-    });
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;
@@ -1249,6 +1245,8 @@ export function delete_ticket_records(
     if (r.blocking_ticket_id === id) blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now);
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
+  // A Worker that did not stop yet can do nothing more in Panels.
+  revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
   forget_notification_subject(tx, 'ticket', id);
   return {
@@ -1264,12 +1262,22 @@ export function delete_ticket(
   o: {
     principal: Principal;
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
-  load_ticket_for_write(tx, id);
+  read_deletion_subject(tx, id);
   requireAbove(tx, o.principal, { kind: 'ticket', id });
   return delete_ticket_records(tx, id, o);
+}
+/** What a delete needs to know. It reads no stored structure, so a damaged Ticket can go too. */
+export function read_deletion_subject(sql: ReadSql, id: string) {
+  const row = sql.get<{
+    title: string;
+    manager_id: string | null;
+    machine_id: string;
+    conversation_id: string | null;
+  }>('SELECT title,manager_id,machine_id,conversation_id FROM tickets WHERE id=?', [id]);
+  if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
+  return row;
 }
 export function ticket_record_sha256(sql: ReadSql, id: string): string {
   const row = sql.get<Record<string, unknown>>(
@@ -1315,7 +1323,7 @@ export function move_ticket(
     'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
     [
       o.machine_id,
-      ticket_locale(o.machine_id),
+      ticket_locale(tx, o.machine_id),
       published.published_branch,
       published.published_revision,
       o.now,
@@ -1324,6 +1332,26 @@ export function move_ticket(
   );
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
+}
+/** The Tickets whose stored locale does not match the machine with the home mark. */
+export function tickets_with_old_home_label(sql: ReadSql): string[] {
+  return sql
+    .all<{ id: string }>(
+      "SELECT id FROM tickets WHERE locale IS NOT CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END ORDER BY id",
+      [home_machine_id(sql)],
+    )
+    .map(({ id }) => id);
+}
+/** The Ticket stays on its machine. Only its label "on the home" follows the mark. */
+export function relabel_ticket_after_home_move(
+  tx: TransactionSql,
+  id: string,
+  _options: { now: number },
+): void {
+  tx.run(
+    "UPDATE tickets SET locale=CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END WHERE id=?",
+    [home_machine_id(tx), id],
+  );
 }
 function ticket_published(
   sql: ReadSql,
@@ -1344,17 +1372,45 @@ export function hand_over_tickets(
   if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
   for (const id of ticket_ids) {
     const t = load_ticket_for_write(tx, id);
-    const stage_reviewers: StageReviewers = {};
-    for (const [stage, p] of Object.entries(t.stage_reviewers))
-      if (p?.kind === 'manager' && p.id === t.manager_id) stage_reviewers[stage] = o.to;
     write_ticket_edit(
       tx,
       t,
       o.now,
       { project_id: manager_id === null ? t.project_id : null },
       { manager_kind: o.to.kind, manager_id },
-      Object.keys(stage_reviewers).length ? { stage_reviewers } : {},
+      reviews_passed_on(t, t.manager_id, o.to),
     );
+  }
+}
+function reviews_passed_on(t: Ticket, from: string | null, to: Principal): TicketEdit {
+  const stage_reviewers: StageReviewers = {};
+  for (const [stage, p] of Object.entries(t.stage_reviewers))
+    if (p?.kind === 'manager' && p.id === from) stage_reviewers[stage] = to;
+  return Object.keys(stage_reviewers).length ? { stage_reviewers } : {};
+}
+/** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
+export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {
+  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID.
+  const named = JSON.stringify(manager_id);
+  return sql
+    .all<{ id: string }>(
+      'SELECT id FROM tickets WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
+      [manager_id, named, named],
+    )
+    .map((row) => row.id);
+}
+/** Their own supervisor takes those reviews, because the Manager goes. */
+export function return_reviews_to_supervisor(
+  tx: TransactionSql,
+  ticket_ids: readonly string[],
+  o: { from: string; now: number; principal: Principal },
+): void {
+  for (const id of ticket_ids) {
+    const t = load_ticket_for_write(tx, id);
+    const { manager_kind, manager_id } = t;
+    const to: Principal = manager_id === null ? CHIEF : { kind: 'manager', id: manager_id };
+    const edit = reviews_passed_on(t, o.from, to);
+    write_ticket_edit(tx, t, o.now, {}, { manager_kind, manager_id }, edit);
   }
 }
 /** A Manager's project decides its Tickets' project, so their reads change with it. */

@@ -2,7 +2,6 @@ import type { IncomingMessage } from 'node:http';
 import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_executor_link_connection } from '../core/http/executor_link.ts';
-/** The same dedicated gate applies to safe requests and raw upgrade events. */
 export function require_preview_ingress(request: IncomingMessage, config: Config): void {
   const headers = new Map<string, string[]>();
   for (let i = 0; i < request.rawHeaders.length; i += 2) {

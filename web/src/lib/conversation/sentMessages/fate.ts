@@ -176,7 +176,6 @@ export type SentMessageInput =
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. */
   | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
-  /** The server's lists, and the rows on screen. A held message whose row left waits again. */
   | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
@@ -301,7 +300,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
         if (input.drawn.has(id)) return;
-        // The queue has it again, so its old row settles nothing when the agent takes it next.
+        // An interrupt returned it, and its old row must not hide it when the agent takes it again.
         if (fate.kind === "held") settledIds.delete(id);
         else if (settledIds.has(id)) return;
         const index = own(id);

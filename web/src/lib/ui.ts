@@ -7,16 +7,12 @@ export type FieldStageVisualState =
   | "errored"
   | "upcoming"
   | "reply-seen"
-  // A pending ask contributes ranked attention. The white mark denotes an unread reply.
   | "needs-me";
 
 export function stageLabel(value: string): string {
   return String(value).replace(/_/g, " ");
 }
 
-// Underscores to spaces; capitalizes the first letter by default. Pass
-// { capitalize: false } to leave the case untouched (e.g. sprint state tags that
-// are lowercased via CSS).
 export function labelize(value: string, options?: { capitalize?: boolean }): string {
   if (options?.capitalize === false) return String(value).replace(/_/g, " ");
   const text = String(value).replace(/_/g, " ").trim();
@@ -24,9 +20,6 @@ export function labelize(value: string, options?: { capitalize?: boolean }): str
   return text[0].toUpperCase() + text.slice(1);
 }
 
-// The per-field visual-state input. The classifier that consumes it now lives in
-// lifecycle.ts (ticketStageVisualStateFor), keyed on the Worker type's manifest-derived
-// lifecycle; this shape stays here as the shared input contract.
 export type TicketStageVisualInput = {
   ticketStage: string;
   ticketStatus?: string | null;

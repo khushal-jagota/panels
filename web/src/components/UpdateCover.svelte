@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The update take-over. One sheet fills the window inside a frame of the update's blue. Review's
-   *  final-page type says where the update stands, the line under it says what it does now, and
-   *  Review's dot field grows from the corner as it moves on. */
   import { fade } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
   import { UPDATE_STEP_WORDS, type UpdateCoverView, type UpdateStep } from "../lib/updates/cover";
@@ -23,7 +20,6 @@
     if (view && panel && !panel.open) panel.showModal();
   });
 
-  // The time counts in place, once a second, from the press.
   let now = $state(Date.now());
   $effect(() => {
     if (!view?.step || !view.startedAt) return;
@@ -37,8 +33,6 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   });
 
-  // The dots grow with the step's place in the update, eased within the step, and stop short
-  // of full until it is done. A lost connection keeps the place it had.
   const ORDER: UpdateStep[] = ["backup", "pausing", "restarting", "machines", "mac"];
   const EXPECTED_SECONDS = [20, 5, 50, 20, 10];
   let place = $state({ index: 0, since: Date.now() });
@@ -96,8 +90,6 @@
 <style>
   .cover { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: var(--text-default); outline: none; }
   .cover::backdrop { background: transparent; }
-  /* The ground round the sheet takes the update's deep steel, by the place
-     seams' rule. Over the page it crossfades from the place's own colour; the sheet arrives with the cover. */
   .frame { position: absolute; inset: 0; background: var(--light-theme-colour-steel-deep, var(--colour-steel-deep)); animation: frame-in var(--seam-crossfade) var(--motion-ease) both; }
   .boot .frame { animation: none; }
   .drag { display: none; }

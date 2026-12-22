@@ -1,4 +1,3 @@
-/** One real Mac service shares the runtime's store and invocation owner. */
 import type { MachineUpdateComposition, MachineUpdateCompositionContext } from './contracts.ts';
 import { MachineUpdateService } from './service.ts';
 export function create_machine_update_composition(

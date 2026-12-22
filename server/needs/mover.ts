@@ -42,6 +42,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
+import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
@@ -51,6 +52,12 @@ import {
   tell_a_worker_it_lost_its_memory,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
+import {
+  is_command_stage,
+  start_ready_command_step,
+  type CommandRunTransport,
+} from '../runtime/command_step_start.ts';
+import { unowned_command_runs } from '../command_runs/home.ts';
 import { NOTICE_SUBMISSION_PREFIX, type NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
@@ -68,7 +75,12 @@ export interface MoverOptions {
     workspace_root: string | null;
   };
   /** Worker steps, when this mover starts them. Without it the mover sends notices only. */
-  steps?: Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> | null;
+  steps?:
+    | (Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> & {
+        /** Carries command stages to their machines. Without it a command stage never starts. */
+        command_runs?: CommandRunTransport | null;
+      })
+    | null;
   /** True holds every pass back, as an update in progress does. */
   before_poll?: () => boolean;
 }
@@ -234,6 +246,14 @@ async function send_submission(
     () =>
       conversation_start.conversation_link_lock(route.lock).run(async () => {
         check();
+        // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
+        if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
+        }
         const current = route.current();
         if (starts !== undefined) {
           const destination =
@@ -309,6 +329,8 @@ export class Mover {
   private interval = 0;
   /** Deliveries in progress, by recipient. One recipient takes one message at a time. */
   private readonly in_flight = new Map<string, Promise<unknown>>();
+  /** Stops already sent to a command run, by attempt. A home restart sends them again. */
+  private readonly command_stops_sent = new Set<string>();
   /** The machine the last step started on, so the next pass starts on another one first. */
   private last_destination: string | null = null;
   /** What the next try of each waiting recipient depends on, as the last pass read it. */
@@ -357,6 +379,7 @@ export class Mover {
     const started: string[] = [];
     if (this.options.steps) {
       await this.stop_turns();
+      await this.stop_unowned_command_runs();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -389,19 +412,50 @@ export class Mover {
       if (this.stopped) return;
       // One stop that fails stays for the next pass, and holds up only its own Ticket.
       try {
+        const { turn_number, ...origin }: CancellationOrigin & { turn_number?: number } =
+          stop.turn_stop_origin === null
+            ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
+            : JSON.parse(stop.turn_stop_origin);
+        // The stop ends the turn that ran when the decision was made. The next step's opener can
+        // go before the stop is done, and a turn that it started is left running.
         if (
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
           await conversation_system.interrupt(
             stop.conversation_id,
-            stop.turn_stop_origin === null
-              ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
-              : (JSON.parse(stop.turn_stop_origin) as CancellationOrigin),
+            origin,
+            ...(turn_number === undefined ? [] : [turn_number]),
           );
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);
+      }
+    }
+  }
+  /**
+   * Stop every run whose attempt is no longer active, whatever ended the attempt: a send back, a
+   * restart, a move, a delete or a proposal that the Worker filed. The run's row stays unfinished
+   * until its machine reports the end, and the next step waits for that.
+   */
+  private async stop_unowned_command_runs(): Promise<void> {
+    const transport = this.options.steps?.command_runs;
+    if (!transport) return;
+    const runs = this.options.database.read(unowned_command_runs);
+    const unowned = new Set(runs.map((run) => run.attempt_id));
+    for (const attempt_id of this.command_stops_sent)
+      if (!unowned.has(attempt_id)) this.command_stops_sent.delete(attempt_id);
+    for (const run of runs) {
+      if (this.stopped) return;
+      if (this.command_stops_sent.has(run.attempt_id)) continue;
+      try {
+        await transport.stop_command_run(run.machine_id, {
+          attempt_id: run.attempt_id,
+          ticket_id: run.ticket_id,
+        });
+        this.command_stops_sent.add(run.attempt_id);
+      } catch (error) {
+        console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
       }
     }
   }
@@ -502,7 +556,11 @@ export class Mover {
     const work = Promise.resolve().then<unknown>(() =>
       task === 'memory'
         ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : start_ready_worker_step(ticket_id, options),
+        : this.options.database.read((sql) =>
+              is_command_stage(tickets_data.read_ticket(sql, ticket_id)),
+            )
+          ? start_ready_command_step(ticket_id, options)
+          : start_ready_worker_step(ticket_id, options),
     );
     this.in_flight.set(key, work);
     this.tasks.add(work);

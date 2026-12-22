@@ -66,6 +66,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     attempt_id: number | null;
     attempt_state: string | null;
     error_reason: string | null;
+    runs_command: number;
+    rerun_by_worker: number | null;
     opener_message_id: string | null;
     resumed_by_message: number | null;
     compacted_through_sequence: number | null;
@@ -75,7 +77,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
       't.ceiling_holder,t.manager_kind,t.manager_id,' +
       'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
-      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.opener_message_id,a.compacted_through_sequence,' +
+      'a.attempt_id,a.state AS attempt_state,a.error_reason,a.rerun_by_worker,a.opener_message_id,a.compacted_through_sequence,' +
+      "EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=a.stage AND json_extract(s.value,'$.ownership_mode')='command') AS runs_command," +
       '(a.turn_number IS NOT NULL AND a.opener_dispatch IS NULL) AS resumed_by_message,' +
       "(SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=t.id AND c.state='closed') AS last_closed_attempt_id " +
       "FROM tickets t LEFT JOIN ticket_step_attempts a ON a.ticket_id=t.id AND a.state!='closed' WHERE t.id=?",
@@ -104,6 +107,8 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
             attempt_id: Number(row.attempt_id),
             state: row.attempt_state!,
             error_reason: row.error_reason,
+            runs_command: !!row.runs_command,
+            rerun_by_worker: !!row.rerun_by_worker,
             opener_message_id: row.opener_message_id,
             resumed_by_message: !!row.resumed_by_message,
             compacted_through_sequence:
@@ -179,9 +184,13 @@ export function reconcile_ticket_needs(
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
   const turn_stop_origin = options.turn_stop_origin
-    ? JSON.stringify(options.turn_stop_origin)
+    ? JSON.stringify({
+        ...options.turn_stop_origin,
+        turn_number: latest_turn_number(tx, ticket_id) ?? undefined,
+      })
     : null;
-  let turn_stopping = rows.some((row) => row.kind === 'step_opener' && row.state === 'stopping');
+  // A stop row left from an older attempt does not cover this one: each stop names its own turn.
+  let turn_stopping = false;
   for (const row of rows) {
     if (keys.has(row.need_key)) continue;
     const stop =
@@ -232,7 +241,7 @@ export function reconcile_ticket_needs(
             [ticket_id],
           )!;
           const questions = questions_for_review(JSON.parse(ticket.workflow_json), ticket.stage);
-          if (questions.length) summary += '\n' + review_questions_text(questions, '  ');
+          if (questions.length) summary += '\n' + review_questions_text(questions);
         }
         insert(tx, { ...need, ticket_id, summary }, now);
       }
@@ -310,6 +319,19 @@ export function settle_opener_or_wait(
   ]);
 }
 
+/**
+ * The latest turn of the Ticket's conversation. A stop keeps it, so a turn that starts after the
+ * decision, such as the next step's, runs on.
+ */
+function latest_turn_number(sql: ReadSql, ticket_id: string): number | null {
+  const turn = sql.get<{ turn_number: number }>(
+    'SELECT turn_number FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_latest_turn ' +
+      "WHERE conversation_id=(SELECT conversation_id FROM tickets WHERE id=?) AND kind='turn' ORDER BY turn_number DESC,identity DESC LIMIT 1",
+    [ticket_id],
+  );
+  return turn === undefined ? null : Number(turn.turn_number);
+}
+
 /** Running turns that a change asked to stop, with the conversation each runs in. */
 export function stopping_turns(sql: ReadSql): {
   need_key: string;
@@ -319,15 +341,6 @@ export function stopping_turns(sql: ReadSql): {
 }[] {
   return sql.all(
     "SELECT n.need_key,n.ticket_id,t.conversation_id,n.turn_stop_origin FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
-  );
-}
-
-/** A Ticket's turn is still being stopped, so its next opener waits. */
-export function turn_is_stopping(sql: ReadSql, ticket_id: string): boolean {
-  return (
-    sql.get("SELECT 1 FROM needs WHERE ticket_id=? AND kind='step_opener' AND state='stopping'", [
-      ticket_id,
-    ]) !== undefined
   );
 }
 
@@ -568,7 +581,7 @@ const OFFERABLE =
   "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
   // While a superseded schedule notice is in delivery, keep only the latest replacement open.
   "AND (n.kind NOT IN ('schedule_wake','schedule_failure') OR NOT EXISTS (SELECT 1 FROM needs old WHERE old.state='stopping' AND old.need_key GLOB n.need_key||':stopping:*')) " +
-  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind='delivery_failure_notice' AND NOT ` +
+  `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='ticket' AND n.kind IN ('delivery_failure_notice','error_alert') AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
   `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
@@ -630,7 +643,8 @@ export interface NoticeSubmission {
 function compose_message(summaries: readonly string[]): string {
   return (
     'Review these new events that need your attention:\n\n' +
-    summaries.map((summary) => `- ${summary}`).join('\n') +
+    // A summary's own lines, such as a command's log, can start with "- ". They stay in its item.
+    summaries.map((summary) => `- ${summary.replaceAll('\n', '\n  ')}`).join('\n') +
     '\n\nRead the canonical source or Ticket state before you act. These events can share one turn.'
   );
 }
@@ -810,7 +824,6 @@ function settle_step_opener(
     );
 }
 
-/** The agent took this opener and may not have read it, so its notes are not received any more. */
 export function doubt_step_opener(
   tx: TransactionSql,
   sender_message_id: string,
@@ -851,7 +864,7 @@ export function admit_notice_submission(
 ): string | null {
   const rows = tx.all<NeedRow>('SELECT * FROM needs WHERE submission_id=?', [sender_message_id]);
   const reasons = new Set<string>();
-  // An agent took this notice, which ended its needs, and an interrupt dropped it unread. It goes.
+  // An interrupt can return a notice whose delivery already ended its needs.
   if (rows.length === 0 && !once_delivered(tx, sender_message_id))
     reasons.add('notice_needs_ended');
   for (const row of rows) {
@@ -874,6 +887,17 @@ export function admit_notice_submission(
   return [...reasons].sort().join(',');
 }
 
+/** Backlogged, or behind an unfinished blocker: the Ticket takes no new step. */
+function ticket_is_paused(sql: ReadSql, ticket_id: string): boolean {
+  return (
+    sql.get(
+      'SELECT 1 FROM tickets t WHERE t.id=? AND (t.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b ' +
+        "JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=t.id AND blocker.stage != 'done'))",
+      [ticket_id],
+    ) !== undefined
+  );
+}
+
 /**
  * The `pre_dispatch_validate` hook: a held message is about to leave delivery's queue. A notice
  * goes as `admit_notice_submission` decides. A step opener or a memory notice goes only while its
@@ -889,14 +913,19 @@ export function pre_dispatch_validate(
   if (sender_message_id === null) return null;
   if (is_notice_submission(sender_message_id))
     return admit_notice_submission(tx, sender_message_id, now);
-  const need = tx.get<{ state: string }>(
-    "SELECT state FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
+  const need = tx.get<{ state: string; kind: NeedKind; ticket_id: string }>(
+    "SELECT state,kind,ticket_id FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
     [sender_message_id],
   );
   if (need !== undefined) {
-    if (need.state !== 'stopping') return null;
-    tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
-    return 'need_ended';
+    if (need.state === 'stopping') {
+      tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
+      return 'need_ended';
+    }
+    // A step opener held behind a turn starts no step on a Ticket paused meanwhile. Its attempt
+    // queues again, and the step opens when the pause ends.
+    if (need.kind === 'step_opener' && ticket_is_paused(tx, need.ticket_id)) return 'ticket_paused';
+    return null;
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';

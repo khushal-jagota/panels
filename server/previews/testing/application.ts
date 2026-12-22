@@ -1,4 +1,3 @@
-/** Native preview fixture: one owned application in the Ticket worktree. */
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 const server = createServer((_request, response) => response.end('machine preview'));

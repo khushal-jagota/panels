@@ -834,7 +834,10 @@ export async function confirm_remote_child_termination(
   reference: ChildReference,
 ): Promise<void> {
   const state = host.conversation_state(reference.conversation_id);
-  if (state !== null) await own_settlement(state, confirm_termination(host, state, reference));
+  if (state === null) return;
+  const ended = await own_settlement(state, confirm_termination(host, state, reference));
+  // Messages to a restored Manager wait for the end of its old process.
+  if (ended && state.held_prompts.length && !host.shutting_down) host.schedule_drain(state);
 }
 async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,

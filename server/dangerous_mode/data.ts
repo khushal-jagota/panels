@@ -1,9 +1,7 @@
-/** The owner's Dangerous mode switch, one row. No row means off. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 
 export interface DangerousMode {
   enabled: boolean;
-  /** Unix seconds of the last change, or null if it was never set. */
   changed_at: number | null;
 }
 

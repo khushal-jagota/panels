@@ -1,4 +1,3 @@
-/** Publish current runtime and durable facts within ordinary source transactions. */
 import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -28,9 +27,6 @@ import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
 import { open_questions, type PendingTurn } from './questions.ts';
 
-/** Conversations holding a key request the owner has not answered. It waits on the owner, so
- *  it counts as awaiting an answer, though the agent keeps working. It is a stored row,
- *  not live turn state, so it holds across restarts and after the turn that asked ended. */
 export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): Set<string> {
   if (
     ids.size === 0 ||
@@ -51,7 +47,6 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
   );
 }
 
-/** Key requests outlive their turn. Their card events refresh both Review and alerts. */
 export function conversation_awaiting_answer(
   sql: ReadSql,
   conversation_id: string,
@@ -142,7 +137,6 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       try {
         this.require_authority();
       } catch (error) {
-        // Availability reports lost ownership instead of granting a permit.
         console.warn('Signal publication authority was lost', error);
       }
     }
@@ -181,7 +175,6 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     };
   }
 
-  /** Call only after the record owner reconciles the runtime. No domain repair happens here. */
   initialize(): void {
     this.require_authority();
     if (!this.turn) throw new Error('bind reconciled runtime before Signal initialization');
@@ -350,8 +343,8 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         }
       },
     };
-    // Installation can fail. Retain the old permits and subscriptions until its
-    // transaction succeeds, then replace the authority before notifying them.
+    // Installation can fail, so keep old permits and subscriptions until its transaction
+    // succeeds, then replace the authority before notifying them.
     const previous_unavailable = this.unavailable;
     const previous_watchers = [...this.watchers];
     this.watchers.clear();
@@ -384,7 +377,6 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       try {
         sync(() => unavailable({ generation: this.generation, reason }));
       } catch (error) {
-        // Generation remains revoked when a consumer fails.
         console.error('Signal publication unavailability consumer failed', error);
       }
     }
@@ -392,7 +384,6 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       try {
         sync(watcher);
       } catch (error) {
-        // One consumer cannot prevent revocation of the others.
         console.error('Signal publication watcher failed', error);
       }
     }

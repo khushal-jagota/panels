@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A picture or video just sent, drawn from the file in this browser until Panels stores
-   *  it. It wears the same wrappers as the recorded picture or video, so it takes the same
-   *  box, and the recorded one replaces it without a change of size. */
   import { mediaFrame } from "../../lib/mediaFrame";
   import type { LocalMediaPiece } from "../../lib/conversation/localSentMedia";
   let { media }: { media: LocalMediaPiece } = $props();
@@ -36,8 +33,6 @@
 
 <style>
   .local-media-tile { cursor: default; }
-  /* Upload progress, quiet, along the foot of the picture. The bar goes when the upload
-     ends; the message's status line says what happens next. */
   .local-media-progress {
     position: absolute;
     inset-inline: 8px;

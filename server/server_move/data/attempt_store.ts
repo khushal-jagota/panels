@@ -1,4 +1,3 @@
-/** The run record `move-attempt.json`: in the server folder, outside the database and the state inventory. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';

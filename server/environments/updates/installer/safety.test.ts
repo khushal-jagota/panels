@@ -22,7 +22,6 @@ import { saved_attempt } from '../testing/attempt.ts';
 import type { InstallerRequest } from './contracts.ts';
 
 it('keeps actual-test boundaries and stops before rename after a warning abort', async () => {
-  // Existing algorithm parity cannot prove these safety boundaries. No native child starts.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-safety-'));
   const from = 'a'.repeat(40),
     to = 'b'.repeat(40),
@@ -130,7 +129,6 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
 });
 
 it('refuses non-loopback health URLs despite a supplied normal-mode environment', async () => {
-  // Existing path/service guards do not protect the health URL boundary. No network call runs.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-health-guard-'));
   const owner = new ChildProcesses(),
     controller = new AbortController();
@@ -164,7 +162,6 @@ it('refuses non-loopback health URLs despite a supplied normal-mode environment'
 });
 
 it('stores the install decision before opening writes', async () => {
-  // Observe the on-disk barrier at the instant the installer records its decision.
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-terminal-'));
   const original = InstallationRecord.prototype.record;
   try {

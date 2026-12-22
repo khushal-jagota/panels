@@ -11,8 +11,6 @@ import { createReadAccess } from '../core/database/index.ts';
 import { read_summary } from './actions.ts';
 import { summary_request } from './contracts.ts';
 
-// Existing summary tests do not cross the generated module/child/private SQLite boundary.
-// Reuse the Ticket schema fixture and ordinary source Runtime, without another host.
 test('generated collector runs in a real child with an explicit temporary read-only database path', async () => {
   const database = fixture(),
     path = fixture_path(database),
@@ -161,11 +159,9 @@ test('generated collector runs in a real child with an explicit temporary read-o
       .find((x) => x.dataset_id === dataset_ids.owner_messages)!
       .rows.some((row) => numeric_value(row.values.value) === 1),
   ).toBe(true);
-  // The exact reader used by the imported child collector opens query_only/readonly.
   const reader = createReadAccess(path);
   try {
     reader.read((sql) => {
-      // Separate days isolate each answer. The combined period still has one Ticket.
       for (const [first_date, last_date] of [
         ['2026-11-03', '2026-11-03'],
         ['2026-11-04', '2026-11-04'],

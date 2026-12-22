@@ -1,4 +1,3 @@
-/** Build-only ELF inspection. Binary layout belongs to readelf, not this module. */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -9,7 +8,6 @@ import { run_release_command } from '../process.ts';
 import { MACH_O_MAGIC, NATIVE_TOOL_SECONDS } from './configuration.ts';
 import { RuntimeContractError } from '../../updates/logic/runtime_contract.ts';
 
-/** A bundled ARM64 selector asset cannot enter the x64 runtime dependency graph. */
 export function elf_architecture_exclusion(
   relative_path: string,
   header: string,

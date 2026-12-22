@@ -18,8 +18,6 @@ import type { ViewRequest } from '../../web/src/lib/navigation/contracts.ts';
 const clock = new TestClock(new Date(now * 1000).toISOString());
 const owner: RequestContext = { principal: OWNER, conversationId: null };
 
-// Gap: existing Manager tests never move a Manager. This reuses the Ticket database
-// and navigation runtime to prove route -> transaction -> ordered publication, without a listener.
 test('one committed Manager order survives reopen and owns the navigation window and lists', async () => {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -145,7 +143,6 @@ test('one committed Manager order survives reopen and owns the navigation window
       payload: { before: a },
     });
     expect(missing.statusCode).toBe(404);
-    // The mutation's own gate also rejects direct agent calls, independent of HTTP admission.
     for (const principal of [{ kind: 'manager' as const, id: a }, worker('t_any')])
       expect(() =>
         database.write((tx) =>

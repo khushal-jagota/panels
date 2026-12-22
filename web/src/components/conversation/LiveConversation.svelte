@@ -108,6 +108,7 @@
     pastConversations = [],
     selectedPastConversationId = $bindable(null),
     workerSetup = null,
+    runningCommand = false,
     title = null,
     subtitle = null
   }: {
@@ -165,6 +166,8 @@
     selectedPastConversationId?: string | null;
     /** The owning Ticket's Worker being prepared, handed straight to the pane's status line. */
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
+    /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
+    runningCommand?: boolean;
   } = $props();
 
   let view = $state<ConversationView | null>(null);
@@ -1089,6 +1092,7 @@
   pastConversationsLabel={`${label} conversation`}
   bind:selectedPastConversationId
   {workerSetup}
+  {runningCommand}
   ownerReadThroughSequence={readThrough}
   bind:lens={() => lens, selectLens}
   composerPlaceholder={composerPlaceholder

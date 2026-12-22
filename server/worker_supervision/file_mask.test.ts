@@ -1,4 +1,3 @@
-/** Real descendants prove mask inheritance without a backend or platform service host. */
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

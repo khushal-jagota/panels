@@ -1,4 +1,3 @@
-/** Lazy managed-Linux x64 ABI. Foreground entrypoints never import this module. */
 import koffi from 'koffi';
 import { closeSync } from 'node:fs';
 import { ManagedStopError } from './contracts.ts';
@@ -71,7 +70,6 @@ export function managed_process_support(): { pin(pid: number): PinnedSupervisor 
       },
     };
   };
-  // Admission is harmless but exercises all three ABIs before any state publication.
   const fd = open(process.pid, 0);
   if (fd < 0) throw failure('Linux process-handle admission');
   try {
@@ -101,8 +99,8 @@ export function linux_worker_process_support(): LinuxWorkerProcessSupport {
   if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Worker pidfd support requires the Linux x64 or arm64 ABI');
   const library = koffi.load('libc.so.6');
-  // These kernel syscall numbers agree on Linux x64 and arm64. Older glibc
-  // versions expose syscall() without the later pidfd wrapper symbols.
+  // These kernel syscall numbers agree on Linux x64 and arm64; older glibc lacks the pidfd
+  // wrapper symbols.
   const syscall = library.func('long syscall(long number, ...)');
   const open = (pid: number) => syscall(434, 'long', pid, 'unsigned long', 0);
   const send = (descriptor: number, signum: number) =>
