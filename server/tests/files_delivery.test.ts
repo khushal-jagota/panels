@@ -190,7 +190,9 @@ test('a chat preview stops its job when nobody waits for it', async () => {
       });
       return { leave: () => leaving.abort(), gone: expect(answer).rejects.toThrow() };
     };
-    const [first, second] = [ask('a'), ask('b')];
+    const first = ask('a');
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    const second = ask('b');
     await vi.waitFor(() => expect(started).toHaveLength(2));
     const waiting = ask('c');
     const shared = ask('a');
