@@ -136,7 +136,7 @@ export class HeldServerMove {
   /**
    * One database write takes the server: the next move number, its address and the home mark. The
    * old server cannot go back any more, so nothing else belongs in this write. The labels of the
-   * Tickets follow in `tickets/home_labels.ts`.
+   * Tickets follow in `tickets/core/home_labels.ts`.
    */
   commit(machine_id: string, body: unknown): ServerMoveCommitReply {
     const marker = this.require_target(machine_id);

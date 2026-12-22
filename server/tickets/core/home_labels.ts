@@ -3,11 +3,11 @@
  * move. It runs beside the switch, not in it: a Ticket that cannot be written must never stop a new
  * server from taking over. Each start and each retry look for labels that are still wrong.
  */
-import type { Database } from '../core/database/contracts.ts';
-import type { WriteAdmission } from '../environments/write_admission.ts';
-import { apply } from './core/apply.ts';
-import { tickets_with_old_home_label } from './data/index.ts';
-import { HOME_LABEL_CLOSED_RETRY_MS, HOME_LABEL_RETRY_MS } from './locale_configuration.ts';
+import type { Database } from '../../core/database/contracts.ts';
+import type { WriteAdmission } from '../../environments/write_admission.ts';
+import { apply } from './apply.ts';
+import { tickets_with_old_home_label } from '../data/index.ts';
+import { HOME_LABEL_CLOSED_RETRY_MS, HOME_LABEL_RETRY_MS } from '../locale_configuration.ts';
 
 /** One pass over the wrong labels, one Ticket in each step. A failed Ticket waits for the next pass. */
 export function start_home_labels(

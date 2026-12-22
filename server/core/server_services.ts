@@ -10,7 +10,7 @@ import { install_server_link } from '../server_link/http.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
-import { start_home_labels } from '../tickets/home_labels.ts';
+import { start_home_labels } from '../tickets/core/home_labels.ts';
 import { start_facts_rebuild } from '../conversation/record/data/rebuild_facts.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';

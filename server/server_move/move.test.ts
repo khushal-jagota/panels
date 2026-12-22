@@ -33,7 +33,7 @@ import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { initialize_server_location, read_server_location } from '../server_link/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { start_home_labels } from '../tickets/home_labels.ts';
+import { start_home_labels } from '../tickets/core/home_labels.ts';
 import { due_alarms, read_database } from '../stalls/watchdog.ts';
 import type { ServerMoveHeldMarker } from './contracts.ts';
 import {
