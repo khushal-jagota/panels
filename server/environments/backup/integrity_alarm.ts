@@ -88,7 +88,7 @@ export async function raise_backup_integrity_alarm(
     }
   let chief_accepted = false;
   try {
-    chief_accepted = await transport.message_chief(`[Panels backup] ${text}`);
+    chief_accepted = await transport.message_chief(`[Regular Staff backup] ${text}`);
   } catch (error) {
     console.error('backup alarm Chief message failed', error);
   }

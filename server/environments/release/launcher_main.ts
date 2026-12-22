@@ -24,7 +24,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const ambient = copy_environment(process.env);
     await launch_app(fileURLToPath(new URL('../../../', import.meta.url)), args, ambient);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Panels launcher failed');
+    console.error(error instanceof Error ? error.message : 'Regular Staff launcher failed');
     process.exitCode = 1;
   }
 }
