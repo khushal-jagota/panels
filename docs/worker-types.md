@@ -4,7 +4,7 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 
 ## What a type declares
 
-- **The ladder.** Every new or revised preset must put the Brief Stage and its result first. The shipped types end with Consequences, then Done. A new type can omit Consequences. Consequences covers the merge, follow-up Tickets, records and a report. The final decision authorizes this follow-through. The Reviewer for Consequences receives the report unless the choice is None. Deployment stays a separate User action. The type defines the stages between Brief and Consequences.
+- **The ladder.** Every new or revised preset must put the Brief Stage and its result first. Done comes last. The type defines the stages between them, in any order. In the shipped types the last of these is Consequences, which covers the merge, follow-up Tickets, records and a report. Panels treats it like each other stage. Deployment stays a separate User action.
 - **Stage ownership.** A Worker stage is the Worker's to draft. On a **Paired** stage, the Worker opens the discussion once. The User and Worker continue in the same conversation until they share enough context for a proposal. Ownership does not decide whether a proposal waits. The [Reviewer choice](tickets.md) does.
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. Shipped types use the tool’s model and effort defaults. The User can save a specific choice in Settings. A change affects future Tickets only.
@@ -43,6 +43,8 @@ A preset edit changes future Tickets. Existing Tickets keep their stages, fields
 Removing a type stops new Tickets of it. Existing Tickets keep running on their own copy, and its specialist skill stays until explicitly deleted. Tickets use their saved guide even after that skill is deleted. A type with an unfinished Ticket that saved no model cannot be removed, because that Ticket launches from the type's defaults.
 
 Each stage can have instructions for the Worker and review questions for a Manager or The Boss. The same editor and rules apply to both. The Worker’s guide and specialist skill include only the instructions. A creator can add questions after the preset’s questions for one Ticket. Its skill and launch defaults stay intact.
+
+A saved stage can also hold the structure of its proposal and the design of its card. Regular Staff keeps both, but new input cannot set them yet.
 
 The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 

@@ -88,8 +88,9 @@ curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/pan
 
 The server must run a Linux distribution that the release supports, today Debian 13 or
 Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
-user. It installs Tailscale with Tailscale's own script and runs
-`tailscale up`. Open the sign-in address that it prints, and sign in as the owner.
+user. If that user cannot run `git`, the script installs it from the distribution's own packages.
+It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
+address that it prints, and sign in as the owner.
 The Tailscale login that adds the server becomes the allowed login. The server's Tailscale
 name becomes the origin. The script writes the three trusted ingress settings, restarts the
 home, checks that it refuses a loopback caller, and runs `tailscale serve`. If your tailnet has no HTTPS

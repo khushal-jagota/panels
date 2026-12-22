@@ -220,6 +220,13 @@ async function sendAndReadFrames(
 }
 
 function expectOneSlideUp(frames: DockedFrame[]): void {
+  // The slide runs on the move timing (0.25 s on cubic-bezier(0, 0, 0.58, 1)), so a slow frame
+  // moves it further. A step is judged against the time it covers: at most 1.5 times the curve's
+  // top speed, at its start, which is the whole distance / 0.58 per 0.25 s. The longer of the
+  // last two frame times counts, because the page's own move and this reader can run in either
+  // order within a frame. A slide that jumped in one frame would be many times that speed. While
+  // a just-opened thread is too short for the message, the message also goes up with the thread's
+  // top edge, which starts faster than the slide. Such a step is no longer than the edge's.
   const slideSpeed = (frames[0].top - frames.at(-1)!.top) / 0.58 / 0.25 / 1000;
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].top, `sent message at frame ${index}`).toBeLessThanOrEqual(frames[index - 1].top + 6);

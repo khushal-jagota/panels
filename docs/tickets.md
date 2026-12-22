@@ -39,7 +39,7 @@ A proposal waits briefly for a busy database before it changes the record. If th
 
 After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
 
-Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. On the final stage, acceptance completes the Ticket, so the button says Finish and the saved decision says “Finished by”. A later stage with no Reviewer still runs, so approval before it stays Approve. Consequences follows the same rule when present.
+Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. If the shortcut names no Reviewer, the one that the plan names for the chosen stage stays, or else the present one. On the final stage, acceptance completes the Ticket, so the button says Finish and the saved decision says “Finished by”. A later stage with no Reviewer still runs, so approval before it stays Approve.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 
@@ -52,6 +52,8 @@ Every stage, including a collaborative one, settles through a Worker proposal. A
 The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
 
 The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
+
+The record can also hold a proposal in parts: the text that the Worker filed, its HTML, and which files it names. The Ticket keeps the plain text of the same proposal, so every reader finds it in one place. These rows leave with the Ticket. No stage uses them yet.
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
@@ -107,7 +109,7 @@ An open Ticket from the same schedule skips the next run, even in the backlog. A
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
-The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** stops the Worker first. If Regular Staff cannot confirm the stop, the Ticket stays. After a lost reply, the app checks the result without another delete request.
+The prompt names the Ticket and any other Tickets that will lose a block. Those Tickets stay and can start if all other checks pass. If a Worker starts after the prompt opens, Regular Staff asks again. **Stop and delete** ends the Worker by force and waits 10 seconds at most. The Ticket then goes, also when the Worker did not stop yet. Such a Worker [can do nothing more in Panels](managers.md#archive-restore-and-delete), and its stop goes on in the background. A restart or a move still needs the proof that the old Worker ended, because a new one starts after it. After a lost reply, the app checks the result without another delete request.
 
 Deletion permanently removes the Ticket and its proposals. The [next safe cleanup](environments.md#ticket-scratch) clears the folder except for logs. This includes artifacts and unpublished work, without the seven-day wait. Conversation history and code on the remote survive.
 

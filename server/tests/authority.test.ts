@@ -389,7 +389,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   }
 });
 
-// Risk: the desktop app cannot write or stream, or another origin gains CORS access.
+// Distinct risk: the desktop app cannot write or stream, another origin gains CORS access, or
+// the home answers to a name that is not its own.
+// Existing cases send no Origin. Inject covers the real hook, including a hijacked stream.
 test('the desktop app origin may write and stream; other origins stay refused', async () => {
   const app = Fastify();
   const config = loadConfig(undefined, {
@@ -398,6 +400,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
   });
   installMiddleware(app, config);
   app.post('/api/write', async () => ({ ok: true }));
+  app.get('/api/read', async () => ({ ok: true }));
   app.get('/api/stream', async (_request, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
@@ -443,7 +446,27 @@ test('the desktop app origin may write and stream; other origins stay refused', 
       });
       expect(foreign_preflight.statusCode).toBe(404);
       expect(allowed(foreign_preflight)).toBeUndefined();
-      // A home without Tailscale knows its own address only from the Host of the request.
+      config.home_name = null;
+      for (const [host, status] of [
+        ['127.0.0.1:8767', 200],
+        ['localhost:8767', 200],
+        ['[::1]:8767', 200],
+        ['192.168.1.20:8767', 200],
+        ['PANELS.example.:8443', hosted ? 200 : 403],
+        ['other.example', 403],
+        ['localhost.other.example', 403],
+      ] as const) {
+        const read = await app.inject({ url: '/api/read', headers: { host } });
+        expect(read.statusCode, `${host} hosted=${hosted}`).toBe(status);
+      }
+      const unnamed = await app.inject({ url: '/api/read', headers: { host: 'panels.example' } });
+      if (!hosted)
+        expect(unnamed.json().error.message).toContain('set home_name to panels.example');
+      const nameless = await app.inject({ url: '/api/read', headers: { host: ':' } });
+      expect(nameless.statusCode).toBe(403);
+      expect(nameless.json().error.message).not.toContain('home_name');
+      // A home without Tailscale answers to one more name when its owner sets it.
+      config.home_name = hosted ? null : 'Panels.example';
       for (const [origin, status] of [
         ['https://other.example', 403],
         ['null', 403],

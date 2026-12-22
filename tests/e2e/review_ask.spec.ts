@@ -79,20 +79,20 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     const decisions = '**/decision-operations/*';
     const refuseNextDecision = async (reason: string) => {
       await page.route(decisions, (route) => route.request().method() === 'POST'
-        ? route.fulfill({ status: 422, json: { detail: reason } })
+        ? route.fulfill({ status: 422, json: { error: { code: 'validation', message: reason, detail: {} } } })
         : route.fallback(), { times: 2 });
     };
     await refuseNextDecision('Send-back note was refused.');
     await note.fill('Keep this send-back note');
     await shown.locator('[data-send-back]').click();
-    await expect(shown.getByText('Send-back note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not sent back. Send-back note was refused.');
     await expect(note).toHaveValue('Keep this send-back note');
     await note.fill('Keep this approval note');
     await refuseNextDecision('Approval note was refused.');
     await shown.locator('[data-accept]').click();
     await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
     await page.locator('[data-scope-holder="owner"]:visible').click();
-    await expect(shown.getByText('Approval note was refused.', { exact: true })).toBeVisible();
+    await expect(shown.locator('[data-decision-returned]')).toHaveText('Not approved. Approval note was refused.');
     await expect(note).toHaveValue('Keep this approval note');
     await note.fill('');
     await note.click();
