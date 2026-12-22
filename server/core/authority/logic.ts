@@ -152,7 +152,7 @@ export function commandTarget(
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;
-    if (section === 'video-uploads') {
+    if (section === 'attachment-uploads' || section === 'video-uploads') {
       const upload = params.upload_id ? facts.upload(params.upload_id) : undefined;
       const dest = params.upload_id ? upload?.destination : body.destination;
       const target =

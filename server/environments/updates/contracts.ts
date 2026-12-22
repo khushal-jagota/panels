@@ -145,12 +145,7 @@ export type UpdateExperience = readonly [
 export interface UpdateProvider {
   readonly refresh_interval_seconds?: number;
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;
-  download_artifact(
-    artifact_id: number,
-    destination: string,
-    signal?: AbortSignal,
-    source?: ArtifactSource,
-  ): Promise<void>;
+  download_artifact(artifact_id: number, destination: string, signal?: AbortSignal): Promise<void>;
 }
 /** Required adapters; callers cannot silently replace an unavailable operation. */
 export interface ReleaseStaging {
