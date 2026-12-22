@@ -749,6 +749,14 @@ test('the app reopens with the last session, marks it until the server replaces 
     // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
     // The app asks the screens to keep their edits before a restart, as an update does.
     await first.window.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart'));
+    // Risk: a skip that waits in the outbox is lost in the restart, and its card comes back. One
+    // waits for this server, and one for another server that must not get it here.
+    const { installation_id: home } = await api.get(server, '/api/review/queue');
+    await first.window.evaluate(([servers, id]) => {
+      const target = JSON.stringify(['ticket', id]);
+      const entry = { kind: 'ticket', id, marks: { proposal: null, messages: {}, asks: {} }, at: Date.now(), whole: true };
+      for (const name of servers) localStorage.setItem(`panels:review-skips-unsent:${name}:${target}`, JSON.stringify({ version: 1, entries: { [target]: entry } }));
+    }, [[String(home), 'another-home'], ticketId] as const);
     expect(await keepForRestart(first.window)).toBe(true);
   } finally {
     await first.app.close();
@@ -763,6 +771,9 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     expect(await page.evaluate(() => sessionStorage.getItem('panels:composer-draft:owner:chief')))
       .toBe('draft kept across the restart');
+    // Both came back. The one for this server went, though nobody opened Review.
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).flatMap((name) => name.split('panels:review-skips-unsent:')[1]?.split(':')[0] ?? [])),
+      { timeout: WAIT_MS }).toEqual(['another-home']);
     expect(await pageUrl(page)).toBe(`panels://app/#/workspace/${ticketId}`);
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
