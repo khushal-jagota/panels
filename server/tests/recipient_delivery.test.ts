@@ -1,5 +1,6 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { setup } from './conversation_core_fixture.ts';
 import {
   ConversationLinkLock,
@@ -36,6 +37,8 @@ import {
 import { fixture } from './ticket_fixture.ts';
 import {
   BackendSteerAccepted,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   TurnEnded,
   type BackendChild,
 } from '../conversation/backends/contracts.ts';
@@ -102,6 +105,25 @@ test('an unmarked failed event waits for the prompt outcome', async () => {
   }
 });
 
+async function complete_background_run(fixture: ReturnType<typeof setup>, run_id: string) {
+  const state = fixture.core.conversation_state('core')!;
+  scripted_instance_controls(
+    fixture.core.options.backend_registry,
+    state.record.backend_key,
+  ).capabilities.turns.wakesOnBackgroundCompletion = false;
+  const task = { task_id: 'agent:shared', run_id };
+  await fixture.core.take_local_backend_event(
+    state,
+    null,
+    new BackgroundTaskStarted({ ...task, task_description: 'Check' }),
+  );
+  await fixture.core.take_local_backend_event(
+    state,
+    null,
+    new BackgroundTaskEnded({ ...task, task_status: 'completed' }),
+  );
+}
+
 test('a Manager reset retry retains the conversation until cleanup is proven', async () => {
   const f = setup();
   await f.start();
@@ -126,9 +148,26 @@ test('a Manager reset retry retains the conversation until cleanup is proven', a
           )?.conversation_id,
       ),
     ).toBe('core');
+    // Retirement blocks a wake prompt, but the live child can still report its result.
+    await complete_background_run(f, 'retiring');
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(f.core.conversation_state('core')!.held_prompts).toEqual([]);
     const reopened = createDatabase(f.database_path);
     try {
       expect(await reset_agent_conversation(f.core, reopened, key)).toBe('core');
+      // The completed run remains in the original history after the conversation unlinks.
+      expect(
+        f.store.read_events_after('core', 0).filter((row) => row.kind === 'background_task_ended'),
+      ).toMatchObject([
+        {
+          payload: {
+            task_id: 'agent:shared',
+            run_id: 'retiring',
+            task_description: 'Check',
+            task_status: 'completed',
+          },
+        },
+      ]);
     } finally {
       reopened.close();
     }
@@ -249,7 +288,14 @@ test('restart restores held prompts in order and delivers their real content onc
   await f.send('running');
   await f.send('pending earlier', 'earlier');
   await f.send('held one', 'one');
-  await f.send('held two', 'two');
+  // Pre-upgrade notices have no internal flag. They must survive, outside the User queue.
+  await f.core.send('core', text_message_content('older notice'), {
+    sender_message_id: 'completed-background:core:earlier',
+    sender_label: 'Background task completed',
+  });
+  await complete_background_run(f, 'first');
+  expect(await f.send('held two', 'two')).toMatchObject({ queue_position: 3 });
+  await complete_background_run(f, 'second');
   f.database.write((tx) => {
     tx.run(
       "DELETE FROM conversation_held_prompts WHERE json_extract(payload,'$.sender_message_id')='earlier'",
@@ -263,27 +309,65 @@ test('restart restores held prompts in order and delivers their real content onc
     );
   });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
+  const restarted = setup({ restart_of: f.database, behavior: { barrier: 'notice' } });
   try {
     expect((await restarted.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
       ['one', 'two'],
     );
     resume_recipient_deliveries(restarted.core);
     const child = await restarted.child;
-    await vi.waitFor(async () => {
+    await child.wait_for_barrier('notice');
+    try {
+      // A completion during a native write must form a separate prompt.
+      await complete_background_run(restarted, 'third');
       const texts = (await child.inspect()).delivered_text;
       expect(texts).toHaveLength(1);
-      expect(texts[0]).toMatch(/pending earlier[\s\S]*held one[\s\S]*held two/);
-    });
+      expect(texts[0]).toMatch(
+        /pending earlier.*held one.*older notice.*run first.*run second.*held two/s,
+      );
+      expect(texts[0]).not.toContain('run third');
+      expect(await restarted.core.held_prompts('core')).toEqual([]);
+    } finally {
+      await child.release('notice');
+    }
+    await vi.waitFor(() => expect(restarted.core.runtime_turn('core')).not.toBeNull());
+    await child.finish();
+    await vi.waitFor(
+      async () => {
+        const texts = (await child.inspect()).delivered_text;
+        expect(texts).toHaveLength(2);
+        expect(texts[1]).toContain('run third');
+        expect(texts[1]).not.toMatch(/run first|run second/);
+      },
+      { timeout: 5000 },
+    );
     await vi.waitFor(() =>
       expect(
         restarted.database.read((sql) => sql.all('SELECT * FROM conversation_held_prompts')),
       ).toEqual([]),
     );
     resume_recipient_deliveries(restarted.core);
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
+    expect((await child.inspect()).delivered_text).toHaveLength(2);
+    // Simulate process loss after a local write started. Recovery cannot infer non-delivery.
+    await complete_background_run(restarted, 'unknown');
+    const state = restarted.core.conversations.get('core')!;
+    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4, 'local');
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+  const recovered = setup({ restart_of: f.database });
+  try {
+    resume_recipient_deliveries(recovered.core);
+    await vi.waitFor(() =>
+      expect(recovered.store.read_events_after('core', 0).at(-1)?.kind).toBe(
+        'prompt_delivery_uncertain',
+      ),
+    );
+    await recovered.core.drain_held_prompts(recovered.core.conversations.get('core')!);
+    expect(recovered.children).toHaveLength(0);
+    expect(await recovered.core.held_prompts('core')).toEqual([]);
+  } finally {
+    await recovered.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
