@@ -162,8 +162,9 @@ import Observation
                 body = try ConversationSendBody(outgoing)
                 frozenBody = body
             }
+            let checked = try await client.checkedForSend()
             let delivery: ConversationDelivery
-            do { delivery = try await client.sendConversation(owner, body: body) }
+            do { delivery = try await checked.sendConversation(owner, body: body) }
             catch {
                 if ServerConnectionFailure(error) == .uncertain || (error as? APIError)?.homeDidNotAnswer == true { mayHaveArrived = true }
                 throw error

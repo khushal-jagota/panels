@@ -388,6 +388,7 @@ import XCTest
         for status in [502, 503, 504] {
             let lost = try XCTUnwrap(error(response(status)))
             XCTAssertNil(ServerReadFailure.note(lost), "\(status)")
+            XCTAssertFalse(ServerReadFailure(lost).isServerUnreachable, "The open chat does not start again")
             XCTAssertEqual(ServerActionFailure.message(lost), "Not confirmed. It may be done.")
             XCTAssertFalse(ServerReadFailure.isPassing(lost), "The outbox's resend rule does not change")
             let contact = connection.contact
