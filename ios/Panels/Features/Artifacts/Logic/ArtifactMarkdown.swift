@@ -13,17 +13,15 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         var paragraph: [String] = []
         var quote: [String] = []
         var code: [String] = []
-        // The opening run (three or more backticks or tildes) and the text after it.
-        var fence: (run: String, info: String)?
+        var fence: Fence?
         func add(_ kind: Kind, _ text: String, chart: ArtifactChart? = nil) {
             blocks.append(Self(id: blocks.count, kind: kind, text: text, chart: chart))
         }
         func flush() {
             if !paragraph.isEmpty { add(.paragraph, paragraph.joined(separator: "\n")); paragraph = [] }
             if !quote.isEmpty {
-                // An empty `>` line starts a new paragraph of the same quote. At an edge it adds nothing.
+                // An empty `>` line at an edge adds nothing.
                 let text = quote.joined(separator: "\n").trimmingCharacters(in: .newlines)
-                    .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
                 if !text.isEmpty { add(.quote, text) }
                 quote = []
             }
@@ -31,8 +29,7 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         for line in source.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let open = fence {
-                // As in CommonMark, only a run of the same mark, at least as long, closes a fence.
-                if let mark = open.run.first, trimmed.count >= open.run.count, trimmed.allSatisfy({ $0 == mark }) {
+                if open.closes(trimmed) {
                     let text = code.joined(separator: "\n")
                     // The web's rule: the language follows the run directly, with nothing after it.
                     add(.code, text, chart: open.info == "panels-chart" ? ArtifactChart(source: text) : nil)
@@ -40,11 +37,7 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
                 } else { code.append(line) }
                 continue
             }
-            if let mark = trimmed.first, mark == "`" || mark == "~" {
-                let run = trimmed.prefix { $0 == mark }
-                // As in CommonMark, a backtick run with a backtick after it is inline code, not a fence.
-                if run.count >= 3, mark == "~" || !trimmed.dropFirst(run.count).contains("`") { flush(); fence = (String(run), String(trimmed.dropFirst(run.count))); continue }
-            }
+            if let open = Fence(opening: trimmed) { flush(); fence = open; continue }
             if trimmed.isEmpty { flush(); continue }
             let hashes = trimmed.prefix { $0 == "#" }.count
             if (1...6).contains(hashes), trimmed.dropFirst(hashes).first == " " {
@@ -68,6 +61,62 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
         // An unclosed fence keeps its text as code, and is never a chart.
         if fence != nil { add(.code, code.joined(separator: "\n")) }
         return blocks
+    }
+
+    private struct Fence {
+        /// The opening run (three or more backticks or tildes) and the text after it.
+        let run: Substring, info: Substring
+
+        init?(opening line: String) {
+            guard let mark = line.first, mark == "`" || mark == "~" else { return nil }
+            run = line.prefix { $0 == mark }
+            info = line.dropFirst(run.count)
+            // As in CommonMark, a backtick run with a backtick after it is inline code, not a fence.
+            guard run.count >= 3, mark == "~" || !info.contains("`") else { return nil }
+        }
+        /// As in CommonMark, only a run of the same mark, at least as long, closes a fence.
+        func closes(_ line: String) -> Bool { line.count >= run.count && line.allSatisfy { $0 == run.first } }
+    }
+
+    /// The prose and the fenced code of a quote, in order. An empty line starts a new paragraph of the prose.
+    var quoteParts: [(text: String, isCode: Bool)] {
+        var parts: [(text: String, isCode: Bool)] = []
+        var lines: [String] = []
+        var fence: Fence?
+        func flush() {
+            var part = lines.joined(separator: "\n")
+            if fence == nil {
+                part = part.trimmingCharacters(in: .newlines)
+                    .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+            }
+            if !part.isEmpty { parts.append((part, fence != nil)) }
+            lines = []
+        }
+        for line in text.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if open.closes(trimmed) { flush(); fence = nil } else { lines.append(line) }
+            } else if let open = Fence(opening: trimmed) {
+                flush(); fence = open
+            } else { lines.append(line) }
+        }
+        flush()
+        return parts
+    }
+
+    /// The inline text of a block that is not code or a table.
+    func inlineText(baseURL: URL?) -> AttributedString {
+        guard kind == .quote else { return InlineMarkdown.render(text, baseURL: baseURL) }
+        var result = AttributedString()
+        for part in quoteParts {
+            if !result.characters.isEmpty { result += AttributedString("\n\n") }
+            guard part.isCode else { result += InlineMarkdown.render(part.text, baseURL: baseURL); continue }
+            // The inline parser puts the lines of a code span on one line.
+            var code = AttributedString(part.text)
+            code.inlinePresentationIntent = .code
+            result += code
+        }
+        return result
     }
 
     /// A paragraph whose second line is a delimiter row is a table: the header row, then the body rows.
@@ -114,19 +163,16 @@ struct ArtifactMarkdownDocument {
     let files: [ConversationFileLink]
 
     init(source: String, baseURL: URL) {
-        func rich(_ text: String) -> AttributedString {
-            InlineMarkdown.render(text, baseURL: baseURL)
-        }
         blocks = ArtifactMarkdownBlock.parse(source)
         var inline: [Int: AttributedString] = [:]
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
         for block in blocks where block.kind != .code && block.kind != .rule {
             if let rows = block.tableRows {
-                let cells = rows.map { $0.map(rich) }
+                let cells = rows.map { $0.map { InlineMarkdown.render($0, baseURL: baseURL) } }
                 tables[block.id] = cells; prose += cells.joined()
             } else {
-                let text = rich(block.text)
+                let text = block.inlineText(baseURL: baseURL)
                 inline[block.id] = text; prose.append(text)
             }
         }
