@@ -51,6 +51,10 @@ const EDIT: Record<TicketEditKey, string> = {
     'New text for finished stages whose results have parts, {"FIELD_ID": "text"}. Read the text as editable_text from GET /api/tickets/TICKET/workspace/fields/FIELD_ID. HTML parts are not in it, and stay as they are.',
   replaced_filed_texts:
     'Required with filed_texts: the editable_text each field held when you read it, {"FIELD_ID": "text"}.',
+  add_stages:
+    'Stages to add ahead of the current one, on this Ticket only: [{"before","label","instructions"}]. before is the id of the stage that follows, or done. instructions tell the Worker what to do and what its result holds. Optional: reviewer (a principal, or null for None. Default: the supervisor of the Ticket) and any key that a stage of a workflow takes at creation (panels ticket schema create), such as ownership_mode, command, review_questions, and structure and design (panels structure schema). To change or move a stage ahead, remove it and add it with the same id in one edit. It keeps its Reviewer and every key that you do not give. null drops a key.',
+  remove_stages:
+    'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
     'Map unfinished stage ids to Reviewer principals or null. Only the named stages change. A pending review cannot be removed.',
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
@@ -126,7 +130,19 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
       ],
     },
   },
-  edit: { title: 'Add the CSV export button', deadline: '2026-12-01' },
+  edit: {
+    title: 'Add the CSV export button',
+    deadline: '2026-12-01',
+    add_stages: [
+      {
+        before: 'needs_consequences',
+        label: 'Security check',
+        instructions:
+          'Read the diff for leaked secrets and open routes. The result lists each finding, or says that there are none.',
+      },
+    ],
+    remove_stages: ['needs_what_changes'],
+  },
 };
 export function ticket_schema_document(operations: string[]) {
   return Object.fromEntries(

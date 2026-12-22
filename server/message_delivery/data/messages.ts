@@ -297,7 +297,7 @@ const NOT_DISPATCHED = `NOT EXISTS (
 /** Panels adds a note to a prompt as it goes out. The next prompt gets a new one. */
 export function drop_undelivered_notes(tx: TransactionSql): void {
   tx.run(
-    `DELETE FROM messages WHERE state='sending' AND json_extract(payload,'$.dispatch_memory_note') AND ${NOT_DISPATCHED}`,
+    `DELETE FROM messages WHERE state='sending' AND json_extract(payload,'$.dispatch_note') AND ${NOT_DISPATCHED}`,
   );
 }
 

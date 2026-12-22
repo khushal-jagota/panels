@@ -45,7 +45,7 @@ export async function save_early_stop(
     // The answer came first, so the turn runs and this Stop is an ordinary one.
     if (state.reserved_turn !== starting) return null;
     const { conversation_id } = state.record;
-    const messages = starting.messages.filter((message) => !message.dispatch_memory_note);
+    const messages = starting.messages.filter((message) => !message.dispatch_note);
     const { value, written } = await host.persist(state, () =>
       host.options.store.transact_events(conversation_id, (tx) => {
         const now = Math.floor(host.unix_time_now() * 1000);

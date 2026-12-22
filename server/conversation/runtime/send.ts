@@ -474,12 +474,12 @@ export function hold_prompt(
   host.options.store.start_admission_database.write(
     // Each prompt derives its own note, so a note never waits.
     (tx) =>
-      message.dispatch_memory_note
+      message.dispatch_note
         ? drop_undelivered_notes(tx)
         : queue_message(tx, state.record.conversation_id, message),
     { changeSignal: 'silent' },
   );
-  if (message.dispatch_memory_note) return queued_fate(state, message);
+  if (message.dispatch_note) return queued_fate(state, message);
   host.start_admission.queue(message.sender_message_id);
   // The line must know a decision before it asks, because only a few conversations ask at once.
   if (brings_user_decision(message))

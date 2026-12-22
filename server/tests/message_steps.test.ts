@@ -142,6 +142,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
       after_sender_message_id: 'two',
       sender_message_id: note,
       text: 'Read your notes again',
+      told_stages: { ticket_id: 'no_ticket', told: '[]' },
     });
     await b.home.send('two');
     const prompt = await b.home.take('write_prompt');
