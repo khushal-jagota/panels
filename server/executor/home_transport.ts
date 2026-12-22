@@ -524,7 +524,15 @@ export class HomeExecutor {
         );
         if (manifest.scope === 'manager')
           require_manager_files_machine(sql, manifest.owner_id, this.machine_id);
-        else this.require_ticket_owner(sql, manifest.owner_id);
+        // Only the machine where the Ticket runs now. `owns_ticket` also accepts earlier machines,
+        // so that they can clean up their own folders.
+        else if (
+          sql.get('SELECT 1 FROM tickets WHERE id=? AND machine_id=?', [
+            manifest.owner_id,
+            this.machine_id,
+          ]) === undefined
+        )
+          throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
       });
   }
   private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {

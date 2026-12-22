@@ -41,7 +41,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/commands/outcomes` | Current executor's typed command outcomes; stop success still needs exact proof |
 | POST | `/api/executor/conversations/:conversation_id/items` | Ordered durable intake and item receipts |
 | PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
-| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that belongs to this machine |
+| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
