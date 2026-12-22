@@ -324,6 +324,26 @@ import XCTest
         XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "A reader in history stays on their row")
     }
 
+    // Risk: the rows at the top disappear when the keyboard starts to open, and leave an empty space
+    // over the thread while it moves up.
+    func testRowsAboveStayOnScreenWhileTheKeyboardOpens() async throws {
+        let thread = try await thread(rows("r", 20), bottomAligned: true)
+        let top = thread.view.contentOffset.y + thread.view.adjustedContentInset.top
+        // The rows that leave are pictures. Nothing else in the list has the size of a row.
+        func pictures() -> [UIView] { thread.view.subviews.filter { !($0 is UICollectionViewCell) && $0.frame.height == 80 } }
+        XCTAssertEqual(pictures().count, 0)
+        UIView.animate(withDuration: 0.3) {
+            thread.view.frame.size.height -= 260
+            thread.view.layoutIfNeeded()
+        }
+        XCTAssertGreaterThan(thread.view.contentOffset.y, top + 200, "The thread moves up with the keyboard")
+        let left = thread.rows.rows.compactMap { thread.layout.frame(of: $0.id) }.filter { $0.maxY > top && $0.maxY <= thread.view.contentOffset.y }
+        XCTAssertGreaterThan(left.count, 1)
+        XCTAssertEqual(pictures().map(\.frame.minY).sorted(), left.map(\.minY), "Each row that leaves moves out with the motion")
+        for _ in 0..<60 where !pictures().isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(pictures().count, 0, "No picture of a row stays behind")
+    }
+
     // Risk: the keyboard of a key card's field covers the card's buttons, because the thread keeps the
     // reader's place for the message box, or the thread stays moved after the keyboard closes.
     func testKeyboardOfAFieldInTheThreadCoversNoneOfItsCard() async throws {

@@ -340,6 +340,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// that opens or closes by itself changes the height at each frame, and the thread takes each
         /// of those steps at once.
         func visibleHeightChanged() {
+            let cells = UIView.inheritedAnimationDuration > 0 ? view.visibleCells : []
+            defer { keepOnScreen(cells, for: UIView.inheritedAnimationDuration) }
             let now = CACurrentMediaTime()
             let runs = now - heightChanged < 0.05
             heightChanged = now
@@ -361,6 +363,29 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             view.contentOffset.y = shown
             UIView.animate(withDuration: remaining, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                 self.layout.keepPlace()
+            }
+        }
+
+        /// The keyboard moves the thread in one animated step, and the list takes away the rows above
+        /// the new place before the motion starts. A picture of each such row leaves with the motion.
+        private func keepOnScreen(_ cells: [UICollectionViewCell], for duration: TimeInterval) {
+            let top = view.contentOffset.y
+            var pictures: [UIView] = []
+            for case let cell as ConversationThreadCell in cells {
+                guard let id = cell.shows?.id, let end = layout.frame(of: id), end.maxY <= top,
+                      let picture = cell.snapshotView(afterScreenUpdates: false) else { continue }
+                picture.isUserInteractionEnabled = false
+                UIView.performWithoutAnimation {
+                    picture.frame = cell.frame
+                    view.insertSubview(picture, at: 0)
+                }
+                picture.frame = end
+                pictures.append(picture)
+            }
+            guard !pictures.isEmpty else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(duration))
+                pictures.forEach { $0.removeFromSuperview() }
             }
         }
 
