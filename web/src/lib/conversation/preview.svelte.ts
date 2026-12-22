@@ -1,3 +1,4 @@
+import { IDLE } from "../../../../server/tickets/logic/status_presentation";
 import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
@@ -100,13 +101,13 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   });
   const activity = $derived.by(() => {
     if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
-    if (source().conversationId === null) return "Idle";
+    if (source().conversationId === null) return IDLE;
     if (currentActivity === undefined) return null;
     if (currentActivity === null) return "Activity unknown";
     if (currentActivity === "waiting_for_you") return waitingWords(askWaitingFor(status));
     if (currentActivity === "working" || currentActivity === "background") return "Working";
     if (currentActivity === "starting") return "Setting up";
-    return "Idle";
+    return IDLE;
   });
   return {
     get modelLabel() { return modelLabel; },

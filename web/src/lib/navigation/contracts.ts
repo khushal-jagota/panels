@@ -27,6 +27,7 @@ export interface WorkerSetup {
 }
 
 export interface TicketValue {
+  stage_display?: ViewTicketValue["stage_display"];
   title: string;
   recap: string;
   recap_preview: string;

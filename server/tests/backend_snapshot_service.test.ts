@@ -1716,26 +1716,23 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
   }
 });
 
-// Risk: the version check of these two agents ran on after its card read was cut off, and an ACP
-// launch could follow it. The case above has no agent process. Here a private executable blocks.
-test.each([
+const CUT_OFF_AGENTS = [
   ['grok_build', grok_build, 'grok 9.9.9 (test) [unified]'],
   ['kimi_code', kimi_code, '9.9.9'],
-] as const)(
-  'a cut-off %s read stops its process and launches no agent',
-  async (kind, executor, banner) => {
-    const limits = held_time_limits();
-    const root = mkdtempSync(join(tmpdir(), 'cut-off-agent-'));
-    const [log, held, pid] = ['log', 'held', 'pid'].map((name) => join(root, name)) as [
-      string,
-      string,
-      string,
-    ];
-    const { manifest } = BUILT_IN_MANIFESTS.find(({ driver_kind }) => driver_kind === kind)!;
-    const agent = join(root, 'agent.mjs');
-    writeFileSync(
-      agent,
-      `import { createInterface } from 'node:readline';
+] as const;
+async function cut_off_agent_read(...[kind, executor, banner]: (typeof CUT_OFF_AGENTS)[number]) {
+  const limits = held_time_limits();
+  const root = mkdtempSync(join(tmpdir(), 'cut-off-agent-'));
+  const [log, held, pid] = ['log', 'held', 'pid'].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  const { manifest } = BUILT_IN_MANIFESTS.find(({ driver_kind }) => driver_kind === kind)!;
+  const agent = join(root, 'agent.mjs');
+  writeFileSync(
+    agent,
+    `import { createInterface } from 'node:readline';
 const model = { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'm1', options: [{ value: 'm1', name: 'M1' }] };
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method } = JSON.parse(line);
@@ -1743,101 +1740,108 @@ for await (const line of createInterface({ input: process.stdin })) {
   console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
 }
 `,
-    );
-    const executable = join(root, manifest.executable.name);
-    /** A new file has no kept version verdict, so the next read checks the version again. */
-    const install = () => {
-      rmSync(executable, { force: true });
-      writeFileSync(
-        executable,
-        `#!/bin/sh
+  );
+  const executable = join(root, manifest.executable.name);
+  /** A new file has no kept version verdict, so the next read checks the version again. */
+  const install = () => {
+    rmSync(executable, { force: true });
+    writeFileSync(
+      executable,
+      `#!/bin/sh
 echo "$1" >> ${log}
 if [ -e ${held} ]; then echo $$ > ${pid}; exec sleep 600; fi
 if [ "$1" = --version ]; then echo '${banner}'; exit; fi
 exec ${process.execPath} ${agent}
 `,
-        { mode: 0o755 },
-      );
-    };
-    install();
-    const environment = new RecordingBackendProbeEnvironment();
-    environment.executables.set(manifest.executable.name, executable);
-    // The card's own version read keeps no verdict, so discovery starts the check itself.
-    environment.outcomes.set(JSON.stringify([executable, '--version']), recorded('build 9.9.9'));
-    const child_processes = new ChildProcesses();
-    const one_shot_children = new OneShotChildren(child_processes);
-    const backend = parse_backend_instance_id(kind);
-    const machine_catalog = create_machine_catalog({
-      child_processes,
-      one_shot_children,
-      environment,
-      on_failure: vi.fn(),
-      host: {
-        drivers: [
-          {
-            driver_kind: kind,
-            instance_id: backend,
-            manifest,
-            host: {
-              environment: { PATH: process.env.PATH },
-              home: root,
-              executable,
-              child_processes,
-              one_shot_children,
-            },
-            executor,
+      { mode: 0o755 },
+    );
+  };
+  install();
+  const environment = new RecordingBackendProbeEnvironment();
+  environment.executables.set(manifest.executable.name, executable);
+  // The card's own version read keeps no verdict, so discovery starts the check itself.
+  environment.outcomes.set(JSON.stringify([executable, '--version']), recorded('build 9.9.9'));
+  const child_processes = new ChildProcesses();
+  const one_shot_children = new OneShotChildren(child_processes);
+  const backend = parse_backend_instance_id(kind);
+  const machine_catalog = create_machine_catalog({
+    child_processes,
+    one_shot_children,
+    environment,
+    on_failure: vi.fn(),
+    host: {
+      drivers: [
+        {
+          driver_kind: kind,
+          instance_id: backend,
+          manifest,
+          host: {
+            environment: { PATH: process.env.PATH },
+            home: root,
+            executable,
+            child_processes,
+            one_shot_children,
           },
-        ],
-      } as unknown as Parameters<typeof create_machine_catalog>[0]['host'],
+          executor,
+        },
+      ],
+    } as unknown as Parameters<typeof create_machine_catalog>[0]['host'],
+  });
+  const { relay, marked } = home_of(machine_catalog, backend);
+  const launches = () => {
+    const seen = readFileSync(log, 'utf8').trim().split('\n');
+    rmSync(log);
+    return seen;
+  };
+  const cut_off = async () => {
+    limits.length = 0;
+    writeFileSync(held, '');
+    const reading = relay.snapshot(backend, { refresh: true });
+    await vi.waitFor(() => expect(readFileSync(pid, 'utf8')).toMatch(/\n/), 10_000);
+    const process_id = Number(readFileSync(pid, 'utf8'));
+    limits.find(({ ms }) => ms === 18_000)!.end();
+    const card = await reading;
+    await vi.waitFor(() => expect(() => process.kill(process_id, 0)).toThrow('ESRCH'), 10_000);
+    rmSync(pid);
+    rmSync(held);
+    return card;
+  };
+  const acp = manifest.executable.name === 'grok' ? 'agent' : 'acp';
+  try {
+    const good = await relay.snapshot(backend, { refresh: true });
+    expect(good.available_models.map(({ model_id }) => model_id)).toEqual(['m1']);
+    expect(launches()).toEqual(['--version', acp]);
+
+    install();
+    expect(await cut_off()).toEqual(good);
+    expect(marked()).toBe(true);
+    expect(launches()).toEqual(['--version']);
+
+    // The stopped check kept no verdict. The next read asks both again and clears the mark.
+    expect((await relay.snapshot(backend, { refresh: true })).available_models).toEqual(
+      good.available_models,
+    );
+    expect(marked()).toBe(false);
+    expect(launches()).toEqual(['--version', acp]);
+
+    // The limit also stops an agent that started and never answers.
+    expect((await cut_off()).available_models).toEqual(good.available_models);
+    expect(marked()).toBe(true);
+    expect(launches()).toEqual([acp]);
+  } finally {
+    for (const limit of limits) limit.end();
+    const options = { deadline: performance.now() / 1000 + 5 };
+    await relay.stop(options);
+    await machine_catalog.stop(options);
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+// Risk: the version check of these two agents ran on after its card read was cut off, and an ACP
+// launch could follow it. The case above has no agent process. Here a private executable blocks.
+test('a cut-off Grok Build or Kimi Code read stops its process and launches no agent', async () => {
+  for (const row of CUT_OFF_AGENTS)
+    await cut_off_agent_read(...row).catch((cause: unknown) => {
+      throw new Error(`${row[0]} failed`, { cause });
     });
-    const { relay, marked } = home_of(machine_catalog, backend);
-    const launches = () => {
-      const seen = readFileSync(log, 'utf8').trim().split('\n');
-      rmSync(log);
-      return seen;
-    };
-    const cut_off = async () => {
-      limits.length = 0;
-      writeFileSync(held, '');
-      const reading = relay.snapshot(backend, { refresh: true });
-      await vi.waitFor(() => expect(readFileSync(pid, 'utf8')).toMatch(/\n/), 10_000);
-      const process_id = Number(readFileSync(pid, 'utf8'));
-      limits.find(({ ms }) => ms === 18_000)!.end();
-      const card = await reading;
-      await vi.waitFor(() => expect(() => process.kill(process_id, 0)).toThrow('ESRCH'), 10_000);
-      rmSync(pid);
-      rmSync(held);
-      return card;
-    };
-    const acp = manifest.executable.name === 'grok' ? 'agent' : 'acp';
-    try {
-      const good = await relay.snapshot(backend, { refresh: true });
-      expect(good.available_models.map(({ model_id }) => model_id)).toEqual(['m1']);
-      expect(launches()).toEqual(['--version', acp]);
-
-      install();
-      expect(await cut_off()).toEqual(good);
-      expect(marked()).toBe(true);
-      expect(launches()).toEqual(['--version']);
-
-      // The stopped check kept no verdict. The next read asks both again and clears the mark.
-      expect((await relay.snapshot(backend, { refresh: true })).available_models).toEqual(
-        good.available_models,
-      );
-      expect(marked()).toBe(false);
-      expect(launches()).toEqual(['--version', acp]);
-
-      // The limit also stops an agent that started and never answers.
-      expect((await cut_off()).available_models).toEqual(good.available_models);
-      expect(marked()).toBe(true);
-      expect(launches()).toEqual([acp]);
-    } finally {
-      for (const limit of limits) limit.end();
-      const options = { deadline: performance.now() / 1000 + 5 };
-      await relay.stop(options);
-      await machine_catalog.stop(options);
-      vi.restoreAllMocks();
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
-);
+});

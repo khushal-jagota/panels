@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { USER_ANSWER, USER_PERMISSION } from "../../../../../server/tickets/logic/status_presentation";
   import type { PermissionAskOption } from "../../../lib/conversation/wire";
 
   export function permissionAnswerLabel(options: readonly PermissionAskOption[], answeredLabel: string | null): string {
@@ -52,7 +53,7 @@
   });
 
   const label = $derived.by(() => {
-    if (waiting) return row.kind === "permission_ask" ? "Needs User permission" : "Needs User answer";
+    if (waiting) return row.kind === "permission_ask" ? USER_PERMISSION : USER_ANSWER;
     if (row.kind === "permission_ask") {
       if (row.state === "dead") return "Permission expired";
       const answered = permissionAnswerLabel(row.options, row.answeredOptionLabel);
