@@ -91,7 +91,12 @@ import SwiftUI
     var isLoading = false
     /// The view stream's health: "Following changes" once the current stream delivered
     /// its snapshot, "Reconnecting" after a failure until the next snapshot.
-    var connection = "Connecting"
+    var connection = "Connecting" {
+        didSet { serverConnection.liveUpdates(arriving: followsChanges) }
+    }
+    /// Live updates arrive now. Without them a failed read waits for the connection and
+    /// offers no Try again of its own.
+    var followsChanges: Bool { connection == "Following changes" }
     /// Counts connection sessions after the first: each return to the foreground and each
     /// recovery from a dropped connection. Screens read their detail again at each, so a
     /// read that failed offline is retried, and never on an unrelated change.
@@ -173,6 +178,8 @@ import SwiftUI
     func changeHome(to home: URL) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
+        // The same address again. A new start of its live updates would wait for the next foreground.
+        if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
         let answer = await HomeCheck.ask(home, session: session)
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
@@ -613,6 +620,8 @@ import SwiftUI
     /// stream, one snapshot is read.
     func pull() async {
         guard !Task.isCancelled else { return }
+        resources.invalidate([chiefResource.key, updateResource.key, machinesResource.key, reviewQueueResource.key]
+            + healthResources.map(\.key))
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         let api = client
@@ -645,9 +654,10 @@ import SwiftUI
 
     /// Refresh after confirmed writes. Chief settings and update status read again. The
     /// view follows its stream, which carries the write; a stream that is not current reconnects now. Without a
-    /// foreground stream, one snapshot is read.
-    func refresh() async {
+    /// foreground stream, one snapshot is read. A return of the network follows no write.
+    func refresh(afterWrite: Bool = true) async {
         guard !Task.isCancelled else { return }
+        if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
         if connection != "Following changes" { reconnectRequested = true }

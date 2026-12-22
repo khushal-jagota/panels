@@ -20,18 +20,33 @@ enum ConnectionWindowLevel {
 /// It is shown in its own window above the cover, so it is never hidden behind it. One
 /// question at a time: a second link while one is open is dropped, and the person can
 /// scan or open it again.
+///
+/// The answers of the row menus and the Delete question use the same window with `tell` and
+/// `confirm`. Those wait for their turn, so none is lost.
 @MainActor enum ConnectQuestion {
     private static var window: UIWindow?
 
     /// False when no question could be shown: one is already open, or no scene exists.
     static func ask(home: URL, replacing current: URL?, connect: @escaping () -> Void) -> Bool {
         let host = HomeCheck.name(home)
-        let message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
+        var message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
             ?? "This iPhone will use the Regular Staff at \(host)."
+        if let current, let waiting = waiting(for: current) { message += "\n\n" + waiting }
         let alert = QuestionAlert(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in connect() })
         return show(alert)
+    }
+
+    /// Messages to the home that the person leaves stay on this iPhone, and go when it uses that home again.
+    private static func waiting(for home: URL) -> String? {
+        let count = Outbox.shared.waitingMessages(LocalStore.server(home))
+        let name = ServerConnectionBanner.serverName(home)
+        return switch count {
+        case 0: nil
+        case 1: "1 message waits for \(name). It sends when you go back to it."
+        default: "\(count) messages wait for \(name). They send when you go back to it."
+        }
     }
 
     /// Changes the home after Connect. The person sees the wait when it is long, and why the
@@ -61,6 +76,25 @@ enum ConnectionWindowLevel {
         let alert = QuestionAlert(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         await showWhenFree(alert)
+    }
+
+    /// A question with Cancel and one other button. It waits for a question that is open.
+    static func confirm(_ title: String, _ message: String, button: String, style: UIAlertAction.Style = .default) async -> Bool {
+        let alert = QuestionAlert(title: title, message: message, preferredStyle: .alert)
+        let (answers, answer) = AsyncStream.makeStream(of: Bool.self)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in answer.yield(false) })
+        alert.addAction(UIAlertAction(title: button, style: style) { _ in answer.yield(true) })
+        await showWhenFree(alert)
+        // The scene can take the alert away without a tap.
+        let left = Task {
+            repeat { try? await Task.sleep(for: .seconds(1)) } while !Task.isCancelled && alert.presentingViewController != nil
+            // A tap also dismisses the alert, just before its own answer.
+            try? await Task.sleep(for: .seconds(1))
+            answer.yield(false)
+        }
+        defer { left.cancel() }
+        for await chosen in answers { return chosen }
+        return false
     }
 
     private static func showWhenFree(_ alert: QuestionAlert) async {

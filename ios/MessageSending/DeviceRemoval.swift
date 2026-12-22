@@ -47,11 +47,23 @@ enum DeviceRemoval {
     /// The home that the request was for refused this iPhone. Send nothing more to it: a
     /// request after the erase would carry a new id and add this iPhone again. Then tell the
     /// app, which erases only if this is its saved home.
-    static func refused(by home: URL) {
-        lock.withLock { _ = removedFrom.insert(origin(home)) }
-        announce(home)
+    ///
+    /// `deviceID` is the ID that the request carried. A late answer about an ID that this iPhone
+    /// no longer has is not a removal: the home accepted the iPhone again under a new ID. An ID
+    /// that cannot be read is no proof, so it does not count either.
+    static func refused(by home: URL, deviceID: String?) {
+        // One lock for the comparison and the note. `adopt` clears the notes after it changes the
+        // ID, so a refusal of the old ID never stays.
+        let counts = lock.withLock {
+            guard let deviceID, deviceID == NativeClientIdentity.current() else { return false }
+            removedFrom.insert(origin(home))
+            return true
+        }
+        if counts { announce(home) }
     }
 
+    /// True until the person starts again or a home accepts this iPhone under a new ID. An ID that
+    /// some caller makes during the erase does not end it.
     static func isRemoved(from home: URL) -> Bool { lock.withLock { removedFrom.contains(origin(home)) } }
 
     /// Only the saved home's refusal erases. A late answer from a home the app left does not.
@@ -60,7 +72,7 @@ enum DeviceRemoval {
         return origin(home) == origin(saved)
     }
 
-    /// The person chose Start again and entered a home.
+    /// The person chose Start again and entered a home, or a home accepted a new ID.
     static func startAgain() { lock.withLock { removedFrom = [] } }
 
     private static func origin(_ url: URL) -> String {

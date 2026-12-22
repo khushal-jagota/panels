@@ -47,7 +47,7 @@ struct DevicesView: View {
             }
             .modifier(ServerConnectionBannerInset())
         }
-        .task(id: "\(store.baseURL):\(scenePhase == .active)") {
+        .task(id: "\(store.baseURL):\(scenePhase == .active):\(store.connectionSession)") {
             guard scenePhase == .active else { return }
             await load()
         }
@@ -131,7 +131,7 @@ struct DeviceDetailView: View {
             try await store.client.removeDevice(device)
             Haptics.play(.success)
             removed(device)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = ServerActionFailure.message(error) }
     }
 }
 

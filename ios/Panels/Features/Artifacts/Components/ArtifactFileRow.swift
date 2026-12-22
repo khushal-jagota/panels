@@ -83,6 +83,6 @@ struct ArtifactFileRow: View {
         downloading = true
         defer { downloading = false }
         do { shareDocument = try await store.client.artifactDocument(target); sharing = true }
-        catch { self.error = error.localizedDescription; Haptics.play(.error) }
+        catch { self.error = ServerActionFailure.readMessage(error); Haptics.play(.error) }
     }
 }

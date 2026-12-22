@@ -7,6 +7,9 @@ import Observation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
+    /// The proxy answered in place of the home, or the home said that it stops or starts. It is
+    /// a lost connection.
+    var homeDidNotAnswer = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
@@ -14,6 +17,30 @@ struct APIError: LocalizedError, Sendable {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
     var errorDescription: String? { isChangedProposal ? "This changed, review again" : message }
+}
+
+extension APIError {
+    /// What the home says in a 503 that passes by itself: while it stops or starts, or while its
+    /// navigation changes. Over HTTP and over the live socket.
+    private static let stopNotes: Set<String> = ["the server is shutting down", "navigation view is unavailable",
+                                                 "navigation publication is not ready"]
+
+    /// A 503 with a plain `detail`. Each other text says why the home refused, for example that
+    /// a machine is unavailable, which can last for hours.
+    static func unavailable(_ detail: String) -> APIError {
+        let stops = stopNotes.contains(detail)
+        return APIError(status: 503, message: stops ? "Server returned HTTP 503." : detail, homeDidNotAnswer: stops)
+    }
+}
+
+extension HTTPURLResponse {
+    /// Tailscale Serve stands before the home. While the home restarts, it answers 502, 503 or
+    /// 504 itself. The home writes its own errors as JSON, and its one empty 503 has a
+    /// Cache-Control header. The headers alone tell, so uploads, downloads and streams can ask too.
+    var homeDidNotAnswer: Bool {
+        guard [502, 503, 504].contains(statusCode), value(forHTTPHeaderField: "Cache-Control") == nil else { return false }
+        return value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("json") != true
+    }
 }
 
 /// What a message send needs from a connection to the server.
@@ -67,26 +94,25 @@ extension MessageTransport {
         var request = URLRequest(url: target)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(NativeBuildGate.build, forHTTPHeaderField: "X-Panels-iOS-Build")
-        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: "X-Panels-Client")
+        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: NativeClientIdentity.headerField)
         return request
     }
 
     static func validate(_ response: URLResponse, data: Data = Data()) throws {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if http.statusCode == 426 {
-            let code = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code
-            // Streaming transports have no error body until after headers. 426 is reserved
-            // for the native gate on this server, including stream admission.
-            if code == "ios_update_required" || data.isEmpty {
-                if let url = http.url { NativeBuildGate.requireUpdate(url) }
-                throw APIError(status: 426, message: NativeBuildGate.message)
-            }
+        if NativeBuildGate.isRefusal(http, data: data) {
+            if let url = http.url { NativeBuildGate.requireUpdate(url) }
+            throw APIError(status: 426, message: NativeBuildGate.message)
         }
         // The transport that sent the request has already told the app; see APIClient.data(for:).
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
-            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).")
+            if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
+                throw APIError.unavailable(detail)
+            }
+            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
+                           homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
         }
     }
 
@@ -160,6 +186,7 @@ private struct ErrorEnvelope: Decodable {
     struct Detail: Decodable { let code: String?; let message: String? }
     let error: Detail
 }
+private struct PlainDetail: Decodable { let detail: String }
 private struct VideoUploadReservation: Encodable {
     let destination: VideoUploadDestination
     let filename: String
@@ -173,6 +200,12 @@ enum NativeBuildGate {
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     private static func key(_ url: URL) -> String {
         "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
+    }
+    /// The home needs a newer app. Streaming transports have no error body until after headers.
+    /// 426 is reserved for the native gate on this server, including stream admission.
+    static func isRefusal(_ response: URLResponse, data: Data) -> Bool {
+        guard (response as? HTTPURLResponse)?.statusCode == 426 else { return false }
+        return data.isEmpty || (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code == "ios_update_required"
     }
     static func requiresUpdate(_ url: URL) -> Bool { UserDefaults.standard.bool(forKey: key(url)) }
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
@@ -290,6 +323,7 @@ enum NativeClientIdentity {
     }
 
     static let legacyKey = "panels.client.deviceID"
+    static let headerField = "X-Panels-Client"
     private static let keychainKey = "clientDeviceID"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: String?
@@ -313,6 +347,19 @@ enum NativeClientIdentity {
             cached = id
             return id
         }
+    }
+
+    /// The ID that this iPhone has now, or nil when it has none or cannot read it. It never
+    /// makes one, so after an erase a late answer cannot bring an ID back.
+    static func current() -> String? {
+        lock.withLock { cached ?? ((try? keychain.read()) ?? nil).map { String(decoding: $0, as: UTF8.self) } }
+    }
+
+    /// The ID that a request carries.
+    static func deviceID(in request: URLRequest) -> String? {
+        struct Sent: Decodable { let device_id: String }
+        guard let header = request.value(forHTTPHeaderField: headerField) else { return nil }
+        return (try? JSONDecoder().decode(Sent.self, from: Data(header.utf8)))?.device_id
     }
 
     static func resolve(keychain: Keychain, defaults: UserDefaults, inExtension: Bool) throws -> String {
@@ -339,6 +386,14 @@ enum NativeClientIdentity {
             UserDefaults.standard.removeObject(forKey: legacyKey)
             cached = id
         }
+        DeviceRemoval.startAgain()
+    }
+
+    /// iOS can keep the share sheet's process after the app took a new ID. Each sheet reads the
+    /// ID again, and a home that refused the old one is asked again.
+    static func readAgain() {
+        lock.withLock { cached = nil }
+        DeviceRemoval.startAgain()
     }
 
     /// After Remove: the next request comes from a new installation. Throws while the id stays.

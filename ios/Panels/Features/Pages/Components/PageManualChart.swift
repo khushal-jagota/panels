@@ -42,6 +42,7 @@ struct PageManualChart: View {
     let session: PageSession
     var integrated = false
     var preview = false
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active: String?
     private var editor: PageManualEditor { session.manual(block) }
@@ -88,7 +89,7 @@ struct PageManualChart: View {
             }
             PageManualFailure(editor: editor).padding(.top, editor.error == nil ? 0 : 20)
         }.modifier(PageChartContainer(framed: !integrated || supporting))
-            .task(id: session.readings?.revision) { await editor.refresh() }
+            .task(id: "\(session.readings?.revision ?? -1)|\(store.connectionSession)") { await editor.refresh() }
     }
     private var manualBody: some View {
         VStack(alignment: .leading, spacing: 16) {

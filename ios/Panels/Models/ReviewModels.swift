@@ -447,6 +447,9 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
+    /// A refused decision with a note that no waiting proposal can show. Only the phone makes it.
+    static let returnedType = "returned"
+    var isReturned: Bool { reviewItemType == Self.returnedType }
     func unreadRunIsCovered(through: Int) -> Bool {
         guard let latestOwnerMessageSequence else { return false }
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
@@ -459,6 +462,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         switch reviewItemType {
         case "message": "message:\(conversationId ?? ""):\(waitingSince)"
         case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
     }
@@ -477,7 +481,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     }
     /// The Ticket this card belongs to, if any; it names the card's Open ticket link.
     var owningTicketID: String? {
-        if isProposal { return ticketId }
+        if isProposal || isReturned { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
     }
     var recapTarget: Principal? {

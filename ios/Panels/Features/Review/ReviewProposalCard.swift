@@ -6,8 +6,8 @@ struct ReviewProposalCard: View {
     let isActive: Bool
     let savedWork: ReviewSavedWork
     @Bindable var decision: ReviewDecision
-    /// The server's reason for refusing a saved decision on this proposal.
-    let refusal: String?
+    /// Why a decision on this proposal, or on the version before it, came back.
+    let refusal: ReturnedDecision?
     /// Set when the proposal moved to another reviewer while on screen.
     let notice: ReviewNotice?
     @Binding var cardHeight: CGFloat
@@ -25,7 +25,7 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
     private var failureNote: String? {
-        guard refusal == nil, store.connection == "Following changes" else { return nil }
+        guard store.connection == "Following changes" else { return nil }
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
@@ -37,7 +37,7 @@ struct ReviewProposalCard: View {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
                 if let refusal {
-                    ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
+                    ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text)
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
@@ -59,7 +59,7 @@ struct ReviewProposalCard: View {
                 } else if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
-                } else if decision.error == nil && refusal == nil {
+                } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if let error = decision.error, refusal == nil, decision.proposal == nil || decision.changed {
@@ -123,8 +123,8 @@ struct ReviewProposalDock: View {
     let isActive: Bool
     let savedWork: ReviewSavedWork
     @Bindable var decision: ReviewDecision
-    /// The server's reason for refusing a saved decision on this proposal.
-    let refusal: String?
+    /// Why a decision on this proposal, or on the version before it, came back.
+    let refusal: ReturnedDecision?
     /// Set when the proposal moved to another reviewer while on screen.
     let notice: ReviewNotice?
     @Binding var sheet: DecisionSheet?
@@ -142,7 +142,7 @@ struct ReviewProposalDock: View {
     private var actionable: Bool { notice == nil && decision.ready }
     private var ready: Bool { actionable && sheet == nil }
     /// A refusal and a changed proposal say so where the dock's screen shows them.
-    private var error: String? { decision.error == refusal || decision.changed ? nil : decision.error }
+    private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }
 
     var body: some View {
         DecisionVoiceNote(isActive: isActive, draftID: decision.revisionDraftID, canRecord: ready && !decision.busy,
@@ -150,7 +150,7 @@ struct ReviewProposalDock: View {
                           refreshSaved: { savedWork.refresh(LocalStore.server(api.baseURL)) },
                           reloadDraft: { decision.refreshVoiceDraft() }) { voice in
             DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.field != "brief",
-                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready,
+                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 attachments: decision.noteAttachments,
@@ -179,20 +179,30 @@ struct ReviewProposalDock: View {
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
                 busyAction = "reviewer"
-                let current: TicketDetail
+                let current: TicketDetail?
                 do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder) }
                 catch { busyAction = nil; throw error }
-                decision.acceptScopeRead(current)
-                // Moved to someone else here: the card is held so the move reads as
-                // the owner's, not as a notice, and leaves once the sheet closes. The stream
-                // can close the sheet first, so a save that finds it closed leaves now.
-                // Leaving clears the busy state.
-                if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
-                else { busyAction = nil }
-                // The change is saved, so the sheet closes now. The refresh can take a
-                // slow connection's full timeout, and it finishes in the background.
-                Task { await store.refresh() }
-            })
+                reviewerSaved(current, ticketID: ticket.id, holder: holder)
+            },
+            reviewerFound: { reviewerSaved($0, ticketID: $0.id, holder: $1) })
+    }
+
+    /// The home holds the new Reviewer, from this save or as a check found it. `current` is nil
+    /// when the read after the save failed.
+    private func reviewerSaved(_ current: TicketDetail?, ticketID: String, holder: Principal) {
+        if let current { decision.acceptScopeRead(current) }
+        // Moved to someone else here: the card is held so the move reads as
+        // the owner's, not as a notice, and leaves once the sheet closes. The stream
+        // can close the sheet first, so a save that finds it closed leaves now.
+        // Leaving clears the busy state.
+        if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
+        else { busyAction = nil }
+        // The change is saved, so the sheet closes now. The refresh can take a
+        // slow connection's full timeout, and it finishes in the background.
+        Task {
+            await store.refresh()
+            if current == nil, holder.kind == "owner", let fresh = try? await api.ticket(ticketID) { decision.acceptScopeRead(fresh) }
+        }
     }
 
     private func approvalSheetDismissed() {

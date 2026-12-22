@@ -55,7 +55,7 @@ A few writers commit quietly on purpose: skill history, conversation-only rows, 
 
 Deployment status and the "this app is older than the server" prompt ride the same wake, then make a small status read. See [Deployment](deployment.md).
 
-The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network.
+The phone follows the same rules, with one known gap: a Ticket action there still waits for a few shell reads before its busy mark ends. It publishes successful reads before replaceable disk writes, and a cache failure does not replace a durable-save error. It saves an outgoing message on the device first and sends it from there, so a send never waits for the network. A change can arrive while a read of the same data runs. If a person caused it, the phone stops that read and reads again at once. If the server reported it, that read ends first, and one more read follows.
 
 ## The live socket
 

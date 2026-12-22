@@ -134,4 +134,52 @@ import XCTest
         XCTAssertEqual(ReviewSavedWork.cards(another, decisions: sent).count, 1)
         XCTAssertEqual(ReviewSavedWork.cards(ask, decisions: sent).count, 1, "A sent answer cannot identify an unknown request")
     }
+
+    /// Risk: a waiting decision shows a spinner with no end, or words that no banner explains.
+    /// The words come from the banner on screen, and a message that waits keeps the banner's own.
+    func testWaitingDecisionWordsFollowTheBanner() throws {
+        let (store, directory) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = Outbox(store: store)
+        let saved = Date(timeIntervalSince1970: 1_000)
+        func save(_ id: String, _ kind: PendingWork.Kind) throws {
+            let proposal = TicketProposal(field: "plan", body: "Plan", proposedBy: "worker", createdAt: 1, proposalID: 1)
+            try outbox.save(PendingWork(id: id, created: saved, kind: kind, ticketID: id, proposal: proposal), server: "a")
+        }
+        func status(_ banner: ConnectionBannerState?, after seconds: Double, ends: Bool = false) throws -> SavedDecisionStatus? {
+            try XCTUnwrap(store.outgoing.summary(server: "a", id: "approval")).decisionStatus(banner: banner, now: saved + seconds, ends: ends)
+        }
+        XCTAssertNil(outbox.waitingDecisions("a").goes(.network))
+        try save("approval", .approval)
+        try store.outgoing.enqueueMarkRead(server: "a", owner: .chief, conversationID: "chief", through: 1)
+        let one = outbox.waitingDecisions("a")
+        XCTAssertEqual(ConnectionWait(.offline).flatMap(one.goes), "Your approval goes when you’re back.")
+        XCTAssertEqual(ConnectionWait(.homeUnreachable).flatMap(one.goes), "Your approval goes when it’s back.")
+        XCTAssertEqual(ConnectionWait(.tailscaleOff).flatMap(one.goes), "Your approval goes when it’s back on.")
+        XCTAssertEqual(one.saved(.tailscale), "Your approval is saved. It goes when it’s back on.")
+        XCTAssertFalse(one.messagesWait, "A read mark is not a message")
+        XCTAssertNil(ConnectionWait(.backOnline), "Nothing about decisions shows on return")
+
+        // The Ticket page: quiet, then without a spinner, then with the banner's reason.
+        XCTAssertNil(try status(nil, after: 1))
+        XCTAssertEqual(try status(nil, after: 2), SavedDecisionStatus(title: "Approved", detail: "Sending…"))
+        XCTAssertEqual(try status(.offline, after: 0), SavedDecisionStatus(title: "Approved", detail: "Goes when you’re back online"))
+        XCTAssertEqual(try status(.homeUnreachable, after: 9)?.detail, "Goes when it’s back")
+        XCTAssertEqual(try status(.tailscaleOff, after: 9)?.detail, "Goes when it’s back on")
+        XCTAssertEqual(try status(.offline, after: 0, ends: true), SavedDecisionStatus(title: "Finished", detail: "Goes when you’re back online"))
+
+        try save("note", .sendBack); try save("other", .approval)
+        XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "3 decisions go when you’re back.")
+        XCTAssertEqual(outbox.waitingDecisions("a").saved(.tailscale), "3 decisions are saved. They go when it’s back on.")
+        let message = ConversationSend(conversationId: "chief", content: [.init(text: "Hello")], senderMessageId: "message", sentAtUnixMilliseconds: 1)
+        try outbox.save(PendingWork(id: "message", created: saved, kind: .message, owner: .chief, message: message), server: "a")
+        XCTAssertTrue(outbox.waitingDecisions("a").messagesWait)
+
+        // Each state ends: sent has no line, and a refusal gives the note and buttons back.
+        try store.outgoing.settle(server: "a", id: "approval", state: .sent)
+        XCTAssertEqual(try status(nil, after: 60), SavedDecisionStatus(title: "Approved"))
+        try store.outgoing.settle(server: "a", id: "note", state: .failed, note: "Not sent · sign in")
+        XCTAssertNil(try XCTUnwrap(store.outgoing.summary(server: "a", id: "note")).decisionStatus(banner: nil, now: saved + 60, ends: false))
+        XCTAssertEqual(outbox.waitingDecisions("a").goes(.network), "Your approval goes when you’re back.")
+    }
 }

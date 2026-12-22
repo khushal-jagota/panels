@@ -162,6 +162,8 @@ struct DecisionNoteActions: View {
     let showsSendBack: Bool
     let canReturn: Bool
     let ready: Bool
+    /// This approval ends the Ticket.
+    let ends: Bool
     var busyAction: String? = nil
     var error: String? = nil
     var noteEnabled = true
@@ -220,10 +222,10 @@ struct DecisionNoteActions: View {
                         .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel("Approve", systemImage: "checkmark", active: busyAction == "approve") }
+                Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
                     .disabled(!ready || !noteEnabled || busyAction != nil)
-                    .accessibilityLabel(busyAction == "approve" ? "Saving approval" : "Approve")
+                    .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")
             }
             if showsSendBack && !canReturn {

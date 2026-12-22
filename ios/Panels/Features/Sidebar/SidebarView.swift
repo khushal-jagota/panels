@@ -24,8 +24,7 @@ struct SidebarView: View {
     @State private var boxHeight: CGFloat = 0
     /// Counts closes, so only the latest close empties the box when it ends.
     @State private var closes = 0
-    @State private var settledBusy: String?
-    @State private var settledError: String?
+    @Environment(RowActions.self) private var actions
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
@@ -91,7 +90,7 @@ struct SidebarView: View {
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
         .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
-        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0; settledError = nil }
+        .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
@@ -99,14 +98,26 @@ struct SidebarView: View {
         let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
-        return SidebarChoice(copy: title, action: { select(destination) }) {
-            Text(title)
+        let target = switch owner {
+        case .chief: Principal(kind: "chief", id: "chief")
+        case .manager(let id): Principal(kind: "manager", id: id)
         }
-        .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
-        .accessibilityLabel(title)
-        .accessibilityValue(signal?.spokenState ?? "")
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        let busy = actions.isBusy(target.id)
+        return Button { select(destination) } label: { Text(title) }
+            .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
+            .accessibilityLabel(title)
+            .accessibilityValue(signal?.spokenState ?? "")
+            .accessibilityIdentifier(identifier)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
+                            can: { actions.can($0, target.id) }) {
+                run($0, on: target, title: title)
+            }
+            .opacity(busy ? 0.45 : 1).disabled(busy)
+    }
+
+    private func run(_ action: PageAction, on target: Principal, title: String) {
+        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) { await store.refresh() }
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
@@ -234,17 +245,14 @@ struct SidebarView: View {
                 Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
-            if let settledError {
-                Text(settledError).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
-            }
         }
     }
 
     private func settledRow(_ manager: ManagerSummary) -> some View {
         let title = InlineMarkdown.label(manager.title)
+        let target = Principal(kind: "manager", id: manager.id)
         return HStack(spacing: 8) {
-            SidebarChoice(copy: title) { select(.manager(manager.id)) } label: {
+            Button { select(.manager(manager.id)) } label: {
                 HStack {
                     FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
                     Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
@@ -253,10 +261,13 @@ struct SidebarView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(SidebarButtonStyle(resting: manager.conversationSignal?.messageForOwner == true ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow))
                 .conversationAccessibility(label: title, signal: manager.conversationSignal)
+                .pageActionMenu(PageAction.agentMenu(settled: true), can: { actions.can($0, target.id) }) {
+                    run($0, on: target, title: title)
+                }
             // A phone has no hover, so Reopen stays in sight on every row.
-            Button("Reopen") { reopen(manager.id) }
+            Button("Reopen") { run(.reopen, on: target, title: title) }
                 .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                .disabled(settledBusy != nil).accessibilityLabel("Reopen \(title)")
+                .disabled(!actions.can(.reopen, target.id)).accessibilityLabel("Reopen \(title)")
         }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)
@@ -270,18 +281,6 @@ struct SidebarView: View {
         }
         .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
         .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 30)
-    }
-
-    private func reopen(_ id: String) {
-        guard settledBusy == nil else { return }
-        settledBusy = id; settledError = nil
-        Task {
-            defer { settledBusy = nil }
-            do {
-                try await store.client.setManagerSettled(id, settled: false)
-                Haptics.play(.success); await store.refresh()
-            } catch { Haptics.play(.error); settledError = error.localizedDescription }
-        }
     }
 }
 
@@ -397,7 +396,7 @@ private struct SidebarUsageCard: View {
         defer { refreshing = false }
         let client = store.client
         var failure: String?
-        do { try await client.refreshUsageAccounts() } catch { failure = ServerReadFailure.note(error) }
+        do { try await client.refreshUsageAccounts() } catch { failure = ServerActionFailure.message(error) }
         guard store.baseURL == client.baseURL else { return }
         store.resources.invalidate([resource.key])
         await resource.refresh()
@@ -631,7 +630,6 @@ private struct SidebarPortraitStyle: ButtonStyle {
         }
         .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
         .contentShape(Rectangle())
-        .modifier(SidebarPressReport(pressed: configuration.isPressed))
     }
 
     private func portrait(size: CGFloat) -> some View {
@@ -709,55 +707,9 @@ private struct SpeechBubble: View {
     }
 }
 
-/// A sidebar choice keeps the normal iOS press: its pressed look shows while the finger is down.
-/// A long press opens Copy, and the release after it does not open the page.
-private struct SidebarChoice<Label: View>: View {
-    let copy: String
-    let action: () -> Void
-    @ViewBuilder let label: () -> Label
-    @State private var gate = SidebarChoiceGate()
-    var body: some View {
-        Button(action: { if gate.opens() { action() } }, label: label)
-            .systemCopyText(copy, tookPress: $gate.longPressed, usesNativeHold: true)
-            .environment(\.sidebarChoicePressChanged) { pressed in
-                if pressed { gate.pressBegan() }
-                // The release's action, if any, runs in this turn. The mark goes after it, so a
-                // press that ends without an action, as a cancel does, leaves nothing behind.
-                else { DispatchQueue.main.async { gate.pressSettled() } }
-            }
-    }
-}
-
-/// Whether a sidebar choice's action opens its page. A long press marks its own press, and
-/// that press's release does not open the page. The mark lasts only until the press ends.
-struct SidebarChoiceGate {
-    var longPressed = false
-    mutating func pressBegan() { longPressed = false }
-    mutating func pressSettled() { longPressed = false }
-    mutating func opens() -> Bool {
-        defer { longPressed = false }
-        return !longPressed
-    }
-}
-
-extension EnvironmentValues {
-    /// Set by a sidebar choice; its button style reports each change of the pressed state.
-    @Entry var sidebarChoicePressChanged: ((Bool) -> Void)? = nil
-}
-
-/// Reports a sidebar button style's pressed state to its choice.
-private struct SidebarPressReport: ViewModifier {
-    let pressed: Bool
-    @Environment(\.sidebarChoicePressChanged) private var changed
-    func body(content: Content) -> some View {
-        content.onChange(of: pressed) { _, pressed in changed?(pressed) }
-    }
-}
-
 private struct SidebarCardStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .background(configuration.isPressed ? PanelsTheme.Web.hover : PanelsTheme.Web.rail)
             .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
     }
@@ -767,7 +719,6 @@ private struct SidebarButtonStyle: ButtonStyle {
     var resting = PanelsTheme.Web.railRow
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(SidebarPressReport(pressed: configuration.isPressed))
             .foregroundStyle(configuration.isPressed ? PanelsTheme.Web.strong : resting)
             .background(configuration.isPressed ? PanelsTheme.Web.hover : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
     }

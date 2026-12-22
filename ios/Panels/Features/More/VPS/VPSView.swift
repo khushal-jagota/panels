@@ -91,8 +91,8 @@ struct VPSView: View {
                 if window == .minutes { await loadHistory() }
             }
         }
-        .task(id: window) { history = nil; await loadHistory() }
-        .onChange(of: window) { _, _ in Haptics.play(.selection) }
+        .task(id: "\(window)|\(store.connectionSession)") { await loadHistory() }
+        .onChange(of: window) { _, _ in history = nil; Haptics.play(.selection) }
         .panelsRefreshable { await load(); await loadHistory() }
     }
     private func instruments(_ sample: VPSSample) -> some View {
@@ -121,7 +121,14 @@ struct VPSView: View {
             try Task.checkCancellation()
             latest = result; error = nil
             await loadProcesses(reset: true)
-        } catch { if !Task.isCancelled { self.error = ServerReadFailure.note(error) } }
+        } catch {
+            if !Task.isCancelled { self.error = Self.note(error) }
+        }
+    }
+    /// A home that runs with no readings says so in its own terms, with a 503.
+    private static func note(_ error: any Error) -> String? {
+        guard let note = ServerReadFailure.note(error) else { return nil }
+        return (error as? APIError)?.status == 503 ? "The readings did not load." : note
     }
     @MainActor private func loadProcesses(reset: Bool) async {
         guard !loadingProcesses else { return }
@@ -143,13 +150,13 @@ struct VPSView: View {
             }
             nextOffset = page.nextOffset; totalProcesses = page.total
             processError = page.availability == "unavailable" ? page.reason ?? "Processes unavailable" : nil
-        } catch { if !Task.isCancelled { processError = ServerReadFailure.note(error) } }
+        } catch { if !Task.isCancelled { processError = Self.note(error) } }
     }
     @MainActor private func loadHistory() async {
         do {
             let result = try await store.client.vpsHistory(window: window)
             try Task.checkCancellation()
             history = result; historyError = nil
-        } catch { if !Task.isCancelled { historyError = ServerReadFailure.note(error) } }
+        } catch { if !Task.isCancelled { historyError = Self.note(error) } }
     }
 }

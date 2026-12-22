@@ -43,6 +43,13 @@ The phone says why it cannot reach the home, from three facts it can see:
   you when it’s back." Only then, when the home answers, "panels-vps is back." shows
   briefly.
 
+When decisions alone wait to be sent, each banner says what they do in place of its
+sentence about messages: "Your approval goes when you’re back.", "Your note goes when
+it’s back." or "3 decisions go when it’s back on." If a message waits too, the banner
+keeps its own sentence. The Tailscale cover adds "Your approval is saved. It goes when
+it’s back on." `SavedDecisions.swift` holds every one of these words, and nothing about
+decisions shows when the connection returns.
+
 The phone cannot tell Tailscale not installed from Tailscale off, or Tailscale on but
 signed out from on. A Tailscale on the wrong account counts as a home that does not
 answer, and so does a home saved as a raw Tailscale address while Tailscale is off. The
@@ -67,20 +74,53 @@ loss of server contact. Definite network, host, and DNS failures need two attemp
 eight foreground seconds after the first failure. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
 request timeouts can extend that wait. Background time does not establish an outage.
-HTTP responses, including errors, and live heartbeats clear it. TLS and decode errors
+The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
+or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
+it counts as a failure, like a refused connection. The home writes its errors as JSON, so
+the headers tell the two apart (`homeDidNotAnswer`). A home that stops or
+starts says so in a 503, over HTTP or the live socket. Its notes are in one place
+(`APIError.unavailable`). They are a lost connection for reads and actions, but still
+contact. Each other 503 is a refusal and shows its text, for example "The selected machine
+is unavailable." TLS and decode errors
 retain their ordinary handling. Every failure looks at the phone's addresses again.
 Failures while the phone has no network do not count. A short flap keeps the count, so a
 home that is really down is still named. After an offline spell of 1.5 seconds or more,
 an unconfirmed count starts afresh, because those failures were the network dropping.
 
+Live updates can stop while the home still answers requests. After 20 seconds a banner says
+"Live updates do not arrive. What you see can be out of date. The app tries again." It
+leaves when they return. After an outage the 20 seconds start again.
+
+A read that a lost connection failed says nothing on its own page: the banner gives the
+reason. `ServerReadFailure` holds this one rule for every screen. It covers a dropped live
+socket, a close by the home, for example at its restart, and an answer from the proxy, as
+well as a failed web request. A bad certificate still shows: the socket and the web request
+both give it as a certificate error, not as a drop. The rule covers notes only, not the evidence above
+or what the outbox sends again. The page keeps its content, offers no second Try again, and
+reads what failed again when the connection returns. A part that the person opened in a
+chat says in plain words that it did not load. The line above the composer keeps the last
+words that the home sent, and its clock continues. The full chat keeps the same status, its
+ring and Stop. The line stays blank if the home has said nothing yet. "Current activity is unknown" is for a home that answers but does not know.
+
 Under a banner the person keeps reading and writing. Saved Review cards, artifacts and
 drafts stay, and reads earn credit as usual. Writes that the outbox cannot hold fail one
-by one under the banner, with their usual error. Continue offline on the Tailscale cover
-restores the same route and any open sheet. That choice lasts for the outage, including
+by one under the banner. Each error stays beside its control, in the same words
+everywhere (`ServerActionFailure`): "Not done: can't reach Regular Staff." if the change
+never left the phone, and "Not confirmed. It may be done." if its answer got lost or the
+proxy answered in place of the home. Only the change itself decides this, never the read
+after it. Nothing
+sends by itself again. Continue offline on the Tailscale cover restores the same route and any open sheet. That choice lasts for the outage, including
 a background return in the same app session. A real server response, a new server
 address, or a fresh launch resets it. Reconnect attempts and outbox replay continue
 under the cover. Covered content earns no read credit. The TestFlight update gate takes
 precedence and offers no Continue offline action.
+
+Five actions do harm or are refused when they come twice: restart a Worker, New
+conversation, save a stage result, save a page block, and change a Reviewer. After a lost
+answer, the next press first reads what the home recorded (`ConfirmedAction`). If the home
+has it, the phone shows that result and sends nothing. If the check gets no answer, the
+phone also sends nothing. A page keeps this with its unsaved edit. The other four keep it
+only while the control is on screen.
 
 Screen tests launch the app with `--connection-test-hooks` against the loopback stub.
 The stub then counts as a Tailscale home, and the test turns the network path and the
@@ -122,7 +162,8 @@ copy and are read each time.
 The viewer draws the saved copy at once, then reads the file again. The server's ETag
 answers 304 for an unchanged file; without one, the phone compares the bytes. Only a
 changed file draws again, so the scroll position stays. A failed read keeps the copy with
-no note. Until a read succeeds, the next connection reads again.
+no note. A file with no copy says that it did not load, with Try again. Until a read
+succeeds, the next connection reads again.
 
 An HTML page always tries the server first, as before: same origin, WebKit's own
 streaming, redirects and downloads. A launch or a return to the app, while the app is still
@@ -136,7 +177,7 @@ through the app's `panels-artifact` scheme, with one host for each server. That 
 serves only saved files and forwards nothing, so any other request fails quietly. When the
 app follows the server again, the same viewer loads the server's page, changed or not. A
 file that the server no longer has leaves the copy. When the server no longer has the
-artifact itself, its whole copy leaves, and the viewer shows the server's answer.
+artifact itself, its whole copy leaves, and the viewer says that the file is not available.
 
 Known limits:
 
@@ -146,8 +187,9 @@ Known limits:
 - Query strings are ignored, so the same file with different queries shares one copy.
 - A file that a page no longer loads stays in its copy until eviction.
 - On each return to following the server, a visible copy gives way to the server's page
-  before that page is known to load. On a half-open connection, the spinner then shows
-  until WebKit's load times out.
+  before that page is known to load. On a half-open connection, the ring shows until WebKit's
+  load times out. After 30 seconds “No answer yet” takes its place, or “This file did not load”
+  while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
 recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a
@@ -170,7 +212,14 @@ Each conversation owner (Chief, a Manager, a Ticket), ticket decision, draft and
 point is a lane. One request runs per lane, so an owner's messages and answers go out
 in the order they were saved, from any screen, and at most two run per server.
 
-An item is waiting (it looks done), sent, or failed. A recording is the one item
+An item is waiting (it looks done), sent, or failed. A waiting decision shows on its
+Ticket page as "Approved", "Finished" for the one that ends the Ticket, or "Sent back",
+with its note and files. The line below ends the wait: "Goes when you’re back online", "Goes when it’s back" or "Goes when it’s back on".
+It shows and leaves with the banner for the same cause. Undo takes the decision back
+until its first submit starts, also after a relaunch: the removal and the start of a
+submit are transactions on the same item, and a receipt lookup is not a submit.
+The Ticket's row and open stage show no review mark while its decision waits, and the
+Review summary counts the waiting decisions at the bottom left. A recording is the one item
 that cannot look done: its words come from the server, so it shows "saved" until
 they arrive, and "transcribing" while its request is in flight. A message is sent
 once home accepts it. A later refusal, from its transcript row or receipt, marks it
@@ -187,13 +236,18 @@ and only it offers Try Again:
   refusal, naming the refused row so the view folds it, with its own ID otherwise. The
   resend draws where the server records it, as on the web. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
-- A refused approval or send-back brings its proposal card back to the front of
-  Review with the server's note and the saved note, even when the proposal now
-  waits for someone else.
+- A refused approval or send-back comes back as the next card in Review with its
+  reason, and its note and files are in the note box again. When a newer version replaced
+  the proposal, the first card or Ticket page that opens with that version says so and takes
+  the note, once, if its own box is empty. A refused note that no version can take is a card of
+  its own: see [Review](Review.md). It has no end date. It ends when a version takes it, when
+  the owner sends or dismisses it, or a day after the owner emptied its box. Until then no other
+  box gets a copy of the note, and a version that takes it leaves the old box empty. A refused decision without a note
+  shows only on a proposal that waits.
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 
-Sent items expire after a day, and so do refused decisions, reads and ask answers,
-with their notes. A sent message keeps its day for a late refusal only. It draws in its
+Sent items expire after a day, and so do refused reads and ask answers, and refused
+decisions without a note or with a note that a newer version took. A sent message keeps its day for a late refusal only. It draws in its
 conversation until its row arrives or a receipt says that home recorded it. After that, the
 conversation shows the server's row alone. The phone keeps each such message ID for two
 days, longer than the outbox keeps the message, so a sent message never draws again by itself,

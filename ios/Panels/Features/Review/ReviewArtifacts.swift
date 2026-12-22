@@ -53,8 +53,8 @@ struct ReviewArtifactDock: ViewModifier {
     }
 
     @ViewBuilder private func dock(_ item: ReviewItem, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {
-        let refusal = session.refusalNotes[item.id]
         if isMessage {
+            let refusal = session.refusalNotes[item.id]
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
             // A refused reply shows its reason in its composer; a refused Mark read here.
             if let refusal, decision.attempt?.state != .failed { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
@@ -64,11 +64,12 @@ struct ReviewArtifactDock: ViewModifier {
                               onResolve: { through, afterExit in resolve(item, session: session, afterExit: afterExit, replyThrough: through) })
         } else {
             let decision = session.decisions.decision(for: item)
+            let refusal = session.returnedDecision(item.id)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
             if notice != nil || refusal != nil || decision.changed {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    if let refusal { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) }
+                    if let refusal { ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text) }
                     else if decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }

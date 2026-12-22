@@ -113,7 +113,7 @@ extension APIClient {
             if (error as? DeletionFailure)?.missing(id) == true { return .deleted }
             if reason == .check { return .unknown }
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
-            if let error = error as? APIError { return .refused(error.message) }
+            if let error = error as? APIError, !error.homeDidNotAnswer { return .refused(error.message) }
             if reason == .changed {
                 return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
             }

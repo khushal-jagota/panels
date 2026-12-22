@@ -1401,6 +1401,25 @@ import UniformTypeIdentifiers
         XCTAssertNil(model.error, "With content on screen a failed refresh stays silent")
     }
 
+    // Risk: a drop ends the live stream, and the dock then lost the last words the home sent.
+    // The dock rule's own test takes `statusKnown` as given; this proves the model keeps it.
+    func testADropKeepsTheLastStatusForTheDockAndShowsNoError() async throws {
+        let model = ConversationModel()
+        model.selectConversation("conv_1")
+        XCTAssertNil(model.lastKnownStatus)
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"activity":"working","rest":{"plan_progress":{}}}"#.utf8))
+        let generation = model.beginTail()
+        model.reportReadFailure(POSIXError(.ENOTCONN))
+        model.endTail(generation: generation)
+        XCTAssertEqual(model.status?.authority, "stale")
+        XCTAssertEqual(model.lastKnownStatus?.activity, .working)
+        XCTAssertEqual(model.queueSteer, .enabled)
+        XCTAssertNil(model.error)
+        model.selectConversation("conv_2")
+        XCTAssertNil(model.lastKnownStatus, "Another chat starts with nothing known")
+    }
+
     // Risk: a historical conversation inherits the Ticket's current destination.
     // The existing decoder/model host proves conversation identity takes precedence.
     func testConversationMachineIdentityPrecedesCurrentTicket() throws {

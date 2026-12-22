@@ -45,10 +45,10 @@ struct TicketStepRow: View {
                                 name: reviewer.map(ticket.reviewerRole) ?? "None") { editReviewer = true }
                         .disabled(decision.pending || decision.busyAction != nil)
                         .sheet(isPresented: $editReviewer) {
-                            StageReviewerSheet(ticket: ticket, stage: stage) { original, person in
+                            StageReviewerSheet(ticket: ticket, stage: stage, save: { original, person in
                                 try await store.client.setReviewer(original, stage: stage, reviewer: person)
                                 await refresh()
-                            }
+                            }, found: { _, _ in await refresh() })
                         }
                 }
             }
@@ -81,7 +81,7 @@ struct TicketStepRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let state = complete ? "completed" : current ? presentation.display?.mark ??
+        let state = complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
             (proposal == nil ? "current-waiting" : "current-awaiting-approval") : "upcoming"
         Group {
             switch state {
@@ -89,6 +89,7 @@ struct TicketStepRow: View {
             case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Errored")
             case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Staff active")
             case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
+            case "current-decided": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).accessibilityLabel("Current stage")
             case "upcoming": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
             default: Circle().strokeBorder(PanelsTheme.Web.accent, lineWidth: 2).accessibilityLabel("Current stage")
             }
@@ -144,6 +145,7 @@ private struct StageResult: View {
     @State private var editing = false
     @State private var original = ""
     @State private var draft = ""
+    @State private var submitted = ""
     @State private var action = SheetAction()
     private var resource: ResourceHandle<TicketFieldBody> { store.resources.handle(TicketResources.field(ticket.id, field.id)) }
 
@@ -163,15 +165,27 @@ private struct StageResult: View {
         .sheet(isPresented: $editing) {
             SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
                       hasUnsavedChanges: draft != original, action: action, confirm: {
-                action.start({
+                action.start(recorded: {
+                    guard try await store.client.ticketField(ticket.id, field: field.id).value == submitted else { return false }
+                    // The home holds the last save. A later edit replaces that text.
+                    original = submitted
+                    if draft != submitted { return false }
+                    await showSaved()
+                    return true
+                }, {
+                    submitted = draft
                     try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original)
-                    store.resources.invalidate([resource.key])
-                    await resource.refresh()
-                    await refresh()
+                    await showSaved()
                 }, onSuccess: { editing = false })
             }) {
                 TextEditor(text: $draft).frame(minHeight: 210).accessibilityLabel(InlineMarkdown.label(field.label))
             }
         }
+    }
+
+    private func showSaved() async {
+        store.resources.invalidate([resource.key])
+        await resource.refresh()
+        await refresh()
     }
 }
