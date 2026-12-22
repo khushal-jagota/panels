@@ -1,5 +1,5 @@
-import type { CleanupQuery } from '../cleanup_contracts.ts';
-import { child_owner, child_ticket_id } from '../runner/logic/child_owner.ts';
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
+import { CleanupIndex } from './cleanup_index.ts';
 import { counter } from '../../logic/counters.ts';
 /** Synchronous journal rules run only in the owned SQLite worker. */
 import { isMainThread } from 'node:worker_threads';
@@ -15,12 +15,7 @@ import type {
   TransactionSql,
 } from '../../../core/database/contracts.ts';
 import type { WireInput } from '../../protocol.ts';
-import type {
-  WireRootName,
-  MailboxCommand,
-  CommandResult,
-  ChildReference,
-} from '../../wire.generated.ts';
+import type { WireRootName, MailboxCommand, CommandResult } from '../../wire.generated.ts';
 import type { JournalOutputPolicy, JournalReportFeedback } from './journal_contracts.ts';
 import type { JournalProtocol } from './journal_internal_contracts.ts';
 import {
@@ -40,47 +35,6 @@ export interface EncodedJournalRow {
   command_id: string;
   command?: Buffer;
   result?: Buffer;
-}
-class CleanupIndex {
-  readonly commands = new Set<string>();
-  private readonly starts = new Map<string, Map<string, string>>();
-  private readonly stops = new Map<string, Set<string>>();
-
-  add(command: MailboxCommand): void {
-    const child = command.child_command;
-    if (!child || (child.operation !== 'start' && child.operation !== 'stop')) return;
-    const id = command.command_id;
-    this.commands.add(id);
-    const key = reference_key(child.child);
-    if (child.arguments.kind === 'start') {
-      const ticket = child_ticket_id(child_owner(child.arguments.resolved_start));
-      if (!ticket) return;
-      const starts = this.starts.get(ticket) ?? new Map<string, string>();
-      starts.set(id, key);
-      this.starts.set(ticket, starts);
-    } else {
-      const stops = this.stops.get(key) ?? new Set<string>();
-      stops.add(id);
-      this.stops.set(key, stops);
-    }
-  }
-
-  select({ ticket_id, source }: CleanupQuery): Set<string> {
-    if (ticket_id === undefined) return this.commands;
-    const ids = new Set<string>();
-    const include_stops = (key: string) => {
-      for (const id of this.stops.get(key) ?? []) ids.add(id);
-    };
-    for (const [id, key] of this.starts.get(ticket_id) ?? []) {
-      ids.add(id);
-      include_stops(key);
-    }
-    if (source) include_stops(reference_key(source));
-    return ids;
-  }
-}
-function reference_key(child: ChildReference): string {
-  return JSON.stringify([child.executor_incarnation, child.child_id, child.conversation_id]);
 }
 export class JournalEngine {
   private cleanup_index?: CleanupIndex;
@@ -265,7 +219,8 @@ export class JournalEngine {
       }
       return fresh;
     });
-    if (this.cleanup_index) for (const command of recorded) this.cleanup_index.add(command);
+    if (this.cleanup_index)
+      for (const command of recorded) this.cleanup_index.add(command.command_id, command);
     return { rows, command_count: reply.commands.length, warm_repository: reply.warm_repository };
   }
   result_of(id: string): Buffer | null {
@@ -291,47 +246,28 @@ export class JournalEngine {
       tx.run('UPDATE commands SET outputs_published=1 WHERE command_id=?', [id]);
     });
   }
-  cleanup_evidence(query: CleanupQuery = {}): EncodedJournalRow[] {
-    // The first machine refresh builds the index. Publish only after every batch decodes.
+  cleanup_evidence(query: CleanupQuery = {}): CleanupCommandEvidence {
+    // The first machine refresh builds the index. Keep unreadable rows as evidence and finish the other batches.
     if (!this.cleanup_index) {
       const index = new CleanupIndex();
       let after = 0;
       for (;;) {
         const batch = this.db().read((sql) =>
           sql.all<{ rowid: number; command_id: string; body: Buffer }>(
-            'SELECT rowid, command_id, mailbox_command_json AS body FROM commands WHERE rowid>? AND length(mailbox_command_json)>0 ORDER BY rowid LIMIT 128',
+            'SELECT rowid, command_id, mailbox_command_json AS body FROM commands WHERE rowid>? AND length(mailbox_command_json)>0 ORDER BY rowid LIMIT 32',
             [after],
           ),
         );
         if (!batch.length) break;
         for (const row of batch) {
-          const command = this.command(row.body);
-          if (command.command_id !== row.command_id)
-            throw new Error('Journal command identity mismatch');
-          index.add(command);
+          index.add(row.command_id, row.body);
           after = row.rowid;
         }
       }
       this.cleanup_index = index;
     }
-    const ids = this.cleanup_index.select(query);
-    return this.db().read((sql) =>
-      sql
-        .all<{
-          command_id: string;
-          mailbox_command_json: Buffer | string;
-          result_json: Buffer | string | null;
-        }>(
-          `SELECT command_id,mailbox_command_json,result_json FROM commands
-             WHERE command_id IN (SELECT value FROM json_each(?)) AND length(mailbox_command_json)>0 ORDER BY rowid`,
-          [JSON.stringify([...ids])],
-        )
-        .map((row) => ({
-          command_id: row.command_id,
-          command: Buffer.from(row.mailbox_command_json),
-          ...(row.result_json === null ? {} : { result: Buffer.from(row.result_json) }),
-        })),
-    );
+    const index = this.cleanup_index;
+    return this.db().read((sql) => index.evidence(sql, query));
   }
   unpublished(): EncodedJournalRow[] {
     const rows = this.db().read((sql) =>

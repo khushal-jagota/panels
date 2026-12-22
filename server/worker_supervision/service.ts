@@ -120,17 +120,14 @@ export class WorkerSupervisor {
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
       for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
         const prior = join(root, name);
-        const known_ticket = runtime.record_tickets.get(prior);
-        if (known_ticket !== undefined && known_ticket !== ticket_id) continue;
-        let previous: WorkerProcessRecord;
+        let previous: WorkerProcessRecord | null;
         try {
-          previous = await records.read(prior);
-          runtime.record_tickets.set(prior, previous.ticket_id);
+          previous = await records.read_for_cleanup(prior, runtime, ticket_id);
         } catch (error) {
           if (worker_ticket_id !== null) throw error;
-          console.error('Worker process record could not be read', prior, error);
           continue;
         }
+        if (!previous) continue;
         if (previous.state === 'complete') {
           if (same_key(previous)) {
             validate_pending_shape(previous);

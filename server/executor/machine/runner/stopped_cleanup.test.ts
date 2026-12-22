@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -61,17 +61,15 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
   const processes = new ChildProcesses();
   const supervision = uncontained_worker_supervision(new OneShotChildren(processes));
   const plain_cleanup = { ...fixture_cleanup_dependencies(stores.journal), runtime: supervision };
-  let hold_next_check = false,
-    unreadable = false;
+  let hold_next_check = false;
   const cleanup: typeof plain_cleanup = {
     ...plain_cleanup,
-    async *read_commands(query) {
+    async read_commands(query) {
       if (hold_next_check) {
         hold_next_check = false;
         await new Promise<void>((resolve) => (check_waits = resolve));
       }
-      if (unreadable) yield { command_json: '{', result_json: null };
-      yield* plain_cleanup.read_commands(query);
+      return plain_cleanup.read_commands(query);
     },
   };
   let agent: OwnedProcess | undefined;
@@ -346,15 +344,33 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       disposition: 'refused',
       result: { error_message: expect.stringContaining('cleanup is not proven') },
     });
-    unreadable = true;
+    // A cached record must still be checked for its Ticket. An unknown file blocks any start.
+    const scoped = (ticket_id: string) => snapshot_cleanup(paths, cleanup, { ticket_id });
+    expect((await scoped('t_left')).sources).toContainEqual(
+      expect.objectContaining({ ticket_id: 't_left' }),
+    );
+    await writeFile(record_path, '{');
+    expect((await scoped('t_left')).uncertainties).toContainEqual(
+      expect.objectContaining({
+        ticket_id: 't_left',
+        reason: expect.stringContaining(record_path),
+      }),
+    );
+    expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    const broken = join(folder, 'b'.repeat(32) + '.json');
+    await writeFile(broken, '{"ticket_id":"t_bad"}', { mode: 0o600 });
+    expect((await scoped('t_bad')).uncertainties[0]?.reason).toContain(broken);
+    expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    await writeFile(broken, '{');
     expect(await run(start('unknown', 't_unknown'))).toMatchObject({
       disposition: 'refused',
-      result: { error_message: expect.stringContaining('cleanup is not proven') },
+      result: { error_message: expect.stringContaining(broken) },
     });
     expect(await run(recheck('bad-record', stopped))).toMatchObject({
-      result: { complete: false },
+      result: { complete: false, reason: expect.stringContaining(broken) },
     });
-    unreadable = false;
+    await rm(broken);
+    await rm(record_path);
     expect(agent).toBeUndefined();
 
     // A stop meets a start that waits for its cleanup check. There is no proof before that start is

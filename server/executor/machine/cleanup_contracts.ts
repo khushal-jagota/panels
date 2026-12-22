@@ -4,15 +4,17 @@ import type { RuntimeRecordIO } from './runtime/records.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 
 export interface CleanupCommandEvidence {
-  readonly command_json: string | Uint8Array;
-  readonly result_json: string | Uint8Array | null;
+  sources: CleanupSource[];
+  modern: ChildReference[];
+  stopped: ChildReference[];
+  problems: { ticket_id: string | null; reason: string }[];
 }
 
 export interface CleanupQuery {
   readonly ticket_id?: string;
   readonly source?: ChildReference;
 }
-export type ReadCleanupCommands = (query?: CleanupQuery) => AsyncIterable<CleanupCommandEvidence>;
+export type ReadCleanupCommands = (query?: CleanupQuery) => Promise<CleanupCommandEvidence>;
 
 export type InspectLegacyProcess = (
   identity: AgentProcessIdentity,

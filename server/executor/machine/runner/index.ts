@@ -87,7 +87,8 @@ export class MachineRunner implements MachineRunnerContract {
       on_failure: failure,
       worker_cleanup: {
         refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
-        uncertain: (ticket_id) => this.uncertainties.some((item) => item.ticket_id === ticket_id),
+        uncertainty: (ticket_id) =>
+          this.uncertainties.find((item) => item.ticket_id === ticket_id)?.reason,
       },
     });
     const publication = create_machine_output_publication(options.outbox);
@@ -347,6 +348,11 @@ export class MachineRunner implements MachineRunnerContract {
       source,
     });
     this.cache_cleanup(snapshot, ticket_id);
+    const remaining = snapshot.uncertainties.find(
+      (item) =>
+        item.ticket_id === ticket_id &&
+        (!item.conversation_id || item.conversation_id === source.conversation_id),
+    );
     if (
       !snapshot.sources.some(
         (item) => same_reference(item.source, source) && item.ticket_id === ticket_id,
@@ -356,13 +362,8 @@ export class MachineRunner implements MachineRunnerContract {
       return {
         source_available: false,
         complete: false,
-        reason: 'Exact Worker cleanup source is unavailable',
+        reason: remaining?.reason ?? 'Exact Worker cleanup source is unavailable',
       };
-    const remaining = snapshot.uncertainties.find(
-      (item) =>
-        item.ticket_id === ticket_id &&
-        (!item.conversation_id || item.conversation_id === source.conversation_id),
-    );
     return {
       source_available: true,
       complete: remaining === undefined,

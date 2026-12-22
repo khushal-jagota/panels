@@ -1,4 +1,4 @@
-import type { CleanupQuery } from '../cleanup_contracts.ts';
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
 import { Worker } from 'node:worker_threads';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
@@ -24,7 +24,6 @@ import type {
 import type {
   AsyncCommandJournal,
   CanonicalReader,
-  CleanupJournalCommand,
   JournalCursor,
   JournalSpoolOwner,
   SidecarOpenScope,
@@ -711,13 +710,8 @@ export class CommandJournal implements AsyncCommandJournal {
   mark_outputs_published(command_id: string): Promise<void> {
     return this.call({ operation: 'mark_outputs_published', command_id });
   }
-  async cleanup_evidence(query?: CleanupQuery): Promise<JournalCursor<CleanupJournalCommand>> {
-    const value = await this.call<{ cursor: number }>({ operation: 'cleanup_evidence', query });
-    return new Cursor(this, value.cursor, (row, reader) => ({
-      command_id: row.command_id,
-      command: reader(row.command!),
-      result: row.result === undefined ? null : reader(row.result),
-    }));
+  cleanup_evidence(query?: CleanupQuery): Promise<CleanupCommandEvidence> {
+    return this.call({ operation: 'cleanup_evidence', query });
   }
   async unpublished(): Promise<JournalCursor<UnpublishedJournalCommand>> {
     const value = await this.call<{ cursor: number }>({ operation: 'unpublished' });
