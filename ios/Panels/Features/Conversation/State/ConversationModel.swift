@@ -1031,11 +1031,13 @@ import UniformTypeIdentifiers
         guard let row = latestMessage else { return "Conversation" }
         return row.previewText
     }
-    /// Held prompts whose rows have arrived: the server's queue has moved on.
-    var deliveredHeldPromptCount: Int {
+    /// The queue as the tray shows it: a held prompt whose row has arrived is in the thread.
+    var waitingPrompts: [ConversationConfiguration.HeldPrompt] {
         let received = Set(items.compactMap(\.senderMessageId))
-        return heldPrompts.filter { received.contains($0.senderMessageId ?? $0.heldPromptId) }.count
+        return heldPrompts.filter { !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
+    /// Held prompts whose rows have arrived: the server's queue has moved on.
+    var deliveredHeldPromptCount: Int { heldPrompts.count - waitingPrompts.count }
     func applyConfiguration(_ configuration: ConversationConfiguration) {
         conversationMachineId = configuration.machineId
         heldPrompts = configuration.heldPrompts

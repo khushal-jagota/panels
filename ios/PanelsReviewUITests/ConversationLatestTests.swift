@@ -33,6 +33,13 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
         try await Task.sleep(for: .seconds(1)) // The opening animation lands.
         if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
+        // The row leaves the screen and its cell shows another row. It comes back as the reader left it.
+        for _ in 0..<4 { thread.swipeDown(velocity: .fast) }
+        XCTAssertFalse(step.exists && step.isHittable, "The opened step did not leave the screen")
+        latest.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 3))
+        try await Task.sleep(for: .seconds(1))
+        if !baseline { XCTAssertEqual(step.value as? String, "Expanded", "The opened step closed when it left the screen") }
         try await proof(base, "stop")
         step.tap()
         try await proof(base, "reset")

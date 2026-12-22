@@ -1425,6 +1425,14 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.heldPrompts.first?.queueSender, "Release notes")
         XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
+        // Item 8 of "Fix iPhone chat thread faults". Risk: the row arrives before the next read of
+        // the queue, and the message shows in the tray and in the thread.
+        model.items = [try APIClient.decoder().decode(ConversationItem.self, from: Data(
+            #"{"kind":"row","key":"row-1","sender_message_id":"message-1","body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"See"}]}}}"#.utf8))]
+        XCTAssertEqual(model.rows.count, 1)
+        XCTAssertEqual(model.heldPrompts.count, 1, "The queue is not read again yet")
+        XCTAssertTrue(model.waitingPrompts.isEmpty, "The delivered message shows once, in the thread")
+        model.items = []
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
         XCTAssertTrue(configuration.supportsSteer, "A view without supports_steer keeps Steer")
@@ -2648,7 +2656,7 @@ import os
             let host = UIHostingController(rootView: AnyView(
                 VStack(spacing: 0) {
                     ForEach(0..<copies, id: \.self) { _ in
-                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false)
+                        ConversationTranscriptRow(row: row, model: model, activityUnknown: false, open: .constant(false))
                     }
                 }.environment(store).frame(width: 353)
             ))

@@ -537,7 +537,7 @@ private struct ConversationControls: View {
     var body: some View {
         let hasRequest = model.status?.requests.isEmpty == false && model.conversationID != nil
         VStack(spacing: hasRequest ? 8 : -8) {
-            if isPage, !model.heldPrompts.isEmpty {
+            if isPage, !model.waitingPrompts.isEmpty {
                 ConversationQueueTray(model: model, keyboardUp: keyboardUp,
                                       card: ConversationLayout.usesCard(model, speech), attachedToComposer: !hasRequest,
                                       changingID: changingQueue, change: changeQueue)
@@ -566,7 +566,7 @@ private struct ConversationControls: View {
                                      passesKeyboard: passesKeyboard)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.waitingPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
     }
@@ -670,6 +670,8 @@ private struct ThreadEntry: Identifiable, Equatable {
         case diagnosticsExpired
         case earlier(loading: Bool)
         case loading(failed: Bool)
+        /// The short break between two replies in one turn, above the second one.
+        case divider
         /// Team keeps a hidden turn's clock above its first task; Focus keeps it at the end.
         case workHead(ConversationStatus.BackgroundWork, activityUnknown: Bool)
         case row(ConversationRow, steps: [ConversationRow], request: ConversationStatus.RequestIdentity?,
@@ -700,6 +702,7 @@ struct ConversationThread: View {
     @State private var loadingLineDue = false
     @State private var choosingModel = false
     @State private var scroll = ConversationThreadScroll()
+    @State private var openedRows = ConversationOpenedRows()
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.status?.requests ?? []
     }
@@ -738,7 +741,9 @@ struct ConversationThread: View {
                                                 conversationID: model.conversationID,
                                                 width: threadWidth, scale: replyScale)
         let layout = replies.display(current, for: request)
-        thread(layout)
+        // The rows and Earlier messages arrive together: until the replies are measured the
+        // list is empty, and then it opens at the newest line.
+        thread(layout.shown.isEmpty && !current.shown.isEmpty ? [] : entries(layout))
         .environment(\.focusDocuments, replies.documents)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { threadWidth = $0 }
         .onChange(of: model.projectionBuildCount) { _, _ in
@@ -778,7 +783,9 @@ struct ConversationThread: View {
             // need to redraw when the connection changes.
             let showsActivity = row.presentation == .turn || row.presentation == .tool
                 || row.presentation == .system || row.presentation == .workGroup
-            entries.append(.init(id: row.id, gap: layout.gapAbove[row.id] ?? 0, content: .row(
+            // The divider is not part of the row, so the row's top is where its words start.
+            if row.breakBefore { entries.append(.init(id: "~break|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .divider)) }
+            entries.append(.init(id: row.id, gap: row.breakBefore ? ConversationThreadLayout.contentSpacing : layout.gapAbove[row.id] ?? 0, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 request: requests.first { $0.rowKey == row.item?.key }, activityUnknown: showsActivity && unknown,
                 note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
@@ -810,6 +817,11 @@ struct ConversationThread: View {
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
                     .padding(.bottom, 16)
                     .accessibilityIdentifier("conversation-transcript-loading")
+            case .divider:
+                Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
+                    .padding(.top, 4)
+                    .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
+                    .accessibilityHidden(true)
             case .workHead(let turn, let unknown):
                 workHead(turn, activityUnknown: unknown)
             case .row(let row, let steps, let request, let unknown, let note, let handoff, _, _):
@@ -830,19 +842,24 @@ struct ConversationThread: View {
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
+        .environment(\.conversationOpenedRows, openedRows)
     }
 
-    private func thread(_ layout: ConversationThreadLayout) -> some View {
+    private func thread(_ entries: [ThreadEntry]) -> some View {
         let focus = model.lens == .focus
         return ConversationThreadList(
-            entries: entries(layout), scroll: scroll, bottomAligned: focus,
+            entries: entries, scroll: scroll, bottomAligned: focus,
             animatesInserts: focus && !reduceMotion && appeared,
             topInset: ConversationTopFade.tail, bottomInset: focus ? 12 : 32,
             rises: { entry in if case .row(let row, _, _, _, _, _, _, _) = entry.content { row.own } else { false } },
+            appearsAtOnce: { entry in
+                guard case .row(let row, _, _, _, _, let handoff, _, _) = entry.content, row.presentation == .message else { return false }
+                return handoff != nil && handoff == clockSize.turn
+            },
             gap: \.gap,
             holdsPlace: { entry in
                 switch entry.content {
-                case .diagnosticsExpired, .earlier, .loading: false
+                case .diagnosticsExpired, .earlier, .loading, .divider: false
                 default: true
                 }
             },
@@ -873,6 +890,7 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
+                openedRows = ConversationOpenedRows()
                 scroll.reset()
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
@@ -901,7 +919,8 @@ struct ConversationThread: View {
                 } else {
                     ConversationTranscriptRow(row: row, model: model, activityUnknown: activityUnknown,
                                               answerNote: note, readOnly: readOnly, steps: steps,
-                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil)
+                                              chooseModel: row.isTurnFailure && !readOnly ? { choosingModel = true } : nil,
+                                              open: openedRows.isOpen(row.id))
                         .layoutPriority(1)
                 }
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }

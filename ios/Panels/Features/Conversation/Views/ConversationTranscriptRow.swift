@@ -1,6 +1,21 @@
 import SwiftUI
 import UIKit
 
+/// What the reader opened in this thread. A row that leaves the screen loses its cell, so the
+/// thread keeps this, and the row comes back as the reader left it.
+@MainActor @Observable final class ConversationOpenedRows {
+    private var rows: Set<String> = []
+    /// Full tool outputs the reader asked for, by the sequence that names each one.
+    var fullOutputs: [Int: String] = [:]
+    func isOpen(_ id: String) -> Binding<Bool> {
+        Binding(get: { self.rows.contains(id) }, set: { if $0 { self.rows.insert(id) } else { self.rows.remove(id) } })
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var conversationOpenedRows: ConversationOpenedRows? = nil
+}
+
 /// The server chooses each row's kind, mode and position. This view gives each one its
 /// native form in the conversation items' design: a message, a turn's line, or one item
 /// (icon · label · preview) that opens into a card.
@@ -17,25 +32,20 @@ struct ConversationTranscriptRow: View {
     /// Opens the composer's model choice ("Choose another model").
     var chooseModel: (() -> Void)? = nil
     @Environment(AppStore.self) private var store
-    @State private var open = false
+    @Environment(\.conversationOpenedRows) private var openedRows
+    @Binding var open: Bool
     @State private var progress: String?
-    @State private var wholeDetail: String?
     @State private var fullDetailError: String?
     @State private var loadingFullDetail = false
     @State private var toolLine = ConversationToolLineMemo()
     @State private var runLine = ConversationRunLineMemo()
 
     private var body_: ConversationBody? { row.body }
+    private var wholeDetail: String? { row.body?.cappedDetailSequence.flatMap { openedRows?.fullOutputs[$0] } }
     private var machineName: String? { store.machines.first { $0.machineId == model.presentedMachineId }?.name }
 
     var body: some View {
         VStack(alignment: .leading, spacing: ConversationThreadLayout.contentSpacing) {
-            if row.breakBefore {
-                Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
-                    .padding(.top, 4)
-                    .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
-                    .accessibilityHidden(true)
-            }
             switch row.presentation {
             case .turn: turn
             case .workGroup: workGroup
@@ -50,6 +60,8 @@ struct ConversationTranscriptRow: View {
         }
         .font(ConversationTypography.body)
     }
+
+    private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step.id) ?? .constant(false) }
 
     // MARK: The turn's line
 
@@ -98,7 +110,8 @@ struct ConversationTranscriptRow: View {
                         ConversationItemRing(turning: !activityUnknown).padding(.leading, 24).padding(.vertical, 8)
                     }
                     ForEach(steps) { step in
-                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown,                                                   readOnly: readOnly, nested: true)
+                        ConversationTranscriptRow(row: step, model: model, activityUnknown: activityUnknown,
+                                                  readOnly: readOnly, nested: true, open: isOpen(step))
                     }
                 }
                 .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
@@ -184,7 +197,7 @@ struct ConversationTranscriptRow: View {
                     if !Task.isCancelled { fullDetailError = ServerReadFailure.note(error) ?? "This output did not load." }
                 }
             }
-            .onChange(of: row.body?.cappedDetailSequence) { _, _ in wholeDetail = nil; fullDetailError = nil }
+            .onChange(of: row.body?.cappedDetailSequence) { _, _ in fullDetailError = nil }
         }
     }
 
@@ -205,7 +218,7 @@ struct ConversationTranscriptRow: View {
             let text = try await store.client.conversationToolDetail(id, sequence: sequence)
             try Task.checkCancellation()
             guard model.conversationID == id, row.body?.cappedDetailSequence == sequence else { return }
-            if let text { wholeDetail = text }
+            if let text { openedRows?.fullOutputs[sequence] = text }
             else { fullDetailError = "This output is no longer available." }
         } catch {
             if !Task.isCancelled, model.conversationID == id { fullDetailError = ServerReadFailure.note(error) ?? "This output did not load." }
@@ -226,7 +239,7 @@ struct ConversationTranscriptRow: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(steps) { task in
                             ConversationTranscriptRow(row: task, model: model, activityUnknown: activityUnknown,
-                                                      readOnly: readOnly, steps: model.threadLayout.steps[task.id] ?? [], nested: true)
+                                                      readOnly: readOnly, steps: model.threadLayout.steps[task.id] ?? [], nested: true, open: isOpen(task))
                         }
                     }
                     .padding(.leading, 24).padding(.vertical, 4).padding(.trailing, 4)
