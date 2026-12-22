@@ -39,6 +39,7 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let config: ReturnType<typeof loadConfig>;
 let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
@@ -63,7 +64,7 @@ beforeEach(async () => {
   navigation = createSignalNavigationRuntime(producer);
   navigation.attach();
   attached = true;
-  const config = loadConfig(undefined, {
+  config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
@@ -168,6 +169,21 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
       client.socket.send(JSON.stringify({ op: 'request', path, id: 4, known: summary.digest }));
       expect((await client.next(4)).data).toMatchObject({ status: 304, body: '' });
     }
+    client.socket.close();
+    await client.closed;
+  }
+});
+
+// Distinct gap: a raw upgrade skips the request hooks, so the HTTP write test does not cover it.
+test('without Tailscale, the upgrade still needs the origin of the server or the desktop app', async () => {
+  config.trusted_ingress_provider = null;
+  const host = address.replace('ws://', '');
+  for (const origin of ['https://other.example.test', 'null'])
+    expect(await refusal({ Origin: origin })).toBe(403);
+  for (const origin of [`http://${host}`, 'panels://app', undefined]) {
+    const client = connect(origin ? { Origin: origin } : {});
+    await client.hello();
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
     client.socket.close();
     await client.closed;
   }
