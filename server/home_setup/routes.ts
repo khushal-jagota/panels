@@ -42,7 +42,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     { schema: { body: { ...body({ first_task: { type: 'string' } }), required: [] } } },
     (request) => {
       finish_home_setup(db_path, request.body.first_task?.trim() || null);
-      first_task.wake();
+      first_task.begin();
       return read_home_setup(db_path);
     },
   );

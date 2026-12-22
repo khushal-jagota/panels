@@ -96,6 +96,7 @@ export class GitHubMachine {
     return {
       git_installed,
       gh_installed,
+      ...(!git_installed && process.platform === 'darwin' ? { apple_tools: true as const } : {}),
       state:
         login.status === 'authenticated'
           ? 'connected'

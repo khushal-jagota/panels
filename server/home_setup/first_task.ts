@@ -32,12 +32,16 @@ export class FirstTaskSender {
     this.note = read_note(services.config.db_path);
   }
   read(): FirstTask | null {
-    this.note &&= read_note(this.services.config.db_path);
-    if (!this.note || this.note.unfinished_step) return null;
+    const note = read_note(this.services.config.db_path);
+    if (!note || note.unfinished_step) return null;
     return {
-      text: this.note.first_task?.text ?? null,
+      text: note.first_task?.text ?? null,
       waits_for: this.services.database.read((sql) => this.waits_for(sql)),
     };
+  }
+  begin(): void {
+    this.note = read_note(this.services.config.db_path);
+    this.wake();
   }
   /** Each change of the home can be the one that the task waits for. */
   wake(): void {

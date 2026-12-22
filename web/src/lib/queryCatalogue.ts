@@ -25,6 +25,7 @@ import type {
   WorkersResponse
 } from "./types";
 
+const FIRST_TASK_POLL_MS = 2_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
@@ -211,6 +212,15 @@ export const queries = {
   homeSetup: () => queryOptions({
     queryKey: ["home-setup"], queryFn: () => fetchJson<import("../../../server/home_setup/contracts").HomeSetup>("/api/home-setup"),
     staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
+  packages: () => queryOptions({
+    queryKey: ["packages"], queryFn: () => fetchJson<import("../../../server/packages/contracts").PackageListResponse>("/api/packages"),
+    retry: false, meta: { followsChangeStream: false }
+  }),
+  firstTask: () => queryOptions({
+    queryKey: ["first-task"], queryFn: () => fetchJson<{ first_task: import("../../../server/home_setup/contracts").FirstTask | null }>("/api/home-setup/first-task"),
+    refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
+    retry: false, meta: { followsChangeStream: false }
   }),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")

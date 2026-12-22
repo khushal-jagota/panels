@@ -57,6 +57,8 @@
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
   import { desktopBridge } from "./desktop/bridge";
+  import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
+  import { codeLater } from "./lib/homeSetup/codeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
   import { browserRemoved } from "./lib/deviceRemoval";
@@ -109,6 +111,7 @@
   const homeSetup = createQuery(() => queries.homeSetup());
   const setupStep = $derived(homeSetup.data?.unfinished_step ?? null);
   const setupOpen = $derived(setupStep !== null || homeSetup.data !== undefined && setupMachine !== null);
+  const officeOpen = $derived(setupOpen || codeLater.open);
   let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
   $effect(() => {
     if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
@@ -356,7 +359,7 @@
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
   function toggleOverlay(name: "commands" | "sheet"): void {
-    if (setupOpen) return;
+    if (officeOpen) return;
     keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
   }
   onMount(() => {
@@ -434,7 +437,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={shellBlocked || setupOpen} aria-busy={shellBlocked}>
+<div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
@@ -463,6 +466,8 @@
 </div>
 
 {#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
+{#if codeLater.open}{#await import("./components/homeSetup/CodeLater.svelte") then later}<later.default />{/await}{/if}
+<AgentInstallCard />
 <UpdatePause covered={!!cover || coverOnScreen} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
