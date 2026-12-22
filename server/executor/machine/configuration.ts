@@ -190,6 +190,13 @@ export class ExecutorPaths {
   get skills(): string {
     return join(this.root, 'skills');
   }
+  /** The server ordered the removal of this machine. No agent starts while this file exists. */
+  get removal_order(): string {
+    return join(this.root, 'removal.json');
+  }
+  get departed_homes(): string {
+    return join(this.root, 'departed-homes');
+  }
   get run(): string {
     return join(this.root, 'run');
   }

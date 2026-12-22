@@ -790,6 +790,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [],
     };
   },
+  ts_20270207_machine_removal(tx) {
+    // Each machine from before the update stays on the list.
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('fern-machine','Fern','laptop','sand',0)",
+    );
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT name,icon,color,is_home,removed_at_ms,kept_work_json FROM machines WHERE machine_id='fern-machine'",
+        ),
+      expected: {
+        name: 'Fern',
+        icon: 'laptop',
+        color: 'sand',
+        is_home: 0,
+        removed_at_ms: null,
+        kept_work_json: null,
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

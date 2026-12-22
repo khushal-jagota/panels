@@ -92,7 +92,13 @@ export async function check_home_moves(options: Options): Promise<void> {
       paths,
       store,
       transfer,
-      departures: new HomeDepartures({ files, transfer, list_folder: paths.run, warn }),
+      departures: new HomeDepartures({
+        files,
+        transfer,
+        list_folder: paths.run,
+        departed_folder: paths.departed_homes,
+        warn,
+      }),
       sync: new MachineArtifactSync({
         scope: 'manager',
         store,

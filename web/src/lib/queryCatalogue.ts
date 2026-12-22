@@ -1,5 +1,5 @@
 import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
-import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
+import { MACHINE_HEALTH_POLL_MS, MACHINE_REMOVAL_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
@@ -55,6 +55,11 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  // Polled, because the machine can answer again while the person reads the confirm.
+  machineRemoval: (machineId: string) => ({
+    ...jsonQuery<{ machine: import("../../../server/machines/contracts").MachineRemovalView | null }>(
+      ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
+    retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an

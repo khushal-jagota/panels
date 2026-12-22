@@ -95,7 +95,7 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
   }
 });
 
-test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
+test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
   const configured = '/synthetic/configured-claude';
   const launch = claude_launch({
     CLAUDE_CONFIG_DIR: configured,
@@ -108,16 +108,13 @@ test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
-});
-
-test('a Linux provider folder, and the default folder that a Mac names, keep CLAUDE_CONFIG_DIR', () => {
-  for (const [platform, configured] of [
-    ['linux', '/synthetic/configured-claude'],
+  for (const [platform, folder] of [
+    ['linux', configured],
     ['darwin', join(home, '.claude')],
   ] as const) {
-    const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured }, platform);
-    expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
-    expect(launch.host.native_skill_home('claude').path).toBe(configured);
+    const other = claude_launch({ CLAUDE_CONFIG_DIR: folder }, platform);
+    expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
+    expect(other.host.native_skill_home('claude').path).toBe(folder);
   }
 });
 

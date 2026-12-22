@@ -223,6 +223,7 @@ export type TicketFieldApproval = {
 export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversation_signal?: ConversationSignal;
   is_backlogged?: boolean;
@@ -281,6 +282,7 @@ export type ManagerWorkspaceTicket = WorkAttention & {
   /** Where the server placed the Ticket. */
   group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversation_signal?: ConversationSignal;
   is_backlogged: boolean;
@@ -357,6 +359,7 @@ export type BoardManager = {
 export type BoardCard = WorkAttention & {
   group: import("../../../server/tickets/logic/status_presentation").TicketGroup;
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   is_backlogged?: boolean;
   conversation_signal?: ConversationSignal;
@@ -407,6 +410,7 @@ export type NotificationSettingsResponse = {
 // One row names one durable unread conversation, independent of settlement.
 export type WorkspaceMessageConversation = {
   machine_id?: string;
+  machine_name?: string | null;
   locale?: import("./ticketMachines").TicketLocale;
   conversationSignal?: Partial<ConversationSignal>;
   kind: "chief" | "manager" | "ticket";

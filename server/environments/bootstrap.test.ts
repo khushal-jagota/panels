@@ -43,7 +43,10 @@ test('a fresh install holds only the Home machine, and a wait with no machine be
       waits.track('machine_cancel_retirement', 'child', { detail: 'No machine is named' });
       now_ms += 300_000;
       database.write((tx) => {
-        tx.run("INSERT INTO machines VALUES(?,'Mac','laptop','jade',0)", [ORIGINAL_MAC_MACHINE_ID]);
+        tx.run(
+          "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,'Mac','laptop','jade',0)",
+          [ORIGINAL_MAC_MACHINE_ID],
+        );
         for (const [machine_id, last_lease_ms] of [
           [HOME_MACHINE_ID, now_ms],
           [ORIGINAL_MAC_MACHINE_ID, 0],

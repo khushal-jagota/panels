@@ -215,7 +215,7 @@ async function workspace_safety_problem(
   return null;
 }
 
-async function remote_commits(
+export async function remote_commits(
   checkout: string,
   revisions: readonly string[],
   options: WorkspaceOptions,

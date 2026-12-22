@@ -467,6 +467,11 @@ export interface ConversationSystem {
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   /**
+   * The machine of this conversation was removed, so no process proves its end. Ends the turn and
+   * discards what waits.
+   */
+  leave_removed_machine(conversation_id: string, options: { for_good: boolean }): Promise<void>;
+  /**
    * A stop for a move keeps the waiting messages and holds them. After a move, this conversation
    * takes nothing more. After a failed one, they go out here.
    */

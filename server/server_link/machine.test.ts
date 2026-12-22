@@ -94,7 +94,7 @@ test('the address command refuses a folder without a joined machine and says wha
   }
 });
 
-test('location rejects unsafe addresses and move numbers before persistence', () => {
+test('unsafe addresses and move numbers are refused, and each address that a machine saved before still loads', () => {
   for (const url of [
     'http://example.com',
     'https://user:pass@example.com',
@@ -113,9 +113,6 @@ test('location rejects unsafe addresses and move numbers before persistence', ()
     parse_server_location({ ...location(), move_number: Number.MAX_SAFE_INTEGER + 1 }),
   ).toThrow('invalid');
   expect(() => parse_server_location(location(1, null, 'moved'))).toThrow('new address');
-});
-
-test('addresses that a machine saved in any earlier form still load', () => {
   const root = mkdtempSync(join(tmpdir(), 'server-link-saved-'));
   try {
     for (const [saved, loaded] of [

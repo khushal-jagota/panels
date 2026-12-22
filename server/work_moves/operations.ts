@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_machine } from '../machines/data.ts';
+import { read_present_machine } from '../machines/data.ts';
 import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
@@ -112,7 +112,7 @@ export function create_operation(
 ): WorkMoveOperation {
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
-    read_machine(tx, machine_id);
+    read_present_machine(tx, machine_id);
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',
