@@ -91,7 +91,7 @@ struct ConversationTranscriptRow: View {
                 } else { message }
             }
         }
-        .font(ConversationTypography.control)
+        .font(ConversationTypography.body)
     }
 
     private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
@@ -369,7 +369,7 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .foregroundStyle(focus ? PanelsTheme.Item.failure : PanelsTheme.Item.danger)
-            .panelsScaledFont(size: focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+            .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
             if let detail = failure.detail {
                 ConversationFailedCard(open: $open, detail: detail, focus: focus) { words }
             } else {
@@ -684,7 +684,7 @@ struct ConversationTurnClock: View {
                 HStack(spacing: 8) {
                     RingSpinner(size: .focus, color: PanelsTheme.Item.action).accessibilityHidden(true)
                     ConversationElapsedLabel(prefix: "Working for", startedAt: work?.startedAtUnixMilliseconds ?? startedAt)
-                        .font(ConversationTypography.control).foregroundStyle(PanelsTheme.Item.system)
+                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.Item.system)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         } else if model.lens == .focus && !live {
