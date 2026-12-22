@@ -114,12 +114,13 @@
   --fill-secondary: var(--button-secondary-fill);
   /* Inline code: a translucent lift that reads on every surface it lands on. */
   --surface-code: rgb(255 255 255 / 3%); /* round 17: quieter, so code in prose does not break its texture */
-  /* Popovers, menus, tooltips and hover previews: the one raised plane. It carries a 1px
-   * ring (--border-raised) and --shadow-float. */
+  /* The one raised plane, for the command menu, the shortcut sheet and the phone layout's menus. It
+   * carries a 1px ring (--border-raised) and a shadow. Desktop popovers and tooltips have their
+   * own fill (--popover-fill). */
   --surface-raised: #242424;
   /* The scale (owner's colour pass), solid steps, never a white layer over whatever is beneath:
    *   #0e0e0e recessed · #121212 page · #1b1b1b sidebar bubbles · #202020 hover previews ·
-   *   #242424 raised (tooltips, a preview's band) · #272727 hover · #2a2a2a input (composer,
+   *   #242424 raised (the command menu, the phone layout's menus) · #272727 hover · #2a2a2a input (composer,
    *   secondary buttons, the selected segment) · #303030 selected (and a secondary button's hover).
    * Hover and selection stand clearly off the bubble (+12 and +21) and apart from each other. */
   --surface-hover: #272727;
@@ -644,6 +645,23 @@
 }
 @media (min-resolution: 1.5dppx) { :root { --key-lift: -1.5px; } }
 @media (prefers-reduced-motion: reduce) { :root { --key-lift: 0px; --key-sink: 0px; --key-motion: none; } }
+
+/* Popovers and tooltips on desktop: the sidebar's card, lifted off the page (app.css, "Popovers").
+ * There is no border. The first layer of the shadow is the edge. */
+:root {
+  --popover-fill: var(--surface-rail);
+  --popover-radius: var(--radius-lg);
+  --popover-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 10px 28px -4px rgb(0 0 0 / 60%);
+  --popover-line: rgb(var(--lift-rgb) / 8%);
+  --popover-pad: var(--space-1);
+  --popover-gap: 6px;                    /* TRIGGER_GAP in lib/floatingPanel.ts */
+  --popover-row-radius: var(--radius-md); /* the outside corner less the space around the rows */
+  --popover-row-inset: 10px;
+  --popover-well: var(--surface-1);      /* a recap in a preview, a field, a shortcut in a tooltip */
+  --tooltip-radius: var(--radius-md);
+  --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 11%), 0 6px 16px -2px rgb(0 0 0 / 60%);
+  --tooltip-width: 260px;                /* WIDEST in lib/tooltip.ts */
+}
 
 /* Workspace selection tiers and travel. */
 :root {
@@ -1195,6 +1213,12 @@
   --button-primary-fill: rgb(26 22 17 / 92%);
   --button-primary-fill-hover: rgb(26 22 17 / 100%);
   --button-primary-ink: var(--paper-page);
+
+  /* Popovers and tooltips on paper. */
+  --popover-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 12%), 0 10px 28px -4px rgb(var(--lift-rgb) / 24%);
+  --popover-line: rgb(var(--lift-rgb) / 10%);
+  --popover-well: var(--surface-recessed);
+  --tooltip-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 6px 16px -2px rgb(var(--lift-rgb) / 24%);
 
   /* The key on paper: a cream step, a warm press and softer shadows. */
   --key-step: rgb(255 254 251 / 88%);

@@ -66,7 +66,7 @@
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
-  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
+  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -223,7 +223,8 @@
     if (approvesDirectly) {
       originalPlan=plan;
       void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
-    } else openApproval(button);
+    } else if (scopePicker?.expanded) scopePicker.close();
+    else openApproval(button);
   }
   // The stage picker gives focus back to where the owner was: the note when they approved from
   // it, else the page. Never to Approve.

@@ -33,10 +33,19 @@ recessed composer).
   plane for cards, controls, and the human message bubble. In dark a page card has no edge: its
   fill alone separates it. In light it is lighter than the page and wears `--page-card-lift`. The workspace rail's column takes the page's colour with no line
   between them, and `--surface-rail` fills its bubbles, one close step from the page.
-  `--surface-raised` is the one floating plane, for popovers, menus, tooltips and hover previews (`#2a2a2a`), with a 1px
-  `--border-raised` ring and `--shadow-float`; nothing nests a darker well inside it. The
-  composer field is `--surface-input` with a 1px `--border-input` edge one step lighter.
+  `--surface-raised` is the plane of the command menu, the shortcut sheet and the phone layout's
+  menus, with a 1px `--border-raised` ring. The composer field is `--surface-input` with a 1px
+  `--border-input` edge one step lighter.
 - `--surface-recessed` is for wells, editors, code, and persistent selections.
+- **The popover** is one container on desktop, for every menu, picker, preview and pop-up: the
+  sidebar's own fill, a 12px corner and one shadow, whose first layer is the edge. What stands
+  lower inside it, such as the recap in a preview or a field, takes `--popover-well`. It fades in
+  as it moves 4px away from its button, and it fades out faster in its place. Its rows are 32px keys:
+  one row is raised at a time, by the pointer or by the arrow keys, and the chosen row is held
+  down. A popover carries `popover-panel`, and the "Popovers" section of `assets/app.css` does the
+  rest from the `--popover-*` tokens. The phone layout keeps its own menus.
+- **The tooltip** is the same thing in small, with the shortcut in a recessed box. One tooltip
+  serves every control that has a `title`, so the browser's own box never shows.
 - `--surface-chip` is a small quiet fill that stands on a card: a pill, a chip, an attachment.
 - `--surface-ink` is the cool near-black conversation band and human-input panel;
   it also supplies dark foreground ink on bright fills.
@@ -57,7 +66,7 @@ recessed composer).
   approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
-- `--shadow-float` is the common shadow for menus, popovers, and floating notices.
+- `--shadow-float` is the common shadow for floating notices and the phone layout's menus.
 
 ## Principles
 
