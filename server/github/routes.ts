@@ -51,6 +51,9 @@ export function create_github_routes({
       }),
     );
     app.post('/github/git', (request) => ask(request.query, { operation: 'github_use_for_git' }));
+    app.post('/github/git/install', (request) =>
+      ask(request.query, { operation: 'github_install_git' }),
+    );
     app.get('/github/repositories', async (request) => {
       const { repositories } = await ask(request.query, { operation: 'github_repositories' });
       return {

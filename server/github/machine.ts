@@ -106,6 +106,20 @@ export class GitHubMachine {
     };
   }
 
+  /** Opens Apple's own window on the Mac. The person agrees there, and Apple installs its tools. */
+  async install_git(): Promise<void> {
+    if (process.platform !== 'darwin')
+      throw new SignInUnavailable('Install Git on this machine, then check again.');
+    const { exit_code } = await this.commands.run(
+      ['/usr/bin/xcode-select', '--install'],
+      { timeout_seconds: GITHUB_ANSWER_SECONDS },
+      this.environment(),
+    );
+    // It also refuses while its window is open already.
+    if (exit_code !== 0 && !(await this.git_is_installed()))
+      throw new SignInUnavailable("Apple's window did not open. Look on the Mac, then try again.");
+  }
+
   /** The repositories the account can push to, the latest change first. */
   async repositories(): Promise<GitHubRepository[]> {
     const answer = await this.run_gh(

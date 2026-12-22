@@ -1,5 +1,4 @@
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
 import { stored_catalog } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
@@ -25,11 +24,11 @@ export function choose_agent(services: AreaServices, backend_key: string, model:
       const card = stored_catalog(tx, machine, require_conversation_backend_key(key));
       return card !== null && agent_is_ready(card) ? card : null;
     };
+    // An agent whose install or sign-in still runs has no models yet, and starts with its default.
     const card = ready_card(agent);
-    if (card === null) throw new PlannerError('validation', 'This agent is not ready yet.');
     const defaults = {
       employee_backend: agent,
-      employee_launch_model: model || first_model(card),
+      employee_launch_model: model || (card ? first_model(card) : ''),
       employee_launch_reasoning_effort: null,
     };
     write_chief_launch_defaults(tx, defaults);
