@@ -7,6 +7,7 @@
   import OfficeCards from "../components/office/OfficeCards.svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
   import OfficeStep from "../components/office/OfficeStep.svelte";
+  import { goBack } from "../components/office/stepBack";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep from "./FindHomeStep.svelte";
   import ShareHomeStep from "./ShareHomeStep.svelte";
@@ -64,7 +65,8 @@
     ]);
     stored = address;
     sharing = share;
-    if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
+    if (sharing?.rename) step = "share";
+    else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
     starting = false;
@@ -79,6 +81,8 @@
     canContinueSharing = false;
     step = "where";
   }
+
+  function leaveSharing(): void { canStopSharing = true; toWhere(); }
 
   function follow(view: ThisMacSetupView): void {
     if (!settingUp) return;
@@ -140,7 +144,11 @@
     canContinueSharing = false;
     try {
       const result = await desktopBridge().useServerAddress(to, continueSharing);
-      if (!result.ok) {
+      if (!result.ok && result.rename) {
+        sharing = { purpose: "rename", resuming: false, rename: result.rename };
+        thisMac = null;
+        step = "share";
+      } else if (!result.ok) {
         problem = result.problem;
         canContinueSharing = result.canContinueSharing === true;
         // One more press opens the new address.
@@ -266,9 +274,9 @@
     {:else if step === "join-tailscale"}
       <TailscaleStep name="join-tailscale" purpose="join" onready={() => step = "find"} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "share-tailscale" && sharing}
-      <TailscaleStep name="share-tailscale" purpose={sharing.purpose} onready={() => step = "share"} oncancel={canCancel ? cancel : undefined} />
+      <TailscaleStep name="share-tailscale" purpose={sharing.purpose === "iphone" ? "iphone" : "computer"} onready={() => step = "share"} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "share" && sharing}
-      <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} bind:canCancel={canStopSharing} oncancel={cancel} />
+      <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} rename={sharing.rename} bind:canCancel={canStopSharing} onleave={() => { goBack(leaveSharing); }} oncancel={stored !== null ? cancel : undefined} />
     {:else if step === "find"}
       <FindHomeStep bind:connecting={finding} onaddress={() => void enterAddress()} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "server"}

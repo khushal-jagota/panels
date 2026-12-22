@@ -13,13 +13,21 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * `panels://recovery` alone.
  */
 
+/** The home at `home` on this Mac still has the address `from`, but Tailscale gives this Mac `to`. */
+export interface HomeRename {
+  home: string;
+  from: string;
+  to: string;
+}
+
 /**
  * `canContinueSharing`: a home on this Mac whose sharing through Tailscale did not finish.
  * `movedTo`: the server left this address, and it answers at this one.
+ * `rename`: it must take this Mac's new name first. Setup asks the person.
  */
 export type ServerAddressResult =
   | { ok: true; address: string }
-  | { ok: false; problem: string; canContinueSharing?: true; movedTo?: string };
+  | { ok: false; problem: string; canContinueSharing?: true; movedTo?: string; rename?: HomeRename };
 
 /** A Regular Staff home on this Mac's Tailscale account: its Tailscale device name and HTTPS address. */
 export interface TailscaleHome {
@@ -38,22 +46,25 @@ export type TailscaleHomeSearch =
  * after the home took its new settings: the app can no longer go back to it at its loopback
  * address, and a new run continues where this one stopped. `ask`: a stopped run never changed
  * the home, so the person decides again. `moved`: the server left this Mac, for `address`.
+ * `renamed`: this Mac has a new name in Tailscale, which the home takes only after a yes.
  */
 export type HomeSharingResult =
   | { kind: 'shared'; address: string }
   | { kind: 'ask' }
   | { kind: 'moved'; address: string }
+  | { kind: 'renamed'; rename: HomeRename; changed: true }
   | { kind: 'https-off'; settings: string; changed?: true }
   | { kind: 'problem'; problem: string; changed?: true };
 
-/** What the person was adding when the workspace sent them to share the home. */
-export type HomeSharingPurpose = 'iphone' | 'computer';
+/** What the person was adding when the workspace sent them to share the home, or the Mac's new name. */
+export type HomeSharingPurpose = 'iphone' | 'computer' | 'rename';
 
 /**
  * Why setup opened for sharing. `resuming`: an earlier run already changed the home, so setup
  * continues it at once. Otherwise setup waits for the person to start it on the setup page.
+ * `rename`: setup asks about this Mac's new name first.
  */
-export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean };
+export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean; rename?: HomeRename };
 
 /**
  * Setting up Regular Staff on this Mac, as the native side reports it.
@@ -154,7 +165,8 @@ export interface PanelsBridge {
   checkDeviceRemoved(): Promise<boolean>;
   /**
    * Check that a Panels server answers at the address, store it, and open the screens. Address page
-   * only. With `continueSharing`, a home whose sharing did not finish opens the sharing steps.
+   * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
+   * name, opens the sharing steps.
    */
   useServerAddress(address: string, continueSharing?: boolean): Promise<ServerAddressResult>;
   /**
