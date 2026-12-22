@@ -30,7 +30,7 @@ export function keep_stage_designs<
       if (kept === null)
         throw new PlannerError(
           'validation',
-          `This Panels does not have the design of "${stage.label}". Send its HTML file too.`,
+          `This Regular Staff installation does not have the design of "${stage.label}". Send its HTML file too.`,
           { stage: stage.id },
         );
       // The parts can be new, and the design still names the old ones.

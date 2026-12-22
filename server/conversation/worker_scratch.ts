@@ -204,7 +204,7 @@ async function install_npm_wrapper(
   await writeFile(
     join(bin, 'npm'),
     '#!/bin/sh\n' +
-      '# Panels: `npm ci` reuses the shared npm dependency cache. Other npm commands run unchanged.\n' +
+      '# Regular Staff: `npm ci` reuses the shared npm dependency cache. Other npm commands run unchanged.\n' +
       `wrapper_dir=${shell_quote(bin)}\n` +
       'PATH=$(printf %s "$PATH" | tr : "\\n" | grep -vxF "$wrapper_dir" | paste -s -d : -)\n' +
       'export PATH\n' +

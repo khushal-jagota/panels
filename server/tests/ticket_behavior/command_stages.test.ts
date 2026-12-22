@@ -139,7 +139,7 @@ test('a command starts while the Worker is in a turn, and its output is the prop
   const [opener] = world.take().filter((delivery) => delivery.kind === 'step_opener');
   expect(opener).toMatchObject({ to: `ticket:${ticket}`, stage: 'needs_review' });
   expect(opener!.text).toContain(
-    `The Stage before this one, 'Checks', was a command that Panels ran. ` +
+    `The Stage before this one, 'Checks', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/command-runs/${attempt}/`,
   );
   expect(opener!.text).toContain('The checkout changed during that run.');

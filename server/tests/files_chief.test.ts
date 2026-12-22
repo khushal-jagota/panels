@@ -56,6 +56,9 @@ test('the Chief home is served read-only without its private folders', async () 
     await app.close();
   }
   const origin = 'http://planner.local';
+  const file = `/files/tickets/${ticket.id}/artifacts/a.md`;
+  expect(managed_href(file, origin)).toBe(file);
+  expect(managed_href(file.replace(ticket.id, 't_iiiiiiii'), origin)).toBeNull();
   for (const href of ['/files/chief/reports/a.md', '#/preview?source=chief&path=reports%2Fa.md']) {
     const target = managed_href(href, origin);
     expect(target).toBe('/files/chief/reports/a.md');

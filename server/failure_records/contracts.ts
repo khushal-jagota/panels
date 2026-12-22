@@ -1,8 +1,8 @@
 import type { DesktopFailureName, FailureEvent } from './view_contracts.d.ts';
 
 export const MACHINE_FAILURES = {
-  service_stopped: 'Panels service stopped',
-  service_restarted: 'Panels service restarted',
+  service_stopped: 'Regular Staff service stopped',
+  service_restarted: 'Regular Staff service restarted',
   worker_start_failed: 'Worker start failed',
   worker_stop_failed: 'Worker stop failed',
   command_failed: 'Command failed',
