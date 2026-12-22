@@ -12,6 +12,8 @@ import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
 import { TicketListResources } from '../tickets/resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
+import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
+import { list_ticket_summaries } from '../tickets/views.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 async function setup() {
@@ -66,6 +68,15 @@ async function setup() {
         }),
       ]),
     );
+    // The list picks its Tickets from these columns, as the real record copies them.
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET stage=COALESCE(?,stage),is_backlogged=?,created_at=? WHERE id=?', [
+        value.stage === undefined ? null : String(value.stage),
+        Number(value.is_backlogged ?? false),
+        Number(value.created_at ?? value.updated_at),
+        ticket.id,
+      ]),
+    );
   }
   // The earlier completion got a later edit. Neither creation nor update order is correct.
   database.write((tx) => {
@@ -86,6 +97,76 @@ async function setup() {
     body.tickets.map((row) => `${Object.keys(ids).find((k) => ids[k] === row.id)}:${row.needs}`);
   return { app, database, held, ids, get, names };
 }
+
+// Distinct risk: a list reads only the Tickets that its index filter picks. A filter that drops a
+// broken, Chief-held or paused Ticket hides work without an error. So every list and count must
+// equal the same choice made here, from one read of all Tickets.
+type Listed = { id: string; stage: string; is_backlogged: boolean; integrity_error?: unknown };
+type Placed = Listed & { manager?: { kind: string }; manager_kind?: string };
+const is_done = (row: Listed) => row.stage === 'done';
+const is_broken = (row: Listed) => 'integrity_error' in row;
+/** Broken Tickets, Tickets that Chief holds, and equal completion dates. */
+function add_awkward_tickets(f: Awaited<ReturnType<typeof setup>>) {
+  const add = (name: string, held: boolean, stage: string, backlog: boolean, broken: boolean) => {
+    const { id } = create(f.database, { title: name, ...(held ? { manager_id: f.held } : {}) });
+    f.ids[name] = id;
+    const placed = {
+      stage,
+      is_backlogged: backlog,
+      created_at: 600,
+      manager_kind: held ? 'manager' : 'chief',
+      manager_id: held ? f.held : null,
+    };
+    const facts = broken
+      ? { ticket_status: 'errored', integrity_error: { reason: 'broken' } }
+      : { ticket_status: 'empty', terminal: stage === 'done', ceiling_holder: owner };
+    f.database.write((tx) => {
+      tx.run(
+        'UPDATE tickets SET stage=?,is_backlogged=?,created_at=600,done_at=?,integrity_error_reason=? WHERE id=?',
+        [stage, Number(backlog), stage === 'done' ? 550 : null, broken ? 'broken' : null, id],
+      );
+      tx.run("INSERT OR REPLACE INTO navigation_records VALUES ('ticket',?,?)", [
+        id,
+        JSON.stringify({
+          title: name,
+          worker_type: 'coding',
+          updated_at: 650,
+          ...placed,
+          ...facts,
+        }),
+      ]);
+    });
+  };
+  for (const held of [true, false])
+    for (const stage of ['needs_what_changes', 'done'])
+      for (const backlog of [true, false])
+        for (const broken of [true, false])
+          add([held, stage, backlog, broken].join(), held, stage, backlog, broken);
+}
+/** The steps that SQLite takes for each statement of one read. */
+function plans(sql: ReadSql, read: (sql: ReadSql) => unknown): string[] {
+  const steps: string[] = [];
+  const explain = (text: string, params?: readonly SqlValue[]) =>
+    steps.push(
+      ...sql
+        .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params as SqlValue[])
+        .map((row) => row.detail),
+    );
+  read({
+    ...sql,
+    all: (text: string, params?: SqlValue[]) => (explain(text, params), sql.all(text, params)),
+    get: (text: string, params?: SqlValue[]) => (explain(text, params), sql.get(text, params)),
+  } as ReadSql);
+  return steps;
+}
+const holders = (held: string): [string, (row: Placed) => boolean][] => {
+  const kind = (row: Placed) => row.manager?.kind ?? row.manager_kind;
+  return [
+    ['', () => true],
+    ['&manager_kind=chief', (row) => kind(row) === 'chief'],
+    [`&manager_kind=manager&manager_id=${held}`, (row) => kind(row) === 'manager'],
+  ];
+};
 
 test('the live list orders by need, pages after need filtering, and counts what it hides', async () => {
   const f = await setup();
@@ -160,6 +241,48 @@ test('the live list orders by need, pages after need filtering, and counts what 
       needs: 'waiting',
       allowed: expect.arrayContaining(['owner_approval', 'done']),
     });
+
+    // Distinct risk: the answers stay right when SQLite reads every Ticket or every summary for
+    // one list, and only the live server gets slow. The plan is the one place that shows it.
+    for (const scope of ['live', 'all'] as const)
+      for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
+        const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
+        const rest = { stages: [], excluded_stages: [], worker_types: [], search: null };
+        const steps = f.database.read((sql) =>
+          plans(sql, (seen) => list_ticket_summaries(seen, { ...filters, ...rest }, null, null)),
+        );
+        const reads = steps.filter((step) => !step.startsWith('USE TEMP B-TREE'));
+        expect(reads.length).toBeGreaterThan(3);
+        for (const step of reads)
+          expect(step).toMatch(
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_/,
+          );
+      }
+
+    add_awkward_tickets(f);
+    const read = (scope: string) => f.get(`/tickets?detail=summary&limit=100&scope=${scope}`);
+    const every: Placed[] = (await read('all')).tickets;
+    expect(every).toHaveLength(24);
+    for (const [holder, holds] of holders(f.held)) {
+      const all = every.filter(holds);
+      const shown = (scope: string) =>
+        all.filter((row) =>
+          is_broken(row)
+            ? scope === 'live'
+            : scope === (is_done(row) ? 'done' : row.is_backlogged ? 'backlog' : 'live'),
+        );
+      // The type filter matches every Ticket. It makes the server count from each summary.
+      for (const plain of ['', '&worker_type=coding']) {
+        for (const scope of ['live', 'backlog', 'done'])
+          expect((await read(scope + holder + plain)).tickets, scope + holder).toEqual(
+            shown(scope),
+          );
+        expect((await read(`live${holder}${plain}`)).page.not_shown, holder).toEqual({
+          backlog: shown('backlog').length,
+          done: shown('done').length,
+        });
+      }
+    }
   } finally {
     await f.app.close();
   }
@@ -238,6 +361,48 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
       '/api/tickets?detail=full',
     ])
       expect(capture(key), key).toBeNull();
+
+    add_awkward_tickets(f);
+    const every: Placed[] = (await f.get('/tickets?detail=summary&limit=100&include_terminal=true'))
+      .tickets;
+    expect(every).toHaveLength(24);
+    // Open Tickets come first, by creation. Done ones follow, newest first, then by creation.
+    const place = (row: Placed) => {
+      const { done_at, created_at } = f.database.read((sql) =>
+        sql.get<{ done_at: number | null; created_at: number }>(
+          'SELECT done_at,created_at FROM tickets WHERE id=?',
+          [row.id],
+        ),
+      )!;
+      return [done_at === null ? 0 : 1, -(done_at ?? 0), created_at] as const;
+    };
+    const ordered = [...every].sort((a, b) => {
+      const [x, y] = [place(a), place(b)];
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a.id < b.id ? -1 : 1);
+    });
+    expect(every.map((row) => row.id)).toEqual(ordered.map((row) => row.id));
+    const flags: [string, (row: Placed) => boolean][] = [
+      ['', (row) => is_broken(row) || !is_done(row)],
+      ['&is_backlogged=false', (row) => is_broken(row) || (!is_done(row) && !row.is_backlogged)],
+      ['&is_backlogged=true', (row) => is_broken(row) || (!is_done(row) && row.is_backlogged)],
+      ['&include_terminal=true&stage=done', (row) => is_broken(row) || is_done(row)],
+      ['&include_terminal=true&is_backlogged=true', (row) => is_broken(row) || row.is_backlogged],
+      ['&active=true', (row) => !row.is_backlogged && (is_broken(row) || !is_done(row))],
+    ];
+    for (const [holder, holds] of holders(f.held))
+      for (const [flag, shows] of flags) {
+        const rows = every.filter((row) => holds(row) && shows(row)).map((row) => row.id);
+        for (const offset of [0, 3]) {
+          const got = await f.get(
+            `/tickets?detail=summary&limit=4&offset=${offset}${flag}${holder}`,
+          );
+          expect(
+            got.tickets.map((row: Placed) => row.id),
+            flag + holder,
+          ).toEqual(rows.slice(offset, offset + 4));
+          expect(got.page.match_count, flag + holder).toBe(rows.length);
+        }
+      }
   } finally {
     await f.app.close();
   }
