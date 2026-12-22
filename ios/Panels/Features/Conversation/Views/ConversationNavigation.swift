@@ -668,6 +668,8 @@ private struct ConversationControls: View {
         return max(48, min(keyboardUp ? 220 : 280, space))
     }
 
+    private var card: Bool { request != nil || ConversationLayout.usesCard(answer ?? model, speech) }
+
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
@@ -716,12 +718,13 @@ private struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
-                    ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
+                    ConversationQueueTray(model: model, keyboardUp: keyboardUp, card: card,
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }
-                composer
+                // The messages end at the box's top edge, so they move with the box.
+                ComposerRoom(card: card, progress: card ? 1 : 0) { composer }
+                    .animation(reduceMotion || !isPage ? nil : PanelsTiming.move.animation, value: card)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             .onGeometryChange(for: CGFloat.self) { [requestScrolls] in
@@ -763,6 +766,37 @@ private struct ConversationControls: View {
                 if generation == model.readerGeneration, id == model.conversationID { model.error = ServerActionFailure.message(error); Haptics.play(.error) }
             }
         }
+    }
+}
+
+/// The room of the message box, which grows and shrinks as the box draws itself. SwiftUI moves only
+/// what it draws: without this, the box takes its new room in one step and the messages above it jump.
+private struct ComposerRoom: Layout {
+    let card: Bool
+    /// 0 at rest, 1 in the card.
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// The box's last height in each of its two states.
+    struct Heights { var rest: CGFloat?; var card: CGFloat? }
+    func makeCache(subviews: Subviews) -> Heights { Heights() }
+    /// The heights stay when the box draws again.
+    func updateCache(_ cache: inout Heights, subviews: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) -> CGSize {
+        guard let box = subviews.first else { return .zero }
+        var size = box.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        if card { cache.card = size.height } else { cache.rest = size.height }
+        if let rest = cache.rest, let open = cache.card { size.height = rest + (open - rest) * progress }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

@@ -331,10 +331,17 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         /// When the current row arrival's motion ends.
         private var arrivalEnds: CFTimeInterval = 0
 
+        /// When the visible height last changed.
+        private var heightChanged: CFTimeInterval = 0
+
         /// The visible height changed. While the reader follows, the newest line stays at the
-        /// bottom. A change during a row's arrival, such as the composer emptying after Send,
-        /// joins that motion: one move from where the thread is on screen to the new bottom.
+        /// bottom. One step during a row's arrival joins that motion: one move from where the thread
+        /// is on screen to the new bottom. The message box opens and closes in many small steps, one
+        /// for each frame, and the thread takes each of them at once under the row's own motion.
         func visibleHeightChanged() {
+            let now = CACurrentMediaTime()
+            let runs = now - heightChanged < 0.05
+            heightChanged = now
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
             if showField() { return }
@@ -343,8 +350,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 owning { layout.go(to: place) }
                 return
             }
-            let remaining = arrivalEnds - CACurrentMediaTime()
-            guard remaining > 0, UIView.inheritedAnimationDuration == 0, layout.followsBottom() else {
+            let remaining = arrivalEnds - now
+            guard remaining > 0, !runs, UIView.inheritedAnimationDuration == 0, layout.followsBottom() else {
                 if scroll?.policy.holdsBottomEdgeOnResize == true { layout.keepBottomEdge(distance: laidOutDistance) } else { layout.keepPlace() }
                 return
             }
