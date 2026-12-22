@@ -35,7 +35,7 @@ struct PageRangeSwitch: View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.0) { id, label in
                 Button { if selection != id { selection = id; Haptics.play(.selection) } } label: {
-                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: 12, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
+                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? PanelsTheme.strong : PanelsTheme.faint)
                     .accessibilityAddTraits(selection == id ? .isSelected : [])
             }
@@ -45,7 +45,7 @@ struct PageRangeSwitch: View {
                 let width = (geometry.size.width - CGFloat(max(0, choices.count - 1)) * 2) / CGFloat(max(1, choices.count))
                 RoundedRectangle(cornerRadius: 12).fill(PanelsTheme.PageKit.selectedRange)
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.PageKit.grid))
-                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .shadow(color: PanelsTheme.PageKit.choiceShadow, radius: 1.5, y: 1)
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: CGFloat(index) * (width + 2))
                     .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: index)
@@ -94,8 +94,7 @@ struct PagePanel: ViewModifier {
     var radius: CGFloat = PanelsTheme.PageKit.cardRadius
     func body(content: Content) -> some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PanelsTheme.PageKit.surface, in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(PanelsTheme.PageKit.border))
+            .panelsCard(PanelsTheme.PageKit.surface, radius: radius, edge: PanelsTheme.PageKit.border)
     }
 }
 

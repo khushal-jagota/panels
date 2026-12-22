@@ -103,7 +103,7 @@ private struct ScreenLoadState: ViewModifier {
                         ContentUnavailableView {
                             Label("Couldn’t load \(title)", systemImage: "exclamationmark.circle")
                         } description: {
-                            Text(error).textSelection(.enabled)
+                            Text(error).textSelection(.enabled).quietOnPaper()
                         } actions: {
                             ScreenRetryButton(retry: retry).buttonStyle(.bordered)
                         }

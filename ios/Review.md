@@ -3,6 +3,10 @@
 Review is the root at launch and opens on its summary. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
+A swipe on a wide table, code block or attachment strip stays there, even at its end.
+If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.
+A sent answer hides a question in the saved list only when the conversation and request IDs match.
+
 ## The queue
 
 The queue comes directly from the server-owned `GET /api/review/queue` resource (`ReviewResources.queue`), which `ResourceOwner` caches offline in `LocalStore` and refreshes via version probing on every change signal; desktop and web read the exact same endpoint. The server admits one entry per Ticket (its proposal, unread conversations, and ask) and one per Manager or Chief conversation (its unread run and ask), with per-part `skipped` flags and stamped `skip_mark`s already evaluated on the server. The phone flattens each entry into atomic cards in server order: the proposal, then each unread run, then the ask. The Sidebar badge uses `counts.review` from the navigation view (falling back to the queue's entry total) minus Ticket entries whose only wait is a proposal with a waiting outbox decision. When the server returns `available: false`, Review fails closed and displays "Unavailable." instead of "All clear."
@@ -10,14 +14,21 @@ The queue comes directly from the server-owned `GET /api/review/queue` resource 
 The shell owns Review's session and keeps it current wherever the owner is. The card on
 screen is always in the latest queue: when the server drops it, because it was
 read, decided, answered, or settled elsewhere, the next card shows. A later refresh that adds
-older work leaves the shown card in place. Only three things keep a card the queue
+older work leaves the shown card in place. Only four things keep a card the queue
 no longer holds:
 
 - its own exit, while the card fades after the owner handled it here;
-- a refused decision, which comes back to the front with the server's reason and
-  the saved note, even when its proposal now waits for someone else. Outside the
-  queue it comes back only while the navigation view shows that exact proposal still waiting.
-  Each refusal comes forward once; Skip moves on;
+- a refused decision, which comes back as the next card with its reason and
+  the saved note. The open card stays as it is. If that card is the newer version, it opens
+  again with the reason when the owner skips it. Each refusal is the next card once, then keeps
+  its place in the queue; Skip moves on;
+- a refused note that no waiting proposal can take: the proposal was decided, the Ticket was
+  deleted, or the newer version has a note of its own. Its card has no Approve and no Send back.
+  The note and its files are in the message box, to send to the Worker, change or copy. For a
+  deleted Ticket the note can only be copied. The card stays until the note is sent or
+  dismissed. It says "already decided" only when
+  the phone knows it, and shows the saved reason otherwise. Only the phone knows this card, so
+  its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
   A move the owner makes from the card's own Reviewer sheet takes the card away.
@@ -59,7 +70,8 @@ the summary shows. Select Review new or Review skipped to start a pass.
 A Sidebar selection clears Review’s pushed page path. Ticket-specific links still open the Ticket. The summary also shows after
 the last card and when a card left the queue while the app was away. Otherwise leaving
 and returning to the app keeps the same card, and a page or artifact opened from a card
-returns to it. Offline, nothing fresh arrives, so the card stays in place.
+returns to it. Only a queue read after the return decides that a card left. Offline, nothing
+fresh arrives, so the card stays in place.
 
 Its counts come directly from the server-evaluated cards (minus any handled outbox work and with
 any unsent local skips applied). It reads, in two tones at one upper-centre baseline:
@@ -76,14 +88,18 @@ The buttons use the quiet charcoal fill, never the accent. In a card's top bar, 
 Open ticket, the new pass offers `Review skipped (n)` and the skipped pass offers
 `Review new`. A plain line, `4 staff working`, sits above the composer when staff work; without it
 nothing moves. The count is `running_conversations` from the navigation view, and
-the line hides while that view is not current. Open Chief sits in the top bar. Message Chief is anchored at the
+the line hides while that view is not current. A line of the same style, `4 decisions go when you’re back.`,
+shows above it with the connection banner while decisions wait. Open Chief sits in the top bar. Message Chief is anchored at the
 bottom and shares Chief's draft text and attachments. One outbox save queues the
 message and clears the captured draft if it still matches. A failed save leaves
 the draft in the editor. The server sends the message to Chief's current
 conversation or starts one. Review reads delivery status from the outbox index.
 If that read fails, the draft stays editable and Retry checks status again.
 A refusal restores the draft if no newer edit exists. If a send stops without
-a reply that settles it, Retry send uses the original message and ID. Pull down
+a reply that settles it, Review shows "Delivery unconfirmed" with Retry send.
+Retry send uses the original message and ID, and a new message waits. If only an
+upload failed, nothing was sent, so a new message can go. A server reply of uncertain
+adds no caption and triggers no retry. Pull down
 to refresh works on the summary and on every card.
 
 The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).
@@ -127,27 +143,50 @@ longer than that waits for the connection, as does a card whose ask is larger th
 
 ### Proposal card
 
-The proposal starts with the stage and Reviewer on one line. The name opens the Reviewer choices for this proposal.
+The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
+and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
+and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
+sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
+The typed note stays on the phone for that proposal until a Save succeeds.
+After a lost answer, the next Save counts the move as saved only if the same proposal waits at the same stage
+with the new Reviewer. A move needs a connection.
+It never waits, because the server does not check the proposal on this edit.
+A server without `review_note` gets the move alone, and the sheet has no note.
+The Reviewer is off while a saved decision of the same proposal waits.
 The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
+The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
 The note accepts text, voice and files. A file alone suffices for Send back.
 An empty request puts the cursor in the note. Brief omits Send back.
 Without a Worker conversation the card explains why Send back is unavailable.
+If the first read of a card fails, the card shows the reason and Try again as soon as the server
+answers anything else. During a loss the card stays quiet, because the connection banner explains
+it. It reads again when the server returns.
 
 The viewer docks the card's own controls below the file: a proposal's note and
 decision row, or a message's reply and Mark read, on the card's decision, so a note
 typed there is the card's draft. A decision, Send back, Skip, reply or Mark read there
 follows the card's order: the card is held at the save, a sheet closes first, every
 stacked viewer closes, then the queue moves on. When the card stops being the shown
-one, as when another card's refusal comes to the front, the viewers close.
+one, as when the queue drops it, the viewers close.
 
 The first Approve tap reserves the action and captures the displayed proposal and
-note. A final proposal shows progress immediately. For other proposals the tap
+note. The tap approves at once if no later stage has a Reviewer. The phone must hold the
+server's current plan, with an entry for each unfinished stage. In any doubt the tap
 opens the shared approval sheet. Approve keeps the saved plan unless the User selects
 a shortcut. The shortcut sets the next review and preserves all choices after it.
 Confirming the sheet shows progress while the phone prepares and saves the decision
 off the main actor. If the save fails, the draft stays and the error appears inline.
+
+A home older than review plans sends no `stage_reviewers` with a Ticket. It takes an
+approval only at the last stage, or just before a last Consequences. For the others, the
+card, the Ticket page and an open artifact say "Update Regular Staff on your home first"
+and Approve is off. The note, its files and Send back stay on. The Reviewer button there
+shows the same sentence. A decision that such a home refused comes back with it too. The
+sentence leaves when the updated home sends the Ticket again. An empty plan is not an
+older home. `HomeNeed` holds the rule.
 
 Review advances after the local save, as soon as any confirmation sheet finishes
 dismissing. Delivery and receipt lookup continue in the background.
@@ -163,8 +202,8 @@ is followed by another receipt lookup, so it cannot make a second decision. The
 receipt confirms the decision, not delivery to an agent's prompt. Approval carries
 the exact proposal id that was read; if the proposal changes, Review keeps the unsent
 note and requires a reload. Proposal identities include the known proposal id, and saved
-decisions mask only that exact proposal id. A newer proposal on the same Ticket does not
-inherit an older refusal.
+decisions mask only that exact proposal id. A newer proposal on the same Ticket takes
+an older refusal at most once.
 
 Build 21 reads proposal revisions on the previous server and proposal IDs on the
 updated server. A decision uses the request and receipt format of the proposal that
@@ -197,8 +236,9 @@ the reply uses a zero read boundary and leaves the messages unread.
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with
 its words and attachments, and Try Again sends the corrected words under a new
-identity with the original read boundary. A refused reply or Mark read brings its
-card to the front once per refusal, with its reason; only the conversation's latest
+identity with the original read boundary. A reply whose upload failed does the same, since
+its send never began. A refused reply or Mark read makes its
+card the next one, once per refusal, with its reason; only the conversation's latest
 reply or read counts, and a later read point settles it. A reply that gave up may
 already be on the server, so Try Again sends it again as it was, under its own identity.
 
@@ -255,7 +295,7 @@ Simulator.
   selection and after the open card left while away, but not on a plain return or offline;
   late callbacks after a summary selection, including a reopened card with the same
   identity; server-marked and pending skips, the four summary states, and the two passes;
-  a refusal coming to the front once, including one that lands during an exit; the
+  a refusal as the next card once, including one that lands during an exit; the
   reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
 - `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
   when its card gains a newer part, wire round-tripping with underscore conversation IDs,

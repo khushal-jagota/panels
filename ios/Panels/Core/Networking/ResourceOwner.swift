@@ -9,6 +9,8 @@ struct ResourceRegistration<Value: Decodable & Sendable>: Sendable {
     var signalRefreshInterval: TimeInterval? = nil
     var discardOnFailure: (@Sendable (any Error) -> Bool)? = nil
     var nextRefreshAt: (@Sendable (Value) -> Double?)? = nil
+    /// A domain whose saved facts can be empty reads its body and revision from its own route.
+    var read: (@Sendable (APIClient, String) async throws -> ResourceRead)? = nil
     var decode: @Sendable (Data) throws -> Value = { try APIClient.decoder().decode(Value.self, from: $0) }
 }
 
@@ -20,7 +22,6 @@ enum ResourceLimits {
     static let coalescingSeconds = 1.5
     static let fallbackSeconds: TimeInterval = 30
     static let maximumRetrySeconds: TimeInterval = 120
-    static let maximumStreamRetrySeconds = 60
     static func retrySeconds(_ failures: Int) -> TimeInterval {
         min(maximumRetrySeconds, fallbackSeconds * pow(2, Double(min(max(0, failures - 1), 2))))
     }
@@ -53,6 +54,7 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var decodeErrors: [String: String] = [:]
     @ObservationIgnored var signalRefreshInterval: TimeInterval?
     @ObservationIgnored var discardOnFailure: (@Sendable (any Error) -> Bool)?
+    @ObservationIgnored var read: (@Sendable (APIClient, String) async throws -> ResourceRead)?
     @ObservationIgnored var lastAttempt = Date.distantPast
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
@@ -65,6 +67,9 @@ fileprivate struct ResourceDecoder: Sendable {
     /// An explicit invalidation or an expired deadline asked for a full read. A stored revision
     /// may not cover that change, so a matching version check does not clear `isStale`.
     @ObservationIgnored var invalidated = false
+    /// The server said that this resource changed after the running read began. Only
+    /// `refreshAfterServerChange` sets it; the deadline timer owns its own retry.
+    @ObservationIgnored var changedDuringRead = false
     @ObservationIgnored var acceptedDeadline: Double?
     @ObservationIgnored var expiredResponses = 0
     // The deadline timer owns this retry, even when foreground recovery resets network backoff.
@@ -122,11 +127,24 @@ fileprivate struct ResourceDecoder: Sendable {
             self?.release()
         }
     }
+    /// Joins a running read, or starts one. A caller that knows of a change uses one of the
+    /// two calls below, because a running read can be older than that change.
     func refresh() async {
         await owner?.refresh(entry)
     }
+    /// For a change that a person made or asked to see: see `ResourceOwner.invalidate(_:)`.
+    func refreshNow() async {
+        // The same key on a new home is another entry, and its read is not this one's to stop.
+        guard let owner, entry.server == owner.server else { return }
+        owner.invalidate([entry.key])
+        await owner.refresh(entry)
+    }
+    /// For a change that the server reported: see `ResourceOwner.invalidate(_:)`.
+    func refreshAfterServerChange() async {
+        await owner?.refreshAfterServerChange(entry)
+    }
     /// Brings the copy on screen up to date. A held versioned copy is read again only when the
-    /// version check finds it changed. Use `refresh()` when the caller knows that it changed.
+    /// version check finds it changed.
     func revalidate() async {
         await owner?.revalidate(entry, since: entry.openedAt ?? Date())
     }
@@ -258,6 +276,7 @@ struct ResourceDeadlineClock: Sendable {
         let type = String(reflecting: T.self)
         entry.signalRefreshInterval = registration.signalRefreshInterval
         entry.discardOnFailure = registration.discardOnFailure
+        entry.read = registration.read
         entry.decoders[type] = ResourceDecoder(decode: { data in
             let value = try registration.decode(data)
             return ResourceDecoded(value: value, deadline: registration.nextRefreshAt?(value))
@@ -347,23 +366,24 @@ struct ResourceDeadlineClock: Sendable {
         resumeActiveReads()
         guard !alreadyRunning else { return }
         evict()
+        followChanges()
+    }
+    /// Opens the change signal unless it is open. It ends with the socket and has no retry of
+    /// its own: the navigation view shares that socket, and its retry calls this.
+    func followChanges() {
+        guard running, changes == nil else { return }
         let expected = generation, api = api
         changes = Task { [weak self] in
             guard let self, generation == expected, running, !Task.isCancelled else { return }
-            var failures = 0
-            while !Task.isCancelled, generation == expected {
-                do {
-                    var first = true
-                    for try await _ in api.changes() {
-                        guard generation == expected, !Task.isCancelled else { return }
-                        if first { first = false; failures = 0; resumeActiveReads() }
-                        else { signal() }
-                    }
-                } catch { if Task.isCancelled { return } }
-                guard generation == expected else { return }
-                failures += 1
-                do { try await Task.sleep(for: .seconds(min(ResourceLimits.maximumStreamRetrySeconds, 3 * (1 << min(failures - 1, 5))))) } catch { return }
-            }
+            do {
+                var first = true
+                for try await _ in api.changes() {
+                    guard generation == expected, !Task.isCancelled else { return }
+                    if first { first = false; resumeActiveReads() }
+                    else { signal() }
+                }
+            } catch {}
+            if generation == expected { changes = nil }
         }
     }
     func stop() {
@@ -391,11 +411,19 @@ struct ResourceDeadlineClock: Sendable {
     func invalidate(where affected: (String) -> Bool) {
         invalidate(entries.values.filter { $0.server == server && affected($0.key) }.map(\.key))
     }
+    /// Who caused the read decides what happens to one that already runs. A person's action
+    /// (this call) stops it and reads again at once, so nobody waits for a read that hangs.
+    /// A server signal (`refreshAfterServerChange`) lets it end and then reads once more,
+    /// because signals can come fast enough to stop every read.
     func invalidate(_ keys: [String]) {
         for entry in entries.values where entry.server == server && keys.contains(entry.key) {
             entry.isStale = true; entry.invalidated = true; supersede(entry)
-            if entry.demands > 0 { Task { await self.refresh(entry) } }
+            if entry.demands > 0 { startRead(entry) }
         }
+    }
+    fileprivate func refreshAfterServerChange(_ entry: ResourceEntry) async {
+        if entry.task != nil { entry.changedDuringRead = true }
+        await refresh(entry)
     }
     private var reconnectPending = false
     private var signalPending = false
@@ -473,9 +501,9 @@ struct ResourceDeadlineClock: Sendable {
                 guard Date() >= entry.retryAt else { scheduleFallback(entry, after: entry.retryAt); continue }
                 if scheduledReads[entry.key] == nil {
                     scheduledReads[entry.key] = Task {
+                        defer { if expected == self.generation { self.scheduledReads[entry.key] = nil } }
                         guard self.generation == expected, entry.demands > 0, !Task.isCancelled else { return }
                         await self.refresh(entry, automatic: true)
-                        if expected == self.generation { self.scheduledReads[entry.key] = nil }
                     }
                 }
             }
@@ -541,20 +569,37 @@ struct ResourceDeadlineClock: Sendable {
     fileprivate func refresh(_ entry: ResourceEntry, automatic: Bool = false) async {
         guard entry.server == server else { return }
         if automatic, entry.awaitingDeadlineRetry || Date() < entry.retryAt { return }
-        if let task = entry.task { await task.value; return }
+        let running = entry.task
+        if running == nil { startRead(entry) }
+        // A running read can be older than what the caller knows, so the read that replaces or
+        // follows it answers the caller too. That one began after the call, so later signals
+        // never extend the wait. Only a stopped read hands the caller to the next one.
+        var last: Task<Void, Never>?
+        while let task = entry.task, task != last {
+            await task.value
+            if task != running, !task.isCancelled { return }
+            last = task
+        }
+    }
+    private func startRead(_ entry: ResourceEntry) {
         let expected = generation, readGeneration = entry.generation, api = api
         let task = Task { [weak self] in
             guard let self else { return }
             guard expected == generation, readGeneration == entry.generation, !Task.isCancelled else { return }
             // Retire this read before a due timer can join it instead of starting the next read.
             defer {
-                if expected == generation, readGeneration == entry.generation { entry.task = nil }
+                if expected == generation, readGeneration == entry.generation {
+                    entry.task = nil
+                    if entry.changedDuringRead { startRead(entry) }
+                }
             }
+            entry.changedDuringRead = false
             entry.lastAttempt = fallbackNow
             for attempt in 0..<2 {
                 do {
                     let probeGeneration = entry.probeGeneration
-                    let result = try await transport.read(api, entry.key, entry.versioned && entry.supportsVersionedRead)
+                    let result = if let read = entry.read { try await read(api, entry.key) }
+                        else { try await transport.read(api, entry.key, entry.versioned && entry.supportsVersionedRead) }
                     guard expected == generation, readGeneration == entry.generation, entry.server == server, !Task.isCancelled else { return }
                     if try await obsolete(result, for: entry, since: probeGeneration, api: api,
                                           ownerGeneration: expected, readGeneration: readGeneration) {
@@ -595,8 +640,9 @@ struct ResourceDeadlineClock: Sendable {
                     }
                     if entry.epoch != epoch { entry.epoch = epoch }
                     if entry.revision != revision { entry.revision = revision }
-                    if entry.isStale != (revision == nil) { entry.isStale = revision == nil }
-                    entry.invalidated = false
+                    let stale = revision == nil || entry.changedDuringRead
+                    if entry.isStale != stale { entry.isStale = stale }
+                    entry.invalidated = entry.changedDuringRead
                     if entry.failure != nil { entry.failure = nil }
                     entry.lastUsed = Date()
                     entry.failures = 0; entry.retryAt = .distantPast
@@ -626,7 +672,6 @@ struct ResourceDeadlineClock: Sendable {
             }
         }
         entry.task = task
-        await task.value
     }
     /// Revisions are opaque (including JSON dependency tokens). A confirmation probe
     /// distinguishes a body newer than the earlier probe from an obsolete body.

@@ -19,7 +19,7 @@ final class ConversationLatestTests: XCTestCase {
         app.buttons["conversation-actions"].tap()
         app.buttons["Full"].tap()
         try await Task.sleep(for: .seconds(2))
-        let thread = app.scrollViews.firstMatch
+        let thread = app.collectionViews["conversation-thread"]
         let latest = app.buttons["Latest"]
         // A step opened at the very bottom grows below it. Following must not push it up.
         try await proof(base, "expanding")
@@ -33,6 +33,13 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
         try await Task.sleep(for: .seconds(1)) // The opening animation lands.
         if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
+        // The row leaves the screen and its cell shows another row. It comes back as the reader left it.
+        for _ in 0..<4 { thread.swipeDown(velocity: .fast) }
+        XCTAssertFalse(step.exists && step.isHittable, "The opened step did not leave the screen")
+        latest.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 3))
+        try await Task.sleep(for: .seconds(1))
+        if !baseline { XCTAssertTrue(output.exists, "The opened step closed when it left the screen") }
         try await proof(base, "stop")
         step.tap()
         try await proof(base, "reset")
@@ -62,7 +69,7 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))
         app.buttons["conversation-actions"].tap()
         app.buttons["Full"].tap()
-        XCTAssertTrue(app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'Full detail 1' OR value CONTAINS 'Full detail 1'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'Full note' OR value CONTAINS 'Full note'")).firstMatch.waitForExistence(timeout: 5))
         try await Task.sleep(for: .seconds(1))
         if !baseline {
             try await assertLastLineVisible(app, above: composer, phase: "link-back", text: "Link check closing line.")

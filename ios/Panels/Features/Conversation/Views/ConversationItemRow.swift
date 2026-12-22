@@ -35,6 +35,8 @@ struct ConversationItemRow<Details: View>: View {
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
 
     private var isOpen: Bool { opens && open }
 
@@ -44,7 +46,7 @@ struct ConversationItemRow<Details: View>: View {
         let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
-            if let note, !note.isEmpty { Text(note).conversationNote() }
+            if let note, !note.isEmpty { Text(note).font(ConversationTypography.body).conversationNote() }
             if opens && (drawn || open) {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,6 +64,13 @@ struct ConversationItemRow<Details: View>: View {
                 .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
                 // Shrink only the surface. The output keeps its line breaks until it disappears.
                 .frame(width: compact ? bubbleWidth : nil)
+                .overlay {
+                    if focusBubble {
+                        RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
+                                         style: compact ? .circular : .continuous).strokeBorder(PanelsTheme.cardEdge)
+                            .frame(width: compact ? bubbleWidth : nil)
+                    }
+                }
                 .padding(.horizontal, compact ? 8 : 0)
         }
         .overlay(alignment: .topTrailing) {
@@ -83,7 +92,9 @@ struct ConversationItemRow<Details: View>: View {
     @ViewBuilder private var row: some View {
         if let link {
             // A link leaves the thread. It must not stop following, or Back returns short of the newest line.
-            NavigationLink(value: link) { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
+            Button {
+                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(link) } } else { openRoute(link) }
+            } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
             Button {
@@ -128,7 +139,7 @@ struct ConversationItemRow<Details: View>: View {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
-                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .caption)
+                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote)
                     .monospacedDigit().foregroundStyle(PanelsTheme.Item.system)
             }
             if stacked {
@@ -170,7 +181,7 @@ struct ConversationItemRow<Details: View>: View {
 
     private struct PreviewFont: ViewModifier {
         let literal: Bool
-        @ScaledMetric(relativeTo: .caption) private var monoSize = PanelsTheme.Item.captionSize
+        @ScaledMetric(relativeTo: .footnote) private var monoSize = PanelsTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
         }
@@ -247,7 +258,7 @@ struct PanelsSelectableTextWrapper: View {
 /// A command's or a tool's output inside an open card: mono, capped in height, scrolling in place.
 struct ConversationItemOutput: View {
     let text: String
-    @ScaledMetric(relativeTo: .caption) private var size = PanelsTheme.Item.outputSize
+    @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.outputSize
     var body: some View {
         ScrollView(.vertical) {
             PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: size, weight: .regular), color: UIColor(PanelsTheme.Item.quiet))

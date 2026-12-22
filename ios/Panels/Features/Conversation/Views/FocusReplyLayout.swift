@@ -8,7 +8,7 @@ extension EnvironmentValues {
 /// Keep the current transcript's measurements across lazy row removal. Do not
 /// replace the displayed rows with a half-measured version of the next frame.
 struct FocusReplyLayouts {
-    struct Request: Equatable {
+    struct Request: Hashable {
         let sources: Set<String>
         let baseURL: URL
         let conversationID: String?
@@ -21,6 +21,8 @@ struct FocusReplyLayouts {
     }
 
     private var request: Request?
+    /// What the current text was measured for.
+    var measuredFor: Request? { request }
     private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
     var previous = ConversationThreadLayout(rows: [], lens: .focus)
 
@@ -47,6 +49,7 @@ struct FocusReplyLayouts {
         }
         let missing = next.sources.subtracting(kept.keys)
         if !missing.isEmpty {
+            _ = Self.textKitReady
             let prepared = await Self.measure(missing, for: next)
             guard !Task.isCancelled else { return nil }
             kept.merge(prepared) { _, new in new }
@@ -54,12 +57,18 @@ struct FocusReplyLayouts {
         return Self(request: next, documents: kept, previous: layout)
     }
 
+    /// The first layout manager in the process sets up a shared TextKit class, and that setup
+    /// posts a defaults notification that SwiftUI handles under its update lock. Made on a
+    /// background thread while SwiftUI lays out text on the main thread, it deadlocks. Make
+    /// the first one here, on the main thread, before any background measurement.
+    @MainActor private static let textKitReady: Void = { _ = NSLayoutManager() }()
+
     private nonisolated static func measure(_ sources: Set<String>, for request: Request) async -> [String: PanelsMarkdownMemo.Styled] {
         var result: [String: PanelsMarkdownMemo.Styled] = [:]
         for source in sources {
             if Task.isCancelled { break }
             var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
-                                                        codeSize: 12.5 * request.scale, focus: .agent)
+                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent)
             document.measure(width: request.textWidth, scale: request.scale)
             result[source] = document
         }
@@ -71,20 +80,22 @@ private extension PanelsMarkdownMemo.Styled {
     mutating func measure(width: CGFloat, scale: CGFloat) {
         var display: [ArtifactMarkdownBlock] = []
         var index = 0
-        let font = UIFont.systemFont(ofSize: PanelsMarkdownTextSize.conversation.paragraph * scale)
+        let size = PanelsMarkdownTextSize.conversation
+        let font = UIFont.systemFont(ofSize: size.paragraph * scale)
+        let lineSpacing = PanelsTheme.Focus.lineSpacing * scale
         let color = UIColor(FocusMarkdown.agent.ink)
         while index < blocks.count {
             let block = blocks[index]
             display.append(block)
             index += 1
             if block.kind == .code && block.chart == nil {
-                let mono = UIFont.monospacedSystemFont(ofSize: 12.5 * scale, weight: .regular)
+                let mono = UIFont.monospacedSystemFont(ofSize: size.code * scale, weight: .regular)
                 measured[block.id] = PreparedSelectableText(line: AttributedString(block.text), font: mono, color: color)
                 continue
             }
             if let rows = tables[block.id] {
                 measuredTables[block.id] = rows.enumerated().map { row, cells in
-                    let face = UIFont.systemFont(ofSize: 13 * scale, weight: row == 0 ? .semibold : .regular)
+                    let face = UIFont.systemFont(ofSize: PanelsTheme.Item.tableSize * scale, weight: row == 0 ? .semibold : .regular)
                     return cells.map { PreparedSelectableText(line: $0, font: face, color: color) }
                 }
                 continue
@@ -92,10 +103,10 @@ private extension PanelsMarkdownMemo.Styled {
             guard let first = inline[block.id] else { continue }
             var face = font
             if case .heading(let level) = block.kind {
-                face = .systemFont(ofSize: font.pointSize + scale, weight: level == 2 || level == 3 ? .semibold : .bold)
+                face = .systemFont(ofSize: size.heading * scale, weight: level == 2 || level == 3 ? .semibold : .bold)
             }
             let text = NSMutableAttributedString(attributedString: PanelsSelectableText.nativeText(
-                first, font: face, color: color, lineSpacing: 2 * scale))
+                first, font: face, color: color, lineSpacing: lineSpacing))
             // Bound the amount of text a new native view must draw. Keep
             // headings separate for the VoiceOver rotor and preserve list marks.
             while block.kind == .paragraph || block.kind == .list,
@@ -103,12 +114,12 @@ private extension PanelsMarkdownMemo.Styled {
                 let next = blocks[index]
                 guard next.kind == .paragraph || next.kind == .list, let part = inline[next.id] else { break }
                 let paragraph = NSMutableParagraphStyle()
-                paragraph.lineSpacing = 2 * scale
-                paragraph.paragraphSpacing = 8
+                paragraph.lineSpacing = lineSpacing
+                paragraph.paragraphSpacing = PanelsTheme.Focus.paragraphGap
                 text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
                 text.addAttribute(.paragraphStyle, value: paragraph, range: (text.string as NSString).paragraphRange(
                     for: NSRange(location: text.length - 1, length: 1)))
-                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: 2 * scale))
+                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: lineSpacing))
                 index += 1
             }
             let inset = block.kind == .quote ? 2 + PanelsTheme.Space.md : 0
@@ -118,16 +129,20 @@ private extension PanelsMarkdownMemo.Styled {
     }
 }
 
-/// Keep the measured space even when the native view is out of range.
-/// Read the actual scroll bounds on the first layout, including a jump to Latest.
-private struct FocusSlice<Content: View>: View {
+/// Keep the measured space even when the native view is out of range. The screen comes from
+/// the thread list that hosts the row, or else from the enclosing SwiftUI scroll view.
+struct FocusSlice<Content: View>: View {
     var selected = false
     var margin: CGFloat = 1
     @ViewBuilder let content: Content
+    @Environment(\.conversationRowViewport) private var row
 
     var body: some View {
         GeometryReader { proxy in
-            let nearby = proxy.bounds(of: .scrollView(axis: .vertical)).map { viewport in
+            let viewport = row.map { row in
+                row.visible?.offsetBy(dx: 0, dy: -proxy.frame(in: .named(ConversationRowViewport.space)).minY)
+            } ?? proxy.bounds(of: .scrollView(axis: .vertical))
+            let nearby = viewport.map { viewport in
                 let buffer = viewport.height * margin
                 return viewport.maxY + buffer >= 0 && viewport.minY - buffer <= proxy.size.height
             }
@@ -148,16 +163,5 @@ struct FocusTextSlice: View {
                 .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
         }
         .frame(width: layout.size.width, height: layout.size.height)
-    }
-}
-
-struct FocusMediaSlice<Content: View>: View {
-    var piece: ConversationBody.Piece?
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ConversationMediaBox(piece: piece) {
-            FocusSlice(content: content)
-        }
     }
 }

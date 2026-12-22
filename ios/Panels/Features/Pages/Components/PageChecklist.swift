@@ -38,7 +38,7 @@ struct PageChecklist: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(InlineMarkdown.label(allDone ? block["doneTitle"].string ?? "All items done" : block["title"].string ?? "Checklist"))
                             .id(allDone).panelsScaledFont(size: 17, weight: .medium).foregroundStyle(PanelsTheme.strong).transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -6).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
-                        Text("\(doneCount) of \(items.count) done").id(doneCount).panelsScaledFont(size: 12).foregroundStyle(PanelsTheme.PageKit.faint)
+                        Text("\(doneCount) of \(items.count) done").id(doneCount).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.faint)
                             .transition(.asymmetric(insertion: .offset(y: reduceMotion ? 0 : 8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation), removal: .offset(y: reduceMotion ? 0 : -8).combined(with: .opacity).animation(reduceMotion ? nil : PanelsTiming.state.animation)))
                     }
                     Spacer(minLength: 4)
@@ -58,9 +58,7 @@ struct PageChecklist: View {
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity)
             }
-        }.background(PanelsTheme.PageKit.surface, in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(PanelsTheme.PageKit.border))
-            .onAppear { opened = !supplementary; expanded = items.first { $0["state"].text != "done" }?.id }
+        }.panelsCard(PanelsTheme.PageKit.surface, radius: 24, edge: PanelsTheme.PageKit.border)
             .accessibilityElement(children: .contain).accessibilityIdentifier("page-checklist-\(block.id)")
     }
     private func row(_ item: PageJSON, filed: Bool) -> some View {
@@ -97,12 +95,12 @@ struct PageChecklist: View {
                             old.setting("items", .array(old["items"].array.map { $0.id == item.id ? $0.setting("deadline", date.map(PageJSON.string) ?? .null) : $0 }))
                         }
                         if session.saveError == nil { Haptics.play(.success) }
-                    }.font(.system(size: 12)).disabled(preview || session.busy)
+                    }.font(.system(size: PanelsTheme.TypeScale.smallestSize)).disabled(preview || session.busy)
                 }
                 if current {
                     VStack(alignment: .leading, spacing: 12) {
                         if let detail = item["detail"].string, !detail.isEmpty { InlineProse(detail).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.PageKit.faint) }
-                        if item["state"].text == "blocked", !done { Text("Blocked").textSelection(.enabled).font(.system(size: 12)).foregroundStyle(PanelsTheme.PageKit.attention) }
+                        if item["state"].text == "blocked", !done { Text("Blocked").textSelection(.enabled).font(.system(size: PanelsTheme.TypeScale.smallestSize)).foregroundStyle(PanelsTheme.PageKit.attention) }
                         if let action = item["action"].string, !action.isEmpty {
                             Button { tick(item, done: true) } label: { Label(InlineMarkdown.label(action), systemImage: "arrow.right") }.font(.system(size: 13)).disabled(preview || session.busy)
                         }

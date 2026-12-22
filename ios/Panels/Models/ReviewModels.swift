@@ -400,7 +400,7 @@ struct ReviewResponse: Equatable, Sendable {
     var ticketsWithMessagesOrAsk: Set<String> = []
     /// The server installation the queue came from; offline skips are stored under it.
     var installationId: String? = nil
-    /// The queue came from the server in this app run, not from the copy saved on the phone.
+    /// The queue is not stale: a read or a version check confirmed it, and nothing marked it old since.
     var current = false
     /// Total server Review entries (`new_entries + skipped_entries`).
     var entryTotal = 0
@@ -447,6 +447,9 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
+    /// A refused decision with a note that no waiting proposal can show. Only the phone makes it.
+    static let returnedType = "returned"
+    var isReturned: Bool { reviewItemType == Self.returnedType }
     func unreadRunIsCovered(through: Int) -> Bool {
         guard let latestOwnerMessageSequence else { return false }
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
@@ -459,6 +462,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         switch reviewItemType {
         case "message": "message:\(conversationId ?? ""):\(waitingSince)"
         case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
     }
@@ -477,8 +481,14 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     }
     /// The Ticket this card belongs to, if any; it names the card's Open ticket link.
     var owningTicketID: String? {
-        if isProposal { return ticketId }
+        if isProposal || isReturned { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
+    }
+    var recapTarget: Principal? {
+        if let owningTicketID { return Principal(kind: "ticket", id: owningTicketID) }
+        if ownerKind == "chief" { return Principal(kind: "chief", id: "chief") }
+        guard ownerKind == "manager", let ownerId else { return nil }
+        return Principal(kind: "manager", id: ownerId)
     }
     var owner: ConversationOwner? {
         switch ownerKind {

@@ -6,10 +6,11 @@ import os
 enum ServerConnectionTiming {
     static let unreachableDelay: TimeInterval = 8
     static let uncertainDelay: TimeInterval = 45
+    /// Live updates can stop while the home still answers. A shorter stop says nothing.
+    static let liveDelay: TimeInterval = 20
 }
 
 struct ServerConnectionEvidence {
-    enum Failure { case unreachable, uncertain }
     private(set) var firstFailure: TimeInterval?
     private(set) var firstAttempt: TimeInterval?
     private(set) var failures = 0
@@ -19,7 +20,7 @@ struct ServerConnectionEvidence {
     /// Only the "Tailscale is off" screen covers the app, and Continue offline puts it away.
     var isCovered: Bool { confirmed && !continuedOffline }
 
-    mutating func fail(_ kind: Failure, started: TimeInterval, now: TimeInterval) {
+    mutating func fail(_ kind: ServerConnectionFailure, started: TimeInterval, now: TimeInterval) {
         if firstFailure == nil { firstFailure = now; firstAttempt = started }
         failures += 1
         if case .unreachable = kind { unreachableFailures += 1 }
@@ -60,6 +61,8 @@ enum ConnectionBannerState: Equatable {
     /// After Continue offline on the "Tailscale is off" screen.
     case tailscaleOff
     case homeUnreachable
+    /// The home answers, but its live updates do not arrive.
+    case liveStopped
     /// A short note after the network or Tailscale returns.
     case backOnline
     /// A short note after the home answers again, only if "Tell me when it's back" was tapped.
@@ -176,7 +179,8 @@ enum ConnectionTestHooks {
     private var tunnelMissing = false
     private var tailscaleServer: Bool
     private var generation = 0
-    private var contact = 0
+    /// Changes each time the server answers anything.
+    private(set) var contact = 0
     private var foreground = false
     private var evidence = ServerConnectionEvidence()
     @ObservationIgnored private var deadlineTask: Task<Void, Never>?
@@ -189,6 +193,7 @@ enum ConnectionTestHooks {
         didSet {
             guard networkAvailable != oldValue else { return }
             if networkAvailable {
+                restartLiveWait()
                 if let offlineSince, now() - offlineSince >= ServerConnectionBannerTiming.show { evidence.pause() }
                 offlineSince = nil
                 armDeadline()
@@ -200,6 +205,8 @@ enum ConnectionTestHooks {
         }
     }
     @ObservationIgnored private var offlineSince: TimeInterval?
+    /// When live updates stopped, or when the home came back while they were still stopped.
+    @ObservationIgnored private var liveLostSince: TimeInterval?
 
     /// No network wins. The other reasons wait for the sustained-failure rule.
     var loss: ServerConnectionLoss? {
@@ -236,14 +243,14 @@ enum ConnectionTestHooks {
         // SwiftUI can start the new run before the old run reaches its defer.
         // Do not join that run's unconfirmed failures across a foreground boundary.
         deadlineTask?.cancel(); deadlineTask = nil
-        evidence.pause()
+        evidence.pause(); liveLostSince = nil
         generation += 1; foreground = true
         settleBanner()
     }
     func pause() {
         generation += 1; foreground = false
         deadlineTask?.cancel(); deadlineTask = nil
-        evidence.pause()
+        evidence.pause(); liveLostSince = nil
         settleBanner()
     }
     /// A new home starts with no outage and no banner, so it never reads as "back".
@@ -259,17 +266,19 @@ enum ConnectionTestHooks {
     func answered(_ attempt: Attempt?, response: URLResponse? = nil) {
         guard let attempt, foreground, attempt.generation == generation else { return }
         if let response {
-            guard response is HTTPURLResponse, let url = response.url, LocalStore.server(url) == server else { return }
+            guard let http = response as? HTTPURLResponse, !http.homeDidNotAnswer,
+                  let url = response.url, LocalStore.server(url) == server else { return }
         }
         contact += 1
         deadlineTask?.cancel(); deadlineTask = nil
+        if evidence.confirmed { restartLiveWait() }
         evidence.answered()
         tunnelMissing = false
         settleBanner()
     }
     func failed(_ error: any Error, attempt: Attempt?) {
         guard let attempt, foreground, networkAvailable, attempt.generation == generation, attempt.contact == contact,
-              let kind = Self.failure(error) else { return }
+              let kind = ServerConnectionFailure(error) else { return }
         tunnelMissing = tailscaleServer && !tunnelUp()
         evidence.fail(kind, started: attempt.started, now: now())
         armDeadline()
@@ -288,6 +297,16 @@ enum ConnectionTestHooks {
             self.settleBanner()
         }
     }
+    /// The app says whether live updates arrive. While they do not, screens keep what they have
+    /// and say nothing, so a stop that lasts needs the banner.
+    func liveUpdates(arriving: Bool) {
+        guard foreground, arriving == (liveLostSince != nil) else { return }
+        liveLostSince = arriving ? nil : now()
+        settleBanner()
+    }
+    /// The live socket opens again a moment after the home answers, so an outage does not count.
+    private func restartLiveWait() { if liveLostSince != nil { liveLostSince = now() } }
+
     func continueOffline() { evidence.continueOffline(); settleBanner() }
 
     /// The banner the current reason asks for. The Tailscale screen covers the app until
@@ -297,9 +316,10 @@ enum ConnectionTestHooks {
         case .offline: .offline
         case .tailscaleOff: evidence.continuedOffline ? .tailscaleOff : nil
         case .homeUnreachable: .homeUnreachable
-        case nil: nil
+        case nil: liveDue.map { now() >= $0 } == true ? .liveStopped : nil
         }
     }
+    private var liveDue: TimeInterval? { liveLostSince.map { $0 + ServerConnectionTiming.liveDelay } }
 
     /// Moves the banner toward its goal once the goal has held long enough. Tests call it
     /// after moving their clock; in the app a task calls it when the wait ends.
@@ -322,6 +342,7 @@ enum ConnectionTestHooks {
                 wake = min(wake ?? due, due)
             }
         }
+        if loss == nil, let liveDue, time < liveDue { wake = min(wake ?? liveDue, liveDue) }
         bannerTask?.cancel(); bannerTask = nil
         guard let wake else { return }
         bannerTask = Task { [weak self] in
@@ -339,16 +360,5 @@ enum ConnectionTestHooks {
         }
         tellWhenBack = false
         noteUntil = banner == nil ? nil : time + ServerConnectionBannerTiming.note
-    }
-
-    nonisolated static func failure(_ error: any Error) -> ServerConnectionEvidence.Failure? {
-        let error = error as NSError
-        guard error.domain == NSURLErrorDomain else { return nil }
-        switch URLError.Code(rawValue: error.code) {
-        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
-             .dataNotAllowed, .internationalRoamingOff: return .unreachable
-        case .timedOut, .networkConnectionLost: return .uncertain
-        default: return nil
-        }
     }
 }

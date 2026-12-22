@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The page actions button for Chief and Manager pages. It opens the actions sheet.
 struct AgentPageMenu: View {
@@ -24,19 +23,69 @@ struct AgentActionsSheet: View {
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var running: String?
+    @State private var opened: PageAction?
+    @State private var moveStarted = false
+    /// The archive or delete question. It stays while its page slides away.
+    @State private var retirement: ManagerRetirementModel?
+    @State private var asks = false
+    @State private var askHeight: CGFloat?
     @Environment(\.dismiss) private var dismiss
+    /// The Review card that opens this sheet did not read the Manager, so the sheet does.
+    private var content: ResourceHandle<ManagerDocumentContent>? {
+        target.kind == "manager" ? store.resources.handle(ManagerResources.content(target.id)) : nil
+    }
+    private var archived: Bool { target.kind == "manager" && store.archivedAt(target.id) != nil }
+    private var machineID: String? { target.kind == "chief" ? store.chief?.machineId : content?.value?.machineId }
 
     var body: some View {
-        SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action) {
+        SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action, page: question) {
+            let groups = PageAction.agent(settled: settled, archived: archived)
             Section {
-                row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
-                if let settled {
-                    row(settled ? "Reopen" : "Settle", systemImage: "checkmark", id: "settle", work: setSettled)
+                if !archived { row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap) }
+                ForEach(groups[0]) { item in
+                    switch item {
+                    case .moveMachine: moveRow
+                    case .archive: askRow(item, .archive)
+                    case .restore: row(item.title, systemImage: item.systemImage, id: item.id, work: restore)
+                    default: row(item.title, systemImage: item.systemImage, id: "settle", work: setSettled)
+                    }
                 }
-                Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("agent-action-copy-link")
             }
-        }.presentationDetents([.medium])
+            if groups.count > 1 { Section { askRow(.deleteManager, .delete) } }
+        }.presentationDetents([asks ? askHeight.map { .height($0) } ?? .medium : .medium])
+            .resourceDemand([content].compactMap { $0 })
+            .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { _ in
+                WorkMoveSheet(owner: WorkMoveOwner(target), currentMachineID: machineID) { moveStarted = true }
+            }
+    }
+
+    private var question: SheetPage {
+        SheetPage(shown: $asks, busy: retirement?.busy == true) {
+            AnyView(Group { if let retirement { ManagerRetirementQuestion(model: retirement, pushed: true, height: $askHeight) { dismiss() } } })
+        }
+    }
+
+    private func askRow(_ item: PageAction, _ action: ManagerRetirement) -> some View {
+        Button {
+            retirement = ManagerRetirementModel(action, managerID: target.id, client: store.client, finish: { [store] in store.managerLeft(target.id, $0) })
+            askHeight = nil; asks = true
+        } label: { Label(item.title, systemImage: item.systemImage) }
+            .foregroundStyle(item.destructive ? PanelsTheme.error : Color.primary).accessibilityIdentifier("agent-action-\(item.id)")
+    }
+
+    private var moveRow: some View {
+        let item = PageAction.moveMachine
+        return Button { opened = item } label: {
+            HStack {
+                Label(item.title, systemImage: item.systemImage)
+                Spacer()
+                if let name = store.machines.first(where: { $0.machineId == machineID })?.name {
+                    Text(name).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                }
+            }.contentShape(Rectangle())
+        }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
     }
 
     private func row(_ title: String, systemImage: String, id: String, work: @escaping () async throws -> Void) -> some View {
@@ -60,10 +109,12 @@ struct AgentActionsSheet: View {
         await refresh()
     }
 
+    private func restore() async throws {
+        if let failure = await store.restoreManager(target.id) { throw APIError(status: 0, message: failure) }
+    }
+
     private func copyLink() {
-        var url = URLComponents(url: store.baseURL, resolvingAgainstBaseURL: false)
-        url?.fragment = target.kind == "chief" ? "/workspace/chief-of-staff" : "/workspace/manager/\(target.id)"
-        UIPasteboard.general.url = url?.url
-        Haptics.play(.success); dismiss()
+        PageAction.copyLink(to: target, baseURL: store.baseURL)
+        dismiss()
     }
 }

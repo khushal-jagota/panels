@@ -56,7 +56,13 @@ import os
         works(server, (try? store.outgoing.summaries(server: server, draftID: draftID)) ?? [])
     }
     func work(_ server: String, id: String) -> PendingWork? { try? store.outgoing.work(server: server, id: id) }
+    func waitingDecisions(_ server: String) -> WaitingDecisions { WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? []) }
     func reviewSummaries(_ server: String) -> [OutgoingStore.Summary] { (try? store.outgoing.reviewSummaries(server: server)) ?? [] }
+
+    /// Messages that go by themselves. One that needs a tap does not count.
+    func waitingMessages(_ server: String) -> Int {
+        ((try? store.outgoing.allSummaries(server: server)) ?? []).count { $0.kind == "message" && $0.state == "waiting" }
+    }
 
     // MARK: Saving
 
@@ -105,6 +111,12 @@ import os
             try $0.enqueueApproval(work, server: server, proposal: proposal)
         }
         Task { await drain(api: api) }
+    }
+
+    /// Undo takes a decision back before any submit began. Its note stays in the draft.
+    @discardableResult
+    func undoDecision(_ id: String, server: String) async throws -> Bool {
+        try await store.writeOutgoing(server: server) { try $0.removeUnsentDecision(server: server, id: id) }
     }
 
     private nonisolated static func freezeDecision(_ work: PendingWork) throws -> PendingWork {
@@ -740,7 +752,8 @@ import os
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
                 note: "Not sent · sign in or check your access to this ticket, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
-            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: "Not sent · " + error.message) }
+            let note = error.meansTicketDeleted ? ReturnedDecision.deleted : "Not sent · " + error.message
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }
         } catch { await settleFailure(Self.classify(error), id: fact.id, server: server) }
     }
     private func settleDecision(_ receipt: DecisionReceipt, id: String, work: PendingWork, server: String) async throws {

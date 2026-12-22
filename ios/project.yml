@@ -21,7 +21,11 @@ targets:
       - Panels
       - LiveActivity
       - MessageSending
-      # The Felt 2 avatar artwork, read from the web app's copy so both apps use one.
+      # Both apps use the same sidebar card, avatar and storybook artwork.
+      - path: ../assets/sidebar-cards
+        type: folder
+        buildPhase: resources
+        group: Artwork
       - path: ../web/src/lib/avatars/felt
         type: folder
         buildPhase: resources
@@ -50,7 +54,6 @@ targets:
         APNS_REGISTRATION_ENABLED: NO
         INFOPLIST_FILE: Panels/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Regular Staff
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Record audio with a video, record a revision, or speak a message when you tap the microphone.

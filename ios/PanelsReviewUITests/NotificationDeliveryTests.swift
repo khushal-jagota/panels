@@ -2,7 +2,7 @@ import XCTest
 
 /// One-off review. The existing host supplies synthetic pushes and loopback APIs.
 /// A model test cannot prove the system's expanded text reply or background launch,
-/// or that the system confirm for Remove on a device page cancels and removes.
+/// or that Remove on a device page asks first, cancels and removes.
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
         continueAfterFailure = false
@@ -14,8 +14,8 @@ final class NotificationDeliveryTests: XCTestCase {
         app.launch()
         app.openDestination("sidebar-settings")
 
-        // Settings → Devices → a fictional Mac. Remove asks first: a tap outside the system
-        // confirm cancels it, and its Remove button removes the device.
+        // Settings → Devices → a fictional Mac. Remove asks first, in its own row: Cancel puts
+        // the row back, and Remove from Regular Staff removes the device.
         let devices = app.buttons["Devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         devices.tap()
@@ -24,11 +24,11 @@ final class NotificationDeliveryTests: XCTestCase {
         otherDevice.tap()
         let remove = app.buttons["devices.remove"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Remove from Regular Staff' AND identifier != 'devices.remove'")).firstMatch
+        let confirm = app.buttons["devices.remove.confirm"]
         remove.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         capture("device-remove-confirm")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        app.buttons["devices.remove.cancel"].tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(remove.isHittable, "Cancel left the device page")
         capture("device-remove-cancelled")
@@ -40,7 +40,7 @@ final class NotificationDeliveryTests: XCTestCase {
         capture("device-removed")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        app.segmentedControls.buttons["Notifications"].tap()
+        app.buttons["Notifications"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = app.buttons["allow-notifications"]
         if allow.waitForExistence(timeout: 5) {
@@ -49,8 +49,6 @@ final class NotificationDeliveryTests: XCTestCase {
             if permission.waitForExistence(timeout: 5) { permission.tap() }
         }
         let preference = app.switches["notification-preference-tickets-awaiting_reply"]
-        // Settings opens on the server row and the places above the tabs, so the Tickets
-        // preferences start at the bottom edge: the list builds them as they scroll in.
         for _ in 0..<4 where !preference.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(preference.waitForExistence(timeout: 8))
         reveal(preference, in: app)
@@ -74,7 +72,8 @@ final class NotificationDeliveryTests: XCTestCase {
         assertValue(preference, "1")
 
         // Dangerous mode reports a refused change the same way.
-        select(app.segmentedControls.buttons["Config"])
+        app.backButton.tap()
+        app.buttons["Staff"].tap()
         let dangerous = app.switches["settings-dangerous-mode"]
         for _ in 0..<4 where !dangerous.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         reveal(dangerous, in: app)
@@ -87,7 +86,6 @@ final class NotificationDeliveryTests: XCTestCase {
         capture("dangerous-mode-failed-confirmed-value")
         XCTAssertEqual(dangerous.frame, dangerousRowBefore, "A failed save moved or resized the switch row")
         XCTAssertTrue(app.buttons["settings-dangerous-mode.retry"].exists)
-        select(app.segmentedControls.buttons["Notifications"])
 
         // Foreground banner retains the stage sentence from the shared push copy.
         try await control(base, "/push/approval")
@@ -186,16 +184,6 @@ final class NotificationDeliveryTests: XCTestCase {
         } while Date() < end
         XCTFail("The local notification operation did not reach its expected state")
         throw URLError(.timedOut)
-    }
-
-    /// A tab tap just after the retry can be dropped; tap again until the tab is selected.
-    @MainActor private func select(_ tab: XCUIElement) {
-        let selected = NSPredicate(format: "isSelected == true")
-        for _ in 0..<3 where !tab.isSelected {
-            tab.tap()
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: tab)], timeout: 2)
-        }
-        XCTAssertTrue(tab.isSelected)
     }
 
     /// A row that exists can still sit under the bottom edge; scroll until all of it shows.

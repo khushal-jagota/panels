@@ -104,11 +104,10 @@ enum ConversationItemPresentation {
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
-        case "prompt_uncertain": "Not confirmed"
         case "prompt_discarded": "Discarded"
         default: nil
         }
-        return ConversationItemLine(mark: .icon(.message), label: outcome == nil ? "Message received" : "Message",
+        return ConversationItemLine(mark: .icon(.message), label: "Message",
             preview: "from \(name)", ended: outcome)
     }
 
@@ -130,7 +129,6 @@ enum ConversationItemPresentation {
 
     /// The technical detail remains available through Copy error.
     static func stepFailure(_ body: ConversationBody) -> String {
-        if body.kind == "prompt_uncertain" { return "Not confirmed · The connection dropped while it was sent" }
         let reason = switch body.reason {
         case "backend_did_not_start": "The Worker did not start"
         case "model_resolution_failed": "The Worker's model is unavailable"
@@ -248,10 +246,10 @@ enum ConversationItemPresentation {
 
     /// The thread's own lines: a model change, a compaction, an agent-started turn, how a
     /// turn ended.
-    static func statusLine(_ body: ConversationBody, turnDuration: Double?) -> ConversationStatusLine? {
+    static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
-            var parts = [body.model ?? "the backend's own model"]
+            var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
             if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
             return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " · "))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")
@@ -314,6 +312,8 @@ enum ConversationItemPresentation {
     static func earlierMessages(_ count: Int) -> String {
         count <= 0 ? "" : "\(count) earlier message\(count == 1 ? "" : "s")"
     }
+
+    static let discardedNote = "discarded without being delivered"
 
     /// An own message's note, said under its bubble. A message that did not go out reads
     /// "Not delivered · <reason>"; its reason is said after the dot with a capital, as on the web.

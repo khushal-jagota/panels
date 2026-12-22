@@ -78,14 +78,14 @@ final class ReviewFinalPageTests: XCTestCase {
         try await command("arm/commit")
         approve.tap()
         try await waitForHold("draft")
-        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertEqual(approve.label, "Finishing")
         XCTAssertFalse(approve.isEnabled)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         capture(app, "first-tap-final-draft-held")
         approve.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         try await command("release/draft")
         try await waitForHold("commit")
-        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertEqual(approve.label, "Finishing")
         XCTAssertTrue(app.readableText("Displayed proposal final.").exists)
         try await deliveryCount(0)
         try await command("fail/commit")
@@ -237,6 +237,8 @@ final class ReviewFinalPageTests: XCTestCase {
         // A new window loads in the same viewer, not in a sheet with only Close.
         app.webViews.links["Screenshot in a new window"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8))
+        // The title changes before the picture draws. A menu opened between the two can lose a tap.
+        XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Close"].exists)
         capture(app, "new-window-loads-in-viewer")
 

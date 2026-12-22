@@ -18,7 +18,7 @@ final class SidebarNavigationTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         app.openDestination("sidebar-settings")
-        app.segmentedControls.buttons["Notifications"].tap()
+        app.buttons["Notifications"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = app.buttons["allow-notifications"]
         if allow.waitForExistence(timeout: 5) {
@@ -26,6 +26,7 @@ final class SidebarNavigationTests: XCTestCase {
             let permission = springboard.buttons["Allow"]
             if permission.waitForExistence(timeout: 5) { permission.tap() }
         }
+        app.backButton.tap()
         app.openDestination("sidebar-review")
         app.openReviewCards()
         let skip = app.buttons["review.skip"]
@@ -129,7 +130,7 @@ final class SidebarNavigationTests: XCTestCase {
         let inputs = app.textViews.matching(identifier: "conversation-input")
         let input = inputs.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
-        input.tap(); input.typeText("Kept across destinations")
+        input.tap(); app.tapKeys("kept")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The docked composer stays above the keyboard")
@@ -139,7 +140,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(keyboard.exists, "The keyboard stays up across the push")
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1, "The page's composer stays above the keyboard")
         XCTAssertEqual(inputs.count, 1, "An open conversation has one composer, with none under it")
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         XCTAssertFalse(app.sidebarButton.exists, "A pushed page shows Back, not the Sidebar button")
         XCTAssertTrue(app.backButton.exists)
         capture(app, "sidebar-05-full-conversation")
@@ -150,12 +151,13 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["conversation-actions"].waitForNonExistence(timeout: 5), "The Back swipe did not finish")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 5))
         XCTAssertEqual(inputs.count, 1)
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         XCTAssertTrue(keyboard.exists, "Back hands the keyboard to the docked composer")
 
         // Only the leading edge opens the Sidebar; a drag across the page does not.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.45))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.45)))
+        // With the keyboard up, the dock's own row is at 0.45, and a drag there counts as a tap on it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.38))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.38)))
         XCTAssertFalse(app.buttons["sidebar-review"].waitForExistence(timeout: 2), "A mid-page drag opened the Sidebar")
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         XCTAssertTrue(app.buttons["sidebar-review"].waitForExistence(timeout: 5), "The edge swipe did not open the Sidebar")
@@ -170,12 +172,19 @@ final class SidebarNavigationTests: XCTestCase {
         checklist.tap()
         XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
+        // Pick a different item from the default. Back must retain both disclosures.
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Prepare release notes", "page-check-next")).firstMatch.tap()
+        let detail = app.readableText("Explain the change.")
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        app.links["Release evidence"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        app.backButton.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+        XCTAssertEqual(checklist.value as? String, "Expanded")
 
         // Settings holds the old More places; a pushed place keeps native Back.
         app.openDestination("sidebar-settings")
-        for place in ["Usage", "Diagnostics"] {
-            XCTAssertTrue(app.buttons[place].waitForExistence(timeout: 8), "Settings has no \(place)")
-        }
+        XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 8), "Settings has no Usage")
         XCTAssertFalse(app.buttons["Feedback"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["settings.deployment"].exists)
         capture(app, "sidebar-08-settings")
@@ -183,12 +192,15 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(app.backButton.waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 5))
+        // The list makes its last rows only when they come on screen.
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 8), "Settings has no Diagnostics")
 
         // The Chief draft survives the trip through other destinations.
         app.openDestination("sidebar-chief")
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 8))
         XCTAssertTrue(input.waitForExistence(timeout: 8))
-        XCTAssertEqual(input.value as? String, "Kept across destinations")
+        XCTAssertEqual(input.value as? String, "Kept")
         app.openDestination("sidebar-review")
         XCTAssertFalse(chiefScreen.exists)
         capture(app, "sidebar-09-back-on-review")
