@@ -20,6 +20,9 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
+/** A leaving page goes left by this part of its width, under the next one (DEPTH_SHIFT). */
+const UNDER = 0.3;
+
 const LONG_PROPOSAL = Array.from(
   { length: 40 },
   (_, index) => `Paragraph ${index + 1} of a long proposal that makes the card taller than the page.`,
@@ -51,7 +54,7 @@ declare global {
 
 interface Frame {
   leaving: { left: number; top: number; width: number; height: number; opacity: number; titleTop: number; titleLeft: number } | null;
-  arriving: { left: number; top: number; opacity: number } | null;
+  arriving: { left: number; top: number; opacity: number; lastTitle: boolean } | null;
 }
 
 /** A busy page draws no frame at the end of a move, so the move itself says when it has ended. */
@@ -62,7 +65,9 @@ async function addMoveEndReader(page: Page): Promise<void> {
         let last: Animation | undefined;
         // A turned move is a second animation, and the first can end before it.
         while (node.isConnected) {
-          const move = node.getAnimations().find((animation) =>
+          // The place of a whole card moves. A part of a card moves itself.
+          const moved = node.matches('[data-deck-item]') ? node.parentElement! : node;
+          const move = moved.getAnimations().find((animation) =>
             (animation.effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame));
           if (!move || move === last) {
             await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -139,6 +144,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
         // A hidden item can still have full opacity and a bounding box.
         opacity: title?.height && getComputedStyle(node).visibility === 'visible' ? Number(getComputedStyle(node).opacity) : 0,
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
+        lastTitle: node.querySelector('.page-line-name--shown') !== null,
       };
     };
     const look = () => {
@@ -166,25 +172,29 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   const frames = recorded.slice(Math.max(0, recorded.findIndex((frame) => frame.leaving)));
 
   const leaving = frames.filter((frame) => frame.leaving).map((frame) => frame.leaving!);
-  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.left > before.left - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), 'the card is seen on its way').toBe(true);
+  const away = before.left - UNDER * before.width;
+  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.left > away + 2), 'the card is seen on its way').toBe(true);
   for (const frame of leaving) {
     expect(frame.width).toBeCloseTo(before.width, 1);
     expect(frame.height).toBeCloseTo(before.height, 1);
     expect(frame.top).toBeCloseTo(before.top, 1);
     expect(frame.titleTop).toBeCloseTo(before.titleTop, 1);
     expect(frame.titleLeft - frame.left).toBeCloseTo(before.titleLeft - before.left, 1);
+    // It only slides left, at full strength, and slower than the page that covers it.
     expect(frame.left).toBeLessThanOrEqual(before.left + 0.01);
-    expect(frame.left).toBeGreaterThanOrEqual(before.left - 32.01);
+    expect(frame.left).toBeGreaterThanOrEqual(away - 0.01);
+    expect(frame.opacity).toBe(1);
   }
   expect(Math.abs(leaving[0].left - before.left)).toBeLessThan(4);
-  expect(leaving.at(-1)!.left).toBeLessThan(before.left - 24);
-  expect(leaving.at(-1)!.opacity).toBeLessThan(0.05);
+  expect(leaving.at(-1)!.left).toBeCloseTo(away, 0);
 
   const arriving = frames.filter((frame) => frame.arriving).map((frame) => frame.arriving!);
   for (const frame of arriving) {
     expect(frame.top).toBeCloseTo(resting.top, 1);
+    // It comes from the right edge of the page.
     expect(frame.left).toBeGreaterThanOrEqual(resting.left - 0.01);
-    expect(frame.left).toBeLessThanOrEqual(resting.left + 32.01);
+    expect(frame.left).toBeLessThanOrEqual(resting.left + before.width + 0.01);
+    expect(frame.lastTitle, 'the title of the scrolled card stays with it').toBe(false);
   }
   expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
   for (const frame of frames)
@@ -193,8 +203,22 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
 
   expect(nextReads, 'Skip reuses the prepared proposal').toBe(1);
 
-  await page.keyboard.press('s');
+  // A card that another device decides leaves by itself, and no empty page comes in between.
+  await page.evaluate(() => {
+    const state = window as unknown as { __blankPages: number };
+    state.__blankPages = 0;
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) {
+        if (node instanceof Element && node.matches('[data-deck-place]') && !node.querySelector('.review-ticket-title')) state.__blankPages += 1;
+      }
+    }).observe(document.querySelector('[data-review-root]')!, { childList: true, subtree: true });
+  });
+  await decide(server, next.id, `decided-elsewhere-${next.id}`, {
+    decision: 'approve', field: 'what_changes',
+    next_ceiling: 'needs_implementation', next_holder: { kind: 'owner', id: 'owner' },
+  });
   await expect(title).toHaveText(slow.title);
+  expect(await page.evaluate(() => (window as unknown as { __blankPages: number }).__blankPages)).toBe(0);
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(title).toBeVisible();
   await expect(first.locator('[data-accept]')).toHaveCount(0);
@@ -317,15 +341,14 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   for (const title of ['Harbour', 'Orchard']) {
     await addMessage(await reviewTicket(server, String(project.id), title), title.toLowerCase());
   }
-  await expect(page.locator('[data-review-count]')).toHaveText('3');
   const front = reviewFront(page);
+  await expect(front.locator('[data-review-count]')).toHaveText('3');
   const moves = await page.evaluateHandle(() => {
-    type Sample = { at: number; left: number; opacity: number; leaving: boolean };
+    type Sample = { at: number; left: number; leaving: boolean };
     const cards = new Map<Element, Sample[]>();
     const read = (node: Element): Sample => ({
       at: performance.now(),
       left: node.getBoundingClientRect().left,
-      opacity: Number(getComputedStyle(node).opacity),
       leaving: node.hasAttribute('data-deck-leaving'),
     });
     let asked = false;
@@ -342,13 +365,13 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
       document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
     };
     const tick = () => {
-      for (const node of document.querySelectorAll('[data-deck-item]:not(.deck-item--final)')) {
+      for (const node of document.querySelectorAll('[data-deck-item]:not(:has([data-review-empty]))')) {
         const samples = cards.get(node) ?? [];
         if (!cards.has(node)) window.readAtMoveEnd(node, () => samples.push(read(node)));
         cards.set(node, samples);
         const frame = read(node);
         samples.push(frame);
-        if (cards.size === 3 && !asked && !frame.leaving && frame.opacity > 0.2) {
+        if (cards.size === 3 && !asked && !frame.leaving && frame.left < window.innerWidth * 0.8) {
           asked = true;
           setTimeout(skip, 0, node, samples);
         }
@@ -369,6 +392,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   const tracks = await moves.evaluate(cards => [...cards.values()]);
   expect(tracks).toHaveLength(3);
   const rest = tracks[0][0].left;
+  const away = rest - UNDER * (await front.evaluate((node) => node.clientWidth));
   for (const [index, samples] of tracks.entries()) {
     const action = ['Approve', 'Reply', 'Rapid Skip'][index];
     const exit = samples.filter(sample => sample.leaving);
@@ -381,34 +405,26 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
-      if (drew(samples.filter(sample => !sample.leaving), 'the Skip midway')) expect(start.opacity).toBeLessThan(0.95);
+      if (drew(samples.filter(sample => !sample.leaving), 'the Skip midway')) expect(start.left, 'Skip is pressed while the card still arrives').toBeGreaterThan(rest + 2);
       expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
-      expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
     }
-    // A slow page still cuts off most of the slide of a quick Skip.
-    if (index < 2 && drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
-    expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
-    expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
+    if (drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > away + 2), action).toBe(true);
+    expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
   }
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {
   const project = await api.post(railServer, '/api/projects', { name: 'Paste proof' });
-  const created = await api.post(railServer, '/api/tickets', {
-    title: 'Paste proof', worker_type: 'coding', brief: 'Approved task.', project_id: project.id,
-    manager: { kind: 'chief', id: 'chief' },
-  });
-  const ticket = String(created.id);
-  await decide(railServer, ticket, `approve-brief-${ticket}`, {
-    decision: 'approve', field: 'brief',
-    next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
-  });
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'proof.md'), '# Paste proof');
-  await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
+  async function cardWithFile(title: string): Promise<void> {
+    const ticket = await reviewTicket(railServer, String(project.id), title);
+    const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'proof.md'), `# ${title}`);
+    await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
+  }
+  await cardWithFile('Paste proof');
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
@@ -439,5 +455,50 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     });
     expect(bottoms.length).toBeGreaterThan(3);
     expect(Math.max(...bottoms.map(bottom => Math.abs(bottom - initial)))).toBeLessThan(3);
+    if (viewport.width > 720) continue;
+    // Skip right after the file closes: the card leaves on screen, not hidden as under a file.
+    const seen = await page.evaluate(async () => {
+      document.querySelector<HTMLButtonElement>('[data-ticket-artifact-close]')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      document.querySelector<HTMLButtonElement>('[data-review-phone-line] [data-skip]')!.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return getComputedStyle(document.querySelector('[data-deck-item][data-deck-leaving]')!).visibility;
+    });
+    expect(seen).toBe('visible');
   }
+
+  // The last card of the pass, with a file that opens on a phone's width and closes on a wide one.
+  await cardWithFile('Last card');
+  const context = await newContext({ viewport: { width: 390, height: 844 } });
+  const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
+  const file = page.locator('[data-review-artifact]');
+  const open = async () => {
+    await reviewFront(page).locator('a[href*="proof.md"]').first().click();
+    await expect(file.locator('[data-send-back]')).toBeVisible();
+    await settleAnimations(page);
+  };
+  await open();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await file.locator('[data-ticket-artifact-close]').click();
+  await expect(file).toHaveCount(0);
+  await open();
+  await page.evaluate(() => {
+    const state = window as unknown as { __lastCard: { fading: number; hidden: boolean } };
+    state.__lastCard = { fading: 0, hidden: false };
+    const frame = () => {
+      const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
+      if (document.querySelector('[data-review-empty]') && document.getAnimations().some((animation) =>
+        (animation.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'))) state.__lastCard.fading += 1;
+      if (leaving && getComputedStyle(leaving).visibility === 'hidden') state.__lastCard.hidden = true;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await file.locator('[data-review-revision-input]').fill('Shorter, please.');
+  await file.locator('[data-send-back]').click();
+  await expect(reviewFront(page).locator('[data-review-empty]')).toBeVisible();
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  const last = await page.evaluate(() => (window as unknown as { __lastCard: { fading: number; hidden: boolean } }).__lastCard);
+  // The final page waits until the file has faded, and the card leaves on screen.
+  expect(last).toEqual({ fading: 0, hidden: false });
 });

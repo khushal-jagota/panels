@@ -328,13 +328,21 @@ test('a Manager becomes a package, and another person gets it beside their own t
         service.online.now,
       );
     const fake = 'b'.repeat(24);
-    const body = JSON.stringify({ ...text, ...look, official: true });
+    const body = JSON.stringify({ ...text, ...look });
     expect((await put(id, body, '192.0.2.1')).status).toBe(403);
     expect((await put(fake, ' '.repeat(PACKAGE_MAX_BYTES + 1), '192.0.2.1')).status).toBe(413);
     const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
     expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
     const control = JSON.stringify({ ...text, ...look, title: 'a\u0001b' });
     expect((await put(fake, control, '192.0.2.1')).status).toBe(400);
+    for (const wrong of [
+      { official: true },
+      { how_it_works: [{ text: '<img>' }] },
+      { ticket_types: [{ ...text.ticket_types[0], line: ['x'] }] },
+    ])
+      expect(
+        (await put(fake, JSON.stringify({ ...text, ...look, ...wrong }), '192.0.2.2')).status,
+      ).toBe(400);
     for (let sent = 0; sent < 10; sent++)
       expect((await put(fake, body, `2001:db8:0:1::${sent}`)).status).toBe(200);
     expect((await put(fake, body, '2001:db8::1:5:0:0:9')).status).toBe(429);
