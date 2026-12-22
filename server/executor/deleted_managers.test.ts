@@ -77,7 +77,7 @@ function home() {
   };
 }
 
-test('the home names only a Manager that ran, was deleted, and has no process on that machine', () => {
+function check_named_managers() {
   const { database, manager, remove, process, deleted } = home();
   const [active, settled, archived, failed, gone, moved] = [
     'Active',
@@ -116,9 +116,9 @@ test('the home names only a Manager that ran, was deleted, and has no process on
   expect(deleted(asked, HOME_MACHINE_ID)).toEqual([gone, moved, migrated, old_id].sort());
   process(moved!, ORIGINAL_MAC_MACHINE_ID, 3);
   expect(deleted(asked)).toEqual([gone, moved, migrated, old_id].sort());
-});
+}
 
-test('a database from a backup never names a Manager that exists or that it does not know', async () => {
+async function check_restored_backup() {
   const { database, manager, remove, deleted } = home();
   const before = manager('Before the backup');
   const deleted_before = manager('Deleted before the backup');
@@ -140,9 +140,9 @@ test('a database from a backup never names a Manager that exists or that it does
   } finally {
     restored.close();
   }
-});
+}
 
-test('a machine removes a folder only on two clear answers and with no process of its own', async () => {
+async function check_folder_removal() {
   vi.useFakeTimers({ toFake: ['performance'] });
   const paths = new ExecutorPaths(root);
   const outside = join(root, 'outside');
@@ -243,4 +243,10 @@ test('a machine removes a folder only on two clear answers and with no process o
   await pass();
   expect(has('m_gone')).toBe(false);
   expect(warnings).toHaveLength(3);
+}
+
+test('only the folder of a deleted Manager goes, on a clear answer from the home', async () => {
+  check_named_managers();
+  await check_restored_backup();
+  await check_folder_removal();
 });

@@ -481,6 +481,45 @@ async function stored_outputs(journal: AsyncCommandJournal) {
   }
 }
 
+// Risk: a process that no kill can end adds one journal row each minute.
+async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqlite3.Database) {
+  const before = await journal.poll_cursor();
+  const stop = decode_json(command, 'MailboxCommand');
+  const attempt = async (id: string, child_id: string, disposition: 'uncertain' | 'succeeded') => {
+    const child = { ...stop.child_command!.child, child_id };
+    const cursor = await journal.poll_cursor();
+    await deliver(
+      journal,
+      {
+        ...stop,
+        command_id: id,
+        command_sequence: cursor + 1,
+        child_command: { ...stop.child_command!, command_id: id, child },
+      },
+      cursor,
+    );
+    const outcome = {
+      command_id: id,
+      child_outcome: { command_id: id, child, disposition, result: {} },
+    };
+    await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
+    await journal.mark_reported([id]);
+  };
+  for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
+  await attempt('other', 'other', 'uncertain');
+  await attempt('proof', 'stuck', 'succeeded');
+  const kept = () =>
+    db
+      .prepare('SELECT command_id FROM commands WHERE command_sequence>? ORDER BY command_sequence')
+      .pluck()
+      .all(before);
+  await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
+  expect(await journal.poll_cursor()).toBe(before + 5);
+  expect(
+    (await stopped_sources(read_cleanup_commands(journal))).map((child) => child.child_id),
+  ).toEqual(['stuck']);
+}
+
 test('failed compaction preserves settlement and restart rechecks rearmed outputs', async () => {
   const f = await fixture();
   let journal = await open_production_journal(f.owner);
@@ -557,48 +596,7 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
       outcome.child_outcome,
     );
     expect((await stored_outputs(journal)).map((row) => row.command_id)).toEqual(['prompt']);
-  } finally {
-    db.close();
-  }
-});
-
-// Risk: a process that no kill can end adds one journal row each minute.
-test('a stop that fails again takes the place of the last one, and a proof stays', async () => {
-  const f = await fixture();
-  const journal = await open_production_journal(f.owner);
-  const stop = decode_json(command, 'MailboxCommand');
-  const attempt = async (id: string, child_id: string, disposition: 'uncertain' | 'succeeded') => {
-    const child = { ...stop.child_command!.child, child_id };
-    const cursor = await journal.poll_cursor();
-    await deliver(
-      journal,
-      {
-        ...stop,
-        command_id: id,
-        command_sequence: cursor + 1,
-        child_command: { ...stop.child_command!, command_id: id, child },
-      },
-      cursor,
-    );
-    const outcome = {
-      command_id: id,
-      child_outcome: { command_id: id, child, disposition, result: {} },
-    };
-    await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
-    await journal.mark_reported([id]);
-  };
-  const db = new BetterSqlite3(f.database, { readonly: true });
-  try {
-    for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
-    await attempt('other', 'other', 'uncertain');
-    await attempt('proof', 'stuck', 'succeeded');
-    const kept = () =>
-      db.prepare('SELECT command_id FROM commands ORDER BY command_sequence').pluck().all();
-    await vi.waitFor(() => expect(kept()).toEqual(['third', 'other', 'proof']));
-    expect(await journal.poll_cursor()).toBe(5);
-    expect(
-      (await stopped_sources(read_cleanup_commands(journal))).map((child) => child.child_id),
-    ).toEqual(['stuck']);
+    await check_repeated_stops(journal, db);
   } finally {
     db.close();
   }
