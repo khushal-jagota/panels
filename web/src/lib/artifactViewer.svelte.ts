@@ -350,7 +350,8 @@ export function watchArtifactFrame(
     const anchor = (event.target as Element | null)?.closest?.("a[href], area[href]") as HTMLAnchorElement | null;
     if (!anchor) return;
     let url: URL;
-    try { url = new URL(anchor.href); } catch { return; }
+    // The attribute, because an SVG link's `href` property is not a string.
+    try { url = new URL(anchor.getAttribute("href")!, anchor.baseURI); } catch { return; }
     const isDownload = anchor.hasAttribute("download");
     if (!isDownload && isPlainLinkClick({ href: url.href }, event) && handlers.openPreview?.(url)) {
       event.preventDefault();

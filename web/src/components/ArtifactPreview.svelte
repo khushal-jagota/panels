@@ -3,6 +3,7 @@
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
   import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
+  import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
@@ -108,7 +109,7 @@
     const file = targetFromPreviewHref(hash);
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
-    else if (hash === window.location.hash) onClose();
+    else if (parseShellDestination(hash).hash === window.location.hash) onClose();
     else window.location.hash = hash;
   }
 
