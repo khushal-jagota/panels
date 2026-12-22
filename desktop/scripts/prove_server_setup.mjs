@@ -109,14 +109,16 @@ root('mkdir', '-p', '/run/sshd');
 root('systemctl', 'restart', 'ssh');
 
 let tries = 0;
-async function setUp(expected, { password = PASSWORD, timeZone = 'Europe/Berlin', onEvent, signal } = {}) {
+async function setUp(expected, { key = false, timeZone = 'Europe/Berlin', onEvent, signal, cancelInUpload, ...more } = {}) {
+  const password = key ? undefined : (more.password ?? PASSWORD);
   const number = (tries += 1);
   const began = Date.now();
   const events = [];
   const result = await setUpServer({
-    host: '127.0.0.1', password, timeZone, script, loginServer: HEADSCALE,
-    keysFile: join(folder, 'keys.json'), knownHostsFile: join(folder, 'known_hosts'), tailscaleCommand: macTailscale,
-  }, (event) => { events.push(event); onEvent?.(event); }, signal);
+    host: '127.0.0.1', password, timeZone, loginServer: HEADSCALE,
+    get script() { cancelInUpload?.abort(); return script; },
+    serversFile: join(folder, 'servers.json'), knownHostsFile: join(folder, 'known_hosts'), tailscaleCommand: macTailscale,
+  }, (event) => { events.push(event); onEvent?.(event); }, signal ?? cancelInUpload?.signal);
   const text = JSON.stringify({ number, seconds: (Date.now() - began) / 1000, result, events }, null, 1);
   assert.ok(!text.includes(PASSWORD));
   writeFileSync(join(evidence, `try-${number}-${result.name}.json`), text);
@@ -151,6 +153,24 @@ root('chage', '--lastday', '0', 'debian');
 await setUp('password-expired');
 root('chage', '--lastday', '-1', 'debian');
 
+say('An SSH agent with many keys: the third name still gets its turn');
+const sshFolder = join(process.env.HOME, '.ssh');
+mkdirSync(sshFolder, { recursive: true, mode: 0o700 });
+const makeKey = (path) => execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path]);
+makeKey(join(sshFolder, 'id_ed25519'));
+process.env.SSH_AUTH_SOCK = join(folder, 'agent.sock');
+start('agent', 'ssh-agent', '-D', '-a', process.env.SSH_AUTH_SOCK);
+await delay(1000);
+for (let number = 1; number <= 7; number += 1) {
+  makeKey(join(folder, `agent-key-${number}`));
+  execFileSync('ssh-add', ['-q', join(folder, `agent-key-${number}`)]);
+}
+root('install', '-d', '-m', '700', '-o', 'debian', '/home/debian/.ssh');
+root('install', '-m', '600', '-o', 'debian', join(sshFolder, 'id_ed25519.pub'), '/home/debian/.ssh/authorized_keys');
+// The key signs in as debian. sudo then wants a password, which nobody gave.
+await setUp('not-an-administrator', { key: true });
+delete process.env.SSH_AUTH_SOCK;
+
 say('Something in the way: nothing changes');
 const foreignHome = join(process.env.HOME, '.local/share/panels-home');
 mkdirSync(foreignHome, { recursive: true });
@@ -183,6 +203,13 @@ await setUp('connection-lost', {
 });
 assert.equal(jobState(), 'active');
 await setUp('busy', { timeZone: 'Europe/Paris' });
+await setUp('canceled', { timeZone: 'Europe/Paris', cancelInUpload: new AbortController() });
+assert.equal(jobState(), 'active', "a cancel leaves another request's setup alone");
+await setUp('still-running', { signal: AbortSignal.abort() });
+assert.equal(jobState(), 'active');
+const beside = spawnSync('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh')], { encoding: 'utf8' });
+assert.match(beside.stderr, /refused: Another setup is running/);
+assert.equal(jobState(), 'active', 'a setup in a terminal leaves the job alone');
 
 say('Cancel stops the work, and the installer undoes its part');
 const cancel = new AbortController();
@@ -190,8 +217,16 @@ await setUp('canceled', { signal: cancel.signal, onEvent: installing(() => setTi
 await jobEnds();
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
 assert.ok(!succeeds('test', '-e', HOME), 'no half home');
-assert.equal(root('cat', NOTE), `user=panels\nfolder=${HOME}`);
+assert.equal(root('cat', NOTE), `user=panels\nfolder=${HOME}\nhome=none`);
 assert.equal(root('stat', '-c', '%U %a', NOTE), 'root 600');
+
+await setUp('connection-lost', { onEvent: installing(() => root('pkill', '-KILL', '-u', 'debian', 'sshd')) });
+assert.equal(jobState(), 'active');
+await setUp('canceled', { cancelInUpload: new AbortController() });
+assert.notEqual(jobState(), 'active', 'an early cancel stops what the last try left behind');
+await jobEnds();
+await setUp('canceled', { signal: AbortSignal.abort() });
+assert.ok(!succeeds('test', '-e', HOME));
 
 say('A failed Tailscale download is a failure');
 let leastDisk = Infinity;
@@ -204,7 +239,7 @@ clearInterval(measure);
 root('mv', '/etc/hosts.proof', '/etc/hosts');
 assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
 
-say('The next try continues, waits for other package tools, and refuses another account');
+say('A home that this setup made, but that somebody changed since, is left alone');
 /** How the released home answers a caller on the server itself. */
 const loopbackAnswer = async () => (await (await fetch('http://127.0.0.1:8767/api/machines/join-command', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
@@ -212,9 +247,50 @@ const loopbackAnswer = async () => (await (await fetch('http://127.0.0.1:8767/ap
 assert.equal(await loopbackAnswer(), 'validation', 'before the sign-in, loopback is the owner');
 const config = () => root('cat', `${HOME}/data/config.yaml`);
 const configBefore = config();
+const homeState = () => [config(), root('stat', '-c', '%Y %i', `${HOME}/data/config.yaml`),
+  root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', 'com.panels.home.service')].join('\n');
+const unchanged = async () => {
+  const before = homeState();
+  await setUp('home-exists', { timeZone: 'Europe/Paris' });
+  assert.equal(homeState(), before);
+};
+assert.match(root('cat', NOTE), /^home=\d+ \d{4}-.*\nsettings=[0-9a-f]{64}$/m);
+root('cp', '-p', `${HOME}/data/config.yaml`, `${HOME}/data/config.kept`);
+root('sh', '-c', `echo ' ' >>${HOME}/data/config.yaml`); // A person finished it by hand.
+await unchanged();
+root('mv', `${HOME}/data/config.kept`, `${HOME}/data/config.yaml`);
+root('mv', HOME, `${HOME}.kept`); // A person removed it and installed again, with the same settings.
+root('install', '-d', '-o', 'panels', HOME, `${HOME}/data`);
+root('cp', '-p', `${HOME}.kept/data/config.yaml`, `${HOME}/data/config.yaml`);
+await unchanged();
+root('rm', '-r', HOME);
+root('mv', `${HOME}.kept`, HOME);
+
+say('The next try waits for other package tools, and a cancel lets the package install finish');
 const HOLD = 'import fcntl,time; f=open("/var/lib/dpkg/lock-frontend","r+b"); fcntl.lockf(f,fcntl.LOCK_EX); time.sleep(25)';
 spawn('sudo', ['python3', '-c', HOLD], { stdio: 'ignore' });
 await delay(1000);
+// apt waits here before it unpacks, and a stop signal must not reach this wait.
+rootInput('DPkg::Pre-Invoke {"sleep 20";};\n', 'tee', '/etc/apt/apt.conf.d/99-server-setup-proof');
+const cancelPackages = new AbortController();
+const packagesBegan = Date.now();
+await setUp('canceled', {
+  signal: cancelPackages.signal,
+  onEvent: (event) => {
+    if (event.kind !== 'output' || !/^\++ apt-get install .*tailscale /.test(event.line)) return;
+    assert.ok(Date.now() - packagesBegan > 20_000, 'the setup waited for the package lock');
+    setTimeout(() => cancelPackages.abort(), 5_000);
+  },
+});
+assert.equal(jobState(), 'deactivating');
+assert.ok(succeeds('pgrep', '-x', 'apt-get'), 'the package install still runs after the cancel');
+await jobEnds();
+assert.equal(root('dpkg-query', '--show', '--showformat=${Status}', 'tailscale'), 'install ok installed');
+assert.equal(root('dpkg', '--audit'), '');
+assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
+root('rm', '/etc/apt/apt.conf.d/99-server-setup-proof');
+
+say('The next try continues, and refuses another account');
 const signInAs = (user) => (event) => {
   if (event.kind !== 'open' || event.purpose !== 'sign-in') return;
   checkSecrecy();
@@ -240,6 +316,9 @@ const signInHere = (user) =>
 signInHere(other);
 await setUp('other-account');
 assert.equal(tailscale().BackendState, 'Running');
+root('tailscale', 'down');
+await setUp('other-account');
+assert.equal(tailscale().BackendState, 'Stopped', 'a server that was off is off again, and still signed in');
 root('tailscale', 'logout');
 signInHere(pat);
 root('tailscale', 'serve', '--bg', '--tcp=443', 'tcp://127.0.0.1:9999');
@@ -250,8 +329,29 @@ assert.equal(config(), configBefore);
 root('tailscale', 'serve', 'reset');
 root('tailscale', 'logout');
 
+say('A Mac setup leaves a setup in a terminal alone');
+const terminal = spawn('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh'), '--login-server', HEADSCALE],
+  { stdio: ['ignore', 'pipe', 'inherit'] });
+let typedOutput = '';
+terminal.stdout.on('data', (text) => { typedOutput += text; });
+const terminalEnded = new Promise((done) => terminal.on('close', done));
+await until('the terminal shows the sign-in address', () => /^regular-staff-setup open sign-in /m.test(typedOutput), 120);
+const terminalFiles = () => root('ls', '-i', `${RUN}/terminal`);
+const filesBefore = terminalFiles();
+assert.match(filesBefore, /sign-in\.log/);
+await setUp('busy');
+assert.equal(terminalFiles(), filesBefore);
+assert.equal(terminal.exitCode, null, 'the terminal setup still runs');
+root('pkill', '-TERM', '-f', '[p]anels_server_setup.sh --login-server');
+await terminalEnded;
+assert.ok(!succeeds('test', '-e', `${RUN}/terminal`));
+assert.ok(!succeeds('pgrep', '-f', '[t]ailscale up'), 'no sign-in waits after the end');
+
 say('The whole setup, to its end');
-const { result, events } = await setUp('done', { onEvent: signInAs(pat) });
+let noteBefore;
+const { result, events } = await setUp('done', {
+  onEvent: (event) => { if (event.kind === 'open') noteBefore = root('cat', NOTE); signInAs(pat)(event); },
+});
 assert.deepEqual(events.filter((event) => event.kind === 'step').map((event) => event.step),
   ['signing-in', 'checking', 'installing', 'tailscale', 'serve', 'signing-out']);
 noAddressLeft();
@@ -263,18 +363,19 @@ assert.equal(settings.trusted_ingress_canonical_origin, result.origin);
 assert.match(root('tailscale', 'serve', 'status', '--json'), /http:\/\/127\.0\.0\.1:8767/);
 
 say('A finished home is not changed again');
-const homeState = () => [config(), root('stat', '-c', '%Y %i', `${HOME}/data/config.yaml`),
-  root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', 'com.panels.home.service')].join('\n');
 const finished = homeState();
 assert.equal((await setUp('done')).result.origin, result.origin);
 assert.equal((await setUp('home-exists', { timeZone: 'Europe/Paris' })).result.origin, result.origin);
 const typed = spawnSync('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh')], { encoding: 'utf8' });
 assert.equal(typed.status, 1);
 assert.match(typed.stderr, /^Regular Staff setup refused: Regular Staff is already on this server/m);
-// A note from something else gives no permission.
+// No note gives permission for a finished home: an old one, one for another folder, one that
+// others could write, and one that fits the home and its settings, because Serve leads there.
+const fitting = `${noteBefore}\nsettings=${root('sha256sum', `${HOME}/data/config.yaml`).split(' ')[0]}\n`;
 for (const [text, mode, owner] of [
-  [`user=panels\nfolder=/srv/other\n`, '600', 'root'], [`user=panels\nfolder=${HOME}\n`, '644', 'root'],
-  [`user=panels\nfolder=${HOME}\n`, '600', 'debian'],
+  [`${noteBefore}\n`, '600', 'root'], [`user=panels\nfolder=${HOME}\n`, '600', 'root'],
+  [fitting.replace(HOME, '/srv/other'), '600', 'root'], [fitting, '644', 'root'], [fitting, '600', 'debian'],
+  [fitting, '600', 'root'],
 ]) {
   rootInput(text, 'tee', NOTE);
   root('chmod', mode, NOTE);

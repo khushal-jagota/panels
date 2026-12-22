@@ -2,6 +2,8 @@
 // The setup script names some of these results itself, in its "fail <name>" lines.
 export const SERVER_SETUP_SENTENCES = {
   done: 'Regular Staff is ready on your server.',
+  'not-visible-yet':
+    'Regular Staff is ready on your server, but this Mac cannot see it yet. Wait a minute, then try again.',
 
   // Before the setup starts on the server.
   'no-tailscale': 'Open Tailscale on this Mac and sign in, then try again.',

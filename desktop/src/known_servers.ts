@@ -1,4 +1,5 @@
-// Which key each server showed, so that a password goes only to the same server again.
+// What the app remembers of each server: the key it showed, so that a password goes only to the
+// same server again, and whether a setup may still run there.
 // The Mac's own known_hosts is read, never written. The app keeps its own list beside it.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,53 +9,75 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ShownServerKey } from './server_setup_results';
 
-export interface ServerKeys {
+interface Remembered {
+  /** The server's public key, in base64 as in known_hosts. */
+  readonly key?: string;
+  /** A setup started there, and this Mac did not see its end. */
+  readonly working?: true;
+}
+
+export interface KnownServer {
   /** Key types that this Mac knows for the server. Asking for them first avoids a false alarm. */
-  readonly knownTypes: readonly string[];
+  readonly keyTypes: readonly string[];
   /** Whether the password can go to the server with this key. A first key is saved before the answer. */
-  check(key: Buffer): 'trusted' | ShownServerKey;
+  checkKey(key: Buffer): 'trusted' | ShownServerKey;
+  working(): boolean;
+  setWorking(working: boolean): void;
 }
 
 /** The form that known_hosts uses for a server. */
-export function serverKeyAddress(host: string, port: number): string {
+function knownHostsName(host: string, port: number): string {
   const name = host.toLowerCase();
   return port === 22 ? name : `[${name}]:${port}`;
 }
 
-export async function readServerKeys(
-  address: string,
+export async function readKnownServer(
+  server: { readonly host: string; readonly port: number },
   files: { readonly own: string; readonly knownHosts?: string },
   accepted?: ShownServerKey,
-): Promise<ServerKeys> {
-  const own = readOwn(files.own);
-  const saved = Object.hasOwn(own, address) ? own[address] : undefined;
+): Promise<KnownServer> {
+  const address = knownHostsName(server.host, server.port);
+  const remembered = () => {
+    const all = readOwn(files.own);
+    return Object.hasOwn(all, address) ? all[address] : undefined;
+  };
+  const remember = (more: { key?: string; working?: true | undefined }) => {
+    const text = JSON.stringify({ ...readOwn(files.own), [address]: { ...remembered(), ...more } }, null, 2);
+    mkdirSync(dirname(files.own), { recursive: true });
+    writeFileSync(`${files.own}.next`, text, { mode: 0o600 });
+    renameSync(`${files.own}.next`, files.own);
+  };
+  const working = () => remembered()?.working === true;
   // The app's own entry wins: the person accepted a key that known_hosts can still contradict.
+  const saved = remembered()?.key;
   const mac = await knownHostsKeys(address, files.knownHosts ?? join(homedir(), '.ssh/known_hosts'));
   let known: readonly string[] = saved === undefined ? mac.keys : [saved];
   return {
-    knownTypes: known.map(keyType),
-    check(key) {
+    keyTypes: known.map(keyType),
+    checkKey(key) {
       const text = key.toString('base64');
-      const revoked = mac.revoked.includes(text);
-      if (known.includes(text) && !revoked) return 'trusted';
       const digest = createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
       const shown = { address, fingerprint: `SHA256:${digest}` };
-      const agreed = accepted?.address === address && accepted.fingerprint === shown.fingerprint;
-      if (revoked || (known.length > 0 && !agreed)) return shown;
-      mkdirSync(dirname(files.own), { recursive: true });
-      writeFileSync(`${files.own}.next`, JSON.stringify({ ...readOwn(files.own), [address]: text }, null, 2), {
-        mode: 0o600,
-      });
-      renameSync(`${files.own}.next`, files.own);
+      // The person's answer is about one key. Any other key is a new question.
+      const answered = accepted?.address === address;
+      const agreed = answered && accepted.fingerprint === shown.fingerprint;
+      if (mac.revoked.includes(text) || (answered && !agreed)) return shown;
+      if (known.includes(text)) return 'trusted';
+      if (known.length > 0 && !agreed) return shown;
+      remember({ key: text });
       known = [text];
       return 'trusted';
+    },
+    working,
+    setWorking(next) {
+      if (next !== working()) remember({ working: next || undefined });
     },
   };
 }
 
 /** A list that cannot be read must stop the setup. An empty one would trust any server. */
-function readOwn(path: string): Record<string, string> {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, string>) : {};
+function readOwn(path: string): Record<string, Remembered> {
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Record<string, Remembered>) : {};
 }
 
 /** ssh-keygen reads every form of known_hosts: hashed names, patterns and ports. */
@@ -65,12 +88,13 @@ async function knownHostsKeys(
   if (!existsSync(path)) return { keys: [], revoked: [] };
   const { stdout } = await promisify(execFile)('/usr/bin/ssh-keygen', ['-F', address, '-f', path], {
     timeout: 10_000,
+    killSignal: 'SIGKILL',
   }).catch((error: { code?: unknown; stderr?: string }) => {
     // Exit code 1 without a message means that the file does not name this server.
     if (error.code === 1 && !error.stderr) return { stdout: '' };
     throw error;
   });
-  const lines = stdout.split('\n').map((line) => line.split(/\s+/));
+  const lines = stdout.split('\n').map((line) => line.trim().split(/\s+/));
   return {
     // A line that starts with a marker has one more field. An authority's line names no server key.
     keys: lines.filter(([first]) => first && !/^[#@]/.test(first)).map((fields) => fields[2] ?? ''),

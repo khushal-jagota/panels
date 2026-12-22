@@ -7,7 +7,8 @@
 # It does what ops/mac-home/installation.md asks of a person: a `panels` user, the home
 # install, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
 # It looks at the server first, and changes nothing if a home or something in its way is there.
-# A setup that did not finish leaves a note, and the next run continues from it.
+# A setup that did not finish leaves a note about the home that it made. The next run continues
+# only if that note still fits the home.
 #
 # Lines that start with "regular-staff-setup " report progress to the Mac app.
 #   regular-staff-setup step checking|installing|tailscale|serve
@@ -109,10 +110,10 @@ main() {
       fail unsupported "This server runs $os_name${os_version:+ $os_version}. Regular Staff needs Debian 13 or Ubuntu 24.04."
       ;;
   esac
-  [ "$(id -u)" = 0 ] || fail not-an-administrator "Run this command as root, or with sudo."
+  [ "$(id -u)" = 0 ] || fail not-an-administrator "Regular Staff can only be set up as root, or with sudo."
   [ -d /run/systemd/system ] || fail unsupported "This server does not run systemd."
-  command -v curl >/dev/null || fail unsupported "Install curl, then run this command again."
-  command -v python3 >/dev/null || fail unsupported "Install python3, then run this command again."
+  command -v curl >/dev/null || fail unsupported "This server has no curl. Install it first."
+  command -v python3 >/dev/null || fail unsupported "This server has no python3. Install it first."
   # Debian 13 and Ubuntu 24.04 ship a Python that the installer accepts.
   python=$(command -v python3)
 
@@ -205,6 +206,9 @@ else:
       fi
       echo "The last setup ended with: $(cut -d' ' -f2- "$RUN/result")"
     fi
+    # A setup in a terminal holds this lock. Nothing of a setup that runs is touched.
+    exec 8>"$RUN/lock"
+    flock -n 8 || fail busy "Another setup is running on this server."
     rm -rf -- "$RUN/result" "$RUN/open" "$RUN/private" "$RUN/log"
     cp -- "$0" "$RUN/setup.sh"
     echo "$options" >"$RUN/options"
@@ -215,25 +219,33 @@ else:
       --property=RuntimeMaxSec="$JOB_SECONDS" --property=TimeoutStopSec="$STOP_SECONDS" \
       --property=StandardOutput="append:$RUN/log" --property=StandardError="append:$RUN/log" \
       --property=ExecStopPost="-/bin/rm -rf $RUN/open $RUN/private" \
-      /bin/sh "$RUN/setup.sh" --job "$@" 9>&-
-    exec 9>&-
+      /bin/sh "$RUN/setup.sh" --job "$@" 8>&- 9>&-
+    exec 8>&- 9>&-
     follow_job
   fi
 
+  # The start of a job holds this lock until the job runs, so the job waits for a moment.
   exec 8>"$RUN/lock"
-  flock -n 8 || fail busy "Another setup is running on this server."
+  if [ "$mode" = job ]; then lock_seconds=30; else lock_seconds=0; fi
+  flock -w "$lock_seconds" 8 || fail busy "Another setup is running on this server."
 
   work=''
+  pid=''
   interrupted=''
   # Root's own files stay in a folder that only root can change. The panels user could
   # otherwise put a link there and have root overwrite a file of its choice.
-  root_work="$RUN/private"
+  # A terminal has its own folder, because the end of a job always deletes the job's folder.
+  if [ "$mode" = job ]; then root_work="$RUN/private"; else root_work="$RUN/terminal"; fi
   rm -rf -- "$root_work"
   mkdir -m 700 "$root_work"
   cleanup() {
-    rm -rf -- "$root_work" "$RUN/open"
+    [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+    rm -rf -- "$root_work"
+    [ "$mode" = terminal ] || rm -f "$RUN/open"
     [ -z "$work" ] || rm -rf -- "$work"
-    if [ -n "$interrupted" ] && [ "$mode" = job ]; then
+    if [ "$mode" = job ] && grep -q '^regular-staff-setup done ' "$RUN/result" 2>/dev/null; then
+      :
+    elif [ -n "$interrupted" ] && [ "$mode" = job ]; then
       leave_result refused stopped "The setup on the server was stopped before it finished."
     elif [ "$mode" = job ] && [ ! -f "$RUN/result" ]; then
       # The first refusal is the specific one. Later ones only say that an inner step refused.
@@ -244,23 +256,75 @@ else:
   trap cleanup EXIT
   trap 'interrupted=1; exit 130' INT TERM
 
-  # Only this exact note, from root, lets a run change a home that exists.
-  note_text="user=$HOME_USER
-folder=$home_root"
+  # Says "free", "ours" or "taken" for port 443, which the home needs. Funnel would open the
+  # home to the internet, so it counts as taken.
+  serve_use() {
+    tailscale serve status --json >"$root_work/serve" || return
+    "$python" -c '
+import json, sys
+config = json.load(open(sys.argv[1])) or {}
+ours = {"/": {"Proxy": "http://127.0.0.1:" + sys.argv[2]}}
+for part in [config, *(config.get("Foreground") or {}).values()]:
+    tcp = (part.get("TCP") or {}).get("443")
+    sites = [site for name, site in (part.get("Web") or {}).items() if name.endswith(":443")]
+    funnel = [on for name, on in (part.get("AllowFunnel") or {}).items() if name.endswith(":443") and on]
+    if tcp not in (None, {"HTTPS": True}) or funnel or any(site.get("Handlers") != ours for site in sites):
+        print("taken")
+        sys.exit()
+print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) else "free")
+' "$root_work/serve" "$HOME_PORT"
+  }
+
+  # The note says which home this setup made, and which settings it left there. Only a note that
+  # fits the home exactly lets a run change it. The birth time tells a new folder from an old one.
+  home_identity() {
+    TZ=UTC stat -c '%i %w' "$home_root"
+  }
+  settings_hash() {
+    sha256sum <"$home_root/data/config.yaml" | cut -d' ' -f1
+  }
+  # Usage: write_note HOME SETTINGS...  HOME is "none" before the install.
+  write_note() {
+    (
+      umask 077
+      echo "user=$HOME_USER"
+      echo "folder=$home_root"
+      echo "home=$1"
+      shift
+      for hash in "$@"; do echo "settings=$hash"; done
+    ) >"$root_work/note"
+    mkdir -p -m 700 "$NOTE_FOLDER"
+    (umask 077 && cp "$root_work/note" "$NOTE.new" && mv "$NOTE.new" "$NOTE")
+  }
+  note_fits() {
+    [ -d "$NOTE_FOLDER" ] && [ ! -L "$NOTE_FOLDER" ] && [ -f "$NOTE" ] && [ ! -L "$NOTE" ] || return 1
+    [ "$(stat -c '%u %a' "$NOTE_FOLDER")" = '0 700' ] && [ "$(stat -c '%u %a' "$NOTE")" = '0 600' ] || return 1
+    [ "$(sed -n 1p "$NOTE")" = "user=$HOME_USER" ] && [ "$(sed -n 2p "$NOTE")" = "folder=$home_root" ] || return 1
+    identity=$(home_identity) && hash=$(settings_hash) || return 1
+    # A file system without birth times gives "-", which says nothing.
+    case "$identity" in *' -') return 1 ;; esac
+    grep -qxF "home=$identity" "$NOTE" && grep -qxF "settings=$hash" "$NOTE" || return 1
+    # Serve is the last step. If it already leads to the home, the home is finished.
+    if command -v tailscale >/dev/null; then
+      case "$(serve_use)" in free | taken) ;; *) return 1 ;; esac
+    fi
+  }
   unfinished=''
-  if [ -d "$NOTE_FOLDER" ] && [ ! -L "$NOTE_FOLDER" ] && [ -f "$NOTE" ] && [ ! -L "$NOTE" ] \
-    && [ "$(stat -c '%u %a' "$NOTE_FOLDER")" = '0 700' ] && [ "$(stat -c '%u %a' "$NOTE")" = '0 600' ] \
-    && [ "$(cat "$NOTE")" = "$note_text" ]; then
+  if [ -e "$home_root" ] && note_fits; then
     unfinished=1
     echo "Continue a setup that did not finish."
   fi
 
   # A path for each home on the server. Each home has a stall watchdog, wherever its folder is.
   homes() {
-    getent passwd | cut -d: -f1,6 | while IFS=: read -r account folder; do
+    getent passwd | cut -d: -f6 | sort -u | while read -r folder; do
       if [ -z "$folder" ] || [ "$folder" = / ]; then continue; fi
-      if [ -n "$unfinished" ] && [ "$account" = "$HOME_USER" ]; then continue; fi
       for path in "$folder/.local/share/panels-home" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
+        if [ -n "$unfinished" ]; then
+          case "$path" in
+            "$home_root" | "$home_dir/.config/systemd/user/${HOME_SERVICE%.service}.stall-watchdog.service") continue ;;
+          esac
+        fi
         if [ -e "$path" ] || [ -L "$path" ]; then echo "$path"; fi
       done
     done
@@ -300,24 +364,6 @@ with socket.socket() as listener:
     [ "$memory_mib" -ge "$MINIMUM_MEMORY_MIB" ] \
       || fail too-small "This server has $memory_mib MB of memory. Regular Staff needs $MINIMUM_MEMORY_MIB MB."
   fi
-  # Says "free", "ours" or "taken" for port 443, which the home needs. Funnel would open the
-  # home to the internet, so it counts as taken.
-  serve_use() {
-    tailscale serve status --json >"$root_work/serve" || return
-    "$python" -c '
-import json, sys
-config = json.load(open(sys.argv[1])) or {}
-ours = {"/": {"Proxy": "http://127.0.0.1:" + sys.argv[2]}}
-for part in [config, *(config.get("Foreground") or {}).values()]:
-    tcp = (part.get("TCP") or {}).get("443")
-    sites = [site for name, site in (part.get("Web") or {}).items() if name.endswith(":443")]
-    funnel = [on for name, on in (part.get("AllowFunnel") or {}).items() if name.endswith(":443") and on]
-    if tcp not in (None, {"HTTPS": True}) or funnel or any(site.get("Handlers") != ours for site in sites):
-        print("taken")
-        sys.exit()
-print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) else "free")
-' "$root_work/serve" "$HOME_PORT"
-  }
   require_free_serve() {
     case "$(serve_use)" in
       free | ours) ;;
@@ -337,9 +383,8 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
     require_free_serve
   fi
 
-  # The first change.
-  mkdir -p -m 700 "$NOTE_FOLDER"
-  (umask 077 && echo "$note_text" >"$NOTE.new" && mv "$NOTE.new" "$NOTE")
+  # The first change. A home that appears without its name in the note is never changed.
+  [ -n "$unfinished" ] || write_note none
 
   # Give the person the address in a log, once. The address must not reach the job's own log.
   show_address() {
@@ -378,11 +423,13 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
     if ! wait "$pid"; then
       sed 's#https\{0,1\}://[^[:space:]]*#(address)#g' "$log" >"$log.clean"
       cat "$log.clean" >&2
+      pid=''
       fail stopped "Tailscale stopped: $(tail -n 1 "$log.clean")"
     fi
+    pid=''
   }
   not_confirmed() {
-    fail not-confirmed-in-time "Tailscale waited $WAIT_SECONDS seconds for its address to be opened. Run this command again."
+    fail not-confirmed-in-time "Tailscale waited $WAIT_SECONDS seconds for its address to be opened."
   }
 
   cd /
@@ -410,7 +457,7 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
   report step installing
   if [ -e "$home_root" ]; then
     as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
-      || fail home-not-running "Regular Staff in $home_root is not running. An earlier install may not have finished. Start it, or remove that folder, then run this command again."
+      || fail home-not-running "Regular Staff in $home_root is not running. Start it, then try again."
     echo "Regular Staff is already installed in $home_root."
   else
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
@@ -420,6 +467,7 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
       "$python" "$work/panels_install.py" home
     if [ -n "$time_zone" ]; then set -- "$@" --time-zone "$time_zone"; fi
     as_home env TMPDIR="$work" "$@"
+    write_note "$(home_identity)" "$(settings_hash)"
   fi
 
   report step tailscale
@@ -506,8 +554,8 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
   # its address. From now on only that Tailscale login is the owner, also on loopback.
   # The status arrives on stdin, so root writes nothing into the panels user's folders.
   settings_program=$(cat <<'EOF'
-import json, os, sys
-settings_path = sys.argv[1]
+import hashlib, json, os, sys
+action, settings_path = sys.argv[1:]
 status = json.load(sys.stdin)
 me = status["Self"]
 login = status["User"][str(me["UserID"])]["LoginName"]
@@ -519,16 +567,24 @@ settings.update(
     trusted_ingress_allowed_login=login,
     trusted_ingress_canonical_origin=origin,
 )
-with open(settings_path + ".new", "w") as file:
-    file.write(json.dumps(settings) + "\n")
-os.chmod(settings_path + ".new", 0o600)
-os.replace(settings_path + ".new", settings_path)
+text = json.dumps(settings) + "\n"
+if action == "write":
+    with open(settings_path + ".new", "w") as file:
+        file.write(text)
+    os.chmod(settings_path + ".new", 0o600)
+    os.replace(settings_path + ".new", settings_path)
 print(login)
 print(origin)
+print(hashlib.sha256(text.encode()).hexdigest())
 EOF
 )
-  tailscale status --json \
-    | as_home "$python" -c "$settings_program" "$home_root/data/config.yaml" >"$root_work/identity"
+  tailscale status --json >"$root_work/status"
+  as_home "$python" -c "$settings_program" plan "$home_root/data/config.yaml" \
+    <"$root_work/status" >"$root_work/identity"
+  # The note names the new settings before they exist, so a stop in between leaves no doubt.
+  write_note "$(home_identity)" "$(settings_hash)" "$(sed -n 3p "$root_work/identity")"
+  as_home "$python" -c "$settings_program" write "$home_root/data/config.yaml" \
+    <"$root_work/status" >"$root_work/identity"
   owner_login=$(sed -n 1p "$root_work/identity")
   origin=$(sed -n 2p "$root_work/identity")
   echo "The owner is $owner_login. The address is $origin."
@@ -560,8 +616,8 @@ EOF
     waited=$((waited + 5))
   done
   rm -f "$RUN/open"
-  rm -f "$NOTE"
   if [ "$mode" = job ]; then leave_result done "$origin"; else report done "$origin"; fi
+  rm -f "$NOTE"
 }
 
 main "$@"

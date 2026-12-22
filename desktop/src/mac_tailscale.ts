@@ -35,6 +35,7 @@ export async function readMacTailscale(
       // The app's program opens a window instead, unless it knows that it runs as a command.
       env: { ...process.env, TAILSCALE_BE_CLI: '1' },
       timeout: 10_000,
+      killSignal: 'SIGKILL',
       maxBuffer: 32 * 1024 * 1024,
       signal,
     });

@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const { generateKeyPairSync, createHash } = require('node:crypto');
 const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const net = require('node:net');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { after, test } = require('node:test');
@@ -46,12 +47,13 @@ writeFileSync(tailscale, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({
 chmodSync(tailscale, 0o700);
 
 /** One SSH server on a free port. `authenticate` and `setup` say how it behaves. */
-async function server(t, { key = firstKey, authenticate, setup, uid = 0 }) {
+async function server(t, { key = firstKey, authenticate, setup, uid = 0, stopped = '' }) {
   const seen = { names: [], passwords: 0, commands: [], inputs: [] };
   const sockets = new Set();
   const make = (hostKeyNow) =>
-    new Server({ hostKeys: [hostKeyNow] }, (client) => {
+    new Server({ hostKeys: [hostKeyNow].flat() }, (client) => {
       sockets.add(client._sock);
+      seen.sockets = sockets;
       client.on('error', () => {});
       client.on('authentication', (attempt) => {
         if (attempt.method === 'none') seen.names.push(attempt.username);
@@ -69,8 +71,13 @@ async function server(t, { key = firstKey, authenticate, setup, uid = 0 }) {
           if (command.includes('mktemp')) {
             channel.write(`welcome\nregular-staff-upload ${uid} /tmp/f\n`);
             finish(0);
-          } else if (command.includes('systemctl stop')) finish(0);
-          else setup(channel, finish, client);
+          } else if (command === 'id -u') {
+            channel.write(`${uid}\n`);
+            finish(0);
+          } else if (command.includes('systemctl stop')) {
+            channel.once('end', () => { channel.write(stopped); finish(0); });
+          }
+          else setup?.(channel, finish, client);
         }),
       );
     });
@@ -94,20 +101,28 @@ async function server(t, { key = firstKey, authenticate, setup, uid = 0 }) {
 }
 
 let lists = 0;
-const freshFile = () => join(folder, `keys-${(lists += 1)}.json`);
+const freshFile = () => join(folder, `servers-${(lists += 1)}.json`);
 async function setUp(port, more = {}, signal) {
   const events = [];
-  const request = {
+  const request = Object.defineProperties({
     host: '127.0.0.1', port, password: PASSWORD, script: 'echo never run', tailscaleCommand: [tailscale],
-    keysFile: freshFile(), knownHostsFile: join(folder, 'absent'), ...more,
-  };
+    serversFile: freshFile(), knownHostsFile: join(folder, 'absent'),
+  }, Object.getOwnPropertyDescriptors(more));
   const result = await setUpServer(request, (event) => { events.push(event); more.onEvent?.(event); }, signal);
   // Every result has a sentence, and no result, event or file carries the password.
   assert.ok(result.sentence);
   assert.ok(!JSON.stringify([result, events]).includes(PASSWORD));
-  if (existsSync(request.keysFile)) assert.ok(!readFileSync(request.keysFile, 'utf8').includes(PASSWORD));
+  if (existsSync(request.serversFile)) assert.ok(!readFileSync(request.serversFile, 'utf8').includes(PASSWORD));
   return { result, events, request };
 }
+const keepEnvironment = () => {
+  const before = { HOME: process.env.HOME, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK };
+  return () => {
+    for (const [name, value] of Object.entries(before))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  };
+};
 const takesPassword = (attempt) =>
   attempt.method === 'password' && attempt.password === PASSWORD ? attempt.accept() : attempt.reject(['password']);
 const succeeds = (channel, finish) => { channel.write(`regular-staff-setup done ${ORIGIN}\n`); finish(0); };
@@ -141,12 +156,12 @@ test('the app understands every line and every refusal of the setup script', () 
 });
 
 test('a first server is remembered before the password goes out, and split lines arrive whole', async (t) => {
-  const keysFile = freshFile();
+  const serversFile = freshFile();
   let savedInTime;
   const { port, seen } = await server(t, {
     uid: 1000,
     authenticate: (attempt) => {
-      if (attempt.method === 'password') savedInTime = existsSync(keysFile);
+      if (attempt.method === 'password') savedInTime = existsSync(serversFile);
       takesPassword(attempt);
     },
     setup: (channel, finish) => {
@@ -162,7 +177,7 @@ test('a first server is remembered before the password goes out, and split lines
       channel.once('data', () => next(0));
     },
   });
-  const { result, events } = await setUp(port, { keysFile, timeZone: 'Europe/Berlin' });
+  const { result, events } = await setUp(port, { serversFile, timeZone: 'Europe/Berlin' });
   assert.equal(result.name, 'done');
   assert.equal(result.origin, ORIGIN);
   assert.equal(savedInTime, true);
@@ -173,32 +188,32 @@ test('a first server is remembered before the password goes out, and split lines
   // The password goes to sudo on stdin. No command carries it.
   assert.ok(!seen.commands.join('\n').includes(PASSWORD));
   assert.equal(seen.inputs.at(-1), `${PASSWORD}\n`);
-  assert.match(seen.commands[1], /sudo -S -p '' sh '\/tmp\/f' '--detach' '--owner-login' 'pat@example.com' '--tailnet' 'fictional.ts.net' '--time-zone' 'Europe\/Berlin'/);
+  assert.match(seen.commands[1], /sudo -S -p '' sh '\/tmp\/f' --detach '--owner-login' 'pat@example.com' '--tailnet' 'fictional.ts.net' '--time-zone' 'Europe\/Berlin'/);
 });
 
 test('a changed key never gets the password until the person accepts exactly that key', async (t) => {
   const { port, seen, changeKey } = await server(t, { authenticate: takesPassword, setup: succeeds });
-  const keysFile = freshFile();
-  assert.equal((await setUp(port, { keysFile })).result.name, 'done');
+  const serversFile = freshFile();
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
 
   await changeKey(secondKey);
   seen.names.length = seen.passwords = 0;
-  const { result } = await setUp(port, { keysFile });
+  const { result } = await setUp(port, { serversFile });
   assert.equal(result.name, 'changed-key');
   assert.deepEqual(result.key, { address: `[127.0.0.1]:${port}`, fingerprint: fingerprint(secondKey) });
 
   // A third key between the question and the answer, and an answer about another address.
   await changeKey(thirdKey);
-  const third = (await setUp(port, { keysFile, acceptedKey: result.key })).result;
+  const third = (await setUp(port, { serversFile, acceptedKey: result.key })).result;
   assert.equal(third.name, 'changed-key');
   assert.equal(third.key.fingerprint, fingerprint(thirdKey));
   const elsewhere = { ...third.key, address: 'other.example' };
-  assert.equal((await setUp(port, { keysFile, acceptedKey: elsewhere })).result.name, 'changed-key');
+  assert.equal((await setUp(port, { serversFile, acceptedKey: elsewhere })).result.name, 'changed-key');
   assert.deepEqual(seen.names, []);
   assert.equal(seen.passwords, 0);
 
-  assert.equal((await setUp(port, { keysFile, acceptedKey: third.key })).result.name, 'done');
-  assert.equal((await setUp(port, { keysFile })).result.name, 'done');
+  assert.equal((await setUp(port, { serversFile, acceptedKey: third.key })).result.name, 'done');
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
 });
 
 test("the Mac's known_hosts decides about a server that the app does not know, and stays unchanged", async (t) => {
@@ -218,17 +233,17 @@ test("the Mac's known_hosts decides about a server that the app does not know, a
   assert.equal(seen.passwords, 0);
   assert.equal((await attempt(known(firstKey))).name, 'done');
   // The accepted key wins over the old line, also on the next try.
-  const keysFile = freshFile();
-  assert.equal((await attempt(known(secondKey), { keysFile, acceptedKey: changed.key })).name, 'done');
-  assert.equal((await attempt(known(secondKey), { keysFile })).name, 'done');
+  const serversFile = freshFile();
+  assert.equal((await attempt(known(secondKey), { serversFile, acceptedKey: changed.key })).name, 'done');
+  assert.equal((await attempt(known(secondKey), { serversFile })).name, 'done');
 });
 
 test('a list of keys that cannot be read or saved stops the setup without the password', async (t) => {
   const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
   const damaged = freshFile();
   writeFileSync(damaged, '{');
-  assert.equal((await setUp(port, { keysFile: damaged })).result.name, 'stopped');
-  assert.equal((await setUp(port, { keysFile: join(tailscale, 'keys.json') })).result.name, 'stopped');
+  assert.equal((await setUp(port, { serversFile: damaged })).result.name, 'stopped');
+  assert.equal((await setUp(port, { serversFile: join(tailscale, 'keys.json') })).result.name, 'stopped');
   assert.equal(seen.passwords, 0);
 });
 
@@ -322,6 +337,20 @@ test('sign-in ends when the server closes early, reports two errors, or never an
   assert.equal((await setUp(1)).result.name, 'unreachable');
 });
 
+test('sign-in ends when a server accepts the connection and then stays silent', async (t) => {
+  const silent = net.createServer((socket) => { t.after(() => socket.destroy()); arrived(); });
+  let arrived;
+  const connected = new Promise((done) => (arrived = done));
+  await new Promise((done) => silent.listen(0, '127.0.0.1', done));
+  t.after(() => silent.close());
+  // The real limit is 30 seconds, so the clock moves instead of the test.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ended = setUp(silent.address().port);
+  await connected;
+  t.mock.timers.tick(30_000);
+  assert.equal((await ended).result.name, 'unreachable');
+});
+
 test('a lost connection, a refusal and a failure of sudo are different results', async (t) => {
   const outcome = async (setup, uid) => {
     const { port } = await server(t, { authenticate: takesPassword, setup, uid });
@@ -386,7 +415,7 @@ test('cancel ends each step, and also stops the work on the server', async (t) =
     setTimeout(() => cancel.abort(), 20);
   });
   assert.equal(running.name, 'canceled');
-  assert.match(running.seen.commands.at(-1), /flock .*start\.lock systemctl stop --no-block regular-staff-setup\.service/);
+  assert.match(running.seen.commands.at(-1), /start\.lock[^]*systemctl stop --no-block regular-staff-setup\.service/);
 });
 
 test('a cancel that cannot reach the server says that the work may go on', async (t) => {
@@ -405,12 +434,7 @@ test('no password goes out while this Mac has no Tailscale', async (t) => {
 });
 
 test("without a password, the Mac's own key signs in, or has its own refusal", async (t) => {
-  const before = { HOME: process.env.HOME, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK };
-  t.after(() => {
-    for (const [name, value] of Object.entries(before))
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-  });
+  t.after(keepEnvironment());
   delete process.env.SSH_AUTH_SOCK;
   process.env.HOME = folder;
   mkdirSync(join(folder, '.ssh'), { recursive: true });
@@ -427,4 +451,167 @@ test("without a password, the Mac's own key signs in, or has its own refusal", a
   assert.deepEqual(seen.names, ['root', 'ubuntu']);
   accepted = publicPart(thirdKey);
   assert.equal((await setUp(port, { password: undefined })).result.name, 'key-refused');
+});
+
+/** A request that cancels while its script goes to the server. */
+const cancelsInUpload = (more = {}) => {
+  const cancel = new AbortController();
+  return [{ ...more, get script() { cancel.abort(); return 'echo never run'; } }, cancel.signal];
+};
+
+test('a cancel during the upload stops the job that an earlier try left behind, and no other job', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, uid: 1000 });
+  const [more, signal] = cancelsInUpload({ timeZone: "Europe/O'Brien" });
+  assert.equal((await setUp(port, more, signal)).result.name, 'canceled');
+  const stop = seen.commands.at(-1);
+  assert.match(stop, /systemctl stop --no-block/);
+  // The job belongs to this request only if it has the same options.
+  assert.match(stop, /options/);
+  for (const option of ['--owner-login', 'pat@example.com', '--tailnet', 'fictional.ts.net', '--time-zone'])
+    assert.ok(stop.includes(option), option);
+  assert.equal(seen.inputs.at(-1), `${PASSWORD}\n`);
+});
+
+test('a cancel before the sign-in says that the work may go on after a lost connection', async (t) => {
+  let setup = (_channel, _finish, client) => client._sock.destroy();
+  const { port } = await server(t, { authenticate: takesPassword, setup: (...all) => setup(...all) });
+  const serversFile = freshFile();
+  const cancelEarly = async () => (await setUp(port, { serversFile }, AbortSignal.abort())).result.name;
+  assert.equal(await cancelEarly(), 'canceled');
+  assert.equal((await setUp(port, { serversFile })).result.name, 'connection-lost');
+  assert.equal(await cancelEarly(), 'still-running');
+  setup = succeeds;
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
+  assert.equal(await cancelEarly(), 'canceled');
+});
+
+test('a server that ignores the end of a connection does not keep it open', async (t) => {
+  const { port, seen } = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish, client) => { succeeds(channel, finish); setTimeout(() => client._sock.pause(), 20); },
+  });
+  await setUp(port);
+  const [socket] = seen.sockets;
+  await new Promise((done) => setTimeout(done, 2_500));
+  // Only a closed socket answers a write with a reset.
+  const reset = new Promise((done) => { socket.once('error', () => done(true)); setTimeout(done, 1_000, false); });
+  socket.write('x');
+  setTimeout(() => socket.destroyed || socket.write('x'), 100);
+  assert.equal(await reset, true);
+});
+
+test('a damaged connection ends the run, also if the server never closes it', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword,
+    setup: (_channel, _finish, client) => {
+      client._sock.on('end', () => {});
+      client._sock.allowHalfOpen = true;
+      client._sock.write(Buffer.alloc(64, 1)); // Not a packet of this connection.
+    },
+  });
+  const limit = new Promise((done) => setTimeout(done, 5_000, 'never ended').unref());
+  const name = await Promise.race([setUp(port).then(({ result }) => result.name), limit]);
+  assert.equal(name, 'connection-lost');
+});
+
+test('an accepted key refuses every other key, also for a server that nobody knows', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const acceptedKey = { address: `[127.0.0.1]:${port}`, fingerprint: fingerprint(secondKey) };
+  const { result } = await setUp(port, { acceptedKey });
+  assert.equal(result.name, 'changed-key');
+  assert.equal(result.key.fingerprint, fingerprint(firstKey));
+  assert.equal(seen.passwords, 0);
+});
+
+test('an indented line of known_hosts counts like any other', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const knownHostsFile = join(folder, 'known_hosts_indented');
+  for (const [start, key] of [['  ', secondKey], ['\t@revoked ', firstKey]]) {
+    writeFileSync(knownHostsFile, `${start}[127.0.0.1]:${port} ssh-rsa ${publicPart(key).toString('base64')}\n`);
+    assert.equal((await setUp(port, { knownHostsFile })).result.name, 'changed-key');
+  }
+  assert.equal(seen.passwords, 0);
+});
+
+test('the server is asked first for the type of key that this Mac knows', async (t) => {
+  // Without a preference, ssh2 takes the elliptic key of this server.
+  const elliptic = generateKeyPairSync('ec', {
+    namedCurve: 'P-256',
+    privateKeyEncoding: { type: 'sec1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  }).privateKey;
+  const { port } = await server(t, { key: [elliptic, firstKey], authenticate: takesPassword, setup: succeeds });
+  const wanted = { address: `[127.0.0.1]:${port}`, fingerprint: 'SHA256:none' };
+  assert.equal((await setUp(port, { acceptedKey: wanted })).result.key.fingerprint, fingerprint(elliptic));
+  const knownHostsFile = join(folder, 'known_hosts_rsa');
+  writeFileSync(knownHostsFile, `[127.0.0.1]:${port} ssh-rsa ${publicPart(firstKey).toString('base64')}\n`);
+  assert.equal((await setUp(port, { knownHostsFile })).result.name, 'done');
+});
+
+test('a finished home that this Mac cannot see yet is ready, and a cancel does not deny it', async (t) => {
+  const late = 'https://late.fictional.ts.net';
+  const cancel = new AbortController();
+  const waits = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => {
+      channel.write(`regular-staff-setup done ${late}\n`);
+      finish(0);
+      setTimeout(() => cancel.abort(), 300);
+    },
+  });
+  const { result } = await setUp(waits.port, {}, cancel.signal);
+  assert.equal(result.name, 'not-visible-yet');
+  assert.match(result.sentence, /ready/);
+  // The job finished before the cancel reached it.
+  const finished = await server(t, { authenticate: takesPassword, stopped: `regular-staff-setup done ${ORIGIN}\n` });
+  const [more, signal] = cancelsInUpload();
+  assert.equal((await setUp(finished.port, more, signal)).result.name, 'done');
+  const foreign = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => { channel.write('regular-staff-setup done https://evil.example\n'); finish(0); },
+  });
+  assert.equal((await setUp(foreign.port)).result.name, 'unsafe-address');
+});
+
+test('no sentence sends a person of the app to a command', () => {
+  const said = [...Object.values(SERVER_SETUP_SENTENCES), ...script.matchAll(/\bfail [a-z][a-z-]+ "(.*)"/g)].map(String);
+  assert.ok(said.length > 40);
+  for (const sentence of said) assert.doesNotMatch(sentence, /this command/i);
+});
+
+test('endless output reaches the screen and the result only in part', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => {
+      channel.write('a'.repeat(300_000) + '\nregular-staff-setup step serve\n');
+      channel.stderr.write('b'.repeat(300_000));
+      setTimeout(finish, 200, 1);
+    },
+  });
+  const { result, events } = await setUp(port);
+  assert.equal(result.name, 'stopped');
+  assert.ok(result.detail.length <= 4_096);
+  const lines = events.filter((event) => event.kind === 'output').map((event) => event.line);
+  assert.ok(lines.length >= 2 && lines.every((line) => line.length <= 4_096));
+  assert.ok(events.some((event) => event.step === 'serve'));
+});
+
+test('a server that stops counting keys at one name still lets the next name try', async (t) => {
+  t.after(keepEnvironment());
+  delete process.env.SSH_AUTH_SOCK;
+  process.env.HOME = folder;
+  mkdirSync(join(folder, '.ssh'), { recursive: true });
+  writeFileSync(join(folder, '.ssh/id_rsa'), secondKey, { mode: 0o600 });
+  // OpenSSH says "Too many authentication failures" with this reason, and closes.
+  const { port, seen } = await server(t, {
+    authenticate: (attempt, client) => {
+      if (attempt.method !== 'publickey') return attempt.reject(['publickey']);
+      if (attempt.username === 'ubuntu') return attempt.accept();
+      client._protocol.disconnect(2);
+      client._sock.end();
+    },
+    setup: succeeds,
+  });
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'done');
+  assert.deepEqual(seen.names, ['root', 'ubuntu']);
 });

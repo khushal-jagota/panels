@@ -99,9 +99,10 @@ after `sh` to choose the home's time zone.
 The script looks at the server before its first change. It changes nothing if a home is already
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
 something at the same address, or if the server is too small. It needs 9 GB of free disk and
-2 GB of memory. A setup that did not finish leaves a note in `/var/lib/regular-staff-setup`.
-With that note, you can run the command again, and it continues. A finished setup removes the
-note.
+2 GB of memory. If a setup did not finish, run the command again, and it continues. A note in
+`/var/lib/regular-staff-setup` names the home that the setup made and its settings. If you
+changed the settings, installed the home again or turned Serve on yourself, the note no longer
+fits, and the script leaves the home alone.
 
 The desktop app does the same with the server's address and password, or with the Mac's own
 SSH key. It runs this script as a system job, shows each step, and signs out. It never saves
