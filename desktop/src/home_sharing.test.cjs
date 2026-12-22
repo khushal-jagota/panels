@@ -92,6 +92,8 @@ async function home({ id, trusts = null, onSettings } = {}) {
     for await (const part of request) text += part;
     const answer = (code, body) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     const refuse = (code, message) => answer(400, { error: { code, message } });
+    if (request.headers['x-panels-client'] && JSON.parse(request.headers['x-panels-client']).device_id === state.removed)
+      return answer(410, { error: { code: 'device_removed', message: 'Removed.' } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url === '/api/server-link') await state.held;
@@ -249,6 +251,18 @@ test('a home on this Mac that trusts only Tailscale is used at the address it gi
   assert.deepEqual(stored('home_sharing.json'), { login: LOGIN, origin: SHARED, home: named, purpose: 'computer' });
   assert.deepEqual(await share(named, false), { kind: 'shared', address: SHARED });
   assert.equal(served(), 1);
+});
+
+test('a removed Mac says so when it connects again, and the next try joins as a new device', async () => {
+  const [used, removing] = [await home({ id: 'used' }), await home({ id: 'removing' })];
+  await switchServer(used.address, host);
+  const before = stored('client-identity.json').device_id;
+  removing.state.removed = before;
+  assert.match((await switchServer(removing.address, host)).problem, /was removed from this Regular Staff\. Connect again/);
+  assert.equal(stored('client-identity.json').device_id, before, 'the server in use still knows this Mac');
+  assert.equal(serverAddress(), used.address);
+  assert.deepEqual(await switchServer(removing.address, host), { ok: true, address: removing.address });
+  assert.notEqual(stored('client-identity.json').device_id, before);
 });
 
 test('drafts follow the server, not its address', async () => {
