@@ -522,10 +522,23 @@ test('an approval note before a command reaches the command and then the next ag
   world.end_command(ticket);
   await world.settle();
   world.take();
-  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+  const { proposal_id } = (await world.ticket(ticket)).pending_proposal;
+  expect((await world.manager(manager).approve(ticket, { note: 'Keep it short.' })).status).toBe(
+    200,
+  );
+  const early = await world.worker(ticket).propose(ticket, 'Review.');
+  expect(early.body.error.message).toMatch(
+    new RegExp(
+      '^Not filed\\. This proposal does not name the last of these notes\\. Read them:\n' +
+        'Manager .* approved the .* proposal #1 with a note:\n  Skip the flaky suite\\.\n' +
+        `Manager .* approved the .* proposal #${proposal_id} with a note:\n  Keep it short\\.\n` +
+        `Change your work .* file again with --read-note ${proposal_id}\\.$`,
+    ),
+  );
   await world.settle();
   const [opener] = world.take().filter((delivery) => delivery.to === `ticket:${ticket}`);
   expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_review' });
+  expect(opener!.text).toContain('Keep it short.');
   expect(opener!.text).toContain('Skip the flaky suite.');
   expect(opener!.text).not.toContain('Run it once more.');
 });

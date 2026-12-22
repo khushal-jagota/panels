@@ -43,6 +43,7 @@ import {
 } from '../../conversation/backends/contracts.ts';
 import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { run as run_cli } from '../../cli/main.ts';
+import type { CommandResult } from '../../cli/contracts.ts';
 import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
@@ -121,7 +122,12 @@ export interface Response {
 
 /** One principal's use of today's routes. Each call answers with the HTTP response. */
 export interface Actor {
-  propose(ticket: string, body?: string): Promise<Response>;
+  /** As the CLI files it. `older_cli` sends no `read_note`, as a CLI from before that option. */
+  propose(
+    ticket: string,
+    body?: string,
+    options?: { read_note?: number; stage?: string; older_cli?: boolean },
+  ): Promise<Response>;
   /** The CLI's `ticket show` of the Worker's own Ticket. */
   show(ticket: string): Promise<Response>;
   /** Approve the parked proposal. The final approval takes no ceiling. */
@@ -203,6 +209,7 @@ export interface World {
   /** The Ticket's own Worker. It needs a conversation. */
   worker(ticket: string): Actor;
   create_manager(title?: string): Promise<string>;
+  archive_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
   create(options?: CreateOptions): Promise<string>;
   /** The Worker files a proposal and ends its turn. */
@@ -235,7 +242,11 @@ export interface World {
     prompt_content(): Promise<unknown>;
     release(): Promise<void>;
   }>;
-  show_send_back(ticket: string): Promise<any>;
+  /** What `panels ticket show --decision` gives the Worker, and the header line about it. */
+  show_decision(ticket: string): Promise<any>;
+  decision_line(ticket: string): Promise<string>;
+  /** Run a `panels` command as the Ticket's Worker. */
+  worker_cli(ticket: string, args: string[]): Promise<CommandResult>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;
   machine_offline(): void;
@@ -580,7 +591,12 @@ export async function open_world(): Promise<World> {
     };
     return {
       show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
-      propose: (ticket, body = 'Proposal.') => as('POST', `/tickets/${ticket}/propose`, { body }),
+      propose: (ticket, body = 'Proposal.', options = {}) =>
+        as('POST', `/tickets/${ticket}/propose`, {
+          body,
+          ...(options.older_cli ? {} : { read_note: options.read_note ?? null }),
+          ...(options.stage === undefined ? {} : { expected_stage: options.stage }),
+        }),
       async approve(ticket, options = {}) {
         // The CLI's `ticket approve`: read the parked proposal, then decide it.
         const detail = await read_ticket(ticket);
@@ -668,6 +684,21 @@ export async function open_world(): Promise<World> {
   const end = async (conversation_id: string | null, ending: 'completed' | 'failed') => {
     if (!(await running(conversation_id))) throw new Error('no turn is running');
     await current.registry.child(conversation_id!).finish({ ending });
+  };
+
+  const worker_cli = (ticket: string, args: string[]) => {
+    const credential = token(ticket_conversation(ticket), 'the Worker').slice('Bearer '.length);
+    return run_cli(args, {
+      PLAN_SERVER_URL: current.server.address,
+      PLAN_ACTOR: 'worker',
+      PLAN_TICKET_ID: ticket,
+      PLAN_LAUNCH_TOKEN: credential,
+    });
+  };
+  const show = async (ticket: string, args: string[]): Promise<string> => {
+    const result = await worker_cli(ticket, ['ticket', 'show', ...args]);
+    expect(result.exit_code, result.stderr).toBe(0);
+    return result.stdout;
   };
 
   /** Quiet means a whole pass that commits nothing, delivers nothing and ends no turn. A step
@@ -802,6 +833,7 @@ export async function open_world(): Promise<World> {
       expect(body.startup).toMatchObject({ fate: 'started' });
       return body.id as string;
     },
+    archive_manager: (id) => call('POST', `/managers/${id}/archive`, { tickets_to: 'chief' }, null),
     async create(options = {}) {
       const body = ok(
         await call(
@@ -905,16 +937,12 @@ export async function open_world(): Promise<World> {
         release: () => child.release(name),
       };
     },
-    async show_send_back(ticket) {
-      const credential = token(ticket_conversation(ticket), 'the Worker').slice('Bearer '.length);
-      const result = await run_cli(['ticket', 'show', '--send-back', '--json'], {
-        PLAN_SERVER_URL: current.server.address,
-        PLAN_ACTOR: 'worker',
-        PLAN_TICKET_ID: ticket,
-        PLAN_LAUNCH_TOKEN: credential,
-      });
-      expect(result.exit_code, result.stderr).toBe(0);
-      return JSON.parse(result.stdout).parts.send_back.value;
+    worker_cli,
+    async show_decision(ticket) {
+      return JSON.parse(await show(ticket, ['--decision', '--json'])).parts.decision.value;
+    },
+    async decision_line(ticket) {
+      return /^ {2}decision: (.*)$/m.exec(await show(ticket, []))![1]!;
     },
     async restart(options = {}) {
       await stop(current);

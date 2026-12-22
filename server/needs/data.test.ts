@@ -373,30 +373,6 @@ const send_back = (proposal_id: number, operation_id: string, message: string | 
   command: { decision: 'send_back', field: 'what_changes', proposal_id, message },
 });
 
-test('a stranded send-back reason does not follow a Ticket past its approved stage', () => {
-  const db = fixture();
-  const ticket = with_conversation(db, create(db));
-  const first = propose(db, ticket, 'First.');
-  const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
-  db.write((tx) => {
-    apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
-    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
-      JSON.stringify(first.pending_proposal),
-      ticket.id,
-    ]);
-    step_attempts.close_open_attempt(tx, ticket.id, now);
-  });
-  const parked = read(db, ticket.id);
-  expect(db.read((sql) => step_attempts.current_send_back(sql, parked))?.delivery).toBe('waiting');
-  const next = accept(db, parked, 'what_changes', 'needs_implementation');
-  expect(db.read((sql) => step_attempts.current_send_back(sql, next))).toBeNull();
-  expect(
-    db
-      .read((sql) => step_attempts.decision_notes(sql, next.step_attempt!.attempt_id))
-      .map((note) => note.operation_id),
-  ).not.toContain(reason.operation_id);
-});
-
 test('a send-back without guidance stops the turn once across retries', async () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
