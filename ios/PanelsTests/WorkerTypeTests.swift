@@ -20,12 +20,16 @@ import XCTest
         enum Answer { case normal, lost(saved: Bool), refused }
         var record: WorkerTypeRecord
         var answers: [Answer] = []
+        var failedReads = 0
         var sent: [(next: WorkerTypeRecord, from: WorkerTypeRecord)] = []
         /// Runs while a save is on its way.
         var onSave: () -> Void = {}
         init(_ record: WorkerTypeRecord) { self.record = record }
         func editor() -> WorkerTypeEditor {
-            let editor = WorkerTypeEditor(home: .init(read: { self.record }, save: { next, from in
+            let editor = WorkerTypeEditor(home: .init(read: {
+                if self.failedReads > 0 { self.failedReads -= 1; throw URLError(.timedOut) }
+                return self.record
+            }, save: { next, from in
                 self.sent.append((next, from))
                 let meanwhile = self.onSave; self.onSave = {}; meanwhile()
                 switch self.answers.isEmpty ? .normal : self.answers.removeFirst() {
@@ -120,20 +124,60 @@ import XCTest
         XCTAssertFalse(editor.hasProblem, "The answer was lost, and the home has the text")
 
         editor.choose(ownership: "user", of: "needs_plan"); await editor.finish()
-        XCTAssertEqual(editor.notice, .init(stage: "needs_plan", words: "Not saved · Refused."))
+        XCTAssertEqual(editor.notices, [.init(stage: "needs_plan", words: "Not saved · Refused.")])
         XCTAssertEqual(editor.shown, home.record)
-        // A removed stage comes back, and so does the text that was not saved.
+        // A removed stage comes back, and the text that was not saved goes out.
         editor.type(part, .string("Mine 2")); editor.remove("needs_plan"); await editor.finish()
-        XCTAssertEqual(text(editor.shown), "Mine 2"); XCTAssertEqual(editor.removed, nil); XCTAssertEqual(editor.hasProblem(stage: "needs_plan"), true)
-        editor.tryAgain(.stage("needs_plan")); await editor.finish()
+        XCTAssertEqual(text(editor.shown), "Mine 2"); XCTAssertEqual(editor.removed, nil)
         XCTAssertEqual(text(home.record), "Mine 2")
 
         editor.move("needs_plan", to: 3); home.change(.order, .array(["needs_brief", "needs_run", "needs_plan", "done"].map(PageJSON.string)))
         await editor.finish()
-        XCTAssertEqual(editor.notice, nil, "The same order there is not a conflict")
+        XCTAssertEqual(editor.notices, [], "The same order there is not a conflict")
         editor.choose(ownership: "user", of: "needs_plan"); home.change(.ownership("needs_plan"), .string("paired")); await editor.finish()
-        XCTAssertEqual(editor.notice?.words, "Not saved · This changed somewhere else.")
+        XCTAssertEqual(editor.notices.last?.words, "Not saved · This changed somewhere else.")
         XCTAssertEqual(editor.shown, home.record)
+    }
+
+    /// The home can hold a save that gave no answer. No later edit gets lost behind it.
+    func testASaveWithNoAnswerLosesNothing() async throws {
+        let part = WorkerTypePart.guidance("needs_plan"), home = Home(try record()), editor = home.editor()
+        func loseAnswer() { home.answers = [.lost(saved: true)]; home.failedReads = 1 }
+        loseAnswer(); editor.type(part, .string("Mine")); editor.commit(part); await editor.finish()
+        XCTAssertEqual(editor.problem(part), .failed("Not saved"))
+        editor.type(part, .string("Two")); editor.commit(part); await editor.finish()
+        XCTAssertEqual(text(home.record), "Two", "The old text goes out again"); XCTAssertFalse(editor.hasProblem)
+
+        loseAnswer(); editor.choose(ownership: "user", of: "needs_plan"); await editor.finish()
+        XCTAssertEqual(editor.notices.map(\.words), ["The server did not answer. The change can still be saved."])
+        editor.received(home.record); XCTAssertEqual(editor.shown?.stage("needs_plan")?.isPaired, true)
+        home.onSave = { editor.undoRemove() }
+        loseAnswer(); editor.remove("needs_plan"); await editor.finish()
+        editor.tryAgain(.stage("needs_plan")); await editor.finish()
+        XCTAssertEqual(names(home.record), ["Brief", "Plan", "Run", "Done"], "Undo wins over the removal")
+        XCTAssertFalse(editor.hasProblem); XCTAssertEqual(editor.shown, home.record)
+    }
+
+    func testTextStaysWhenItsStageDoesNotSaveOrGoesAway() async throws {
+        let part = WorkerTypePart.guidance("needs_plan"), home = Home(try record()), editor = home.editor()
+        let id = try XCTUnwrap(editor.add()), new = WorkerTypePart.guidance(id)
+        home.answers = [.refused]
+        home.onSave = { editor.type(new, .string("G")) }
+        editor.type(.name(id), .string("Ship")); editor.commit(.name(id)); await editor.finish()
+        editor.type(new, .string("Go")); XCTAssertEqual(text(editor.shown, id), "Go")
+        editor.commit(new); editor.tryAgain(.stage(id)); await editor.finish()
+        XCTAssertEqual(text(home.record, id), "Go"); XCTAssertFalse(editor.hasProblem)
+
+        editor.type(part, .string("Mine")); home.change(part, .string("Theirs")); editor.commit(part); await editor.finish()
+        editor.showSaved(part); editor.leave(stage: "needs_plan")
+        XCTAssertEqual(text(editor.shown), "Mine"); XCTAssertEqual(editor.problem(part), .changed)
+        editor.showSaved(part); home.change(.stage("needs_plan"), .null); editor.received(home.record)
+        XCTAssertEqual(text(editor.shown), "Mine"); XCTAssertEqual(editor.problem(part), .removed)
+
+        // Text over a newer one that nobody saw: the removal must not take that one away.
+        editor.type(.guidance("needs_brief"), .string("B")); editor.type(.guidance(id), .string("Go on")); home.change(new, .string("Newer"))
+        editor.received(home.record); editor.remove(id); await editor.finish()
+        XCTAssertEqual(text(home.record, id), "Newer"); XCTAssertEqual(text(editor.shown, id), "Go on"); XCTAssertEqual(editor.problem(new), .changed)
     }
 
     func testANewStageGoesInAboveDoneAndARemovedOneComesBack() async throws {

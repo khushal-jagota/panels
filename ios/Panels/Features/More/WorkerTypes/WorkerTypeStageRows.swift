@@ -38,7 +38,7 @@ struct WorkerTypeStageRows: View {
                 Label("Add stage", systemImage: "plus").foregroundStyle(PanelsTheme.muted)
             }.accessibilityIdentifier("worker-type-add-stage")
         } footer: {
-            if let notice = editor.notice { WorkerTypeProblemLine(words: notice.words) }
+            if let notice = editor.notices.last { WorkerTypeProblemLine(words: notice.words) }
         }.listRowBackground(PanelsTheme.raised)
     }
 
