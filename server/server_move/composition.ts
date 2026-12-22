@@ -6,11 +6,13 @@ import type { Config } from '../core/config.ts';
 import { update_repository_configuration } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { SERVER_MOVE_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 import { HeldServerMove } from './held_service.ts';
 import { ServerPackageCache, type ServerPackageSource } from './packages/cache.ts';
 import { create_server_move_executor_routes, create_server_move_owner_routes } from './routes.ts';
 import { ServerMoveCoordinator } from './service.ts';
+import { state_copy_in_child } from './state_copy.ts';
 
 export interface ServerMoveComposition {
   readonly coordinator: ServerMoveCoordinator;
@@ -45,6 +47,7 @@ export function create_server_move(input: {
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly package_source: ServerPackageSource | null;
+  readonly children: OwnedOneShotChildren;
   readonly emit_change: () => void;
   readonly probe?: (origin: string, path: string) => Promise<unknown>;
 }): ServerMoveComposition {
@@ -74,6 +77,7 @@ export function create_server_move(input: {
     write_admission: input.write_admission,
     update_running: input.update_running,
     packages: new ServerPackageCache(data_directory, input.package_source),
+    copy_state: state_copy_in_child(input.children),
     probe: input.probe ?? probe_new_address,
     emit_change: input.emit_change,
   });
