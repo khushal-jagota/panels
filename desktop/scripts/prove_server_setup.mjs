@@ -1,0 +1,291 @@
+// Sets up a throwaway Ubuntu 24.04 runner over SSH, as the Mac app does a person's server.
+// Real: the setup script, the public release, OpenSSH, sudo, systemd, apt and Tailscale's
+// install script. Private and fictional: the accounts, on a Headscale server in this runner.
+// Never run it on a machine that you keep. It adds users, services and packages.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+assert.equal(process.env.GITHUB_ACTIONS, 'true', 'This proof needs a throwaway hosted runner');
+const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const folder = resolve(process.argv[2]);
+const evidence = join(folder, 'evidence');
+mkdirSync(evidence, { recursive: true });
+mkdirSync(join(folder, 'tools'));
+
+const PASSWORD = 'fictional-password-7d1c';
+const JOB = 'regular-staff-setup.service';
+const RUN = '/run/regular-staff-setup';
+const NOTE = '/var/lib/regular-staff-setup/unfinished';
+const HOME = '/home/panels/.local/share/panels-home';
+const HEADSCALE = 'http://127.0.0.1:8080';
+
+const say = (text) => {
+  const line = `${new Date().toISOString().slice(11, 19)} ${text}`;
+  console.log(line);
+  appendFileSync(join(evidence, 'steps.log'), `${line}\n`);
+};
+const root = (...command) => execFileSync('sudo', command, { encoding: 'utf8' }).trim();
+const rootInput = (input, ...command) => execFileSync('sudo', command, { encoding: 'utf8', input });
+const succeeds = (...command) => spawnSync('sudo', command, { stdio: 'ignore' }).status === 0;
+const jobState = () => root('systemctl', 'show', '--property=ActiveState', '--value', JOB);
+async function until(what, check, seconds = 60) {
+  for (let waited = 0; !(await check()); waited += 1) {
+    assert.ok(waited < seconds, `Waited ${seconds} seconds until ${what}`);
+    await delay(1000);
+  }
+}
+async function download(url, sha256, name) {
+  const bytes = Buffer.from(await (await fetch(url)).arrayBuffer());
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256, url);
+  writeFileSync(join(folder, 'tools', name), bytes, { mode: 0o700 });
+  return join(folder, 'tools', name);
+}
+function start(name, command, ...options) {
+  const log = openSync(join(folder, `${name}.log`), 'a');
+  const child = spawn(command, options, { stdio: ['ignore', log, log] });
+  process.on('exit', () => child.kill());
+}
+
+// The app's own code.
+const build = join(folder, 'build');
+execFileSync(process.execPath, [join(desktop, 'node_modules/typescript/bin/tsc'), '-p', desktop, '--outDir', build]);
+process.env.NODE_PATH = join(desktop, 'node_modules');
+createRequire(import.meta.url)('node:module').Module._initPaths();
+const { setUpServer } = createRequire(import.meta.url)(join(build, 'server_setup.js'));
+const script = readFileSync(join(desktop, '../scripts/panels_server_setup.sh'), 'utf8');
+
+// A private Tailscale control server with two fictional people.
+const headscaleProgram = await download(
+  'https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64',
+  '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b', 'headscale');
+const headscaleConfig = join(folder, 'headscale.json');
+writeFileSync(join(folder, 'policy.json'), JSON.stringify({
+  acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }],
+  nodeAttrs: [{ target: ['autogroup:member'], attr: ['https'] }],
+}));
+writeFileSync(headscaleConfig, JSON.stringify({
+  server_url: HEADSCALE, listen_addr: '127.0.0.1:8080', metrics_listen_addr: '127.0.0.1:9090',
+  grpc_listen_addr: '127.0.0.1:50443', unix_socket: join(folder, 'headscale.sock'), unix_socket_permission: '0700',
+  noise: { private_key_path: join(folder, 'noise.key') },
+  prefixes: { v4: '100.64.0.0/10', allocation: 'sequential' },
+  derp: { server: { enabled: false }, urls: ['https://controlplane.tailscale.com/derpmap/default'] },
+  database: { type: 'sqlite', sqlite: { path: join(folder, 'headscale.db') } },
+  policy: { mode: 'file', path: join(folder, 'policy.json') },
+  dns: { magic_dns: true, base_domain: 'fictional.test', override_local_dns: false },
+  disable_check_updates: true,
+}));
+const headscale = (...command) =>
+  JSON.parse(execFileSync(headscaleProgram, ['-c', headscaleConfig, '-o', 'json', ...command], { encoding: 'utf8' }));
+start('headscale', headscaleProgram, '-c', headscaleConfig, 'serve');
+await until('Headscale answers', () => fetch(`${HEADSCALE}/health`).then((r) => r.ok, () => false));
+const [pat, other] = ['pat', 'other'].map((name) => headscale('users', 'create', name, '--email', `${name}@example.com`));
+const joinKey = (user) => headscale('preauthkeys', 'create', '--user', String(user.id)).key;
+const approve = (address, user) =>
+  headscale('auth', 'register', '--auth-id', new URL(address).pathname.split('/').at(-1), '--user', user.name);
+
+// This Mac's stand-in: a second Tailscale with its own folder, signed in as Pat.
+const archive = await download('https://pkgs.tailscale.com/stable/tailscale_1.106.6_amd64.tgz',
+  'c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7', 'tailscale.tgz');
+execFileSync('tar', ['-xzf', archive, '-C', join(folder, 'tools'), '--strip-components=1']);
+const macSocket = join(folder, 'mac.sock');
+start('mac', join(folder, 'tools/tailscaled'), '--tun=userspace-networking', '--port=0', `--socket=${macSocket}`,
+  `--statedir=${join(folder, 'mac')}`);
+const macTailscale = [join(folder, 'tools/tailscale'), `--socket=${macSocket}`];
+await delay(3000);
+execFileSync(macTailscale[0], [macTailscale[1], 'up', '--login-server', HEADSCALE, '--auth-key', joinKey(pat), '--hostname', 'mac']);
+
+// The person's server: password sign-in for an account that is neither root nor ubuntu.
+root('useradd', '--create-home', '--shell', '/bin/bash', '--groups', 'sudo', 'debian');
+rootInput(`debian:${PASSWORD}\n`, 'chpasswd');
+rootInput('PasswordAuthentication yes\nKbdInteractiveAuthentication no\nPermitRootLogin no\n',
+  'tee', '/etc/ssh/sshd_config.d/00-server-setup-proof.conf');
+root('mkdir', '-p', '/run/sshd');
+root('systemctl', 'restart', 'ssh');
+
+let tries = 0;
+async function setUp(expected, { password = PASSWORD, timeZone = 'Europe/Berlin', onEvent, signal } = {}) {
+  const number = (tries += 1);
+  const began = Date.now();
+  const events = [];
+  const result = await setUpServer({
+    host: '127.0.0.1', password, timeZone, script, loginServer: HEADSCALE,
+    keysFile: join(folder, 'keys.json'), knownHostsFile: join(folder, 'known_hosts'), tailscaleCommand: macTailscale,
+  }, (event) => { events.push(event); onEvent?.(event); }, signal);
+  const text = JSON.stringify({ number, seconds: (Date.now() - began) / 1000, result, events }, null, 1);
+  assert.ok(!text.includes(PASSWORD));
+  writeFileSync(join(evidence, `try-${number}-${result.name}.json`), text);
+  say(`try ${number}: ${result.name} after ${Math.round((Date.now() - began) / 1000)} s. ${result.detail ?? ''}`);
+  assert.equal(result.name, expected);
+  return { result, events };
+}
+const untouched = () => {
+  assert.ok(!succeeds('id', 'panels'), 'no panels user');
+  assert.ok(!succeeds('test', '-e', '/var/lib/regular-staff-setup'), 'no note');
+  assert.ok(!succeeds('sh', '-c', 'command -v tailscale'), 'no Tailscale');
+};
+/** Root's files for the setup, and what the job's processes were given. None may hold the password. */
+const checkSecrecy = () => {
+  const seen = root('sh', '-c', `systemctl show ${JOB}; cat ${RUN}/*; cat ${RUN}/private/* 2>/dev/null;
+    for p in $(cat /sys/fs/cgroup/system.slice/${JOB}/cgroup.procs); do cat /proc/$p/environ /proc/$p/cmdline; done 2>/dev/null; true`);
+  assert.ok(seen.includes(JOB) && seen.includes('setup.sh'), 'the job was inspected');
+  assert.ok(!seen.includes(PASSWORD), 'the job never got the password');
+  assert.equal(root('stat', '-c', '%U %a', `${RUN}/log`), 'root 600');
+  assert.equal(root('stat', '-c', '%U %a', RUN), 'root 700');
+};
+const noAddressLeft = () => {
+  assert.ok(!succeeds('grep', '-rqE', 'https?://127\\.0\\.0\\.1:8080/', `${RUN}/log`, `${RUN}/result`), 'no sign-in link');
+  assert.ok(!succeeds('test', '-e', `${RUN}/open`));
+  assert.ok(!succeeds('test', '-e', `${RUN}/private`));
+};
+const jobEnds = () => until('the job ended', () => ['inactive', 'failed'].includes(jobState()), 900);
+
+say('Sign-in refusals from a real OpenSSH');
+await setUp('wrong-password', { password: 'not-the-password' });
+root('chage', '--lastday', '0', 'debian');
+await setUp('password-expired');
+root('chage', '--lastday', '-1', 'debian');
+
+say('Something in the way: nothing changes');
+const foreignHome = join(process.env.HOME, '.local/share/panels-home');
+mkdirSync(foreignHome, { recursive: true });
+await setUp('home-exists');
+untouched();
+execFileSync('rmdir', [foreignHome]);
+const listener = spawn('python3', ['-m', 'http.server', '--bind', '127.0.0.1', '8767'], { stdio: 'ignore' });
+await delay(2000);
+await setUp('port-in-use');
+untouched();
+listener.kill();
+root('mkdir', '/home/panels');
+root('mount', '-t', 'tmpfs', '-o', 'size=100m', 'tmpfs', '/home/panels');
+await setUp('too-small');
+untouched();
+root('umount', '/home/panels');
+root('rmdir', '/home/panels');
+
+say('A lost connection does not stop the work, and one setup runs at a time');
+const installing = (then) => {
+  let done = false;
+  return (event) => {
+    if (done || event.kind !== 'output' || !event.line.startsWith('Host prerequisites passed')) return;
+    done = true;
+    then();
+  };
+};
+await setUp('connection-lost', {
+  onEvent: installing(() => { checkSecrecy(); root('pkill', '-KILL', '-u', 'debian', 'sshd'); }),
+});
+assert.equal(jobState(), 'active');
+await setUp('busy', { timeZone: 'Europe/Paris' });
+
+say('Cancel stops the work, and the installer undoes its part');
+const cancel = new AbortController();
+await setUp('canceled', { signal: cancel.signal, onEvent: installing(() => setTimeout(() => cancel.abort(), 8000)) });
+await jobEnds();
+assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
+assert.ok(!succeeds('test', '-e', HOME), 'no half home');
+assert.equal(root('cat', NOTE), `user=panels\nfolder=${HOME}`);
+assert.equal(root('stat', '-c', '%U %a', NOTE), 'root 600');
+
+say('A failed Tailscale download is a failure');
+let leastDisk = Infinity;
+const freeDisk = () => Number(execFileSync('df', ['--output=avail', '-B1M', '/home'], { encoding: 'utf8' }).split('\n')[1]);
+const diskBefore = freeDisk();
+const measure = setInterval(() => { leastDisk = Math.min(leastDisk, freeDisk()); }, 1000);
+root('sh', '-c', 'cp /etc/hosts /etc/hosts.proof && echo "127.0.0.1 tailscale.com" >>/etc/hosts');
+await setUp('tailscale-not-installed');
+clearInterval(measure);
+root('mv', '/etc/hosts.proof', '/etc/hosts');
+assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
+
+say('The next try continues, waits for other package tools, and refuses another account');
+const config = () => root('cat', `${HOME}/data/config.yaml`);
+const configBefore = config();
+const HOLD = 'import fcntl,time; f=open("/var/lib/dpkg/lock-frontend","r+b"); fcntl.lockf(f,fcntl.LOCK_EX); time.sleep(25)';
+spawn('sudo', ['python3', '-c', HOLD], { stdio: 'ignore' });
+await delay(1000);
+const signInAs = (user) => (event) => {
+  if (event.kind !== 'open' || event.purpose !== 'sign-in') return;
+  checkSecrecy();
+  approve(event.address, user);
+};
+await setUp('other-account', { onEvent: signInAs(other) });
+const tailscale = () => JSON.parse(root('tailscale', 'status', '--json'));
+assert.equal(tailscale().BackendState, 'NeedsLogin', "this run's own sign-in is undone");
+assert.equal(config(), configBefore);
+noAddressLeft();
+
+say('Cancel during the sign-in leaves no link behind');
+const cancelSignIn = new AbortController();
+await setUp('canceled', {
+  signal: cancelSignIn.signal, onEvent: (event) => { if (event.kind === 'open') cancelSignIn.abort(); },
+});
+await jobEnds();
+noAddressLeft();
+
+say('A server that is already signed in stays as it is');
+const signInHere = (user) =>
+  root('tailscale', 'up', '--login-server', HEADSCALE, '--auth-key', joinKey(user), '--force-reauth');
+signInHere(other);
+await setUp('other-account');
+assert.equal(tailscale().BackendState, 'Running');
+root('tailscale', 'logout');
+signInHere(pat);
+root('tailscale', 'serve', '--bg', '--tcp=443', 'tcp://127.0.0.1:9999');
+const serveBefore = root('tailscale', 'serve', 'status', '--json');
+await setUp('serve-in-use');
+assert.equal(root('tailscale', 'serve', 'status', '--json'), serveBefore);
+assert.equal(config(), configBefore);
+root('tailscale', 'serve', 'reset');
+root('tailscale', 'logout');
+
+say('The whole setup, to its end');
+const { result, events } = await setUp('done', { onEvent: signInAs(pat) });
+assert.deepEqual(events.filter((event) => event.kind === 'step').map((event) => event.step),
+  ['signing-in', 'checking', 'installing', 'tailscale', 'serve', 'signing-out']);
+noAddressLeft();
+assert.ok(!succeeds('test', '-e', NOTE), 'a finished setup leaves no note');
+const settings = JSON.parse(config());
+assert.equal(settings.trusted_ingress_allowed_login, 'pat@example.com');
+assert.equal(settings.trusted_ingress_canonical_origin, result.origin);
+assert.match(root('tailscale', 'serve', 'status', '--json'), /http:\/\/127\.0\.0\.1:8767/);
+
+say('A finished home is not changed again');
+const homeState = () => [config(), root('stat', '-c', '%Y %i', `${HOME}/data/config.yaml`),
+  root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', 'com.panels.home.service')].join('\n');
+const finished = homeState();
+assert.equal((await setUp('done')).result.origin, result.origin);
+assert.equal((await setUp('home-exists', { timeZone: 'Europe/Paris' })).result.origin, result.origin);
+const typed = spawnSync('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh')], { encoding: 'utf8' });
+assert.equal(typed.status, 1);
+assert.match(typed.stderr, /^Regular Staff setup refused: Regular Staff is already on this server/m);
+// A note from something else gives no permission.
+for (const [text, mode, owner] of [
+  [`user=panels\nfolder=/srv/other\n`, '600', 'root'], [`user=panels\nfolder=${HOME}\n`, '644', 'root'],
+  [`user=panels\nfolder=${HOME}\n`, '600', 'debian'],
+]) {
+  rootInput(text, 'tee', NOTE);
+  root('chmod', mode, NOTE);
+  root('chown', owner, NOTE);
+  await setUp('home-exists', { timeZone: 'Europe/Paris' });
+}
+assert.equal(homeState(), finished);
+
+const memory = root('sh', '-c', 'cat /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.peak /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.current');
+const [peak, now] = memory.split('\n').map((bytes) => Math.round(Number(bytes) / 1048576));
+say(`Disk used at the peak of the install: ${diskBefore - leastDisk} MiB. Memory of the panels user, with file cache: peak ${peak} MiB, now ${now} MiB.`);
+writeFileSync(join(evidence, 'memory.txt'), root('sh', '-c',
+  'ps -u panels -o rss,args --sort=-rss | cut -c1-150; grep -E "^(anon|file) " /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.stat; free -m'));
+// The password in no log, and in none of the places where the setup writes.
+assert.ok(!root('journalctl', '--no-pager', '--output=cat').includes(PASSWORD));
+const holders = rootInput(PASSWORD, 'sh', '-c',
+  `grep -rlF -f - /run/regular-staff-setup /var/lib/regular-staff-setup /var/log /tmp /home/debian ${HOME}/logs 2>/dev/null || true`);
+assert.equal(holders.trim(), '');
+say('Everything passed.');
+process.exit(0);
