@@ -87,6 +87,7 @@ export function interrupt_operations(services: Pick<WorkMoveServices, 'database'
           moved,
           error:
             'The server stopped before the move finished. Check the current machine and conversation, then retry the move or start a new conversation there.',
+          ...(moved && item.note !== undefined ? { note: item.note } : {}),
         };
         set_phase(operation, index, 'failed', now);
       }
@@ -184,13 +185,14 @@ export async function run_operation(
     const result = await move_work(
       services,
       { owner: item.owner, machine_id: accepted.machine_id },
-      (phase, conversation_id, delivery_pending) => {
+      (phase, conversation_id, delivery_pending, note) => {
         pending = delivery_pending ?? pending;
         assert_open();
         update((operation) => {
           if (operation.items[index]!.result !== null) return;
           if (conversation_id !== undefined)
             operation.items[index]!.conversation_id = conversation_id;
+          if (note !== undefined) operation.items[index]!.note = note;
           set_phase(operation, index, phase, Date.now());
         });
       },

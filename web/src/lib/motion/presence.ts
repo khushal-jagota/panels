@@ -18,8 +18,26 @@ export function arrive(node: Element, { from = POP_AWAY, timing = "move", delay 
   return () => ({ duration: move(node, rest(from), timing, { from: isMoving(node) ? undefined : from, delay }).duration });
 }
 
+/** More than a slow page needs to start a move. */
+const LATE_MS = 1000;
+
+/** Svelte removes a node on its own clock, which starts before the browser draws the move. That clock is
+ *  the node's animation without keyframes, so the end of the move ends it. */
+export function untilMoved(node: Element, { duration, finished }: { duration: number; finished: Promise<void> }): TransitionConfig {
+  if (duration === 0) return { duration };
+  // Svelte can start that clock after a very short move has ended, so the next two frames look again.
+  const endClock = (frames: number) => {
+    for (const animation of node.getAnimations()) {
+      if ((animation.effect as KeyframeEffect).getKeyframes().length === 0) animation.finish();
+    }
+    if (frames > 0) requestAnimationFrame(() => endClock(frames - 1));
+  };
+  void finished.then(() => endClock(2));
+  return { duration: duration + LATE_MS };
+}
+
 export function leave(node: Element, { to = POP_AWAY, timing = "state" }: { to?: MotionValues; timing?: TimingName } = {}): () => TransitionConfig {
-  return () => ({ duration: move(node, to, timing, { hold: true }).duration });
+  return () => untilMoved(node, move(node, to, timing, { hold: true }));
 }
 
 const closing = new WeakMap<HTMLDialogElement, number>();

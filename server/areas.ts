@@ -68,7 +68,6 @@ import type { ResourceProvider } from './resource_versions/contracts.ts';
 import { createSignalNavigationRuntime } from './navigation/index.ts';
 import { createConversationRuntime } from './conversation/record/runtime.ts';
 import type { OpenRunTurn, ConversationStoreOptions } from './conversation/record/contracts.ts';
-import type { LocalChildCustodyInspection } from './conversation/local_child_custody_contracts.ts';
 import { deployment_participants } from './conversation/deploy_interruptions/participants.ts';
 import type { SignalPublicationCoordinator } from './conversation/publication/coordinator.ts';
 
@@ -76,14 +75,9 @@ import type { SignalPublicationCoordinator } from './conversation/publication/co
 export function createAreasRuntime(
   additionalResourceProviders: () => readonly ResourceProvider[] = () => [],
 ) {
-  function recordOptions(
-    config: Config,
-    clock: Clock,
-    local_child_custody?: LocalChildCustodyInspection,
-  ): ConversationStoreOptions {
+  function recordOptions(config: Config, clock: Clock): ConversationStoreOptions {
     return {
       ...deployment_participants(config.db_path),
-      ...(local_child_custody === undefined ? {} : { local_child_custody }),
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
         return observe_credential_requests(tx, conversation_id, payloads);
@@ -147,15 +141,6 @@ export function createAreasRuntime(
     },
     prepare(database: Database, clock: Clock) {
       return database.write((tx) => record_ticket_integrity(tx, clock.nowUnix()));
-    },
-    prepareRecord(
-      database: Database,
-      config: Config,
-      clock: Clock,
-      inspection: LocalChildCustodyInspection,
-      open_runs: ReadonlyMap<string, OpenRunTurn>,
-    ): Promise<void> {
-      return conversation.prepare(database, recordOptions(config, clock, inspection), open_runs);
     },
     initialize(
       database: Database,
