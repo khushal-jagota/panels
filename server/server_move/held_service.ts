@@ -5,6 +5,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import { now_ms } from '../executor/clock.ts';
+import { record_checker_heartbeat } from '../stalls/checker.ts';
 import { read_server_location } from '../server_link/data.ts';
 import type {
   ServerMoveCommitReply,
@@ -17,7 +18,13 @@ import type {
 import { SERVER_MOVE_HELD_FILE } from './contracts.ts';
 import { SERVER_MOVE_KEPT_PROBE_JOBS } from './configuration.ts';
 import { read_held_marker } from './hold.ts';
-import { held_commit_state, left_out_note, old_command_note, parse_left_out } from './logic/run.ts';
+import {
+  held_commit_state,
+  left_out_note,
+  local_settings_note,
+  old_command_note,
+  parse_left_out,
+} from './logic/run.ts';
 
 export interface HeldServerMoveOptions {
   readonly database: Database;
@@ -153,7 +160,12 @@ export class HeldServerMove {
       return read_server_location(tx)!;
     });
     this.release(marker);
-    const { old_command: command, left_out: sent } = body as {
+    const {
+      old_command: command,
+      left_out: sent,
+      local_settings: local,
+    } = body as {
+      local_settings?: unknown;
       old_command?: unknown;
       left_out?: unknown;
     };
@@ -161,6 +173,7 @@ export class HeldServerMove {
     const notes = [
       ...(typeof command === 'string' ? [old_command_note(command)] : []),
       ...(left_out === undefined ? [] : [left_out_note(left_out)]),
+      ...(Array.isArray(local) && local.length ? [local_settings_note(local.map(String))] : []),
     ];
     if (notes.length) this.finished = finished_view(marker, this.options.port, notes.join(' '));
     return { server_id: next.server_id, move_number: next.move_number };
@@ -169,6 +182,8 @@ export class HeldServerMove {
   /** Remove the marker, then reopen writes. */
   private release(marker: ServerMoveHeldMarker): void {
     const { data_directory, write_admission } = this.options;
+    // Without the marker the watchdog reads the heartbeat, and the copied one is the old server's.
+    this.options.database.write((tx) => record_checker_heartbeat(tx, now_ms()));
     try {
       unlinkSync(join(data_directory, SERVER_MOVE_HELD_FILE));
     } catch (error) {

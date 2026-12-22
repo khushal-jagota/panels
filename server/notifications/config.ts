@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { APNS_KEY_FILE } from '../core/moved_settings.ts';
 import type { APNsConfig } from './contracts.ts';
 export const APNS_BATCH_SIZE = 50;
 export const NOTIFICATION_FRESHNESS_SECONDS = 300;
@@ -16,15 +17,14 @@ export const MESSAGE_REPLY_CATEGORY = 'PANELS_MESSAGE_REPLY';
 export function load_apns_config(
   env: NodeJS.ProcessEnv = process.env,
   server_root?: string,
+  values: Readonly<Record<string, unknown>> = {},
 ): APNsConfig | null {
-  const configured_path = (
-    env.PLAN_APNS_KEY_PATH ?? (server_root ? 'secrets/apns-key.p8' : '')
-  ).trim();
+  const configured_path = (env.PLAN_APNS_KEY_PATH ?? (server_root ? APNS_KEY_FILE : '')).trim();
   const key_path =
     configured_path && server_root ? resolve(server_root, configured_path) : configured_path;
-  const key_id = (env.PLAN_APNS_KEY_ID ?? '').trim();
-  const team_id = (env.PLAN_APNS_TEAM_ID ?? '').trim();
-  const bundle_ids = (env.PLAN_APNS_BUNDLE_IDS ?? '')
+  const key_id = String(env.PLAN_APNS_KEY_ID ?? values.apns_key_id ?? '').trim();
+  const team_id = String(env.PLAN_APNS_TEAM_ID ?? values.apns_team_id ?? '').trim();
+  const bundle_ids = String(env.PLAN_APNS_BUNDLE_IDS ?? values.apns_bundle_ids ?? '')
     .split(',')
     .map((v) => v.trim())
     .filter(Boolean);

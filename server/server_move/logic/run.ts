@@ -40,6 +40,10 @@ export function old_command_note(command: string): string {
   return `The command ${command} on this machine still opens the old server.`;
 }
 
+export function local_settings_note(names: readonly string[]): string {
+  return `These settings name a service on the old machine, so the new server does not have them: ${names.join(', ')}.`;
+}
+
 export function left_out_list(paths: readonly string[]): { left_out?: ServerMoveLeftOut } {
   return paths.length === 0
     ? {}
@@ -134,6 +138,8 @@ export function new_attempt(input: {
   readonly revision: string;
   readonly location: ServerLocation;
   readonly trusted_ingress: ServerMoveAttempt['trusted_ingress'];
+  readonly settings: ServerMoveAttempt['settings'];
+  readonly local_settings: ServerMoveAttempt['local_settings'];
   readonly now_ms: number;
 }): ServerMoveAttempt {
   return {
@@ -152,6 +158,8 @@ export function new_attempt(input: {
     move_number: input.location.move_number,
     package: null,
     trusted_ingress: input.trusted_ingress,
+    settings: input.settings,
+    local_settings: input.local_settings,
     paused_at_ms: null,
   };
 }
@@ -207,6 +215,8 @@ export function instruction_of(attempt: ServerMoveAttempt): ServerMoveInstructio
     move_number: attempt.move_number,
     package: attempt.package,
     trusted_ingress: attempt.trusted_ingress,
+    settings: attempt.settings,
+    local_settings: attempt.local_settings,
   };
 }
 
