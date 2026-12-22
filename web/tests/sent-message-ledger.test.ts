@@ -300,6 +300,17 @@ describe('the ledger', () => {
     expect((await recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
   });
 
+  // A save asked for while a new message is being saved must not write the list from before it.
+  it('keeps a new message when another save is asked for while it is being saved', async () => {
+    const ledger = new SentMessageLedger('overlap', null);
+    await ledger.load();
+    const adding = ledger.add(message({ kind: 'waiting' }));
+    const other = ledger.save();
+    expect(await adding).toBeNull();
+    await other;
+    expect((await recallSentMessages('overlap')).map(entry => entry.messageId)).toEqual(['m']);
+  });
+
   // Gap: a step back to the released build read none of the unsent messages, or could not edit them.
   it('saves what the released build can read: a listed pointer, and only the names it knows', async () => {
     const rows = new Map<string, unknown>();
