@@ -57,6 +57,10 @@ enum FormattedTextSource {
 
     private static let rule = #"^\s*([-*_])(\s*\1){2,}\s*$"#
 
+    /// The HTML that ends a paragraph. Another tag at the start of a line goes on with it.
+    private static let blockTag = #"(?i)^\s*<([!?]|/?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(\s|/?>|$))"#
+    private static let address = #"(?<![A-Za-z0-9])(https?://|www\.)[^\s<`]+"#
+
     // MARK: Read
 
     static func read(_ source: String) -> Text {
@@ -101,7 +105,7 @@ enum FormattedTextSource {
                 else if let found = match(first.text, #"^ {0,3}>[ \t]?"#) { prefix = found; kind = .quote }
                 isRow = kind == .bullet || kind == .number
                 if kind != .heading {
-                    take { !$0.isBlank && match($0.text, #"^\s*([-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|#{1,6}([ \t]|$)|>|`{3,}[^`]*$|~{3}|\||<(?![a-zA-Z0-9+.-]+[:@])[a-zA-Z/!?])"#) == nil
+                    take { !$0.isBlank && match($0.text, #"^\s*([-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|#{1,6}([ \t]|$)|>|`{3,}[^`]*$|~{3}|\|)"#) == nil && match($0.text, blockTag) == nil
                         && match($0.text, #"^ {0,3}(=+|-{2,})[ \t]*$"#) == nil && match($0.text, rule) == nil }
                 }
                 var body = lines[start..<at].map(\.text).joined(separator: "\n")
@@ -175,15 +179,16 @@ enum FormattedTextSource {
     /// The text of one block, with a space for each line end that Markdown does not show.
     static func inline(_ source: String) -> [FormattedRun] {
         // Markdown does not know the line break as a space, so bold text next to one is not bold.
+        // An address ends only at a normal space, so one stands before it.
         let space = ["\u{205F}", "\u{2000}", "\u{2001}"].first { !source.contains($0) } ?? lineBreak
         let text = source
-            .replacingOccurrences(of: #"(\\|[ \t]{2,})\n[ \t]*"#, with: space, options: .regularExpression)
+            .replacingOccurrences(of: #"(\\|[ \t]{2,})\n[ \t]*"#, with: " " + space, options: .regularExpression)
             .replacingOccurrences(of: #"[ \t]*\n[ \t]*"#, with: " ", options: .regularExpression)
         guard let parsed = try? AttributedString(markdown: text, options: .init(
-            allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [.init(text: text.replacingOccurrences(of: space, with: lineBreak))] }
+            allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [.init(text: text.replacingOccurrences(of: " " + space, with: lineBreak))] }
         var runs: [FormattedRun] = []
         for run in parsed.runs {
-            let look = run.inlinePresentationIntent ?? [], words = String(parsed[run.range].characters).replacingOccurrences(of: space, with: lineBreak)
+            let look = run.inlinePresentationIntent ?? [], words = String(parsed[run.range].characters).replacingOccurrences(of: " " + space, with: lineBreak)
             var link = run.link?.absoluteString
             if let address = link, address == words || address == "mailto:" + words || address == "http://" + words { link = FormattedMarks.ownText }
             append(.init(text: words, marks: .init(
@@ -259,7 +264,7 @@ enum FormattedTextSource {
             case .fixed: out += block.source
             case .code: out += writeCode(part.runs, block)
             case .heading:
-                out += prefix + write(part.runs.map { .init(text: $0.text.replacingOccurrences(of: lineBreak, with: " "), marks: $0.marks) })
+                out += (prefix.last?.isWhitespace == false ? prefix + " " : prefix) + write(part.runs.map { .init(text: $0.text.replacingOccurrences(of: lineBreak, with: " "), marks: $0.marks) })
             default:
                 let step = String(repeating: " ", count: block.isRow ? prefix.count : 0)
                 out += (prefix.last?.isWhitespace == false && block.kind != .quote ? prefix + " " : prefix)
@@ -285,17 +290,29 @@ enum FormattedTextSource {
         return fence + info + end + words.replacingOccurrences(of: lineBreak, with: end) + end + fence
     }
 
+    /// How plain text goes out. An address stays as typed, unless its signs would read as marks.
+    private struct Signs { let waves: Bool; var keepsAddresses = true }
+
     static func write(_ runs: [FormattedRun]) -> String {
-        var runs = runs
+        // An address in the text itself is plain text, so that it grows with the letters that a person adds.
+        var runs = runs.reduce(into: [FormattedRun]()) { out, run in
+            var run = run
+            if run.marks.link == FormattedMarks.ownText, match(run.text, #"^(https?://|www\.)"#) != nil { run.marks.link = nil }
+            append(run, to: &out)
+        }
         while let first = runs.first, !first.marks.isSealed, first.text.first.map({ isSpace($0) }) ?? true {
             if first.text.isEmpty { runs.removeFirst() } else { runs[0].text.removeFirst() }
         }
         let words = runs.map(\.text).joined().replacingOccurrences(of: "[ \\t]*\(lineBreak)[ \\t]*", with: lineBreak, options: .regularExpression)
         let waves = words.filter { $0 == "~" }.count > 1
-        let marked = lines(spans(runs, [\.bold, \.italic, \.strike], waves))
+        let keeps = Signs(waves: waves), escapes = Signs(waves: waves, keepsAddresses: false)
+        for signs in [keeps, escapes] {
+            let marked = lines(spans(runs, [\.bold, \.italic, \.strike], signs))
+            if inline(marked).map(\.text).joined() == words { return marked }
+        }
         // Some neighbors have no Markdown form, such as bold code against a letter. The words win.
-        if inline(marked).map(\.text).joined() == words { return marked }
-        return lines(leaves(plain(runs), waves))
+        let bare = lines(leaves(plain(runs), keeps))
+        return inline(bare).map(\.text).joined() == words ? bare : lines(leaves(plain(runs), escapes))
     }
 
     private static func plain(_ runs: [FormattedRun]) -> [FormattedRun] {
@@ -307,8 +324,8 @@ enum FormattedTextSource {
     }
 
     /// Bold holds italic, italic holds strike, and each one opens and closes around its longest piece.
-    private static func spans(_ runs: [FormattedRun], _ marks: [KeyPath<FormattedMarks, Bool>], _ waves: Bool) -> String {
-        guard let mark = marks.first else { return leaves(runs, waves) }
+    private static func spans(_ runs: [FormattedRun], _ marks: [KeyPath<FormattedMarks, Bool>], _ signs: Signs) -> String {
+        guard let mark = marks.first else { return leaves(runs, signs) }
         let rest = Array(marks.dropFirst())
         var groups: [[FormattedRun]] = []
         for run in runs {
@@ -316,7 +333,7 @@ enum FormattedTextSource {
         }
         var out = ""
         for (index, group) in groups.enumerated() {
-            guard group[0].marks[keyPath: mark] else { out += spans(group, rest, waves); continue }
+            guard group[0].marks[keyPath: mark] else { out += spans(group, rest, signs); continue }
             let left = index > 0 ? groups[index - 1].last?.text.last : nil
             let right = index + 1 < groups.count ? groups[index + 1].first?.text.first : nil
             // Markdown reads a mark only if it touches a word, so spaces go outside it.
@@ -329,15 +346,15 @@ enum FormattedTextSource {
                   isSpace(sign) || isSign(sign) && (tail.first ?? right).map({ isWord($0) }) ?? false {
                 tail.insert(sign, at: tail.startIndex); core[core.count - 1].text.removeLast(); if core[core.count - 1].text.isEmpty { core.removeLast() }
             }
-            guard !core.isEmpty else { out += leaves([.init(text: head + tail)], waves); continue }
+            guard !core.isEmpty else { out += leaves([.init(text: head + tail)], signs); continue }
             let inside = !((head.last ?? left).map { isWord($0) } ?? false) && !((tail.first ?? right).map { isWord($0) } ?? false)
             let sign = mark == \FormattedMarks.bold ? "**" : mark == \FormattedMarks.strike ? "~~" : inside ? "_" : "*"
-            out += leaves([.init(text: head)], waves) + sign + spans(core, rest, waves) + sign + leaves([.init(text: tail)], waves)
+            out += leaves([.init(text: head)], signs) + sign + spans(core, rest, signs) + sign + leaves([.init(text: tail)], signs)
         }
         return out
     }
 
-    private static func leaves(_ runs: [FormattedRun], _ waves: Bool) -> String {
+    private static func leaves(_ runs: [FormattedRun], _ signs: Signs) -> String {
         runs.reduce(into: "") { out, run in
             guard !run.text.isEmpty else { return }
             var text = run.text
@@ -346,7 +363,7 @@ enum FormattedTextSource {
                 while text.contains(fence) { fence += "`" }
                 let pad = text.hasPrefix("`") || text.hasSuffix("`") || text.hasPrefix(" ") && text.hasSuffix(" ") && !isBlank(text) ? " " : ""
                 text = fence + pad + text + pad + fence
-            } else if !run.marks.html, run.marks.link != FormattedMarks.ownText { text = escaped(text, waves, isInLink: run.marks.link != nil || run.marks.image != nil) }
+            } else if !run.marks.html, run.marks.link != FormattedMarks.ownText { text = escaped(text, signs, isInLink: run.marks.link != nil || run.marks.image != nil) }
             if let image = run.marks.image { text = "![\(text)](\(address(image)))" }
             if let link = run.marks.link, link != FormattedMarks.ownText { text = "[\(text)](\(address(link)))" }
             if out.hasSuffix("!"), text.hasPrefix("[") { out.removeLast(); out += "\\!" }
@@ -358,21 +375,21 @@ enum FormattedTextSource {
 
     /// Puts a backslash only where Markdown would read a sign. An address that a person typed
     /// is a link in Markdown, and a backslash there is a part of the address.
-    private static func escaped(_ text: String, _ waves: Bool, isInLink: Bool) -> String {
-        if !isInLink, let place = text.range(of: #"(?<![A-Za-z0-9])(https?://|www\.)[^\s<`]+"#, options: .regularExpression) {
-            return escaped(String(text[..<place.lowerBound]), waves, isInLink: true) + text[place]
-                + escaped(String(text[place.upperBound...]), waves, isInLink: false)
+    private static func escaped(_ text: String, _ signs: Signs, isInLink: Bool) -> String {
+        if !isInLink, signs.keepsAddresses, let place = text.range(of: address, options: .regularExpression) {
+            return escaped(String(text[..<place.lowerBound]), signs, isInLink: true) + text[place]
+                + escaped(String(text[place.upperBound...]), signs, isInLink: false)
         }
-        let signs = Array(text)
+        let letters = Array(text)
         var out = ""
-        for (index, sign) in signs.enumerated() {
-            let next = index + 1 < signs.count ? signs[index + 1] : nil
+        for (index, sign) in letters.enumerated() {
+            let next = index + 1 < letters.count ? letters[index + 1] : nil
             let reads = switch sign {
-            case "_": !(index > 0 && isWord(signs[index - 1]) && next.map { isWord($0) } == true)
+            case "_": !(index > 0 && isWord(letters[index - 1]) && next.map { isWord($0) } == true)
             case "\\", "`", "*", "[", "]": true
             case "<": next.map { $0.isLetter || "/!?".contains($0) } ?? true
-            case "~": waves
-            case "&": match(String(signs[index...].prefix(34)), #"^&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);"#) != nil
+            case "~": signs.waves
+            case "&": match(String(letters[index...].prefix(34)), #"^&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);"#) != nil
             default: false
             }
             if reads { out += "\\" }
@@ -385,11 +402,14 @@ enum FormattedTextSource {
     private static func lines(_ text: String) -> String {
         var parts = text.components(separatedBy: lineBreak)
         while parts.count > 1, isBlank(parts[parts.count - 1]) { parts.removeLast() }
-        return parts.map { line in
+        // A backslash at the end of an address is a part of it, so two spaces end that line.
+        let ends = parts.map { match($0, address + "$") == nil ? "\\\n" : "  \n" }
+        let written = parts.map { line in
             let line = String(line.drop { $0 == " " || $0 == "\t" })
             if let digits = match(line, #"^\d{1,9}(?=[.)](\s|$))"#) { return digits + "\\" + line.dropFirst(digits.count) }
             return match(line, #"^(#{1,6}(\s|$)|[-+](\s|$)|-[ -]*$|=+[ \t]*$|>|\|)"#) == nil ? line : "\\" + line
-        }.joined(separator: "\\\n")
+        }
+        return zip(written, ends).map { $0 + $1 }.joined().dropLast(ends.last == "  \n" ? 3 : 2).description
     }
 
     // MARK: Parts
@@ -399,7 +419,10 @@ enum FormattedTextSource {
         let shown = inline(body), small = body.lowercased()
         return match(body, #"(?<!\\)\]\([^)]*\s["'(]"#) == nil && match(body, #"\[\^[^\]]+\]"#) == nil
             && match(body, #"\n[ \t]*:?-+:?[ \t]*\|[ \t:|-]*(\n|$)"#) == nil // A table without bars at its sides.
-            && !labels.contains { small.contains($0) } && plain(inline(write(shown))) == plain(shown)
+            && !labels.contains { small.contains($0) }
+            // The parser changes some addresses, such as one with "{" or a space.
+            && shown.allSatisfy { run in [run.marks.link, run.marks.image].allSatisfy { $0.map { $0 == FormattedMarks.ownText || body.contains($0) } ?? true } }
+            && plain(inline(write(shown))) == plain(shown)
     }
 
     struct Line { let text: String, end: String; var whole: String { text + end }; var isBlank: Bool { FormattedTextSource.isBlank(text) } }

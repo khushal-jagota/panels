@@ -59,6 +59,11 @@ import XCTest
             ("---\nname: x\n---", "", "New", "---\nname: x\n---\nNew"),
             ("> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nend", "end", "f", "> see [a\n> b](/c)\n>\n> ```\n> d_*\n> ```\n\nf"),
             ("9. a\n   - b\n\n     c\n", "a", "a\nn", "9. a\n10. n\n    - b\n\n      c\n"),
+            ("Use x", "x", "https://*.a.com and https://*.b.com or https://$HOST/__init__/", "Use https://\\*.a.com and https://\\*.b.com or https://$HOST/\\_\\_init\\_\\_/"),
+            ("See https://x.test/my now", "/my", "/my_page", "See https://x.test/my_page now"),
+            ("See https://x.test/a  \nNext line", "line", "row", "See https://x.test/a  \nNext row"),
+            ("Run `x\n<id> y` now", "now", "then", "Run `x <id> y` then"),
+            ("#\n\na", "", "T", "# T\n\na"),
             ("```\r\na\r\nb\r\n```\r\n", "b", "c\nd", "```\r\na\r\nc\r\nd\r\n```\r\n"),
         ] {
             let page = Page(text)
@@ -66,6 +71,7 @@ import XCTest
             XCTAssertEqual(page.source, expected)
         }
         XCTAssertEqual(FormattedTextSource.read("> see [a\n> b](/c)").blocks.map(\.kind), [.fixed, .fixed])
+        XCTAssertEqual(FormattedTextSource.read("See [a](${ROOT}/x.md)\n\nand [b](</x y>)").blocks.map(\.kind), [.fixed, .fixed], "The parser changes these addresses")
 
         // An input method writes bare letters first and says at the end that they are final.
         let page = Page("- one\n- two")
