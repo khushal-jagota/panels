@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import UniformTypeIdentifiers
 
@@ -6,13 +7,14 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
-@MainActor @Observable final class ConversationModel {
-    @ObservationIgnored private let outgoingStore: LocalStore
+@MainActor @Observable final class ConversationModel: DraftFilesPage {
+    @ObservationIgnored private let outbox: Outbox
+    private var store: LocalStore { outbox.store }
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
     /// Values typed into credential request cards. Memory only, never saved with the conversation.
     @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
-    init(outgoingStore: LocalStore = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
-        self.outgoingStore = outgoingStore
+    init(outbox: Outbox = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
+        self.outbox = outbox
         self.imageWorkStarted = imageWorkStarted
     }
     var machineLocale: String?
@@ -48,26 +50,27 @@ import UniformTypeIdentifiers
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
     private func saveDraft() {
         guard !restoring, let api = persistenceAPI else { return }
-        outgoingStore.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
+        store.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
-        preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
-        sendFailure = nil
+        draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
+        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
+        composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
+        store.openFilesPage(self)
         defer { restoring = false }
         restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         displayByteSizes = [:]; attachments = []; lastDisplaySave = .distantPast; hasNewerHistory = false
-        settledMessageIDs = Self.readSettled(outgoingStore, server: LocalStore.server(api.baseURL))
-        draft = outgoingStore.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
-        if let data = try? outgoingStore.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
+        settledMessageIDs = Self.readSettled(store, server: LocalStore.server(api.baseURL))
+        draft = store.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
+        if let data = try? store.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
         }
         invalidateReader()
@@ -92,8 +95,8 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         // Assign only what changed: each assignment counts as a composer edit, and a
         // pending message refusal restores its draft only while no edit happened.
-        let storedDraft = outgoingStore.draft(server: server, id: draftKey) ?? ""
-        let storedAttachments = (try? outgoingStore.record(server: server, kind: "attachments", id: draftKey))
+        let storedDraft = store.draft(server: server, id: draftKey) ?? ""
+        let storedAttachments = (try? store.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
         if draft != storedDraft { draft = storedDraft }
         if attachments != storedAttachments { attachments = storedAttachments }
@@ -113,6 +116,9 @@ import UniformTypeIdentifiers
         guard id == nil || id != resetID else { return }
         recoversConversationIDFromOutbox = false
         guard conversationID != id else { return }
+        // A first message can be refused before its new conversation opens. Its words are still in
+        // the box, so its reason stays.
+        if conversationID != nil { composerError = nil }
         saveDisplay(force: true)
         conversationID = id
         conversationMachineId = nil
@@ -122,9 +128,9 @@ import UniformTypeIdentifiers
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
-        heldPrompts = []; machineWaitingReason = nil; error = nil; loadingOlder = false
+        heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
-        outgoingText = [:]; outgoingAttachments = [:]
+        outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
@@ -261,7 +267,7 @@ import UniformTypeIdentifiers
         bodyErrors = [:]
         historyScopes = ConversationHistoryScopes()
         scopeKeys = [:]; scopeOlder = [:]; expandedScopes = []; loadingScopes = []; scopeRevision += 1
-        currentRemoteKeys = []; tailCoverage = nil; tailFirstOrder = nil
+        currentRemoteKeys = []; tailCoverage = nil; tailFirstOrder = nil; queueAhead = nil
         if let current = status { status = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: current.rest) }
     }
     private func displayID(_ id: String) -> String { "conversation-display:v1:" + id + ":" + lens.rawValue }
@@ -361,7 +367,7 @@ import UniformTypeIdentifiers
         }
     }
     private func savedDisplay(_ id: String, api: APIClient) -> ConversationDisplaySnapshot? {
-        guard let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
+        guard let data = try? store.record(server: LocalStore.server(api.baseURL), kind: "cache", id: displayID(id))?.payload,
               let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
               saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue else { return nil }
         return saved
@@ -386,7 +392,7 @@ import UniformTypeIdentifiers
     #if DEBUG
     func finishDisplayWrites() async {
         while let task = displayEncodingTask { await task.value }
-        await LocalStore.shared.flushCache()
+        await store.flushCache()
     }
     #endif
 
@@ -396,7 +402,7 @@ import UniformTypeIdentifiers
         displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
             if let data, write.generation == self.readerGeneration {
-                LocalStore.shared.enqueueCacheResponse(server: write.server, id: write.id, data: data)
+                store.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
             self.displayEncodingTask = nil
             if let pending = self.pendingDisplayWrite {
@@ -409,11 +415,11 @@ import UniformTypeIdentifiers
     private func refreshRejectedMessageDrafts(api: APIClient) {
         let server = LocalStore.server(api.baseURL)
         for (id, cleared) in clearedMessageDrafts {
-            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: id) else { continue }
+            guard let fact = try? store.outgoing.summary(server: server, id: id) else { continue }
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
-                    sendFailure = fact.note
+                    composerError = fact.note
                 }
                 clearedMessageDrafts.removeValue(forKey: id)
             } else if fact.state == "sent" {
@@ -430,9 +436,9 @@ import UniformTypeIdentifiers
         defer {
             if outgoingPreparationID == identity { outgoingPreparationID = nil; preparingOutgoingID = nil }
         }
-        guard let next = await Outbox.shared.retry(id, api: api, reconcilesSequence: refusedSequences[id], imageWorkStarted: imageWorkStarted),
+        guard let next = await outbox.retry(id, api: api, reconcilesSequence: refusedSequences[id], imageWorkStarted: imageWorkStarted),
               generation == composerConfigurationGeneration,
-              let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: next),
+              let work = outbox.work(LocalStore.server(api.baseURL), id: next),
               work.rejectedPhotoDraft?.id == draftKey else { return }
         clearedMessageDrafts.removeValue(forKey: id)
         if composerRevision == revision { reloadDraft() }
@@ -442,10 +448,11 @@ import UniformTypeIdentifiers
     /// outbox. A video whose file is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
-              let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+              let work = outbox.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+        composerError = nil
         // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
-           (try? LocalStore.shared.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
+           (try? store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
             removeFailed(id); return
         }
         let text = message.content.compactMap(\.text).joined(separator: "\n")
@@ -457,8 +464,9 @@ import UniformTypeIdentifiers
     }
     func removeFailed(_ id: String) {
         guard let api = persistenceAPI else { return }
-        do { try Outbox.shared.removeFailed(id, server: LocalStore.server(api.baseURL)) }
-        catch { self.error = "The message could not be removed: \(error.localizedDescription)" }
+        composerError = nil
+        do { try outbox.removeFailed(id, server: LocalStore.server(api.baseURL)) }
+        catch { composerError = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
     /// Sent messages that reached the transcript: their server row arrived once, or a receipt
@@ -494,12 +502,12 @@ import UniformTypeIdentifiers
         let server = LocalStore.server(api.baseURL)
         let now = Date()
         // Another conversation on this server can have settled messages since this one read the list.
-        var merged = Self.readSettled(outgoingStore, server: server, now: now)
+        var merged = Self.readSettled(store, server: server, now: now)
         merged.merge(settledMessageIDs.filter { now.timeIntervalSince($0.value) <= Self.settledMessageLifetime }) { stored, _ in stored }
         for id in added { merged[id] = now }
         settledMessageIDs = merged
         if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
-            try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
+            try? store.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
         }
         // A settled message keeps its bubble until its server row arrives. A receipt can come
         // before the row, and the bubble then left the thread for a moment. reconcileItems
@@ -535,8 +543,8 @@ import UniformTypeIdentifiers
             row.savedFailure = failed
             // A message whose send went out and never settled may already be on the server.
             // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
-            let fact = try? outgoingStore.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
-            row.editable = failed && !(fact?.gaveUp == true && fact?.attempted == true)
+            let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
+            row.editable = failed && fact?.mayHaveReachedServer != true
             return row
         }
         if let savedWork {
@@ -551,8 +559,8 @@ import UniformTypeIdentifiers
             return
         }
         let server = LocalStore.server(api.baseURL)
-        if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? outgoingStore.outgoing.latestConversationID(server: server, owner: owner) }
-        let selected = (try? outgoingStore.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
+        if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? store.outgoing.latestConversationID(server: server, owner: owner) }
+        let selected = (try? store.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
         // A sent message whose prompt row arrived before the outbox loaded settles now.
         settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
@@ -560,7 +568,7 @@ import UniformTypeIdentifiers
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
-            guard let work = try? outgoingStore.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
+            guard let work = try? store.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
             return marked(rendered(work), state: fact.state, note: fact.note)
         }.filter { !supersededIDs.contains($0.id) }
     }
@@ -680,10 +688,47 @@ import UniformTypeIdentifiers
     private var readPositionConversationID: String?
     var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
+    /// Messages the server accepted that have no row yet. The server is their one source, whoever sent them.
+    private(set) var pendingMessages: [ConversationConfiguration.PendingMessage] = [] { didSet { if oldValue != pendingMessages { projectionRevision += 1 } } }
+    /// A read of the queue that is ahead of the thread. A message that left the queue has a row
+    /// that is not here yet, so the queue changes when the thread reaches that row.
+    @ObservationIgnored private var queueAhead: (read: ConversationConfiguration, revision: Int?)?
+    /// A message that waited in the queue, with the server's count of queue changes when a read
+    /// last named it there.
+    private struct SeenInQueue { let message: ConversationConfiguration.PendingMessage; let revision: Int }
+    @ObservationIgnored private var seenInQueue: [SeenInQueue] = []
+    private func admitQueue(_ read: ConversationConfiguration, revision: Int?) {
+        if let coverage = tailCoverage, let latest = read.latestSequence, latest > coverage { queueAhead = (read, revision); return }
+        queueAhead = nil
+        // While an agent starts, an older home names the message that it took in neither list. The
+        // server counts one change when the agent takes a message, and one more for its outcome.
+        // So a message that no read names stays only until the second change, or its row.
+        let named = Set(read.heldPrompts.compactMap(\.senderMessageId) + read.pendingMessages.map(\.senderMessageId))
+        let received = Set(items.compactMap(\.senderMessageId))
+        var taken: [SeenInQueue] = [], waiting: [SeenInQueue] = []
+        if let revision {
+            taken = seenInQueue.filter {
+                let id = $0.message.senderMessageId
+                return !named.contains(id) && !received.contains(id) && (0...1).contains(revision - $0.revision)
+            }
+            waiting = read.heldPrompts.compactMap(\.taken).map { SeenInQueue(message: $0, revision: revision) }
+        }
+        seenInQueue = taken + waiting
+        heldPrompts = read.heldPrompts
+        pendingMessages = taken.map(\.message) + read.pendingMessages
+    }
+    /// The User removed this message from the queue, or the server dropped it.
+    private func leaveQueue(_ senderID: String) {
+        heldPrompts.removeAll { ($0.senderMessageId ?? $0.heldPromptId) == senderID }
+        seenInQueue.removeAll { $0.message.senderMessageId == senderID }
+    }
     var older: ConversationCursor?
+    /// The last read of the conversation failed. The next read that works clears it.
     var error: String?
     var sending = false
-    private(set) var sendFailure: String?
+    /// Why the last action in the message box failed: a file, a photo, a send, a stop or a queue
+    /// change. The next action in the box clears it, and so does a new draft. A read never does.
+    var composerError: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
@@ -697,20 +742,20 @@ import UniformTypeIdentifiers
         var editable = false
         var attachments: [ConversationSend.Piece] = []
     }
-    struct VideoPreparation: Identifiable {
-        let id: UUID
-        let fileName: String
-        var progress: Double = 0
+    @ObservationIgnored private let memoryDraftID = UUID().uuidString
+    var filesDraft: LocalStore.FilesDraft {
+        guard let api = persistenceAPI else { return .init(server: nil, id: memoryDraftID) }
+        return .init(server: LocalStore.server(api.baseURL), id: draftKey)
     }
-    private(set) var preparingVideos: [UUID: VideoPreparation] = [:]
+    /// This draft's files that are not ready yet, whichever page started them.
+    var filesInPreparation: [LocalStore.FilePreparation] { store.filesInPreparation(for: filesDraft) }
     var failedAttachment: String? { attachments.compactMap { $0.preparationError ?? $0.localVideo?.preparationError }.first }
-    private(set) var preparingPhotos: [UUID: String] = [:]
     private var draftPreparationID: UUID?
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
     private(set) var preparingOutgoingID: String?
     private var outgoingPreparationID: UUID?
     var importsInFlight = 0
-    var preparingPhoto: Bool { importsInFlight > 0 || !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
+    var preparingPhoto: Bool { importsInFlight > 0 || !filesInPreparation.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
     private var preparedAttachments: [ConversationSend.Piece] = []
     var deliveryMode = "steer"
     var effectiveDeliveryMode: String {
@@ -730,14 +775,19 @@ import UniformTypeIdentifiers
         guard supportsSteer else { return .hidden }
         return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
     }
+    @ObservationIgnored private var attachmentsUnsaved = false
     var attachments: [ConversationSend.Piece] = [] {
         didSet {
             composerRevision += 1
+            attachmentsUnsaved = false
             guard !restoring, let api = persistenceAPI else { return }
             do {
-                try outgoingStore.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
+                try store.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
-            catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
+            catch {
+                attachmentsUnsaved = true
+                composerError = "Attachments could not be saved: \(error.localizedDescription)"
+            }
         }
     }
     @discardableResult func attachPhoto(fileName: String, data: @escaping @Sendable () -> Data?) async -> Bool {
@@ -747,151 +797,148 @@ import UniformTypeIdentifiers
     }
 
     /// Keep the draft busy while the picker or camera supplies the photo.
-    @discardableResult func attachPhoto(fileName: String, type: UTType, load: () async throws -> Data?) async -> Bool {
-        let generation = composerConfigurationGeneration
-        let identity = UUID()
-        preparingPhotos[identity] = fileName
-        defer { preparingPhotos.removeValue(forKey: identity) }
-        do {
-            let bytes = try await load()
-            guard generation == composerConfigurationGeneration else { return false }
-            guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
-            preparingPhotos.removeValue(forKey: identity)
-            return await attach(bytes, type: type, fileName: fileName, keepFailedPhoto: true)
-        } catch {
-            guard generation == composerConfigurationGeneration else { return false }
-            attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
-            return false
-        }
+    /// A dropped or pasted photo that fails has no tile, so the box says why.
+    @discardableResult func attachPhoto(fileName: String, type: UTType, tileOnFailure: Bool = true,
+                                        load: @escaping @MainActor () async throws -> Data?) async -> Bool {
+        await addFile(fileName, kind: .photo, tileOnFailure: tileOnFailure) { _ in
+            guard let bytes = try await load() else { throw ConversationImagePreparation.Failure.unreadable }
+            try Task.checkCancellation()
+            return try await self.photo(bytes, type: type, fileName: fileName)
+        } != nil
     }
     /// The source stays alive until its file is copied into the persistent video store.
-    @discardableResult func attachVideo(fileName: String, load: () async throws -> URL,
-                                       release: (URL) -> Void = { _ in }) async -> Bool {
-        let generation = composerConfigurationGeneration
-        let originServer = persistenceAPI.map { LocalStore.server($0.baseURL) }
-        let originDraft = draftKey
-        let identity = UUID()
-        preparingVideos[identity] = VideoPreparation(id: identity, fileName: fileName)
-        defer { preparingVideos.removeValue(forKey: identity) }
-        do {
+    @discardableResult func attachVideo(fileName: String, load: @escaping @MainActor () async throws -> URL,
+                                       release: @escaping @MainActor (URL) -> Void = { _ in }) async -> Bool {
+        let store = self.store
+        let added = await addFile(fileName, kind: .video) { identity in
             let source = try await load()
             defer { release(source) }
-            let video = try await VideoAttachments.importFile(source, fileName: fileName) { [weak self] progress in
-                Task { @MainActor in
-                    guard let self, self.composerConfigurationGeneration == generation else { return }
-                    self.preparingVideos[identity]?.progress = progress
-                }
+            try Task.checkCancellation()
+            let video = try await VideoAttachments.importFile(source, fileName: fileName) { progress in
+                Task { @MainActor in store.setPreparationProgress(progress, of: identity) }
             }
-            try retainAttachment(.init(piece: "attachment_upload",
-                                       mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
-                                       fileName: video.fileName, localVideo: video),
-                                 originServer: originServer, originDraft: originDraft)
-            return video.preparationError == nil
-        } catch {
-            let failed = ConversationSend.Piece(piece: "file", fileName: fileName, preparationError: error.localizedDescription)
-            do { try retainAttachment(failed, originServer: originServer, originDraft: originDraft) }
-            catch { self.error = "Attachment could not be saved: \(error.localizedDescription)" }
-            return false
+            return .init(piece: "attachment_upload",
+                         mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
+                         fileName: video.fileName, localVideo: video)
         }
-    }
-    /// A picker belongs to the draft that opened it, even if navigation changes during intake.
-    private func retainAttachment(_ piece: ConversationSend.Piece, originServer: String?, originDraft: String) throws {
-        // A reviewer change can carry a note to a new draft while its file is prepared.
-        let originDraft = originServer.map { LocalStore.shared.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
-        if originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
-            attachments.append(piece)
-        } else if let originServer {
-            let saved = try LocalStore.shared.record(server: originServer, kind: "attachments", id: originDraft)
-            var pieces = try saved.map { try JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
-            pieces.append(piece)
-            try LocalStore.shared.put(server: originServer, kind: "attachments", id: originDraft, data: JSONEncoder().encode(pieces))
-        } else {
-            // An unconfigured composer has no other durable destination to restore.
-            attachments.append(piece)
-        }
+        return added?.localVideo.map { $0.preparationError == nil } ?? false
     }
     /// Non-image Files picks inspect metadata before allocating their contents.
     /// Images use ImageIO's file-backed downsampling and the existing photo budget.
     @discardableResult func attachFile(_ url: URL, type: UTType?,
         fileSize: @escaping @Sendable (URL) throws -> Int? = { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize },
         read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) async -> Bool {
-        let originServer = persistenceAPI.map { LocalStore.server($0.baseURL) }
-        let originDraft = draftKey
         let image = type?.conforms(to: .image) == true
-        let identity = UUID()
-        if image { preparingPhotos[identity] = url.lastPathComponent }
-        defer { preparingPhotos.removeValue(forKey: identity) }
-        do {
-            if image {
-                let prepared = try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: imageWorkStarted)
-                // Preserve the combined budget while allowing navigation during ImageIO.
-                while originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
-                    let previous = attachments
-                    let combined = try await ConversationImagePreparation.prepare(previous + [prepared],
-                        alreadyPrepared: preparedAttachments + [prepared], imageWorkStarted: imageWorkStarted)
-                    guard originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey else { break }
-                    guard attachments == previous else { continue }
-                    attachments = combined
-                    preparedAttachments = combined
-                    return true
-                }
-                try retainAttachment(prepared, originServer: originServer, originDraft: originDraft)
-            } else {
-                let piece = try await Task.detached(priority: .userInitiated) {
-                    try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
-                }.value
-                try retainAttachment(piece, originServer: originServer, originDraft: originDraft)
-            }
-            return true
-        } catch {
-            do {
-                try retainAttachment(.init(piece: "file", fileName: url.lastPathComponent,
-                                           preparationError: error.localizedDescription),
-                                     originServer: originServer, originDraft: originDraft)
-            } catch { self.error = "Attachment could not be saved: \(error.localizedDescription)" }
-            return false
-        }
+        return await addFile(url.lastPathComponent, kind: image ? .photo : .file) { _ in
+            if image { return try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: self.imageWorkStarted) }
+            return try await Task.detached(priority: .userInitiated) {
+                try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
+            }.value
+        } != nil
     }
-    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String, keepFailedPhoto: Bool = false) async -> Bool {
-        let image = type?.conforms(to: .image) == true
-        guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
-        guard image else {
+    /// Pasted bytes.
+    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
+        guard type?.conforms(to: .image) == true else {
+            guard data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
             attachments.append(.init(piece: "file", data: data.base64EncodedString(),
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))
             return true
         }
-        let identity = UUID()
-        let generation = composerConfigurationGeneration
-        let mediaType = type?.preferredMIMEType ?? "image/jpeg"
-        preparingPhotos[identity] = fileName
-        defer { preparingPhotos.removeValue(forKey: identity) }
-        do {
-            let piece = await Task.detached(priority: .userInitiated) {
-                ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: mediaType, fileName: fileName)
-            }.value
-            let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted)
-            // Another attachment can arrive, or be removed, while this photo converts.
-            // Only the combined budget needs another pass; accepted photos skip ImageIO.
-            while true {
-                guard generation == composerConfigurationGeneration else { return false }
-                let previous = attachments
-                let combined = try await ConversationImagePreparation.prepare(previous + prepared,
-                    alreadyPrepared: preparedAttachments + prepared, imageWorkStarted: imageWorkStarted)
-                guard generation == composerConfigurationGeneration else { return false }
-                guard attachments == previous else { continue }
-                attachments = combined
-                preparedAttachments = combined
-                return true
-            }
-        } catch {
-            guard generation == composerConfigurationGeneration else { return false }
-            if keepFailedPhoto {
-                attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
-            } else {
-                self.error = error.localizedDescription
-            }
-            return false
+        return await attachPhoto(fileName: fileName, type: .image, tileOnFailure: false) { data }
+    }
+    /// `UTType.image` names no format, so the bytes name it.
+    private func photo(_ data: Data, type: UTType, fileName: String) async throws -> ConversationSend.Piece {
+        let piece = await Task.detached(priority: .userInitiated) {
+            let format = type != .image ? type
+                : CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) } ?? .png
+            let name = (fileName as NSString).pathExtension.isEmpty ? fileName + "." + (format.preferredFilenameExtension ?? "png") : fileName
+            return ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: format.preferredMIMEType ?? "image/jpeg", fileName: name)
+        }.value
+        guard let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted).first else {
+            throw ConversationImagePreparation.Failure.unreadable
         }
+        return prepared
+    }
+    /// The one way that a file enters a draft after some preparation. The file belongs to the
+    /// draft that it was picked for, even if navigation or a reviewer change comes first.
+    /// Nil when the file failed, or when the User removed it first.
+    private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
+                         prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
+        let origin = filesDraft
+        let identity = UUID()
+        let (results, result) = AsyncThrowingStream<ConversationSend.Piece, Error>.makeStream()
+        let work = Task {
+            do {
+                result.yield(try await prepare(identity))
+                result.finish()
+            } catch { result.finish(throwing: error) }
+        }
+        // Remove ends the wait at once, even if the load itself does not stop.
+        store.beginPreparation(fileName, kind: kind, for: origin, identity: identity) { work.cancel(); result.finish() }
+        defer { store.endPreparation(identity) }
+        do {
+            var ready: ConversationSend.Piece?
+            for try await piece in results { ready = piece }
+            guard let ready, store.isInPreparation(identity) else { return nil }
+            try await finish(ready, preparation: identity, in: origin)
+            return store.isInPreparation(identity) ? ready : nil
+        } catch {
+            guard store.isInPreparation(identity) else { return nil }
+            if !tileOnFailure, store.currentDraft(origin) == filesDraft { composerError = error.localizedDescription; return nil }
+            do {
+                try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), preparation: identity, in: origin)
+            } catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
+            return nil
+        }
+    }
+    /// A draft's list of files: the saved list, or the list of a page whose last save failed.
+    private struct DraftFiles: Equatable {
+        let page: [ConversationSend.Piece]?
+        let saved: Data?
+        /// The list holds the bytes of each file, so it is read off the main actor.
+        func pieces() async throws -> [ConversationSend.Piece] {
+            if let page { return page }
+            guard let saved else { return [] }
+            return try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode([ConversationSend.Piece].self, from: saved) }.value
+        }
+    }
+    private func files(of draft: LocalStore.FilesDraft) throws -> DraftFiles {
+        guard let server = draft.server else { return DraftFiles(page: attachments, saved: nil) }
+        if let unsaved = store.unsavedFiles(of: draft) { return DraftFiles(page: unsaved, saved: nil) }
+        return DraftFiles(page: nil, saved: try store.record(server: server, kind: "attachments", id: draft.id)?.payload)
+    }
+    /// Adds a file that is ready to its draft's list, which each page of the draft shares.
+    private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID, in origin: LocalStore.FilesDraft) async throws {
+        while store.isInPreparation(identity) {
+            let draft = store.currentDraft(origin)
+            let list = try files(of: draft)
+            var next = try await list.pieces() + [piece]
+            if piece.piece == "image" {
+                // The photos of one message share a budget. Photos that are already prepared skip ImageIO.
+                next = try await ConversationImagePreparation.prepare(next,
+                    alreadyPrepared: preparedAttachments + [piece], imageWorkStarted: imageWorkStarted)
+            }
+            // Another file can arrive, or leave, during this work, and so can this one.
+            guard store.isInPreparation(identity), store.currentDraft(origin) == draft, try files(of: draft) == list else { continue }
+            if piece.piece == "image", draft == filesDraft { preparedAttachments = next }
+            guard let server = draft.server else { attachments = next; return }
+            do { try store.saveFinishedFile(next, server: server, id: draft.id) }
+            catch {
+                guard draft == filesDraft else { throw error }
+                // The page keeps the file, and its own save says why it is not kept on the phone.
+                attachments = next
+            }
+            return
+        }
+    }
+    /// This page's list, while its last save failed.
+    var unsavedFiles: [ConversationSend.Piece]? { attachmentsUnsaved ? attachments : nil }
+    /// Remove, on a file that is not ready yet. It also stops the load.
+    func removeInPreparation(_ identity: UUID) { store.removePreparation(identity) }
+    func showFiles(_ files: [ConversationSend.Piece]) {
+        restoring = true
+        attachments = files
+        restoring = false
     }
     func preparedContent(updateDraft: Bool = true) async throws -> [ConversationSend.Piece] {
         if let failedAttachment { throw NSError(domain: "AttachmentPreparation", code: 1, userInfo: [NSLocalizedDescriptionKey: failedAttachment]) }
@@ -911,6 +958,8 @@ import UniformTypeIdentifiers
             throw error
         }
         guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
+        // The User can pick a file after the tap on Send.
+        guard importsInFlight == 0, filesInPreparation.isEmpty else { throw CancellationError() }
         if updateDraft {
             if prepared != attachments { attachments = prepared }
             preparedAttachments = prepared
@@ -918,7 +967,6 @@ import UniformTypeIdentifiers
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return (text.isEmpty ? [] : [.init(text: text)]) + prepared
     }
-    private var outgoingText: [String: String] = [:]
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
     var selectedModel: String?
@@ -1087,13 +1135,30 @@ import UniformTypeIdentifiers
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
         // The server's order, as the web draws it: its rows by (sequence, slot), then the
-        // messages it has not recorded yet in the order they were sent, then streaming text.
+        // messages it accepted without a row, then this phone's other messages in the order they
+        // were sent, then streaming text.
         // A queued message waits in the tray above the composer until the agent takes it, as on the web.
         let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
-        var combined = remote + outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
-            ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
-                failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
+        var local = outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }
+        func localRow(_ message: Outgoing) -> ConversationRow {
+            ConversationRow(id: retryAliases[message.id] ?? message.id, text: message.text, own: true, note: message.note,
+                retryID: message.retryable ? message.id : nil, failedID: message.savedFailure ? message.id : nil,
+                editableID: message.editable ? message.id : nil, attachments: message.attachments)
         }
+        // The server's list orders the messages that have no row, this phone's among them.
+        let pending = pendingMessages.compactMap { message -> ConversationRow? in
+            if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
+            guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
+                  settledMessageIDs[message.senderMessageId] == nil else { return nil }
+            // The row that the server writes for this message takes its place under the same ID.
+            return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
+                senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
+                item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
+                    sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
+                body: message.body, pieces: message.body.content ?? [])
+        }
+        var combined = remote + pending
+        combined += local.map(localRow)
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
         if lens == .focus { return combined }
         // An agent message straight after an agent message in the same turn draws a short break
@@ -1125,21 +1190,17 @@ import UniformTypeIdentifiers
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
     }
-    var latestLine: String {
-        guard let row = latestMessage else { return "Conversation" }
-        return row.previewText
-    }
-    /// The queue as the tray shows it: a held prompt whose row has arrived is in the thread.
+    /// The queue as the tray shows it: the messages that the lens shows, as on the web. A held
+    /// prompt whose row has arrived is in the thread.
     var waitingPrompts: [ConversationConfiguration.HeldPrompt] {
         let received = Set(items.compactMap(\.senderMessageId))
-        return heldPrompts.filter { !received.contains($0.senderMessageId ?? $0.heldPromptId) }
+        return heldPrompts.filter { $0.body.isShownWaiting(in: lens) && !received.contains($0.senderMessageId ?? $0.heldPromptId) }
     }
-    /// Held prompts whose rows have arrived: the server's queue has moved on.
-    var deliveredHeldPromptCount: Int { heldPrompts.count - waitingPrompts.count }
-    func applyConfiguration(_ configuration: ConversationConfiguration) {
+    /// `revision` is the server's count of queue changes that this phone knew when the read began.
+    func applyConfiguration(_ configuration: ConversationConfiguration, revision: Int? = nil) {
         conversationMachineId = configuration.machineId
         machineWaitingReason = configuration.machineWaitingReason
-        heldPrompts = configuration.heldPrompts
+        admitQueue(configuration, revision: revision)
         if readPositionConversationID != conversationID {
             readPositionConversationID = conversationID
             readThroughSequence = 0
@@ -1157,13 +1218,79 @@ import UniformTypeIdentifiers
         supportsSteer = configuration.supportsSteer
         // Steer is not offered for this backend, so the choice it would keep becomes Queue.
         if !supportsSteer && deliveryMode == "steer" { deliveryMode = "queue" }
-        let received = Set(items.compactMap(\.senderMessageId))
-        for held in configuration.heldPrompts {
-            let id = held.senderMessageId ?? held.heldPromptId
-            if !received.contains(id), settledMessageIDs[id] == nil, !outgoing.contains(where: { $0.id == id }) {
-                outgoing.append(.init(id: id, text: held.text))
+    }
+    /// The status facts that say when the queue, the read point or the running model can change.
+    private struct ConfigurationFacts: Equatable {
+        let latestOwnerMessage: Int?, turnRunning: Bool?, queueRevision: Int?
+        init(_ status: ConversationStatus?) {
+            latestOwnerMessage = status?.rest.latestOwnerMessageSequence
+            turnRunning = status?.turnRunning
+            queueRevision = status?.waitingMessagesRevision
+        }
+    }
+    /// The facts of the read that runs now, and of the last read that worked.
+    @ObservationIgnored private var factsReading: ConfigurationFacts?
+    @ObservationIgnored private var factsRead: ConfigurationFacts?
+    @ObservationIgnored private var configurationRead: Task<Void, Never>?
+    @ObservationIgnored private var nextConfigurationRead: (@MainActor () async -> Void)?
+
+    /// Each frame of the open tail comes here. A frame never waits for the read, so a slow read
+    /// cannot hold back live text. The comparison is with the last read that worked, so a change
+    /// that another read brought first, or a read that failed, is not missed.
+    func followConfiguration(_ owner: ConversationOwner, using api: APIClient, firstFrame: Bool, isCurrent: @escaping @MainActor () -> Bool) {
+        guard firstFrame || ConfigurationFacts(status) != (factsReading ?? factsRead) else { return }
+        Task { await readConfiguration(owner, using: api, isCurrent: isCurrent) }
+    }
+    /// Reads the queue, the read point and what the conversation runs on. One read runs at a
+    /// time, with one follow-up for what was asked after it began. `isCurrent` is false when the
+    /// page left the server that this read asked.
+    func readConfiguration(_ owner: ConversationOwner, using api: APIClient, isCurrent: @escaping @MainActor () -> Bool = { true }) async {
+        nextConfigurationRead = { [weak self] in await self?.readConfigurationOnce(owner, using: api, isCurrent: isCurrent) }
+        if configurationRead == nil {
+            configurationRead = Task { [weak self] in
+                while let read = self?.nextConfigurationRead {
+                    self?.nextConfigurationRead = nil
+                    await read()
+                }
+                self?.configurationRead = nil
             }
         }
+        await configurationRead?.value
+    }
+    private func readConfigurationOnce(_ owner: ConversationOwner, using api: APIClient, isCurrent: @MainActor () -> Bool) async {
+        let id = conversationID, generation = readerGeneration
+        let facts = ConfigurationFacts(status)
+        factsReading = facts
+        defer { factsReading = nil }
+        do {
+            let configuration = try await api.conversationConfiguration(owner, id: id)
+            guard !Task.isCancelled, isCurrent(), generation == readerGeneration, id == conversationID else { return }
+            factsRead = facts
+            applyConfiguration(configuration, revision: facts.queueRevision)
+        } catch {
+            // A configuration this build cannot read says so, as any other failed read does.
+            guard !Task.isCancelled, generation == readerGeneration, id == conversationID else { return }
+            reportReadFailure(error, transcript: false)
+        }
+    }
+    /// Sends a queued message now, or discards it. `succeeded` runs before the reads that follow.
+    func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool, owner: ConversationOwner,
+                     using api: APIClient, succeeded: () -> Void = {}) async {
+        guard let id = conversationID else { return }
+        composerError = nil
+        let generation = readerGeneration
+        let result: ConversationHeldChange
+        do { result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard) }
+        catch {
+            if generation == readerGeneration, id == conversationID { composerError = ServerActionFailure.message(error) }
+            return
+        }
+        guard generation == readerGeneration, id == conversationID else { return }
+        applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
+        if result.succeeded { succeeded() }
+        // The change is settled. A read that fails now reports as a read.
+        await refresh(using: api, transcript: true)
+        await readConfiguration(owner, using: api)
     }
     /// As on the desktop, a chat open in front is read through its newest row. Only rows
     /// this reader took from the server count: the saved copy shown while it connects,
@@ -1182,7 +1309,7 @@ import UniformTypeIdentifiers
             // The read point moves on screen at once. The outbox carries it to the server.
             let generation = readerGeneration
             do {
-                try await Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                try await outbox.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
                 guard generation == readerGeneration, conversationID == boundary.conversationID else { return }
                 advanceReadPoint(boundary.throughSequence)
             } catch { self.error = error.localizedDescription }
@@ -1208,9 +1335,13 @@ import UniformTypeIdentifiers
     }
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
+        if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
         if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
-        else if let fate = result.fate {
-            _ = applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
+        else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
+            // Another device queued this message. Its row does not say why the server dropped it.
+            composerError = ConversationDelivery.suppressedNote(result.reason)
+        } else if let fate = result.fate {
+            applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
         }
     }
     // Cached or previous-lens heads may render before the first live snapshot.
@@ -1288,7 +1419,9 @@ import UniformTypeIdentifiers
     // MARK: Open tail
 
     /// The open tail's cursor and the first order of its window, both from its last snapshot.
-    private var tailCoverage: Int?
+    private var tailCoverage: Int? {
+        didSet { if tailCoverage != nil, let queueAhead { admitQueue(queueAhead.read, revision: queueAhead.revision) } }
+    }
     private var tailTranscript: Bool?
     private var tailFirstOrder: ConversationCursor.Order?
     var tailAfterSequence: Int? { tailCoverage }
@@ -1616,6 +1749,8 @@ import UniformTypeIdentifiers
 
     private func reconcileItems() {
         let received = Set(items.compactMap(\.senderMessageId))
+        pendingMessages.removeAll { received.contains($0.senderMessageId) }
+        seenInQueue.removeAll { received.contains($0.message.senderMessageId) }
         let local = Set(outgoing.map(\.id))
         settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
         // A settled message leaves with the update that brings its row, or that passes it.
@@ -1623,10 +1758,7 @@ import UniformTypeIdentifiers
             guard received.contains(message.id) else { return passedWithoutRow(message.id) }
             // A refusal remains retryable even after its server row arrives.
             let delivered = items.first(where: { $0.senderMessageId == message.id })?.body?.value?.kind == "prompt"
-            if delivered {
-                outgoingText[message.id] = nil
-                if !message.attachments.isEmpty { outgoingAttachments[message.id] = message.attachments }
-            }
+            if delivered, !message.attachments.isEmpty { outgoingAttachments[message.id] = message.attachments }
             return delivered
         }
         for item in items {
@@ -1675,7 +1807,7 @@ import UniformTypeIdentifiers
     private func refusalsFolded(_ senderIDs: [String]) {
         guard let api = persistenceAPI, !senderIDs.isEmpty else { return }
         let server = LocalStore.server(api.baseURL)
-        let dropped = senderIDs.filter { (try? outgoingStore.outgoing.dropFoldedRefusal(server: server, id: $0)) == true }
+        let dropped = senderIDs.filter { (try? store.outgoing.dropFoldedRefusal(server: server, id: $0)) == true }
         guard !dropped.isEmpty else { return }
         supersededIDs.formUnion(dropped)
         syncOutbox()
@@ -1686,12 +1818,12 @@ import UniformTypeIdentifiers
         if let sequence { refusedSequences[senderID] = sequence }
         guard let api = persistenceAPI else { return }
         let server = LocalStore.server(api.baseURL)
-        guard (try? outgoingStore.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
-        if let work = try? outgoingStore.outgoing.work(server: server, id: senderID),
+        guard (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
+        if let work = try? store.outgoing.work(server: server, id: senderID),
            work.rejectedPhotoDraft?.id == draftKey,
-           (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
+           (try? store.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
             reloadDraft()
-            sendFailure = note
+            composerError = note
         }
         syncOutbox()
     }
@@ -1853,109 +1985,48 @@ import UniformTypeIdentifiers
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
-    @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
-        sendFailure = nil
+    /// Saves the box's words and files in the outbox, which sends them. A send succeeds when it is saved.
+    @discardableResult func send(to owner: ConversationOwner) async -> Bool {
+        guard let api = persistenceAPI, !sending, !preparingPhoto,
+              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
+        composerError = nil
         let generation = readerGeneration
         let content: [ConversationSend.Piece]
         do { content = try await preparedContent() }
         catch is CancellationError { return false }
-        catch { self.error = error.localizedDescription; return false }
+        catch { composerError = error.localizedDescription; return false }
         guard generation == readerGeneration else { return false }
-        if let api = persistenceAPI {
-            let id = UUID().uuidString
-            var message = ConversationSend(conversationId: conversationID, content: content,
-                senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
-            configureIntent(&message)
-            let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
-            do {
-                let server = LocalStore.server(api.baseURL)
-                let capture = try LocalStore.shared.outgoing.captureDraft(server: server, id: draftKey)
-                try LocalStore.shared.outgoing.enqueue(work, server: server, capturedDraft: capture)
-                restoring = true; draft = ""; attachments = []; restoring = false
-                clearedMessageDrafts[id] = (composerRevision, draftKey)
-                syncOutbox()
-                ownSends += 1
-                Task { await Outbox.shared.drain(api: api); syncOutbox() }
-                return true
-            } catch { self.error = "Message is still in the composer: \(error.localizedDescription)"; return false }
-        }
         let id = UUID().uuidString
-        outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
-        ownSends += 1
-        outgoingText[id] = text
-        outgoingAttachments[id] = attachments
-        let originalDraft = draft
-        attachments = []
-        draft = ""
-        return await deliver(id: id, text: text, to: owner, using: service,
-            rejectedDraft: (originalDraft, composerRevision))
-    }
-
-    func retry(_ id: String, to owner: ConversationOwner, using service: any ConversationServing) async {
-        if let api = persistenceAPI {
-            sendFailure = nil
-            await retrySaved(id, api: api)
-            syncOutbox()
-            return
-        }
-        guard !sending, let at = outgoing.firstIndex(where: { $0.id == id && $0.retryable }) else { return }
-        let old = outgoing[at]
-        // In-memory attempts already captured prepared bytes at their original send.
-        let prepared = outgoingAttachments[id] ?? old.attachments
-        // An explicitly refused attempt has a terminal server identity. A new attempt
-        // keeps the same visual identity but gets its own delivery receipt.
-        let next = UUID().uuidString
-        retryAliases[next] = retryAliases[id] ?? id
-        supersededIDs.insert(id)
-        outgoingText[next] = outgoingText.removeValue(forKey: id)
-        outgoingAttachments.removeValue(forKey: id)
-        outgoingAttachments[next] = prepared
-        items.removeAll { $0.senderMessageId == id }
-        outgoing[at] = Outgoing(id: next, text: old.text, attachments: prepared)
-        _ = await deliver(id: next, text: outgoingText[next] ?? old.text, to: owner, using: service)
-    }
-
-    private func deliver(id: String, text: String, to owner: ConversationOwner, using service: any ConversationServing,
-                         rejectedDraft: (text: String, revision: Int)? = nil) async -> Bool {
-        sending = true
-        defer { sending = false }
-        var message = ConversationSend(conversationId: conversationID, content: (text.isEmpty ? [] : [.init(text: text)]) + (outgoingAttachments[id] ?? []), senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
+        var message = ConversationSend(conversationId: conversationID, content: content,
+            senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         configureIntent(&message)
-        let generation = readerGeneration
+        let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
         do {
-            let result = try await service.sendConversation(owner, message: message)
-            guard generation == readerGeneration else { return false }
-            if let newID = result.conversationId { conversationID = newID }
-            return applyDelivery(result, id: id)
-        } catch let error as APIError where error.status == 422 && message.content.contains(where: { $0.piece == "image" }) {
-            guard generation == readerGeneration else { return false }
-            setNote(id, "Not sent · " + error.message, retryable: true)
-            if let rejectedDraft, composerRevision == rejectedDraft.revision {
-                draft = rejectedDraft.text
-                attachments = message.content.filter { $0.piece != "text" }
-            }
-            self.error = error.message
-        } catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost].contains(error.code) {
-            guard generation == readerGeneration else { return false }
-            setNote(id, "Not sent", retryable: true)
-        } catch {
-            guard generation == readerGeneration else { return false }
-            // Timeout or a lost response does not prove the server rejected it.
-            setNote(id, nil)
-        }
-        return false
+            let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey)
+            try outbox.enqueue(work, api: api, capturedDraft: capture)
+            restoring = true; draft = ""; attachments = []; restoring = false
+            clearedMessageDrafts[id] = (composerRevision, draftKey)
+            syncOutbox()
+            ownSends += 1
+            return true
+        } catch { composerError = "Message is still in the composer: \(error.localizedDescription)"; return false }
     }
-    private func applyDelivery(_ result: ConversationDelivery, id: String) -> Bool {
-            switch result.fate {
-            case _ where result.accepted: setNote(id, nil); return true
-            case "suppressed": setNote(id, "Not delivered · \(result.reason ?? "no longer applicable")")
-            case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
-            // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
-            default: setNote(id, ConversationDelivery.unconfirmedNote)
-            }
-        return false
+
+    func retry(_ id: String) async {
+        guard let api = persistenceAPI else { return }
+        composerError = nil
+        await retrySaved(id, api: api)
+        syncOutbox()
+    }
+
+    private func applyDelivery(_ result: ConversationDelivery, id: String) {
+        switch result.fate {
+        case _ where result.accepted: setNote(id, nil)
+        case "suppressed": setNote(id, ConversationDelivery.suppressedNote(result.reason))
+        case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
+        // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
+        default: setNote(id, ConversationDelivery.unconfirmedNote)
+        }
     }
     private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
         if let at = outgoing.firstIndex(where: { $0.id == id }) {

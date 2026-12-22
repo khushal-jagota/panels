@@ -67,7 +67,8 @@ import os
     // MARK: Saving
 
     func save(_ work: PendingWork, server: String) throws { try store.outgoing.save(work, server: server) }
-    func enqueue(_ work: PendingWork, api: APIClient) throws {
+    /// `capturedDraft` clears the draft that this work came from, in the same save.
+    func enqueue(_ work: PendingWork, api: APIClient, capturedDraft: OutgoingStore.DraftCapture? = nil) throws {
         let server = LocalStore.server(api.baseURL)
         var frozen = try Self.freezeDecision(work)
         if work.kind == .sendBack, let draftID = work.draftID, let note = work.guidance,
@@ -75,7 +76,7 @@ import os
            captured.payload == Data(note.utf8) {
             frozen.decisionDraftUpdatedAt = captured.updated
         }
-        try store.outgoing.enqueue(frozen, server: server)
+        try store.outgoing.enqueue(frozen, server: server, capturedDraft: capturedDraft)
         Task { await drain(api: api) }
     }
 

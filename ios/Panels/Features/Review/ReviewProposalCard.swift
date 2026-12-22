@@ -153,7 +153,7 @@ struct ReviewProposalDock: View {
                                 canReturn: decision.canReturn || decision.proposal == nil, ready: ready, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
-                                attachments: decision.noteAttachments,
+                                attachments: decision.noteAttachments, takesFiles: !decision.changed,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                                 onApprove: openApproval, onSendBack: { Task { await sendBack() } })
         }

@@ -136,20 +136,19 @@ struct AttachmentPickers: ViewModifier {
                         }
                     }
                 }
-            } catch { model.error = error.localizedDescription; Haptics.play(.error) }
+            } catch { model.composerError = error.localizedDescription }
         }
     }
 
-    /// A picker failure can appear on a tile instead of the error line.
+    /// A picker failure can appear on a tile. The box or note plays the haptic of its own line.
     private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
-        let shown = model.error
+        model.composerError = nil
         let failures = model.attachments.filter { $0.preparationError != nil }.count
         Task {
             if multiple { model.importsInFlight += 1 }
             defer { if multiple { model.importsInFlight -= 1 } }
             await work()
-            if model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
-            else { Haptics.playError(shown: shown, now: model.error) }
+            if model.composerError == nil, model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
         }
     }
 }

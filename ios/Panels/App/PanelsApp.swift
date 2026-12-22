@@ -22,11 +22,7 @@ import SwiftUI
             Group {
 #if DEBUG
                 if let store, ProcessInfo.processInfo.arguments.contains("--conversation-smoke") {
-                    if ProcessInfo.processInfo.arguments.contains("--conversation-detail-pages") {
-                        ConversationDetailSmokeView().environment(store)
-                    } else {
-                        ConversationSmokeView().environment(store)
-                    }
+                    ConversationSmokeView().environment(store)
                 } else {
                     home
                 }

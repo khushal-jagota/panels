@@ -84,6 +84,8 @@ struct ConversationDelivery: Decodable, Sendable {
     var reason: String? = nil
     var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
     static let unconfirmedNote = "Delivery unconfirmed"
+    /// The server dropped a message that was out of date. It writes no row for it.
+    static func suppressedNote(_ reason: String?) -> String { "Not delivered · \(reason ?? "no longer applicable")" }
     static func refusalText(_ reason: String?) -> String {
         switch reason {
         case "backend_did_not_start": "backend could not start"

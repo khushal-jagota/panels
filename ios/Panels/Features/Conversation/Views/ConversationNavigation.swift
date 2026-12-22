@@ -405,14 +405,14 @@ private struct ConversationSurface: View {
                 defer { fallback.cancel() }
                 do {
                     for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
-                        let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
                         }
-                        // Held prompts, the read boundary and the running model change with a
-                        // new owner message, a turn edge or a held prompt's arrival, and are
-                        // read once per connection.
-                        if !applied || configurationFacts != before { await readConfiguration() }
+                        // The waiting messages, the read boundary and the running model change with
+                        // the server's own count, a new owner message or a turn edge, and are read
+                        // once per connection.
+                        let api = store.client
+                        model.followConfiguration(owner, using: api, firstFrame: !applied) { api.baseURL == store.baseURL }
                         if !applied, isPage { Task { await model.readLostParts(using: store.client) } }
                         applied = true
                     }
@@ -436,32 +436,14 @@ private struct ConversationSurface: View {
         .onChange(of: store.machines.first { $0.machineId == model.presentedMachineId }?.available) { _, _ in
             if active, scenePhase == .active, !model.heldPrompts.isEmpty { Task { await readConfiguration() } }
         }
-        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
-            let before = model.outgoing
-            model.syncOutbox()
-            // A saved message can be held by the server; its queue lives in the configuration.
-            if active, scenePhase == .active, model.outgoing != before { Task { await readConfiguration() } }
-        }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel() }
     }
 
-    private var configurationFacts: String {
-        "\(model.status?.rest.latestOwnerMessageSequence ?? -1)|\(model.status?.turnRunning.map(String.init) ?? "unknown")|\(model.deliveredHeldPromptCount)"
-    }
-
     private func readConfiguration() async {
         let api = store.client
-        let id = model.conversationID, generation = model.readerGeneration
-        do {
-            let configuration = try await api.conversationConfiguration(owner, id: id)
-            guard !Task.isCancelled, api.baseURL == store.baseURL, generation == model.readerGeneration, id == model.conversationID else { return }
-            model.applyConfiguration(configuration)
-        } catch {
-            // A configuration this build cannot read says so, as any other failed read does.
-            guard !Task.isCancelled, generation == model.readerGeneration, id == model.conversationID else { return }
-            model.reportReadFailure(error, transcript: false)
-        }
+        await model.readConfiguration(owner, using: api) { api.baseURL == store.baseURL }
     }
 
     private func conversation(height: CGFloat) -> some View {
@@ -713,23 +695,11 @@ private struct ConversationControls: View {
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
-        guard let id = model.conversationID, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
+        guard model.conversationID != nil, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
         changingQueue = held.heldPromptId
-        let generation = model.readerGeneration
         Task {
             defer { changingQueue = nil }
-            do {
-                let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
-                guard generation == model.readerGeneration, id == model.conversationID else { return }
-                model.applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
-                if result.succeeded { Haptics.play(.success) }
-                await model.refresh(using: store.client, transcript: true)
-                let configuration = try await store.client.conversationConfiguration(owner, id: id)
-                guard generation == model.readerGeneration, id == model.conversationID else { return }
-                model.applyConfiguration(configuration)
-            } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = ServerActionFailure.message(error); Haptics.play(.error) }
-            }
+            await model.changeQueue(held, discard: discard, owner: owner, using: store.client) { Haptics.play(.success) }
         }
     }
 }
@@ -1206,30 +1176,6 @@ extension View {
 }
 
 #if DEBUG
-/// Uses real detail pages with the existing loopback-only conversation test host.
-struct ConversationDetailSmokeView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var path: [AppRoute] = []
-    // Every pushed route reads these, as under AppShell.
-    @State private var savedReviewWork = ReviewSavedWork()
-    @State private var reviewSession = ReviewSession()
-    var body: some View {
-        RouteStack(path: $path) {
-            List {
-                NavigationLink("Ticket fixture", value: AppRoute.ticket("t_02zd37tz"))
-                NavigationLink("Manager fixture", value: AppRoute.orchestrator("si_4chgag3w"))
-                NavigationLink("Chief fixture", value: AppRoute.chief)
-            }.panelsScreen()
-        }
-        .environment(savedReviewWork)
-        .environment(reviewSession)
-        .task(id: "\(store.baseURL.absoluteString):\(scenePhase == .active)") {
-            if scenePhase == .active { await store.run() }
-        }
-    }
-}
-
 struct ConversationSmokeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
@@ -1331,7 +1277,7 @@ extension ConversationThread {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
-                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id) } }
                         .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
                         .disabled(model.sending || model.preparingPhoto)
                         .accessibilityIdentifier("conversation.retry")
