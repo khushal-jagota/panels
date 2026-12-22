@@ -207,11 +207,6 @@ struct UsageView: View {
         if let failure = summaryResource.error { failures.append(failure) }
         return failures
     }
-    @MainActor private func load() async {
-        if metric == "Limits" { await accountsResource.refresh() }
-        else { await summaryResource.refresh() }
-        refreshError = accountsResource.error ?? summaryResource.error
-    }
 }
 
 /// One account of the ledger, as on the web: a header, then each window with its bar, the

@@ -1201,8 +1201,8 @@ copy; Chief and Manager model pickers continue to read the VPS catalogue.
 Sends, approval, send-back, queue changes, stopping and read acknowledgments keep
 the same Ticket and conversation identities on either machine. The app answers permission
 and input requests. The transcript distinguishes
-an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
-Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
+an answer saved on VPS, applied on Mac, and application left unconfirmed. The app
+can move a Ticket to another machine. Creating Tickets has no native flow yet. Machine installation and executor administration remain on the web.
 Settings › Updates offers server updates and a single retry for failed machines.
 
 At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
