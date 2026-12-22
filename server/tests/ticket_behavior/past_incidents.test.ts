@@ -64,7 +64,7 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
       proposal_id: first,
       message,
       attachment_count: 1,
-      delivery: 'dispatching',
+      delivery: 'sending',
     });
     expect((await world.worker(ticket).propose(ticket, 'Receipt still pending.')).status).toBe(400);
     expect((await world.ticket(ticket)).pending_proposal).toBeNull();
@@ -118,7 +118,7 @@ test('a send-back held behind a running turn cannot release the proposal gate', 
   expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
   expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
   await world.settle();
-  expect(await world.show_send_back(ticket)).toMatchObject({ delivery: 'held' });
+  expect(await world.show_send_back(ticket)).toMatchObject({ delivery: 'waiting' });
   expect((await world.worker(ticket).propose(ticket, 'Too soon.')).status).toBe(400);
   await world.end_turn(ticket);
   await world.settle();
