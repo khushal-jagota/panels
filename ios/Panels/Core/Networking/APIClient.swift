@@ -252,7 +252,7 @@ extension APIClient {
         }
         let (data, response) = try await self.data(for: request)
         do { try Self.validate(response, data: data) }
-        catch let error as APIError {
+        catch let error as APIError where !error.homeDidNotAnswer {
             // This route says why in `detail`, for example that the machine is unavailable.
             guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let detail = answer["detail"] as? String else { throw error }

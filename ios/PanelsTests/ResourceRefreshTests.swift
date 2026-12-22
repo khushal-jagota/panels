@@ -395,11 +395,14 @@ import XCTest
         }
         XCTAssertEqual(connection.loss, .homeUnreachable)
 
-        // A home that stops answers 503 as JSON, with no message for a person.
+        // A home that stops says so in a 503. Each other 503 is a refusal, and its text shows.
         let json = ["Content-Type": "application/json; charset=utf-8"]
         let stopping = try XCTUnwrap(error(response(503, json), #"{"detail":"the server is shutting down"}"#))
         XCTAssertNil(ServerReadFailure.note(stopping))
         XCTAssertEqual(ServerActionFailure.message(stopping), "Not confirmed. It may be done.")
+        let machine = try XCTUnwrap(error(response(503, json), #"{"detail":"The selected machine is unavailable."}"#))
+        XCTAssertEqual(ServerReadFailure.note(machine), "The selected machine is unavailable.")
+        XCTAssertEqual(ServerActionFailure.message(machine), "The selected machine is unavailable.")
         let updating = try XCTUnwrap(error(response(503, json), #"{"error":{"message":"Owner update in progress."}}"#))
         XCTAssertEqual(ServerActionFailure.message(updating), "Owner update in progress.")
         let voice = try XCTUnwrap(error(response(504, json), #"{"error":{"message":"The transcription took too long."}}"#))

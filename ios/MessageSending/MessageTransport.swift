@@ -7,8 +7,8 @@ import Observation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
-    /// The proxy answered in place of the home, or the home is stopping or starting and gave
-    /// no message for a person. It is a lost connection.
+    /// The proxy answered in place of the home, or the home said that it stops or starts. It is
+    /// a lost connection.
     var homeDidNotAnswer = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
@@ -17,6 +17,18 @@ struct APIError: LocalizedError, Sendable {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
     var errorDescription: String? { isChangedProposal ? "This changed, review again" : message }
+}
+
+extension APIError {
+    /// What the home says in a 503 while it stops or starts, over HTTP and over the live socket.
+    private static let stopNotes: Set<String> = ["the server is shutting down", "navigation view is unavailable"]
+
+    /// A 503 with a plain `detail`. Each other text says why the home refused, for example that
+    /// a machine is unavailable, which can last for hours.
+    static func unavailable(_ detail: String) -> APIError {
+        let stops = stopNotes.contains(detail)
+        return APIError(status: 503, message: stops ? "Server returned HTTP 503." : detail, homeDidNotAnswer: stops)
+    }
 }
 
 extension HTTPURLResponse {
@@ -99,9 +111,11 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
-            // A home that stops answers each new request with a 503 that has no message.
+            if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
+                throw APIError.unavailable(detail)
+            }
             throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
-                           homeDidNotAnswer: message == nil && (http.statusCode == 503 || http.homeDidNotAnswer))
+                           homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
         }
     }
 
@@ -175,6 +189,7 @@ private struct ErrorEnvelope: Decodable {
     struct Detail: Decodable { let code: String?; let message: String? }
     let error: Detail
 }
+private struct PlainDetail: Decodable { let detail: String }
 private struct VideoUploadReservation: Encodable {
     let destination: VideoUploadDestination
     let filename: String

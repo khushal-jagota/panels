@@ -122,11 +122,13 @@ struct VPSView: View {
             latest = result; error = nil
             await loadProcesses(reset: true)
         } catch {
-            guard !Task.isCancelled else { return }
-            // A home that runs with no readings answers 503 each time, and no banner says so.
-            let noReadings = latest == nil && store.followsChanges && (error as? APIError)?.status == 503
-            self.error = ServerReadFailure.note(error) ?? (noReadings ? "The readings did not load." : nil)
+            if !Task.isCancelled { self.error = Self.note(error) }
         }
+    }
+    /// A home that runs with no readings says so in its own terms, with a 503.
+    private static func note(_ error: any Error) -> String? {
+        guard let note = ServerReadFailure.note(error) else { return nil }
+        return (error as? APIError)?.status == 503 ? "The readings did not load." : note
     }
     @MainActor private func loadProcesses(reset: Bool) async {
         guard !loadingProcesses else { return }
@@ -148,13 +150,13 @@ struct VPSView: View {
             }
             nextOffset = page.nextOffset; totalProcesses = page.total
             processError = page.availability == "unavailable" ? page.reason ?? "Processes unavailable" : nil
-        } catch { if !Task.isCancelled { processError = ServerReadFailure.note(error) } }
+        } catch { if !Task.isCancelled { processError = Self.note(error) } }
     }
     @MainActor private func loadHistory() async {
         do {
             let result = try await store.client.vpsHistory(window: window)
             try Task.checkCancellation()
             history = result; historyError = nil
-        } catch { if !Task.isCancelled { historyError = ServerReadFailure.note(error) } }
+        } catch { if !Task.isCancelled { historyError = Self.note(error) } }
     }
 }
