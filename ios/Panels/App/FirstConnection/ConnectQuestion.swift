@@ -81,7 +81,8 @@ enum ConnectionWindowLevel {
             answer.yield(false)
         }
         defer { left.cancel() }
-        return await answers.first { _ in true } ?? false
+        for await chosen in answers { return chosen }
+        return false
     }
 
     private static func showWhenFree(_ alert: QuestionAlert) async {
