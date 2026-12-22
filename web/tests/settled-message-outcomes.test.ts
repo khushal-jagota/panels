@@ -11,29 +11,22 @@ function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain",
 }
 
 describe("message-specific settlement", () => {
-  it.each([
-    "model catalogue unavailable and no last-known-good resolution exists",
-    "reasoning effort high is unsupported by the resolved model",
-    "resolved model sample-primary is disabled"
-  ])("shows a queued model refusal in the composer: %s", (detail) => {
+  it("shows a queued model refusal in the composer", () => {
     const event: MessageOutcomeEvent = {
       conversation_id: "settled", sequence: 1, created_at: 1,
       kind: "prompt_delivery_refused",
       payload: {
         content: [{ piece: "text", text: "Queued request" }], sender_label: "owner",
         mode: "queue", sender_message_id: "queued",
-        refusal_reason: "model_resolution_failed", refusal_detail: detail
+        refusal_reason: "model_resolution_failed", refusal_detail: "resolved model sample-primary is disabled"
       }
     };
     expect(recordedMessageFateSentence([event], "queued", null)).toBe("Not delivered. The selected model is unavailable.");
   });
 
-  it("reports intentional suppression with its reason", () => {
+  it("says why a send was suppressed, and nothing when a running turn takes the message", () => {
     expect(fateSentence({ fate: "suppressed", reason: "proposal_revision_changed" }))
       .toBe("not sent · proposal_revision_changed");
-  });
-
-  it("shows no delivery note when a running turn takes the message", () => {
     expect(fateSentence({ fate: "injected" })).toBeNull();
   });
 

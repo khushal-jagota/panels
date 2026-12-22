@@ -1,5 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
+  import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   /**
    * The avatar editor (Felt 2): a popover under the title on a wide screen, a centred dialog on
    * a narrow or short one. Every choice is a draft that every avatar on screen shows at once.
@@ -26,7 +27,6 @@
     onClose: (saved: boolean, refocus: boolean) => void;
   } = $props();
 
-  const NARROW = "(max-width: 720px)";
   const source = createQuery(() => queries.avatars());
   const entry = $derived(savedEntry(source.data, owner));
   // The editor starts from what the screen shows; later reads do not move the draft.
@@ -51,7 +51,7 @@
 
   let pop = $state<HTMLElement>();
   let hero: AvatarMotion | null = null;
-  let narrow = $state(matchMedia(NARROW).matches);
+  let narrow = $state(matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches);
   let reducedMotion = $state(matchMedia("(prefers-reduced-motion: reduce)").matches);
   let artReady = $state(false);
   let saving = $state(false);
@@ -176,7 +176,7 @@
     else if (!event.shiftKey && at === last) { event.preventDefault(); first?.focus(); }
   }
 
-  const narrowQuery = matchMedia(NARROW), motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  const narrowQuery = matchMedia(COMPACT_LAYOUT_MEDIA_QUERY), motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
   const onNarrow = () => { narrow = narrowQuery.matches; void tick().then(place); };
   const onMotionPreference = () => { reducedMotion = motionQuery.matches; };
   onMount(() => {

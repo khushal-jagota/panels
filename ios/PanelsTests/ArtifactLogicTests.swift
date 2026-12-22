@@ -419,6 +419,15 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertNil(aged, "A copy not opened within the age limit leaves")
         let afterAge = await relaunched.totalBytes
         XCTAssertEqual(afterAge, 0)
+
+        // Risk: a read that ends after the erase puts its file back on a removed iPhone.
+        try await copies.eraseAll()
+        let late = await copies.save(server: "s", id: "late", main: "/late.png", path: "/late.png", file: try file(50), etag: nil)
+        XCTAssertFalse(late)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        await copies.acceptSaves()
+        let afterStartAgain = await copies.save(server: "s", id: "new", main: "/new.png", path: "/new.png", file: try file(50), etag: nil)
+        XCTAssertTrue(afterStartAgain)
     }
 }
 

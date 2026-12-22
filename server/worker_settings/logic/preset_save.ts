@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../../core/contracts.ts';
+import { fail_stale_save } from '../../core/stale_save.ts';
 import type { WorkerProfile, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
 import type { ManagedWorkerLaunchDefaults } from '../contracts.ts';
 
@@ -27,11 +28,10 @@ function with_defaults(
 }
 
 function conflict(worker_type: string, missing = false): never {
+  if (!missing) fail_stale_save('preset', { worker_type });
   throw new PlannerError(
     'revision_conflict',
-    missing
-      ? 'This preset already exists. Include the original record as edited_from to edit it.'
-      : 'This preset changed since you opened it. Reload it to see the saved version, then make your edit again.',
+    'This preset already exists. Include the original record as edited_from to edit it.',
     { worker_type },
   );
 }

@@ -5,6 +5,8 @@ type FoldOptions = {
   open: boolean;
   /** A change replaces the body contents even if the fold stays open. */
   contentKey?: string | null;
+  /** False when what is inside moves its own height: the open fold is then as tall as its content, at once. */
+  follows?: boolean;
   onclosed?: () => void;
 };
 
@@ -66,7 +68,7 @@ export function fold(node: HTMLElement, options: FoldOptions) {
         await tick();
         if (!open) return;
         seen = measure();
-        watch();
+        if (next.follows !== false) watch();
         move(node, { height: seen.height, opacity: 1 }, "move");
       } else {
         unwatch();

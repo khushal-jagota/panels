@@ -78,6 +78,11 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
+    /// After Remove: the app opens at first launch.
+    static func forget(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+
     static func validated(_ text: String) -> URL? {
         guard let components = originComponents(text), components.scheme == "https" else { return nil }
         return components.url
