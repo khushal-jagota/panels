@@ -1,6 +1,5 @@
 import { delete_ticket, preview_deletion } from './deletion.ts';
 import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
-/** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';

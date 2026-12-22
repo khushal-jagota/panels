@@ -15,11 +15,6 @@ import { decode_json, encode_bounded } from './protocol.ts';
 import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
-/** Gap: a generic agent write runs outside the receipt transaction. Prove one route run per
- * inbox position, the child's in-process identity, the local CLI's error payloads, and that a
- * lost or late answer leaves an uncertain receipt that nothing repeats. Reuse the Ticket database and
- * the real inbox store; a bare app route stands in for the ordinary routes.
- */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
@@ -55,7 +50,6 @@ const identity: ExecutorIdentity = {
   spool_format_version: 5,
   connection_generation: 0,
 };
-/** One child of machine code, assigned to the given owner, and the real inbox store. */
 function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MACHINE_ID) {
   const database = fixture();
   if (owner.kind === 'ticket') owner = { kind: 'ticket', id: create(database).id };
@@ -77,7 +71,6 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
       'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,0)',
       [child.executor_incarnation, child.child_id, child.conversation_id, owner.kind, owner.id],
     );
-    // A Manager child's conversation is that Manager's current one, as a real start links it.
     if (owner.kind === 'manager') {
       tx.run(
         "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','sample-primary',0,0)",
@@ -153,7 +146,6 @@ test('an agent request runs its route once as the child and keeps that one recei
     expect(await send(first)).toEqual(accepted);
     expect(seen).toHaveLength(1);
 
-    // A route refusal is the CLI's payload, and so is a failure without an error object.
     const refusal = { error: { code: 'agent_forbidden', message: 'Not yours', detail: {} } };
     answer = { status: 403, body: refusal };
     expect(await send(envelope(2, probe))).toMatchObject({
@@ -223,11 +215,10 @@ test('an agent request runs its route once as the child and keeps that one recei
   } finally {
     await app.close();
   }
-  // A local generic agent has no launch identity, so a relayed one has none either.
   expect(agent_request_context({ kind: 'conversation', id: 'c_one' }, 'c_one')).toEqual({
     principal: { kind: 'unidentified', id: 'unidentified' },
     conversationId: null,
-  }); // A file is text whatever it holds, as `send_text` reads it. An API answer is data.
+  });
   const file = { 'content-type': 'application/json', 'content-disposition': 'inline' };
   expect(agent_response_json(200, '{"a":1}', file)).toEqual({ text: '{"a":1}' });
   expect(agent_response_json(200, '42', { 'content-type': 'text/markdown' })).toEqual({
@@ -239,8 +230,8 @@ test('an agent request runs its route once as the child and keeps that one recei
   ).toEqual(move);
 });
 
-// Risk: a generic conversation's child, which has no Panels identity, makes the canonical writes
-// that the HTTP door refuses a local generic agent. Gap: only its relayed routes were mapped.
+// Risk: A generic conversation's child, which has no Panels identity, makes the canonical writes
+// that the HTTP door refuses a local generic agent.
 test('a generic conversation child makes only the writes of an agent without an identity', async () => {
   const { envelope, send } = world({ kind: 'conversation', id: 'conversation-conversation' });
   await expect(
@@ -255,9 +246,8 @@ test('a generic conversation child makes only the writes of an agent without an 
   ).rejects.toMatchObject({ code: 'agent_forbidden' });
 });
 
-// Risk: a route exceeds the old 15-second observation limit and HTTP retries expose its
-// unfinished receipt as terminal. Existing coverage proves only immediate replay. Reuse the
-// real inbox, including its retry and shutdown owners, with a controlled injected route.
+// A route that exceeds the old 15-second observation limit must not have HTTP retries expose its
+// unfinished receipt as terminal.
 test('a slow relayed write retains its receipt through retries and shutdown', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -298,7 +288,6 @@ test('a slow relayed write retains its receipt through retries and shutdown', as
     });
     await inbox.settled();
     expect(settled).toBe(true);
-    // After the old owner drains, the next server receives the final receipt unchanged.
     expect(await send(item)).toMatchObject({ disposition: 'accepted', result: { applied: true } });
     expect(inject).toHaveBeenCalledTimes(1);
   } finally {
@@ -400,8 +389,7 @@ test("a reset Manager's old child can no longer act for it", async () => {
   }
 });
 
-// Gap: existing Home tests inject native envelopes and miss CLI JsonNumber markers.
-// One connected case crosses the real IPC socket, gateway, spool, and Home route.
+// The Home tests inject native envelopes, so they miss CLI JsonNumber markers.
 test('CLI relay preserves numeric JSON writes and schedule lists in both output formats', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
@@ -437,7 +425,6 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
   class ConnectedOutbox extends GatewayOutbox {
     override async add(...args: Parameters<GatewayOutbox['add']>) {
       const envelope = await super.add(...args);
-      // The sender's HTTP byte boundary uses the same executor codec.
       const receipt = await made.send(
         decode_json(encode_bounded(envelope, 'QueuedEnvelope'), 'QueuedEnvelope'),
       );
@@ -509,7 +496,6 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       });
     expect((await list()).stdout).toContain('Water · Manager wake');
     expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
-    // Reject exact integers that the executor number contract cannot retain.
     for (const number of ['9007199254740993', '-9007199254740993'])
       await expect(
         cli_send(invocation, 'PATCH', '/api/probe', {
@@ -564,8 +550,6 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
   return { w, f, inbox, accept };
 }
 
-// Gap: prior relay tests await the route result. This proves an agent can continue
-// after home custody while a real scripted backend withholds its native receipt.
 // Fire the deadline after the transaction commits and before it announces custody.
 test('recipient custody releases the sender before a native receipt and survives later inbox writes', async () => {
   const { w, f, inbox, accept } = await chief_inbox({ barrier: 'native-receipt' });
@@ -644,8 +628,6 @@ test('recipient custody releases the sender before a native receipt and survives
   }
 });
 
-// Gap: the existing native receipt test starts after custody. Prove an expired Chief link
-// wait saves a replayable refusal and releases the ordered inbox while the link stays held.
 test('an expired Chief link wait refuses the send and records the next owner reply', async () => {
   const { w, f, inbox, accept } = await chief_inbox();
   const expiry = new AbortController();
@@ -691,7 +673,6 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     });
     expect(await accept(first)).toEqual(refusal);
     expect(await accept(reply)).toEqual(recorded);
-    // The refused send stays in the Chief's own thread as a failed Message sent row.
     const events = f.store.read_events_after(w.child.conversation_id, 0);
     expect(events.map((row) => row.kind)).toEqual(['message_to_agent', 'message_to_owner']);
     expect(events[0]).toMatchObject({ payload: { delivery_failure: expect.any(String) } });
@@ -719,8 +700,7 @@ test('an expired Chief link wait refuses the send and records the next owner rep
   }
 });
 
-// Gap: the link can open before the deadline while the raw core send is still pending.
-// Delay that exchange and let it reach the real custody transaction after the refusal.
+// The link can open before the deadline while the raw core send is still pending.
 test('an expired pre-custody send cannot enter the recipient journal later', async () => {
   const { w, f, inbox, accept } = await chief_inbox();
   const expiry = new AbortController();
@@ -761,8 +741,8 @@ test('an expired pre-custody send cannot enter the recipient journal later', asy
   }
 });
 
-// A crash can leave cleanup fenced. That destination must refuse durably rather than stop
-// the sender's inbox before its later owner reply. Reuse the real inbox and core host.
+// A crash can leave cleanup fenced, and that destination must refuse durably rather than stop the
+// sender's inbox before its later owner reply.
 test('an interrupted recipient lifecycle refuses one inbox item and admits the next owner reply', async () => {
   const w = world({ kind: 'manager', id: 'm_fenced' });
   w.database.write((tx) => {
@@ -811,9 +791,8 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   }
 });
 
-// Risk: an agent on a joined machine creates a Ticket or files its proposal through the
-// transactional inbox, not the route. Its chat must record each once, also when the machine
-// sends the item again. Team shows the proposal only from this row.
+// Risk: an agent on a joined machine creates a Ticket through the transactional inbox, and its
+// chat records it twice or not at all.
 test('a queued Ticket creation and proposal each record once in the chat that asked', async () => {
   const w = world({ kind: 'ticket', id: '' });
   w.database.write((tx) =>
@@ -870,9 +849,8 @@ test('a queued Ticket creation and proposal each record once in the chat that as
   }
 });
 
-// Risk: a dispatch reservation written before recipient journals holds no message, so it reads
-// as uncertain forever although its recipient recorded the prompt or refused it. Gap: nothing
-// read these rows. Reuse the real inbox store and a real conversation for the event.
+// Risk: A dispatch reservation written before recipient journals holds no message, so it reads as
+// uncertain forever although its recipient recorded or refused the prompt.
 test('an old message dispatch reservation reconciles from its recorded event', async () => {
   const w = world({ kind: 'manager', id: 'm_old' });
   w.database.write((tx) =>

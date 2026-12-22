@@ -75,6 +75,8 @@ An area that owns a commit projection exports a synchronous `CommitStep` from it
 
 A step receives the same transaction capability as a state transition. It must not commit, open another writer, retain SQL access, or return a promise. Any step failure rolls back the entire transaction. A successful transaction emits one contentless signal if rows changed. Use `{ changeSignal: 'silent' }` only for the existing cases that do not invalidate screens.
 
+`database_readers/` owns the reader threads. Add a read to its table in `reads.ts`, and answer the route with `read_answer`. Such a read is a plain function of the connection and its input. Resolve the caller, the clock and the parameters on the main line and pass them in. Load everything else inside the read. Without readers, `read_answer` runs the same function on the main line, so a route test needs no thread.
+
 `createReadAccess(path)` supplies read-only connections for worker threads. It cannot create another writer. A future write-heavy rebuild needs exclusive writer transfer and all commit steps before it can run in a worker.
 
 ## Test selection and current boundaries

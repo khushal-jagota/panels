@@ -1,4 +1,3 @@
-/** Existing Python limits and fixed source protocol values. */
 export const LITELLM_RATES_URL =
   'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 export const RATES_TTL_MS = 24 * 60 * 60 * 1000;

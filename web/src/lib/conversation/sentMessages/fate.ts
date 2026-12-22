@@ -176,7 +176,7 @@ export type SentMessageInput =
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. */
   | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
-  | { kind: "view"; conversationId: string; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
+  | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
@@ -299,7 +299,10 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         && (message.conversationId === null || message.conversationId === input.conversationId));
       const place = (id: string, fate: SentMessageFate, server: () => SentMessage) => {
         listed.add(id);
-        if (settledIds.has(id)) return;
+        if (input.drawn.has(id)) return;
+        // An interrupt returned it, and its old row must not hide it when the agent takes it again.
+        if (fate.kind === "held") settledIds.delete(id);
+        else if (settledIds.has(id)) return;
         const index = own(id);
         if (index < 0) { list.push(server()); return; }
         const message = list[index]!;
@@ -342,8 +345,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const same = (one: SentMessage, other: SentMessage | undefined) => other !== undefined && (one === other
         || JSON.stringify({ ...one, uploads: undefined, composerAttempt: undefined })
           === JSON.stringify({ ...other, uploads: undefined, composerAttempt: undefined }));
-      if (list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
-      return { ...state, messages: list };
+      const unsettled = settledIds.size < state.settledIds.length;
+      if (!unsettled && list.length === messages.length && list.every(message => same(message, before.get(message.messageId)))) return state;
+      return { messages: list, settledIds: unsettled ? [...settledIds] : state.settledIds };
     }
     case "record_read": {
       if (!messages.some(message => message.fate.kind === "checking" && message.conversationId === input.conversationId)) return state;

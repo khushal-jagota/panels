@@ -25,7 +25,6 @@ export interface WatchdogRun {
   pushes_delivered: number;
   chief_accepted: boolean;
 }
-/** The standalone command and direct comparison share the same summary text. */
 export function watchdog_summary(run: WatchdogRun): string {
   const chief = run.chief_accepted ? 'accepted' : run.raised.length ? 'not reached' : 'not needed';
   return `${run.due.length} due, ${run.raised.length} raised, ${run.pushes_delivered} pushes delivered, Chief ${chief}`;
@@ -122,9 +121,8 @@ export async function run_watchdog(
   return { due, raised, pushes_delivered, chief_accepted };
 }
 /**
- * Schema step ts_0025 renamed stall finding keys from `mac_` to `machine_`, and the lease wait
- * key from `mac` to `machine`. A state file from before it still holds the old keys. Reading
- * them in the new form keeps an open alarm from being raised a second time.
+ * State files from before ts_0025 hold the old `mac_` keys. Read them in the new form, or an open
+ * alarm is raised a second time.
  */
 function renamed_finding_key(key: string): string {
   if (!key.startsWith('mac_')) return key;

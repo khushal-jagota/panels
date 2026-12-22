@@ -4,7 +4,6 @@ import { with_message_attachment } from '../../../message_delivery/local_attachm
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_os_error } from '../../../core/system_errors.ts';
 import { MachinePermissionDenied } from '../runner/contracts.ts';
-/** Capability-scoped CLI work remains owned after its caller loses the response. */
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import {
   observe_shutdown,
@@ -35,7 +34,7 @@ const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
 };
-/** Writes that an older home cannot accept. The executor asks before it saves one. */
+/** Writes that an older home cannot accept must be refused by the executor before saving. */
 const HOME_SUPPORT: ReadonlyMap<
   string,
   { readonly capability: string; readonly name: string; readonly label: string }
@@ -126,7 +125,7 @@ export class AgentGateway {
           error: null,
         };
       if (request.operation === 'quiesce') return await this.quiesce(request);
-      // Older Worker CLIs still send this. The Chief now publishes previews through the home.
+      // Older Worker CLIs still send preview requests, so this refusal must stay.
       if (request.operation === 'preview')
         throw new ExecutorValidationError(
           'This machine no longer publishes previews for Workers. Ask The Boss to publish it',
