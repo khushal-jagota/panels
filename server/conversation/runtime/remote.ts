@@ -31,6 +31,7 @@ import {
   SessionLoadFailed,
   NeedsRebind,
 } from '../backends/contracts.ts';
+import { read_held_prompts } from '../record/held_prompts.ts';
 import type { ReservedTurn } from './contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { field_mutation } from './save_attempt.ts';
@@ -410,7 +411,17 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
-    restore_cancellation(host, state, true);
+    state.held_prompts.push(
+      ...read_held_prompts(host.options.store.start_admission_database, record.conversation_id),
+    );
+    restore_cancellation(host, state);
+    // A new agent cannot continue a session that was never saved, so its queue stays held.
+    if (
+      state.child === null &&
+      record.vendor_session_cursor === null &&
+      state.held_prompts.length > 0
+    )
+      state.stop_hold ??= 'load_failed';
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;

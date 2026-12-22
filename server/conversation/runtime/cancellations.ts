@@ -1,4 +1,3 @@
-import { read_held_prompts } from '../record/held_prompts.ts';
 import { SystemNoticeEventPayload } from '../events.ts';
 import { randomUUID } from 'node:crypto';
 import type { BackendChild, CancellationResult, TurnToken } from '../backends/contracts.ts';
@@ -185,7 +184,6 @@ export async function stop_notice(
 export function restore_cancellation(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  restore_queue = false,
 ): void {
   const id = state.record.conversation_id;
   const previous = host.options.store.start_admission_database.read((sql) =>
@@ -207,8 +205,6 @@ export function restore_cancellation(
     ),
   );
   if (!previous) return;
-  if (restore_queue)
-    state.held_prompts.push(...read_held_prompts(host.options.store.start_admission_database, id));
   if (previous.outcome === 'succeeded') return;
   if (previous.outcome === 'failed') {
     state.stop_hold = 'publication_failed';
