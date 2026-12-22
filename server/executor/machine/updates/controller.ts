@@ -313,7 +313,7 @@ export class MachineUpdateController {
           if (response.statusCode !== 200)
             throw new ExecutorHttpError(response.statusCode ?? 0, 'archive_unavailable');
           if (response.headers['content-encoding'])
-            throw new Error('Mac runtime archive uses transport encoding.');
+            throw new Error('The machine runtime archive uses transport encoding.');
           const handle: TransferHandle = await files.open_transfer(path, 'write');
           let complete = false,
             count = 0;
@@ -323,7 +323,7 @@ export class MachineUpdateController {
               const bytes = Buffer.from(data as Uint8Array);
               count += bytes.length;
               if (count > value.archive_size)
-                throw new Error('Mac runtime archive exceeds its published size.');
+                throw new Error('The machine runtime archive exceeds its published size.');
               for (let offset = 0; offset < bytes.length; offset += settings.TRANSFER_CHUNK_BYTES)
                 await files.write_transfer(
                   handle,
@@ -369,7 +369,7 @@ export class MachineUpdateController {
       /[^A-Za-z0-9_-]/.test(target.request_id) ||
       !this.valid_reference(target, `/api/executor/update/${target.request_id}/archive`)
     )
-      throw new TypeError('Invalid Mac runtime target.');
+      throw new TypeError('Invalid machine runtime target.');
     if (this.prefetch?.sha === target.archive_sha256)
       await observe_promise(this.prefetch.task, signal);
     signal.throwIfAborted();
@@ -479,7 +479,7 @@ export class MachineUpdateController {
     // The home installs first and asks nothing. Workers here run until this replacement.
     if (!target.activate) return;
     if (!this.options.runtime.child)
-      throw new Error('Mac runtime update requires its fixed supervisor.');
+      throw new Error('The machine runtime update requires its fixed supervisor.');
     try {
       await this.report(session, target, 'downloading', null, check.trial_authorization === true);
     } catch (error) {

@@ -356,6 +356,7 @@
     border: var(--border-hairline) solid var(--page-card-edge);
     border-radius: var(--page-card-radius);
     background: var(--page-card-fill);
+    box-shadow: var(--page-card-lift);
     color: var(--tone-primary);
   }
   .roll { position: relative; display: inline-grid; vertical-align: top; }

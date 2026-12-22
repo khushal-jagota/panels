@@ -143,6 +143,10 @@ export interface ElfObject {
   readonly path: string;
   readonly dynamic: ElfDynamic;
 }
+/** The system that a machine package is for, as a person reads it. */
+export function package_system(platform: string | undefined): 'Linux' | 'Mac' {
+  return platform === 'linux' ? 'Linux' : 'Mac';
+}
 /** These two kinds alone enter the Mac service's deliberate conflict boundary. */
 export class MacArchiveInspectionError extends Error {
   readonly kind: 'archive' | 'refusal';

@@ -399,7 +399,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         entry.retiring = true;
         entry.preparation?.abort();
         try {
-          await this.stop_until_killed(entry);
+          await this.stop_until_killed(() => this.stop_locked(entry));
         } catch (cleanup) {
           throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
         }
@@ -452,7 +452,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     const task = Promise.resolve().then(async () => {
       await entry.start?.catch(() => {});
-      await this.stop_until_killed(entry, invoking);
+      await this.stop_until_killed(() => this.stop_locked(entry, invoking));
     });
     entry.stop = task;
     void task.catch(() => {
@@ -464,10 +464,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
    * The caller gets its answer when the system accepted the kill. Until then only this owner
    * waits, and the stop repeats. The end of this machine code ends the wait.
    */
-  private async stop_until_killed(entry: Entry, invoking?: () => void): Promise<void> {
+  private async stop_until_killed(stop: () => Promise<void>): Promise<void> {
     for (let delay = UNSENT_KILL_REPEAT_SECONDS; ; delay = Math.min(delay * 2, 60)) {
       try {
-        return await this.stop_locked(entry, invoking);
+        return await stop();
       } catch (error) {
         if (this.closed || error instanceof MachineChildAdmissionRefused) throw error;
         await pause(delay * 1000, undefined, { signal: this.closing.signal }).catch(() => {});
@@ -482,6 +482,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     if (entry.child) await entry.child.lock.run(() => this.stop_process(entry, invoking));
     else entry.stopped = true;
+  }
+  async stop_before_calls(reference: ChildReference): Promise<void> {
+    const entry = this.entries.get(reference.child_id);
+    if (!entry || !same_reference(entry.reference, reference)) return;
+    entry.preparation?.abort();
+    await this.stop_until_killed(() => this.stop_process(entry));
   }
   stop_native(reference: ChildReference): Promise<void> {
     const entry = this.entries.get(reference.child_id);

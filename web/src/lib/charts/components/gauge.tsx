@@ -140,7 +140,7 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
         <span className={styles.number}><motion.span className={styles.digits} style={{ width: digitsWidth }}>{digits}</motion.span>{displayUnit && <span className={styles.unit}>{displayUnit}</span>}<span ref={sizer} className={styles.sizer}>{formatDigits(displayValue)}</span></span>
         {thresholds && <span className={styles.status}><Swap text={filled ? shown?.label ?? "" : ""} direction={moved.direction} /></span>}
     </GaugeVisual>
-    <motion.div ref={tipRef} id={tooltipId} role="tooltip" className={[chartStyles.tooltip,styles.inspectionTooltip].join(' ')} style={{x:tipX,y:tipY}} data-open={inspecting||undefined} aria-hidden={!inspecting}>
+    <motion.div ref={tipRef} id={tooltipId} role="tooltip" className={[chartStyles.tooltip,styles.inspectionTooltip,'popover-panel'].join(' ')} style={{x:tipX,y:tipY}} data-open={inspecting||undefined} aria-hidden={!inspecting}>
       <ChartInspectionContent label={label} rows={[
         { key: 'actual', label: 'Current', value: formatValue(displayValue), color: 'var(--gauge-color)' },
         ...(target ? [{ key: 'target', label: 'Target', value: formatValue(target.value), color: 'var(--chart-reference)', dashed: true }] : []),

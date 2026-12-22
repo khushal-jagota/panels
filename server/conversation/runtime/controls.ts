@@ -61,7 +61,12 @@ import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
 import type { LockLease } from './synchronization.ts';
-import { child_factory_for, kill_initial_delivery, retained_factory } from './remote.ts';
+import {
+  child_factory_for,
+  kill_initial_delivery,
+  retained_factory,
+  schedule_child_retirement,
+} from './remote.ts';
 import {
   PromptDeliveryUncertainEventPayload,
   PromptEventPayload,
@@ -400,11 +405,7 @@ async function kill_owned(
   try {
     await discard_all(host, state);
     try {
-      if (state.child === null && state.retained_child_reference !== null)
-        state.child =
-          retained_factory(child_factory_for(host, state.record.backend_key))?.recover(
-            state.retained_child_reference,
-          ) ?? null;
+      recover_retained_child(host, state);
       if (state.running_turn)
         await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
       if (state.child) await host.discard_child(state, state.child);
@@ -415,6 +416,53 @@ async function kill_owned(
     lease.release();
   }
   await state.retirement_task;
+}
+/** The retained process of this conversation, also when this server did not start it. */
+function recover_retained_child(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+): void {
+  if (state.child === null && state.retained_child_reference !== null)
+    state.child =
+      retained_factory(child_factory_for(host, state.record.backend_key))?.recover(
+        state.retained_child_reference,
+      ) ?? null;
+}
+/**
+ * End the process of a conversation that a delete or an archive stops. A turn is not asked to end
+ * first, and no lock is held during the stop, so an agent that hangs cannot hold it back. The
+ * messages that wait stay: the delete can still fail.
+ */
+export async function force_stop(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  origin: CancellationOrigin,
+): Promise<boolean> {
+  await host.ensure_local_custody(state);
+  if (!(await kill_initial_delivery(host, state, async () => {}, origin))) {
+    recover_retained_child(host, state);
+    const child = state.child;
+    if (child !== null && state.retirement_task === null) {
+      // The process ends in the middle of its turn. That is no failure of the turn.
+      if (state.running_turn) state.running_turn.ending_is_the_cores = true;
+      const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', origin);
+      if (child.stop_outside_lock)
+        void schedule_child_retirement(host, state, child, false, cancellation);
+      else await host.discard_child(state, child, cancellation);
+    }
+  }
+  await state.retirement_task;
+  if (state.child !== null || state.child_is_quarantined || host.shutting_down) return false;
+  const lease = await host.acquire_after_steers(state);
+  try {
+    if (state.running_turn) await host.end_turn(state, state.running_turn, 'interrupted', null);
+    if (!host.shutting_down) settle_phase(state);
+  } finally {
+    lease.release();
+  }
+  // The queue opens again only when the caller ends its hold, and never after a delete.
+  if (state.held_prompts.length) host.schedule_drain(state);
+  return true;
 }
 export async function send_now(
   host: SqliteProcessConversationSystem,

@@ -178,24 +178,32 @@ async function recheck_present_machine_cleanup(
   if (local !== null) return local;
   const state =
     ticket.conversation_id === null ? null : host.conversation_state(ticket.conversation_id);
-  const source =
-    state === null ? null : (host.retained_run(state)?.reference ?? state.retained_child_reference);
+  /**
+   * The run whose end still needs a proof of the machine. The home closes a run only with one, or
+   * after a new machine process reported no leftover. That new process knows no more about it.
+   */
+  const open_source = () => {
+    if (state === null) return null;
+    const run = host.retained_run(state);
+    return run === null
+      ? state.retained_child_reference
+      : run.retirement_confirmed
+        ? null
+        : run.reference;
+  };
+  const source = open_source();
   const source_key = (item: ChildReference) =>
     JSON.stringify([item.executor_incarnation, item.child_id, item.conversation_id]);
   const sources = new Map(ticket.historical.map((item) => [source_key(item), item]));
   if (source !== null) sources.set(source_key(source), source);
   if (sources.size === 0) {
     const current = read();
-    const current_source =
-      state === null
-        ? null
-        : (host.retained_run(state)?.reference ?? state.retained_child_reference);
     if (
       !current ||
       current.machine_id !== ticket.machine_id ||
       current.conversation_id !== ticket.conversation_id ||
       current.historical.length ||
-      current_source !== null
+      open_source() !== null
     )
       return cleanup_result(false, 'The Worker source changed during cleanup inspection');
     return cleanup_result(
@@ -212,14 +220,12 @@ async function recheck_present_machine_cleanup(
     if (!result.complete) return result;
   }
   const current = read();
-  const current_source =
-    state === null ? null : (host.retained_run(state)?.reference ?? state.retained_child_reference);
   const historical = new Set(ticket.historical.map(source_key));
   if (
     !current ||
     current.machine_id !== ticket.machine_id ||
     current.conversation_id !== ticket.conversation_id ||
-    !isDeepStrictEqual(current_source, source) ||
+    !isDeepStrictEqual(open_source(), source) ||
     current.historical.some((item) => !historical.has(source_key(item)))
   )
     return cleanup_result(false, 'The Worker source changed during cleanup inspection');
@@ -303,10 +309,16 @@ function same_retained_run(left: RetainedRun, right: RetainedRun): boolean {
   );
 }
 
+/** A stop that must prove that the Ticket's Worker ended, and what happens under that proof. */
+export interface ProvenStop {
+  readonly ticket_id: string;
+  readonly finish: Parameters<ConversationSystem['kill_for_restart']>[2];
+}
+
 export async function confirm_killed_source(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+  restart?: ProvenStop,
   origin?: CancellationOrigin,
 ): Promise<void> {
   const id = state.record.conversation_id;

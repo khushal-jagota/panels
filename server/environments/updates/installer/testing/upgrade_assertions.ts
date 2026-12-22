@@ -441,6 +441,35 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270111_structured_proposals(tx) {
+    // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
+    const settled = '{"a":"Plant ferns"}';
+    const waiting = '{"field":"b","body":"Water them"}';
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,
+        workflow_json,ceiling_holder,pending_proposal)
+      VALUES('parts','Ferns','codex','b','b',?,1,12,?,'{"kind":"chief","id":"chief"}',?)`,
+      [settled, workflow, waiting],
+    );
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT stage,field_values,pending_proposal,updated_at FROM tickets WHERE id='parts'",
+        ),
+        filed: [
+          'ticket_filed_texts',
+          'ticket_filed_html',
+          'ticket_filed_files',
+          'stage_designs',
+        ].map((table) => sql.all(`SELECT * FROM ${table}`)),
+      }),
+      expected: {
+        ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
+        filed: [[], [], [], []],
+      },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
@@ -528,6 +557,29 @@ const assertions: Record<string, UpgradeAssertion> = {
         questions: { list: '[]' },
         leftovers: [],
       },
+    };
+  },
+  ts_20270110_agent_revocation(tx) {
+    // Each agent keeps its owner and its end. The upgrade takes the rights of none.
+    tx.run(
+      "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES('beds',7,?)",
+      [HOME_MACHINE_ID],
+    );
+    const agents = [
+      { child_id: 'digs', principal_kind: 'ticket', principal_id: 't_beds', closed_at_ms: null },
+      { child_id: 'gone', principal_kind: 'manager', principal_id: 'm_garden', closed_at_ms: 9 },
+    ];
+    for (const agent of agents)
+      tx.run(
+        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,closed_at_ms) VALUES('beds',?,'talk',?,?,8,?)",
+        [agent.child_id, agent.principal_kind, agent.principal_id, agent.closed_at_ms],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT child_id,principal_kind,principal_id,closed_at_ms,revoked_at_ms FROM executor_child_assignments WHERE executor_incarnation='beds' ORDER BY child_id",
+        ),
+      expected: agents.map((agent) => ({ ...agent, revoked_at_ms: null })),
     };
   },
 };

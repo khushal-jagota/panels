@@ -5,6 +5,8 @@ import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.t
 import * as data from '../data/index.ts';
 import { apply, lookup, parse_command } from './decide.ts';
 import {
+  accept,
+  advance,
   fixture,
   create,
   propose,
@@ -76,8 +78,20 @@ test.each(['approve', 'send_back'] as const)(
     ).toHaveLength(1);
     const refused = db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 2));
     expect(refused.receipt?.outcome).toBe('refused');
-    propose(db, next, 'Another proposal');
+    const another = propose(db, next, 'Another proposal');
     expect(db.write((tx) => apply(tx, next.id, 'stale', body, OWNER, now + 3))).toEqual(refused);
+
+    // The Ticket ends on another device. A decision that waited is refused, and keeps its note.
+    const accepted = accept(db, another, another.pending_proposal!.field, 'needs_consequences');
+    const last = propose(db, advance(db, accepted, 'needs_consequences'), 'The last report');
+    const ticket = accept(db, last, 'consequences', null);
+    expect(ticket.stage).toBe('done');
+    const late = { ...command(last.proposal_id, decision), field: 'consequences' };
+    const ended = state(db);
+    expect(
+      db.write((tx) => apply(tx, ticket.id, 'after-done', late, OWNER, now + 5)).receipt,
+    ).toMatchObject({ outcome: 'refused', message: late.message });
+    expect(state(db)).toEqual(ended);
   },
 );
 

@@ -103,6 +103,8 @@ export interface MachineNativeChildrenContract {
   begin_retirement(reference: ChildReference): void;
   /** Each command invokes its withdrawal callback before native.stop or a retained stop join. */
   stop_child(reference: ChildReference, invoking: () => void): Promise<void>;
+  /** Ends a process whose open call holds the child lock. It answers like `stop_child`. */
+  stop_before_calls(reference: ChildReference): Promise<void>;
   /** Maintenance stops before command locks. Failure propagates without sealing this owner. */
   stop_native(reference: ChildReference): Promise<void>;
   /** One row for each process that could not get its kill yet. A non-Ticket owner has an empty Ticket. */

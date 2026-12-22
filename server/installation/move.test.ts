@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import type { ServerMoveInstallRequest } from '../server_move/contracts.ts';
+import { moved_home_settings } from './logic/move.ts';
 import { install_moved_home, remove_moved_home } from './move.ts';
 import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
 import { check_moved_home_database, initialize_candidate_home_database } from './database.ts';
@@ -150,6 +151,10 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.equal(settings.trusted_ingress_provider, 'tailscale');
     assert.equal(settings.trusted_ingress_allowed_login, 'owner@example.com');
     assert.equal(settings.trusted_ingress_canonical_origin, 'https://panels.example.com');
+    // Without trusted ingress, the moved home must still answer to its new address.
+    assert.deepEqual(moved_home_settings({ ...f.request, trusted_ingress: null }), {
+      home_name: 'panels.example.com',
+    });
     assert.deepEqual(readdirSync(f.units).sort(), [
       'com.panels.home.backup.service',
       'com.panels.home.backup.timer',

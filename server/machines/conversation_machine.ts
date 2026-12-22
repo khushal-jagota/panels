@@ -2,7 +2,7 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { canonical_principal } from '../agent_identity/data.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from './home.ts';
 import {
   can_execute_machine,
   machine_never_joins_refusal,
@@ -69,7 +69,7 @@ export function agent_machine_id(
           "SELECT c.machine_id FROM conversation_history_catalog h JOIN conversations c USING(conversation_id) WHERE h.owner_kind='manager' AND h.owner_id=? ORDER BY c.created_at DESC,c.rowid DESC LIMIT 1",
           [agent.id],
         );
-  return latest?.machine_id ?? HOME_MACHINE_ID;
+  return latest?.machine_id ?? home_machine_id(sql);
 }
 
 /**

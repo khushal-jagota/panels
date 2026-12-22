@@ -89,12 +89,15 @@
 {/if}
 
 <style>
-  /* The card stands in the top layer; this box only gives it the product's menu surface. */
+  /* The card stands in the top layer. On the phone layout this box gives it the product's menu
+     surface. On desktop it is the same preview as the sidebar's. */
   .cv-ticket-preview { display: contents; }
-  .cv-ticket-preview :global(.rail-hover-panel) {
-    border: 1px solid var(--cv-surface-edge);
-    border-radius: var(--cv-surface-radius);
-    background: var(--cv-surface);
-    box-shadow: var(--cv-shadow-float);
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+    .cv-ticket-preview :global(.rail-hover-panel) {
+      border: 1px solid var(--cv-surface-edge);
+      border-radius: var(--cv-surface-radius);
+      background: var(--cv-surface);
+      box-shadow: var(--cv-shadow-float);
+    }
   }
 </style>

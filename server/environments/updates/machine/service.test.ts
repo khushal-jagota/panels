@@ -139,7 +139,14 @@ function machine_fixture(platform = 'darwin') {
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
   });
   let machines: MachineUpdateMachine[] = [
-    { machine_id: ORIGINAL_MAC_MACHINE_ID, name: 'Machine', platform, present: true, identity },
+    {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
+      name: 'Machine',
+      platform,
+      present: true,
+      identity,
+    },
   ];
   const attempts = new FileUpdateAttemptStore(join(root, 'attempt.json'), () => {});
   const context = {
@@ -236,7 +243,14 @@ test.each(['darwin', 'linux'])(
     delete f.release.parts;
     const machine_id = '33333333-3333-4333-8333-333333333333';
     f.set_machines([
-      { machine_id, name: 'Machine', platform, present: true, identity: f.identity },
+      {
+        machine_id,
+        is_home: false,
+        name: 'Machine',
+        platform,
+        present: true,
+        identity: f.identity,
+      },
     ]);
     f.attempts.create(f.attempt);
     expect(f.service.machine_states()[0]).toMatchObject({ state: 'updating', changed: true });
@@ -260,7 +274,9 @@ test.each(['darwin', 'linux'])(
         prefetch: null,
       });
     }
-    f.set_machines([{ machine_id, name: 'Machine', platform, present: false, identity: null }]);
+    f.set_machines([
+      { machine_id, is_home: false, name: 'Machine', platform, present: false, identity: null },
+    ]);
     expect(reconstructed.machine_states()[0]).toMatchObject({ state: 'waiting', changed: true });
     expect(f.context.provider.download_artifact).not.toHaveBeenCalled();
     await reconstructed.settled();
@@ -274,12 +290,20 @@ test('retry changes only the selected machine request and survives service recon
   f.set_machines([
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
       name: 'One',
       platform: 'darwin',
       present: false,
       identity: f.identity,
     },
-    { machine_id: other, name: 'Two', platform: 'darwin', present: false, identity: f.identity },
+    {
+      machine_id: other,
+      is_home: false,
+      name: 'Two',
+      platform: 'darwin',
+      present: false,
+      identity: f.identity,
+    },
   ]);
   f.attempts.create(f.attempt);
   const before = f.service.machine_states();
@@ -314,12 +338,20 @@ test('a durable trial keeps its exact offer across replacement and releases the 
   f.set_machines([
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
+      is_home: false,
       name: 'One',
       platform: 'darwin',
       present: true,
       identity: f.identity,
     },
-    { machine_id: other_id, name: 'Two', platform: 'darwin', present: true, identity: f.identity },
+    {
+      machine_id: other_id,
+      is_home: false,
+      name: 'Two',
+      platform: 'darwin',
+      present: true,
+      identity: f.identity,
+    },
   ]);
   expect(() => f.service.for_machine(other_id).authorize(authorization, predecessor)).toThrow();
   expect(() =>
@@ -411,7 +443,14 @@ test('Linux validates retained archive bytes after restart and finishes acknowle
   // The original id's platform is Darwin in legacy root composition. Use another registered Linux machine.
   const linux_id = '33333333-3333-4333-8333-333333333333';
   f.set_machines([
-    { machine_id: linux_id, name: 'Linux', platform: 'linux', present: true, identity: f.identity },
+    {
+      machine_id: linux_id,
+      is_home: false,
+      name: 'Linux',
+      platform: 'linux',
+      present: true,
+      identity: f.identity,
+    },
   ]);
   const linux = f.service.for_machine(linux_id);
   linux.check();
@@ -655,6 +694,22 @@ test.each(['darwin', 'linux'])(
         installing + '.tar.gz',
         f.archive.sha + '.tar.gz',
       ].sort(),
+    );
+    // The update prepares the package of the machine with the home mark, and names its system.
+    const broken = with_archive('4'.repeat(64));
+    const download = f.context.provider.download_artifact as ReturnType<typeof vi.fn>;
+    download.mockImplementation(async (_id: number, path: string) => writeFileSync(path, 'no zip'));
+    await f.service.prepare_home(broken);
+    expect(download).not.toHaveBeenCalled();
+    f.set_machines(
+      f.context.machines().map((machine) => ({
+        ...machine,
+        machine_id: '33333333-3333-4333-8333-333333333333',
+        is_home: true,
+      })),
+    );
+    await expect(f.service.prepare_home(broken)).rejects.toThrow(
+      `The ${platform === 'linux' ? 'Linux' : 'Mac'} runtime archive is invalid.`,
     );
   },
 );
