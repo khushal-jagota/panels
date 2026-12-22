@@ -177,8 +177,9 @@
   .stage-drawer { height:0; max-height:var(--stage-drawer-room); overflow:hidden; transition:height var(--timing-move-duration) var(--timing-ease); }
   .stage-drawer-content { display:flex; flex-direction:column; box-sizing:border-box; max-height:var(--stage-drawer-room); padding-bottom:var(--stage-gap); }
   .stage-drawer-card { display:flex; flex-direction:column; min-height:0; padding:6px 6px var(--space-1); }
-  /* The part of a card that scrolls, under its head. Its ends fade as the list's do (BoardRoute). */
-  .stage-drawer :global(.stage-drawer-scroll) { min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
+  /* The part of a card that scrolls, under its head. Its ends fade as the list's do (BoardRoute).
+     It reaches 4px past its rows at each side, so it does not cut their focus rings. */
+  .stage-drawer :global(.stage-drawer-scroll) { min-height:0; margin-inline:calc(-1 * var(--space-1)); padding-inline:var(--space-1); overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
   .stage-drawer :global(.stage-drawer-scroll::-webkit-scrollbar) { display:none; }
   .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; flex:none; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
   .stage-drawer :global(.stage-drawer-head small) { font-size:inherit; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
