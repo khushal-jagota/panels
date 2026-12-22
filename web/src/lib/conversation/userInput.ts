@@ -1,11 +1,11 @@
-import { readComposerDraft, writeComposerDraft } from "./composerDraft";
+import { readComposerDraft, textDraft, writeComposerDraft } from "./composerDraft";
 import type {
   UserInputAnswers,
   UserInputAttachment,
   UserInputQuestion
 } from "./wire";
-import { pendingUploadsAsPieces } from "./videoUploads/pieces";
-import type { PendingAttachment } from "./videoUploads/contracts";
+import { pendingUploadsAsPieces } from "./attachmentUploads/pieces";
+import type { PendingAttachment } from "./attachmentUploads/contracts";
 import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
 import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
 
@@ -101,6 +101,8 @@ export function withOwnAnswer(
 }
 
 export type SavedUserInputDraft = {
+  /** The message offered as the first answer. A later message must survive the answer. */
+  inheritedText?: string;
   requestId: string;
   step: number;
   draft: UserInputDraft;
@@ -126,7 +128,8 @@ export function recallUserInputDraft(conversationId: string, request: { requestI
       const pieces = raw.attachmentsByQuestion[id];
       attachmentsByQuestion[id] = Array.isArray(pieces) ? pieces.filter((piece) => piece && (piece.piece === "attachment_upload" || piece.piece === "video_upload") && typeof piece.upload_id === "string") : [];
     }
-    return { requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };
+    return { inheritedText: typeof raw.inheritedText === "string" ? raw.inheritedText : undefined,
+      requestId: request.requestId, step: Number.isInteger(raw.step) ? Math.max(0, Math.min(raw.step, request.questions.length - 1)) : 0, draft, attachmentsByQuestion };
   } catch { return null; }
 }
 export function clearUserInputDraft(conversationId: string, requestId: string): void {
@@ -143,8 +146,32 @@ export function initialUserInputDraft(
   if (saved?.requestId === request.requestId) return saved;
   const first = request.questions[0];
   return { requestId: request.requestId, step: 0,
+    inheritedText: first?.allow_other && ownWords ? ownWords : undefined,
     draft: first && first.allow_other && ownWords !== null ? withOwnAnswer(emptyUserInputDraft(), first, ownWords) : emptyUserInputDraft(),
     attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
+}
+
+/** Either view can submit a draft that began in the other one. */
+export function finishUserInputDraft(
+  conversationId: string,
+  request: { requestId: string; questions: readonly UserInputQuestion[] },
+  answers: UserInputAnswers,
+  messageKey: string
+): void {
+  const saved = recallUserInputDraft(conversationId, request);
+  const first = request.questions[0];
+  const offered = saved?.inheritedText;
+  if (first?.allow_other && offered && answers[first.question_id]?.answers.includes(offered.trim())
+    && !first.options.some(option => option.label === offered.trim())) {
+    textDraft(messageKey).clearSubmitted(offered);
+  }
+  clearUserInputDraft(conversationId, request.requestId);
+}
+
+/** The uploads an answer carried. They went out, so no draft gets them back. */
+export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
+  return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
+    .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */

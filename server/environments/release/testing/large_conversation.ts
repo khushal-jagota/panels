@@ -7,10 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../../../drivers/built_in.ts';
 import type { Principal } from '../../../core/contracts.ts';
 import { VIEW_PROJECTION_VERSION } from '../../../conversation/views/contracts.ts';
-import { append_projection } from '../../../conversation/views/data/writer.ts';
-import { link_ticket_conversation } from '../../../tickets/testing/conversation_link.ts';
 import type { ConversationEventKind } from '../../../conversation/events.ts';
-import { conversation_event_payload_from_canonical_json } from '../../../conversation/record/codec.ts';
 import { createDatabase, type TransactionSql } from '../../../core/database/index.ts';
 
 export const archive_histories = 448;
@@ -98,7 +95,6 @@ export async function seed_active_histories(
   const db = createDatabase(join(base, 'installed/data/planner.db'));
   try {
     // Archived conversations have durable events but no current employee pointer.
-    // Their shorter transcripts sort before the active ones in the background rebuild queue.
     db.write((tx) => {
       for (let index = 0; index < archive_histories; index++) {
         const conversation = archivePrefix + index;
@@ -120,18 +116,14 @@ export async function seed_active_histories(
         return { ...h, through };
       }),
     );
-    // The historical facts and rows are synthetic. Mark the active and archived projections
-    // as version 5 in one short transaction immediately before the press.
-    return db.write((tx) => {
-      const archived = tx.run(
-        'UPDATE conversation_view_state SET projection_version=5 WHERE conversation_id GLOB ?',
-        [archivePrefix + '*'],
+    return db.read((tx) => {
+      assert.equal(
+        tx.get<{ total: number }>(
+          'SELECT count(*) total FROM conversations WHERE conversation_id GLOB ? AND latest_sequence>0',
+          [archivePrefix + '*'],
+        )?.total,
+        archive_histories,
       );
-      assert.equal(archived.changes, archive_histories);
-      for (const h of histories)
-        tx.run('UPDATE conversation_view_state SET projection_version=5 WHERE conversation_id=?', [
-          h.conversation,
-        ]);
       const largest = tx.all<{ conversation_id: string }>(
         'SELECT conversation_id FROM conversations ORDER BY latest_sequence DESC LIMIT 3',
       );
@@ -165,15 +157,6 @@ function seed_history(
       kind,
       encoded,
       time,
-    ]);
-    append_projection(tx, [
-      {
-        conversation_id: conversation,
-        sequence,
-        kind,
-        payload: conversation_event_payload_from_canonical_json(kind, encoded),
-        created_at: time,
-      },
     ]);
   };
   for (let i = 0; i < turns; i++) {
@@ -220,7 +203,17 @@ function seed_history(
 }
 function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHistory) {
   if (principal.kind === 'ticket') {
-    link_ticket_conversation(tx, principal.id, conversation, Math.floor(Date.now() / 1000));
+    // The predecessor still owns this schema. Keep its earlier conversation in Ticket history.
+    const linked = tx.run('UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=?', [
+      conversation,
+      Math.floor(Date.now() / 1000),
+      principal.id,
+    ]);
+    assert.equal(linked.changes, 1);
+    tx.run('INSERT INTO ticket_conversations (conversation_id,ticket_id) VALUES (?,?)', [
+      conversation,
+      principal.id,
+    ]);
   } else {
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
@@ -302,18 +295,18 @@ export async function check_large_conversation(
     assert.ok(snapshots.size, 'Browser never received the large conversation snapshot');
     const db = createDatabase(join(base, 'installed/data/planner.db'));
     let token: string;
-    let projected_rows: number;
+    let source_events: number;
     try {
-      projected_rows = db.read(
+      source_events = db.read(
         (sql) =>
           sql.get<{ count: number }>(
-            'SELECT count(*) AS count FROM conversation_view_rows WHERE conversation_id=?',
+            'SELECT count(*) AS count FROM conversation_events WHERE conversation_id=?',
             [id],
           )!.count,
       );
       assert.ok(
-        projected_rows >= turns * 7,
-        'Expected the candidate to project a large transcript',
+        source_events >= turns * 14,
+        'Expected all inherited conversation events to survive',
       );
       token = issue_launch_token(db, id);
     } finally {
@@ -332,7 +325,7 @@ export async function check_large_conversation(
     return {
       conversation_id: id,
       inherited_events: seeded,
-      projected_rows,
+      source_events,
       live_sequence: streamed,
     };
   } finally {

@@ -3,7 +3,6 @@ import SwiftUI
 /// The server's update appears here until the owner confirms it or a restart starts.
 struct UpdatesView: View {
     @Environment(AppStore.self) private var store
-    @State private var offer: PanelsUpdateStatus?
 
     var body: some View {
         List {
@@ -17,10 +16,10 @@ struct UpdatesView: View {
                             Link(copy.phone.testflight, destination: URL(string: "itms-beta://")!)
                                 .accessibilityIdentifier("updates.testflight")
                         }
-                        else { updateButton(status) }
+                        else { HomeInstallButton(store: store, status: status) }
                     }.listRowBackground(PanelsTheme.raised)
                     if behind {
-                        Section { updateButton(status) }.listRowBackground(PanelsTheme.raised)
+                        Section { HomeInstallButton(store: store, status: status) }.listRowBackground(PanelsTheme.raised)
                     }
                 } else if status.state == "failed" {
                     Section {
@@ -50,7 +49,7 @@ struct UpdatesView: View {
                 }
             } else {
                 Section {
-                    summary(store.updateFailure == nil ? "Connecting to Panels" : "Update status unavailable", lead: "")
+                    summary(store.updateFailure == nil ? "Connecting to Regular Staff" : "Update status unavailable", lead: "")
                     Button("Try now") { Task { await store.updateResource.refresh() } }
                 }.listRowBackground(PanelsTheme.raised)
             }
@@ -61,14 +60,6 @@ struct UpdatesView: View {
         }
         .accessibilityIdentifier("updates.card")
         .panelsNavigationTitle("Updates").panelsScreen()
-        .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
-            get: { offer != nil }, set: { if !$0 { offer = nil } }
-        ), presenting: offer) { status in
-            Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
-            Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
-        } message: { status in
-            Text(status.confirmationMessage)
-        }
     }
 
     private func summary(_ title: String, lead: String) -> some View {
@@ -85,16 +76,30 @@ struct UpdatesView: View {
         .padding(.vertical, PanelsTheme.Space.lg)
     }
 
-    private func updateButton(_ status: PanelsUpdateStatus) -> some View {
-        Button(status.copy.phone.update) { offer = status }
-            .accessibilityIdentifier("updates.install")
-            .disabled(!store.updateConnected || store.updateActions.busy(status))
-    }
-
     private func updateAction(_ title: String, id: String, action: PanelsUpdateAction, status: PanelsUpdateStatus) -> some View {
         Button(title) { store.runUpdate(action, status: status) }
             .accessibilityIdentifier(id)
             .disabled(!store.updateConnected || store.updateActions.busy(status))
+    }
+}
+
+struct HomeInstallButton: View {
+    let store: AppStore
+    let status: PanelsUpdateStatus
+    @State private var offer: PanelsUpdateStatus?
+
+    var body: some View {
+        Button(status.copy.phone.update) { offer = status }
+            .accessibilityIdentifier("updates.install")
+            .disabled(!store.updateConnected || store.updateActions.busy(status))
+            .alert(offer?.copy.confirm.title ?? "", isPresented: Binding(
+                get: { offer != nil }, set: { if !$0 { offer = nil } }
+            ), presenting: offer) { status in
+                Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
+                Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
+            } message: { status in
+                Text(status.confirmationMessage)
+            }
     }
 }
 
@@ -123,9 +128,12 @@ struct NativeUpdateCover: View {
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(PanelsTheme.strong)
                 .contentTransition(.opacity)
+                // Fade the words without sliding the icon across the title as the stack grows.
+                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.title)
                 .accessibilityAddTraits(.isHeader)
             if !update.lead.isEmpty {
                 Text(update.lead).foregroundStyle(PanelsTheme.faint).contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.lead)
             }
             if let detail = update.detail, !detail.isEmpty {
                 Text(detail).font(.footnote).foregroundStyle(PanelsTheme.faint).textSelection(.enabled)
@@ -133,7 +141,7 @@ struct NativeUpdateCover: View {
             if update.phase == .failed {
                 if let proceed = update.proceed {
                     Button(proceed) { store.updateActions.proceed(store.updateStatus) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                         .buttonBorderShape(.capsule)
                         .padding(.top, PanelsTheme.Space.lg)
                         .accessibilityIdentifier("updates.continue")
@@ -153,7 +161,6 @@ struct NativeUpdateCover: View {
             }
         }
         .multilineTextAlignment(.center)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: update.phase)
         .padding(.horizontal, PanelsTheme.Space.xl)
     }
 
@@ -167,7 +174,7 @@ struct NativeUpdateCover: View {
             }
         }
         .frame(width: 180, height: 4)
-        .background(PanelsTheme.raised, in: Capsule())
+        .background(PanelsTheme.progressTrack, in: Capsule())
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }
@@ -177,9 +184,14 @@ extension AppStore {
     func runUpdate(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) {
         let api = client
         let resource = updateResource
+        guard !updateActions.busy(status) else { return }
+        Haptics.play(.press); Haptics.prepare(.success)
+        let shown = updateActions.error
         Task {
             guard api.baseURL == baseURL else { return }
             await updateActions.perform(action, status: status, api: api) { await resource.refresh() }
+            // Success means the server accepted the request; the update itself reports on this page.
+            if updateActions.error == nil { Haptics.play(.success) } else { Haptics.playError(shown: shown, now: updateActions.error) }
         }
     }
 }

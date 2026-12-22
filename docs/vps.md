@@ -1,12 +1,13 @@
 # Diagnostics
 
-Diagnostics shows the health of the machine that runs Headroom: CPU, memory, load, disk, network, services, and processes, with short trends. It exists so the owner can see whether the host is healthy without a separate monitoring login. It does not deploy, back up, or alert.
+Diagnostics shows the health of the machine that runs Regular Staff: CPU, memory, load, disk, network, services, and processes, with short trends. It exists so the owner can see whether the host is healthy without a separate monitoring login. It does not deploy, back up, or alert.
 
 ## What it is made of
 
 - **A sampler.** One server process at a time owns sampling, through a file lock. Other processes serve what is already stored. Sampling runs even when Worker dispatch is off.
 - **A metrics store.** A separate SQLite file beside the application database. Its writes never wake the application's change signal, so frequent samples never make open screens reload.
-- **Connection records.** The same store keeps one record for each live stream close and the connection events that clients report. They are kept for 30 days and are not host readings. `GET /api/connection-records` and `panels connection records` list them by time and device. A device may send 12 batches of client events a minute, with at most 50 events in each. See [live updates](live-updates.md).
+- **Connection records.** The same store keeps stream closes and client events for 30 days. `panels connection records` lists them by time and device. See [live updates](live-updates.md).
+- **Failure records.** Any agent on the server can use `panels connection records --failures` for one timeline across machines and desktop apps. The server keeps their identities separate even when names match. The command shows current contact and support alongside the records. An offline machine can still hold reports. An older version can lack support.
 - **The page.** Settings → Diagnostics (`#/settings/diagnostics`; the old `#/vps` redirects there), with windows of five minutes, a day, or 30 days.
 
 ## How readings are taken
@@ -34,4 +35,4 @@ Each sample also records how the machine reaches every tailnet device, so a drop
 - `server/environments/vps_metrics/`: sampler, collectors, store, and retention. Limits are in `configuration.ts`.
 - `web/src/components/vps/`: the page.
 
-_Last verified: 2026-11-27._
+_Last verified: 2026-12-22._

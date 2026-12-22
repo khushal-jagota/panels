@@ -1,10 +1,17 @@
+import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
+import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
+import { SimulatorClones } from '../simulators/clones.ts';
+import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
 import { reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
+import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
+import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
+import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
 import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
@@ -66,13 +73,18 @@ function startup_cleanup_failed(error: unknown): void {
 }
 export class MachineHostService {
   readonly configuration: MachineHostOptions;
+  private startup_failed = false;
+  private readonly reports: MachineFailures;
   readonly bindings: MachineHostBindings;
   readonly outbox: OutboxStore;
   readonly journal: AsyncCommandJournal;
+  readonly backend_launch_guard = new BackendLaunchGuard();
   readonly child_processes = new ChildProcesses();
   readonly one_shot_children = new OneShotChildren(this.child_processes);
+  // Mac supervision still needs launchctl after both ordinary process owners seal.
+  private readonly supervision_commands = new OneShotChildren();
   readonly worker_supervision = create_worker_supervision_runtime({
-    one_shot_children: this.one_shot_children,
+    one_shot_children: this.supervision_commands,
   });
   readonly files: FilesService;
   readonly update_files: FilesService;
@@ -150,16 +162,37 @@ export class MachineHostService {
         identity,
         http_options,
       );
+    this.reports = new MachineFailures(configuration.paths.root, (body) =>
+      this.client.report_failures(body, this.controller.signal),
+    );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
+    let warming: { url: string; done: Promise<void> } | undefined;
+    const workspace_git = {
+      children: this.one_shot_children,
+      environment: adapters.environment,
+      pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
+    };
+    const simulators =
+      process.platform === 'darwin'
+        ? new SimulatorClones(
+            configuration.paths,
+            mac_simctl(this.child_processes),
+            identity.executor_incarnation,
+            (ticket_id, issuer) =>
+              this.client.workspace_states([ticket_id], this.controller.signal, issuer),
+          )
+        : undefined;
     this.runner = new MachineRunner({
+      simulators,
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
       supports_agent_turns: () => this.presence.agent_started_turns,
+      supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {
         const signal = AbortSignal.any([this.controller.signal, cancelled]);
         while (!signal.aborted) {
@@ -171,12 +204,21 @@ export class MachineHostService {
       live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
-      workspace_git: {
-        children: this.one_shot_children,
-        environment: adapters.environment,
-      },
+      workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
+      check_workspace: async (state) => {
+        const { states } = await this.client.workspace_states(
+          [state.ticket_id],
+          this.controller.signal,
+        );
+        return states.some(
+          (current) =>
+            current.ticket_id === state.ticket_id &&
+            current.done_at === state.done_at &&
+            current.deleted === state.deleted,
+        );
+      },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
       child_processes: this.child_processes,
       cleanup: {
@@ -186,9 +228,12 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        backend_launch_guard: this.backend_launch_guard,
+        on_backend_launch: (backend: string) => this.catalog.launched(backend),
+        report_failure: this.reports.report,
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
-        factory: (start) => adapters.factory(start),
+        factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         files: this.files,
         skills: this.skills,
@@ -198,6 +243,27 @@ export class MachineHostService {
     });
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
+      report_failure: this.reports.report,
+      on_disconnect: () => this.lease.reconnect(),
+      warm_repository: async (url, signal) => {
+        if (warming || local_server_address(this.client.server_url) === null) return;
+        const seconds = url.startsWith('file:///')
+          ? MIRROR_WARMUP_SECONDS
+          : NETWORK_MIRROR_WARMUP_SECONDS;
+        const done = warm_mirror(url, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]),
+          git_execution: workspace_git,
+          mirror_root: join(configuration.paths.root, 'cache', 'git-mirrors'),
+        }).catch(() => {
+          // A missed hint never fails the machine. Ticket preparation always fetches for itself.
+        });
+        warming = { url, done };
+        try {
+          await done;
+        } finally {
+          warming = undefined;
+        }
+      },
       client: this.client,
       runner: this.runner,
       journal,
@@ -208,6 +274,7 @@ export class MachineHostService {
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
     this.gateway = new AgentGateway({
+      simulators,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
@@ -222,6 +289,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
       worker_supervision: this.worker_supervision,
+      backend_launch_guard: this.backend_launch_guard,
       client: this.client,
       files: this.files,
       update_files: this.update_files,
@@ -238,6 +306,7 @@ export class MachineHostService {
     this.sender = new MachineOutboxSender({
       store: outbox,
       client: this.client,
+      contact_ms: () => this.presence.contact_ms,
       notify_confirmed: (receipt) => this.gateway_outbox.notify_confirmed(receipt),
       warn: console.warn,
       on_failure: (error) => on_failure(error instanceof Error ? error : new Error(String(error))),
@@ -249,6 +318,16 @@ export class MachineHostService {
         files: this.files,
         transfer: this.transfer,
         owners_root,
+        ...(scope === 'manager'
+          ? {
+              owner_for_folder: (folder: string) =>
+                configuration.paths.manager_workspaces.owner_for_folder(folder),
+              home_for_owner: (owner: string) => configuration.paths.manager_home(owner),
+              inventory_owner: (owner: string) =>
+                configuration.paths.manager_workspaces.existing_folder(owner) ?? owner,
+              former_owners_root: configuration.paths.former_manager_root,
+            }
+          : {}),
         now_ns: () => BigInt(Date.now()) * 1_000_000n,
         warn: console.warn,
       });
@@ -265,6 +344,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({
+      simulators,
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
       presence: this.presence,
@@ -391,6 +471,7 @@ export class MachineHostService {
   start(): Promise<void> {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
+      void this.reports.start();
       await this.client.ensure_credential(credential_path(this.configuration.paths.root));
       this.controller.signal.throwIfAborted();
       try {
@@ -435,16 +516,20 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
         this.controller.signal.throwIfAborted();
-        this.updates.start();
+        this.updates.start(() => this.lease.wake());
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        // Load the skill publisher before the first launch. Each start still installs its snapshot.
+        this.skills.start();
         this.lease.start();
       });
     })();
     void this.starting.catch((error) => {
-      if (!this.controller.signal.aborted)
+      if (!this.controller.signal.aborted) {
+        this.startup_failed = true;
         this.failed(error instanceof Error ? error : new Error(String(error)));
+      }
     });
     return this.starting;
   }
@@ -485,6 +570,7 @@ export class MachineHostService {
     if (!this.cleanup) {
       this.cleanup = Promise.resolve().then(() => this.drain());
       void this.cleanup.then(this.resolve_actual, this.reject_actual);
+      this.reports.stop(this.exit_code, this.startup_failed);
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();
@@ -534,6 +620,8 @@ export class MachineHostService {
         await this.worker_supervision.shutdown_settled;
       })(),
     ]);
+    this.supervision_commands.seal();
+    await this.join([this.supervision_commands.settled()]);
     for (const owner of [this.update_files, this.files, this.journal, this.outbox]) {
       this.begin_stop(owner);
       await this.join([owner.settled()]);

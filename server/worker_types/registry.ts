@@ -11,10 +11,11 @@ import type {
 export const KNOWN_TOOLSET_PROFILES: ReadonlySet<string> = new Set(['default']);
 export function validate_definition(
   definition: WorkerTypeDefinition,
+  source: 'new' | 'saved',
   known_skills: ReadonlySet<string>,
   known_toolset_profiles: ReadonlySet<string> = KNOWN_TOOLSET_PROFILES,
 ): void {
-  validate_workflow(definition);
+  validate_workflow(definition, source);
   const worker_type = definition.worker_type,
     profile = definition.worker_profile;
   if (!known_skills.has(profile.specialist_skill))
@@ -29,8 +30,11 @@ export function validate_definition(
     });
   // A saved default may name a backend this build lacks. A Ticket created from it is refused.
   parse_backend_instance_id(profile.default_backend);
-  if (typeof profile.default_model !== 'string' || !profile.default_model.trim())
-    throw new PlannerError('validation', 'default_model must be a non-empty string', {
+  if (
+    typeof profile.default_model !== 'string' ||
+    profile.default_model !== profile.default_model.trim()
+  )
+    throw new PlannerError('validation', 'default_model must be trimmed text', {
       worker_type,
       default_model: profile.default_model,
     });
@@ -79,7 +83,7 @@ export class WorkerTypeRegistry {
         throw new PlannerError('validation', 'duplicate worker type id', {
           worker_type: definition.worker_type,
         });
-      validate_definition(definition, known_skills, known_toolset_profiles);
+      validate_definition(definition, 'saved', known_skills, known_toolset_profiles);
       // The configured registry is immutable, just like Python's frozen declarations.
       const value = structuredClone(definition);
       value.stages.forEach(Object.freeze);

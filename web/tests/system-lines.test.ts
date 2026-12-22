@@ -3,21 +3,26 @@ import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
+import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
-import { promptOutcomeStatus, statusReason, turnEndingStatus, turnFailureSentence, TURN_STOPPED_STATUS, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
+import { ThreadController } from "../src/components/conversation/viewport/threadController.svelte";
 import type { ConversationViewItem, ConversationViewStatus } from "../src/lib/conversation/view/contracts";
 import type { ConversationViewReader } from "../src/lib/conversation/view/reader.svelte";
 
 // Every system and lifecycle line is the one SystemLine, no line is a card, and a message
-// that was not delivered says so inside its own bubble.
+// that was not delivered says so on one line under its bubble.
+
+const read = vi.hoisted(() => ({ data: undefined as { title: string } | undefined, error: null as Error | null }));
+vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => read }));
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" }>;
 const words = [{ piece: "text" as const, text: "Are you still on this?" }];
 const base = { key: "e1", sequence: 1, createdAt: 1, content: words, senderLabel: "owner", senderMessageId: null };
-const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { row, conversationId: "c", ownSenderLabel } }).body;
-const rateLimited = "stream disconnected before completion: rate limit reached for gpt-6.1-sol (resets in 41m)";
+const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { lens: "team", row, conversationId: "c", ownSenderLabel } }).body;
+const rateLimited = "stream disconnected before completion: rate limit reached for sample-primary (resets in 41m)";
 
 describe("what a status says", () => {
   it("names a failed turn's cause in plain words and keeps the backend's own beneath", () => {
@@ -30,65 +35,42 @@ describe("what a status says", () => {
       brief: "The model's rate limit was reached. It resets in 41m.",
       detailOpen: false
     });
-    expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the agent's process exited.");
+    expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
-  });
-
-  it("gives the line its reason as one short phrase", () => {
-    expect(statusReason(turnEndingStatus("failed", rateLimited)!)).toBe("The model's rate limit was reached. It resets in 41m");
-    expect(statusReason(turnEndingStatus("failed", "stream disconnected before completion")!)).toBe("The connection to the model dropped");
-    expect(statusReason(turnEndingStatus("failed", "something nobody has seen")!)).toBe("An error");
-    expect(statusReason(promptOutcomeStatus({ kind: "prompt_refused", reason: "backend_did_not_start", sentence: "" }))).toBe("The agent did not start");
+    // A signed-out agent's failure offers Sign in, which opens the sign-in sheet for its machine.
+    expect(turnEndingStatus("failed", "Kimi Code is not signed in. Or sign in from Settings → Backends in Regular Staff.")?.action).toBe("sign-in");
   });
 
   it("says an interrupted turn and a turn with no ending the same way", () => {
     expect(turnEndingStatus("interrupted", null)).toEqual({ tone: "stopped", title: "Stopped before it finished", detail: null });
     // With its turn's length known, the stopped turn's one line says it (its head is not drawn).
     expect(turnEndingStatus("interrupted", null, 525)).toEqual({ tone: "stopped", title: "Stopped after 8m 45s", detail: null });
-    expect(TURN_STOPPED_STATUS.title).toBe("Stopped before it finished");
     expect(turnEndingStatus("completed", null)).toBeNull();
   });
 });
 
 describe("a turn's status line", () => {
-  it("a failed turn is one line: the red dot, 'This turn failed · reason', then its text actions", () => {
+  it("a failed turn is one line that opens onto the backend's words, with its next step under it", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", rateLimited)!, role: "alert" } }).body;
-    expect(html).toContain('data-conversation-system-line="start"');
-    expect(html).toContain('data-conversation-system-mark="failure"');
+    expect(html).toContain('data-conversation-status-tone="error"');
     expect(html).toMatch(/This turn failed<span aria-hidden="true">( · )<\/span><span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
-    // The real next step comes before Details; the backend's words wait closed behind Details.
-    expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(-1);
-    expect(html.indexOf("data-conversation-status-choose-model")).toBeLessThan(html.indexOf("data-conversation-status-details"));
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-conversation-status-details/);
-    expect(html).toMatch(/class="c2-backend-words[^"]*"[^>]*\bhidden\b/);
-    expect(html.indexOf("data-conversation-status-copy")).toBeGreaterThan(html.indexOf("data-conversation-status-detail"));
-    // No card, no pill buttons.
-    expect(html).not.toMatch(/callout|c2-status-main|c2-status-second|cv-button/);
+    // The line itself is the disclosure: no separate Details button. Closed, the words wait.
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*data-conversation-status-details/);
+    expect(html).not.toMatch(/>Details</);
+    expect(html).not.toMatch(/<pre data-conversation-status-detail/);
+    // The real next step stands under the line.
+    expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
+    expect(html).not.toMatch(/callout|cv-button/);
+    const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
+    expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
     expect(html).toMatch(/aria-expanded="true"/);
-    expect(html).toMatch(/<div class="c2-backend-words[^"]*"(?![^>]*\bhidden\b)[^>]*>/);
-  });
-
-  it("a stopped turn is one line with the grey dot and no actions", () => {
-    const html = render(TranscriptStatusRow, { props: { status: TURN_STOPPED_STATUS } }).body;
-    expect(html).toContain('data-conversation-system-mark="dot"');
-    expect(html).toContain("Stopped before it finished");
-    expect(html).not.toContain("cv-system-line-actions");
-    expect(html).not.toContain("data-conversation-status-detail");
-  });
-
-  it("the turn head is the same line: 'Worked for', and 'Working · timer' with the spinner", () => {
-    const settled = render(TurnAnchor, { props: { settled: true, durationSeconds: 110 } }).body;
-    expect(settled).toContain('data-conversation-system-line="start"');
-    expect(settled).not.toContain("data-conversation-system-mark");
-    const running = render(TurnAnchor, { props: { settled: false, startedAtUnixMilliseconds: Date.now() - 62_000 } }).body;
-    expect(running).toContain('data-conversation-system-mark="spinner"');
-    expect(running).toContain('data-conversation-alive-word="">Working</span>');
+    expect(html).toMatch(/<pre data-conversation-status-detail[^>]*>something nobody has seen<\/pre>/);
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -96,61 +78,48 @@ describe("a turn's status line", () => {
   afterEach(() => vi.useRealTimers());
   it("a running turn with no update for 30 s still turns; a turn that is no longer running draws no spinner", () => {
     vi.useFakeTimers();
-    const props = { settled: false, startedAtUnixMilliseconds: Date.now() };
-    const first = render(TurnAnchor, { props }).body;
+    const props = { onToggle: () => {}, opened: true, status: { kind: "working", clock: "2m 14s" } as const };
+    const first = render(ConversationDockRow, { props }).body;
     vi.advanceTimersByTime(30_000);
-    const quiet = render(TurnAnchor, { props }).body;
+    const quiet = render(ConversationDockRow, { props }).body;
     for (const html of [first, quiet]) {
       expect(html).toContain("is-turning");
       expect(html).not.toContain("data-conversation-alive-fresh");
     }
-    expect(render(TurnAnchor, { props: { ...props, activityUncertain: true } }).body).not.toContain("is-turning");
-    expect(render(TurnAnchor, { props: { settled: true, durationSeconds: 30 } }).body).not.toContain("is-turning");
+    expect(render(ConversationDockRow, { props: { ...props, status: { kind: "offline", clock: null } } }).body).not.toContain("is-turning");
+    expect(render(TurnAnchor, { props: { durationSeconds: 30 } }).body).not.toContain("is-turning");
   });
 });
 
 describe("a message's system lines", () => {
-  it("a message that was not delivered says so inside its bubble, under a rule, with its actions", () => {
+  it("a message that was not delivered says so on one line under its bubble: the reason, then its menu", () => {
     const sentence = "codex app-server exited with code 1 before it accepted the prompt";
     const html = draw({ ...base, kind: "prompt_refused", reason: "backend_did_not_start", sentence });
-    const bubble = html.slice(html.indexOf("data-conversation-bubble"));
-    expect(html).toMatch(/class="c2-bubble[^"]*is-failed/);
-    expect(bubble.indexOf("Are you still on this?")).toBeLessThan(bubble.indexOf("c2-undelivered"));
-    expect(bubble).toMatch(/Not delivered\. The agent did not start\./);
-    expect(bubble).toContain('role="alert"');
-    expect(bubble.indexOf("data-conversation-status-choose-model")).toBeLessThan(bubble.indexOf("data-conversation-status-details"));
-    // Details wears the same chevron as the failed turn's Details (hands-on test 1, item 18).
-    expect(bubble).toMatch(/data-conversation-status-details=""[^>]*>Details<svg class="c2-details-chevron/);
+    // The bubble wears no failure outline, and holds only the words.
+    expect(html).not.toContain("is-failed");
+    const bubble = html.slice(html.indexOf("data-conversation-bubble"), html.indexOf("message-status-window"));
+    expect(bubble).not.toContain("c2-undelivered");
+    const line = html.slice(html.indexOf('class="c2-undelivered'));
+    expect(line).toContain('role="alert"');
+    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
+    // The backend's words are behind Copy error, not a Details disclosure.
+    expect(html).not.toContain("data-conversation-status-details");
+    expect(line).toContain('aria-haspopup="menu"');
     // No separate card, no "!" beside the bubble.
-    expect(html).not.toMatch(/callout|has-callout|undelivered"/);
+    expect(html).not.toMatch(/callout|has-callout/);
     expect(html).not.toContain("data-conversation-system-line");
   });
 
-  it("a caption with nothing to offer has no actions slot, so it ends at the bubble's edge", () => {
-    // Hands-on test 1, item 7: an empty slot kept its 16 px of gap after the words.
-    for (const kind of ["prompt_uncertain", "prompt_discarded"] as const) {
-      const html = draw({ ...base, kind });
-      expect(html).toContain('data-conversation-system-line="end"');
-      expect(html).not.toContain("cv-system-line-actions");
-    }
-  });
-
-  it("a message the offline machine turned away is not delivered, in its bubble, with Try Again and the server's words", () => {
+  it("a message the offline machine turned away offers one Try again, the rest in its menu", () => {
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
-    const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
-    expect(html).toMatch(/class="c2-bubble[^"]*is-failed/);
-    expect(html).toMatch(/Not delivered\. The machine is offline\./);
-    expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try Again</);
-    expect(html).toContain("Waiting for Build host");
-  });
-
-  it("renders a saved refusal with one label and a plain reason", () => {
-    const local: SentMessage = { messageId: "m2", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue",
-      sentAtUnixMilliseconds: 1, fate: { kind: "refused", reason: "Not delivered · Not delivered · the write to the backend did not succeed" } };
-    const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner" } }).body;
-    expect(html).toContain("Not delivered. The agent did not receive it.");
-    expect(html.match(/Not delivered/g)).toHaveLength(1);
+    const html = render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
+    expect(html).not.toContain("is-failed");
+    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The machine is offline/);
+    expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
+    // Dismiss and the other actions wait in the closed menu.
+    expect(html).not.toContain("data-conversation-held-stop-drawing");
+    expect(html).toContain('title="Waiting for Build host"');
   });
 
   it("ordinary and steered messages have no status line", () => {
@@ -158,31 +127,46 @@ describe("a message's system lines", () => {
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
-  it("a message from Panels is a left-aligned line with no pill", () => {
+  it("a message from Panels is one item, \"Panels system\" and the message", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
-    expect(html).toMatch(/data-conversation-system-line="start"[^>]*data-conversation-system-note=""/);
-    expect(html).toContain("From Panels");
+    expect(html).toContain('data-conversation-message-from="panels"');
+    expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
+    // The browser fills the Markdown host after mount.
+    expect(html).toMatch(/data-conversation-note[^]*class="markdown-host/);
+    expect(html).not.toContain("aria-expanded");
     expect(html).not.toContain("c2-bubble");
   });
 
-  it("a note from another sender says who sent it, with no system mark", () => {
-    const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Chief of Staff", content: [{ piece: "text", text: "Look at the flaky test first." }] });
-    expect(html).toContain("From Chief of Staff");
-    expect(html).not.toContain("data-conversation-system-mark");
+  it("a message from another agent is \"Message received\" from its Ticket's title, or from Chief", () => {
+    const fromTicket = { ...base, kind: "prompt" as const, mode: "queue" as const, sentAtUnixMilliseconds: 1000,
+      senderLabel: 'Worker on "Fix the composer" (ticket t_1), under Chief', sender: { kind: "ticket", id: "t_1" } };
+    read.data = undefined;
+    // Until the Ticket is read, its title comes from the label Panels wrote.
+    expect(draw(fromTicket)).toMatch(/Message received<\/span>[^]*data-conversation-item-preview[^>]*>from Fix the composer</);
+    read.data = { title: "Keep the composer height steady" };
+    expect(draw(fromTicket)).toMatch(/data-conversation-item-preview[^>]*>from Keep the composer height steady</);
+    const fromChief = draw({ ...fromTicket, senderLabel: "Chief", sender: { kind: "chief", id: "chief" } });
+    expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from The Boss</);
+    expect(fromChief).toMatch(/data-conversation-note[^]*class="markdown-host/);
+    expect(fromChief).not.toContain("aria-expanded");
+    expect(fromChief).not.toContain("c2-bubble");
+    expect(fromChief).not.toContain("data-conversation-system-mark");
+    // One that did not reach this agent is not "received": its own item says what became of it.
+    const refused = draw({ ...fromTicket, kind: "prompt_refused" as const, reason: "backend_rejected_prompt" as const,
+      sentence: "The agent was busy." });
+    expect(refused).toMatch(/cv-item-label[^>]*>Message<\/span>/);
+    expect(refused).toMatch(/data-conversation-item-ended[^>]*>Not delivered</);
+    expect(refused).toContain("The agent was busy.");
+    expect(refused).not.toContain("aria-expanded");
+    expect(refused).not.toContain("Message received");
+    expect(refused).not.toContain("data-conversation-message-status");
   });
 });
 
-// The hover row (time and Copy) always stands 4 px under its message and is 24 px tall, so
-// whatever follows a message stands at least a turn's gap (32) below it: the row never
-// covers the next item, whatever that item is.
-describe("the room under a message for its hover row", () => {
-  const message = (key: string, sequence: number, sender: string | null): ConversationViewItem => ({
-    kind: "row", key, row_kind: sender ? "prompt" : "agent_message", sender_message_id: sender, source_sequence: sequence,
-    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: null, work_group_key: null,
-    fold_rule: "never", body: sender
-      ? { kind: "inline", value: { kind: "prompt", content: [{ piece: "text", text: key }], sender_label: "owner", mode: "steer" } }
-      : { kind: "inline", value: { kind: "agent_message", content: [{ piece: "text", text: key }], to_owner: true } }
-  } as ConversationViewItem);
+// The gaps between rows follow the server's turns. The hover row (time and Copy) always stands
+// 4 px under its message and is 24 px tall, so whatever follows a message stands at least a
+// turn's gap (32) below it: the row never covers the next item, whatever that item is.
+describe("the gaps between rows", () => {
   function rhythms(items: ConversationViewItem[], status: Partial<ConversationViewStatus> = {}) {
     const reader = {
       id: "c", lens: "full", coverage: 9, entryPhase: "ready", restorationAnchor: null, restorationAttempt: 0,
@@ -190,21 +174,57 @@ describe("the room under a message for its hover row", () => {
       status: { turn_key: null, pending_permission: null, pending_user_input: null, ...status }, discardedBodies: 0, openTools: new SvelteSet<string>(),
       isExpanded: () => false, expand: async () => {}, load: async () => {}, textBodyReady: () => {}, failTextRestoration: () => {}, body: async () => "", receipts: async () => ({ receipts: [] })
     } as unknown as ConversationViewReader;
-    const html = render(ProjectedTranscript, { props: { reader, models: [], ownSenderLabel: "owner" } }).body;
+    const html = render(ProjectedTranscript, { props: { reader, controller: new ThreadController(() => reader.lens === "focus"), models: [], ownSenderLabel: "owner" } }).body;
     return { html, gaps: [...html.matchAll(/data-conversation-view-key="([^"]+)"[^>]*data-rhythm="([^"]+)"/g)].map(([, key, rhythm]) => `${key}:${rhythm}`) };
   }
-  const agentStarted = (key: string, sequence: number): ConversationViewItem => ({
-    kind: "row", key, row_kind: "agent_turn_started", sender_message_id: null, source_sequence: sequence,
-    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: null, work_group_key: null,
-    fold_rule: "never", body: { kind: "inline", value: { kind: "agent_turn_started", reason: "Sub-agent 'Check tests' finished" } }
+  const row = (key: string, sequence: number, turn: string | null, value: { kind: string; [field: string]: unknown }): ConversationViewItem => ({
+    kind: "row", key, row_kind: value.kind, sender_message_id: null, source_sequence: sequence,
+    order: { sequence, slot: 0 }, changed_through_sequence: sequence, created_at: 1, turn_key: turn, work_group_key: null,
+    fold_rule: "never", body: { kind: "inline", value }
+  } as unknown as ConversationViewItem);
+  const turn = (sequence: number, latest: string, settled = true): ConversationViewItem => ({
+    kind: "turn", key: `turn:e${sequence}`, order: { sequence, slot: 1 }, changed_through_sequence: sequence, settled, stopped: false,
+    started_at_unix_milliseconds: 1000, ending: "completed", duration_seconds: 16, tool_call_count: 0, folded_message_count: 0,
+    latest_message_key: latest, is_latest: false
   } as ConversationViewItem);
-  it("puts a turn's gap after a message, and a short break between agent messages and before an agent-started turn", () => {
-    const { gaps } = rhythms([message("e1", 1, "m1"), message("e2", 2, null), message("e3", 3, null), message("e4", 4, "m4"), agentStarted("e5", 5), message("e6", 6, null), agentStarted("e7", 7)]);
-    // A prompt or an agent-started turn after a person's message keeps the plain gap.
-    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:break", "e4:turn", "e5:turn", "e6:turn", "e7:break"]);
+  const text = (words: string) => [{ piece: "text", text: words }];
+  const fromAgent = (words: string) => ({ kind: "prompt", content: text(words), sender_label: "Release notes draft",
+    sender: { kind: "ticket", id: "t_release" }, mode: "steer", sent_at_unix_milliseconds: 1000 });
+  const sent = (words: string) => ({ kind: "message_to_agent", content: text(words), recipient: { kind: "ticket", id: "t_settings" }, delivery_failure: null });
+  const said = (words: string) => ({ kind: "agent_message", content: text(words), to_owner: true });
+  // The server's turn is the one boundary of a piece of work. A message between agents inside
+  // a turn is one item row among its others; a new turn, or the person's own message, is set apart.
+  it("keeps one turn's rows together and sets apart only the person's messages, the room under a message, and a new turn", () => {
+    const { html, gaps } = rhythms([
+      row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
+      turn(1, "e7"), row("e2", 2, "turn:e1", sent("Where are you?")), row("e3", 3, "turn:e1", sent("Where are you?")),
+      row("e4", 4, "turn:e1", fromAgent("In review.")), row("e5", 5, "turn:e1", sent("And you?")),
+      row("e6", 6, "turn:e1", said("Both are moving.")), row("e7", 7, "turn:e1", said("One waits on a test.")),
+      // Another agent's message opens the next turn: the gap stands above it, and it stays with its turn.
+      row("e8", 8, null, fromAgent("Is the build green?")), turn(8, "e9"), row("e9", 9, "turn:e8", said("It is green.")),
+    ], { rest: {} } as Partial<ConversationViewStatus>);
+    // Full keeps all three sent and both received rows, with each body closed.
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(5);
+    expect(html).not.toMatch(/Where are you|In review|And you|Is the build green/);
+    // Each turn's "Worked for" line stands after the turn's last row.
+    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "e6:block", "e7:break", "turn:e1:turn", "e8:turn", "e9:block", "turn:e8:turn"]);
   });
-  it("gives the line drawn after the last message the same gap", () => {
-    const { html } = rhythms([message("e1", 1, "m1")], { stopped_without_ending: true });
-    expect(html).toMatch(/data-conversation-row="turn_stopped"[^>]*data-rhythm="turn"|data-rhythm="turn"[^>]*data-conversation-row="turn_stopped"/);
+  it("keeps a sender-less refused message from another agent, and a line outside every turn, with the turn's rows", () => {
+    const { gaps } = rhythms([
+      row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 }),
+      turn(1, "e5"), row("e2", 2, "turn:e1", sent("Where are you?")),
+      // A refused message can arrive with no sender: its label says it is another agent's.
+      row("e3", 3, "turn:e1", { kind: "prompt_refused", content: text("In review."), sender_label: "Release notes draft", reason: "backend_rejected_prompt", refusal_detail: null }),
+      row("e4", 4, null, { kind: "system_notice", notice_text: "Claude could not save conversation history." }),
+      row("e5", 5, "turn:e1", sent("And you?")),
+    ], { rest: {} } as Partial<ConversationViewStatus>);
+    expect(gaps).toEqual(["e1:first", "e2:turn", "e3:row", "e4:row", "e5:row", "turn:e1:block"]);
+  });
+  it("stands the agent's text still arriving a turn's gap under a message and a block's gap under a row", () => {
+    const own = row("e1", 1, null, { kind: "prompt", content: text("Ask both"), sender_label: "owner", sender: { kind: "owner", id: "owner" }, mode: "queue", sent_at_unix_milliseconds: 1000 });
+    const live = { rest: {}, live_output: { runtime_epoch: "r", turn_key: "turn:e1", version: 1, byte_count: 5, reference: { body_id: "live", version: "v1" } } } as unknown as Partial<ConversationViewStatus>;
+    const gapOf = (items: ConversationViewItem[]) => rhythms(items, live).gaps.find(gap => gap.startsWith("live-output:"));
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", sent("Where are you?"))])).toBe("live-output:block");
+    expect(gapOf([own, turn(1, "e2", false), row("e2", 2, "turn:e1", said("Both are moving."))])).toBe("live-output:turn");
   });
 });

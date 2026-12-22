@@ -1,3 +1,5 @@
+import { routes as schedules } from './schedules/routes.ts';
+import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
 import { Runtime as SourceRuntime } from './measure_sources/runtime/supervisor.ts';
 import { observe_shutdown } from './conversation/shutdown.ts';
@@ -17,6 +19,7 @@ import { admission as measure_admission } from './measures/routes.ts';
 import { configure_measure_resources } from './measures/resource_versions.ts';
 import { routes as headlines } from './pages/routes.ts';
 import { routes as attention } from './attention/routes.ts';
+import { work_activity_routes } from './measure_sources/work_activity_routes.ts';
 import { routes as conversationHistory } from './conversation/history/routes.ts';
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
@@ -31,23 +34,21 @@ import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
 import { routes as machines } from './machines/routes.ts';
+import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
 import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
+import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
-import {
-  conversation_attention_snapshot,
-  advance_conversation_attention,
-  capture_conversation_attention,
-} from './notifications/attention.ts';
 import type { Clock } from './core/clock.ts';
 import type { ConversationViewRuntime } from './conversation/views/routes.ts';
 import { conversation_routes } from './tickets/conversation_routes.ts';
 import { routes as membership } from './membership/routes.ts';
 import { configure_conversation_start } from './runtime/conversation_start.ts';
+import { ticket_start_resources } from './tickets/resource_versions.ts';
 import { configure_chief_resources } from './worker_settings/resource_versions.ts';
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
@@ -100,19 +101,9 @@ export function createAreasRuntime(
           is_manager_notice: is_notice_submission(sender_message_id),
           suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
         }),
-      prepare_attention(tx, conversation_id) {
-        const snapshot = conversation_attention_snapshot(tx, conversation_id);
-        if (snapshot === null) return null;
-        return (source, change) => {
-          const attention = advance_conversation_attention(source, snapshot, change.written, {
-            owner_read_through_sequence: change.owner_read_through_sequence,
-            occurred_at: change.occurred_at,
-          });
-          capture_conversation_attention(source, conversation_id, change.occurred_at, attention);
-        };
-      },
     };
   }
+  let ticketStarts: ResourceProvider;
   const conversation = createConversationRuntime();
   const previews = createPreviewRoutes();
   let publication: SignalPublicationCoordinator | undefined;
@@ -130,10 +121,7 @@ export function createAreasRuntime(
     previews,
     commitSteps,
     getRuntime: conversation.getRuntime,
-    prepareActiveViews: conversation.prepare_active_views,
-    startRecordReplay(admission?: { readonly sealed: boolean }): void {
-      conversation.start_rebuild(admission);
-    },
+    cleanConversationOutput: conversation.clean_output,
     async startNavigationServices(): Promise<void> {
       await navigation!.start();
     },
@@ -172,7 +160,6 @@ export function createAreasRuntime(
       database: Database,
       config: Config,
       clock: Clock,
-      beforeRuntime: () => void = () => {},
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
@@ -180,12 +167,12 @@ export function createAreasRuntime(
       database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
       configure_conversation_start(database, config);
+      ticketStarts = ticket_start_resources(database);
       configure_chief_resources(config);
       configure_manager_resources(clock);
       configure_measure_resources(clock);
       configure_headline_resources(clock);
       configure_page_documents();
-      beforeRuntime();
       // The record owns the sole store, tail, reconciliation, and epoch rotation.
       conversation.initialize(database, config, recordOptions(config, clock), open_runs);
       recordReady = true;
@@ -206,14 +193,18 @@ export function createAreasRuntime(
         { prefix: '/api', routes: datasets, admission: measure_admission },
         { prefix: '/api', routes: headlines },
         { prefix: '/api', routes: attention },
+        { prefix: '/api', routes: work_activity_routes },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
+        { prefix: '/api', routes: schedules },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: devices },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
+        { prefix: '/api', routes: dangerous_mode },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: conversation_routes },
         { prefix: '/api', routes: membership },
@@ -222,7 +213,11 @@ export function createAreasRuntime(
         { prefix: '/api', routes: workerSettings },
         {
           prefix: '/api',
-          routes: createResourceRoutes([...resourceProviders, ...additionalResourceProviders()]),
+          routes: createResourceRoutes([
+            ...resourceProviders,
+            ticketStarts,
+            ...additionalResourceProviders(),
+          ]),
         },
         { prefix: '/api/navigation/view', routes: navigation!.routes },
         { prefix: '/api/conversation', routes: conversation.routes },
@@ -258,7 +253,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
     sources = new SourceScheduleLoop({
       database: context.database,
       clock: context.clock,
-      participants: source_participants(context, new SourceRuntime()),
+      participants: [...source_participants(context, new SourceRuntime()), schedule_clock],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,
     });

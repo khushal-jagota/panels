@@ -41,7 +41,7 @@ struct ArtifactFileRow: View {
                         .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
                 } else { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(PanelsTheme.faint).frame(width: 36) }
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    Text(entry.label).panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text)
+                    Text(InlineMarkdown.label(entry.label)).panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
                         Text((entry.path as NSString).pathExtension.lowercased()).font(.caption).foregroundStyle(PanelsTheme.faint)
@@ -52,11 +52,11 @@ struct ArtifactFileRow: View {
             }.frame(minHeight: target?.kind == .image ? 56 : 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(target == nil)
-        .systemCopyText(entry.label)
+        .systemCopyText(InlineMarkdown.label(entry.label))
         .listRowBackground(Color.clear).listRowSeparatorTint(PanelsTheme.border)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.label)
+        .accessibilityLabel(InlineMarkdown.label(entry.label))
         .accessibilityValue(downloading ? "Downloading for sharing" : (entry.path as NSString).pathExtension.uppercased())
         .accessibilityHint("Opens artifact")
         .accessibilityAction(named: "Share") { Task { await share() } }
@@ -76,13 +76,13 @@ struct ArtifactFileRow: View {
     private func copyLink() {
         guard let target else { return }
         UIPasteboard.general.url = target.previewURL(baseURL: store.baseURL)
-        Haptics.success()
+        Haptics.play(.success)
     }
     private func share() async {
         guard let target, !downloading else { return }
         downloading = true
         defer { downloading = false }
         do { shareDocument = try await store.client.artifactDocument(target); sharing = true }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = error.localizedDescription; Haptics.play(.error) }
     }
 }

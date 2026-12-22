@@ -1,4 +1,5 @@
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { delete_ticket, preview_deletion } from './deletion.ts';
+import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
 /** Ticket and Chief conversation routes. Runtime helpers own associations and execution. */
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
@@ -14,7 +15,7 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles as FileConversationMessageFiles } from '../conversation/record/message_files.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import type { ConversationStartValues } from '../runtime/logic/conversation_start_resolution.ts';
@@ -22,9 +23,9 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
-import { live_command_run } from '../command_runs/home.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
+import { ticket_start_values } from './resource_versions.ts';
 import { restart_worker } from './worker_restart.ts';
 import type { EmployeeLaunchConfiguration } from './contracts.ts';
 function conversations(services: AreaServices): ConversationSystem {
@@ -41,14 +42,16 @@ function start_values_json(values: ConversationStartValues): Record<string, unkn
     workspace_path_policy: values.workspace_path_policy,
   };
 }
-function resolve_configuration(
+async function resolve_configuration(
   services: AreaServices,
   ticket_id: string,
   backend: string,
   model: string,
   effort: string | null,
-): EmployeeLaunchConfiguration {
+): Promise<EmployeeLaunchConfiguration> {
   const employee_backend = require_conversation_backend_key(backend);
+  const target = services.database.read((sql) => data.read_ticket(sql, ticket_id).machine_id);
+  await discover_model(services.database, target, employee_backend, model);
   services.database.read((sql) => {
     const machine_id = data.read_ticket(sql, ticket_id).machine_id;
     require_usable_model(sql, employee_backend, model, machine_id);
@@ -85,10 +88,10 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     if (Object.keys(raw).sort().join(',') !== keys.sort().join(',')) {
       throw new PlannerError(
         'validation',
-        'Employee configuration update requires the exact complete body',
+        'Worker configuration update requires the exact complete body',
       );
     }
-    const resolved = resolve_configuration(
+    const resolved = await resolve_configuration(
       services,
       request.params.ticket_id,
       body_str(raw, 'employee_backend'),
@@ -118,7 +121,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
-        ? resolve_configuration(services, request.params.ticket_id, backend, model, effort)
+        ? await resolve_configuration(services, request.params.ticket_id, backend, model, effort)
         : null;
     return restart_worker(
       conversations(services),
@@ -139,23 +142,34 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       },
     );
   });
+  app.get<{ Params: { ticket_id: string } }>(
+    '/tickets/:ticket_id/deletion',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return preview_deletion({
+        database: services.database,
+        conversations: services.conversationSystem,
+        principal: services.identity(request).principal,
+        id: request.params.ticket_id,
+      });
+    },
+  );
   app.delete<{
     Params: {
       ticket_id: string;
     };
   }>('/tickets/:ticket_id', async (request) => {
-    const principal = services.identity(request).principal;
-    const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
-    // A delete goes ahead whatever the Worker is doing: it stops the Worker's conversation first.
-    if (ticket.conversation_id !== null) await conversations(services).kill(ticket.conversation_id);
-    // A running command never holds a delete up. The delete ends its step, and the mover stops
-    // the run on its machine. A result that comes after the delete changes nothing.
-    const deleted = services.database.write((tx) => {
-      const now = services.clock.nowUnix();
-      if (live_command_run(tx, ticket.id) !== null)
-        apply(tx, 'step_closed_for_delete', ticket.id, { now });
-      return apply(tx, 'delete', ticket.id, { principal, now });
-    });
+    const query = new URL(request.url, 'http://panels.invalid').searchParams;
+    const deleted = await delete_ticket(
+      {
+        database: services.database,
+        conversations: services.conversationSystem,
+        principal: services.identity(request).principal,
+        id: request.params.ticket_id,
+      },
+      query.get('confirmation'),
+      () => services.clock.nowUnix(),
+    );
     return { ok: true, ...deleted };
   });
   app.get('/chief/conversation', async () => ({
@@ -167,11 +181,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
   app.get('/chief/conversation/start-values', async () =>
     start_values_json(conversation_start.agent_resolve(services.database)),
   );
-  app.post('/chief/conversation/reset', async () => {
+  app.post('/chief/conversation/reset', async (request) => {
     await conversation_start.reset_agent_conversation(
       conversations(services),
       services.database,
       CHIEF_SETTINGS_KEY,
+      services.identity(request).principal,
     );
     return { conversation_id: null };
   });
@@ -180,8 +195,9 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       ticket_id: string;
     };
   }>('/tickets/:ticket_id/conversation/start-values', async (request) => {
-    const ticket = services.database.read((sql) => data.read_ticket(sql, request.params.ticket_id));
-    return start_values_json(conversation_start.worker_resolve(services.database, ticket));
+    return services.database.read((sql) =>
+      ticket_start_values(sql, services.database, request.params.ticket_id),
+    );
   });
   app.post<{
     Params: {
@@ -193,7 +209,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       conversations(services),
       services.database,
       request.params.ticket_id,
-      { now },
+      { now, principal: services.identity(request).principal },
     );
     return services.database.read((sql) =>
       ticket_json(data.read_ticket(sql, request.params.ticket_id), now),
@@ -223,7 +239,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const created_conversation_id = conversation_start.new_conversation_id();
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             services.database,
             services.config.db_path,
             files,

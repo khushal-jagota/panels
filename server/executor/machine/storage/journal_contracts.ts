@@ -47,6 +47,7 @@ export interface FreshCommandCursor extends JournalCursor<FreshJournalCommand> {
 }
 /** Worker-decoded commands. Closing after stop leaves undispatched records for recovery. */
 export interface DecodedCommandCursor extends JournalCursor<MailboxCommand> {
+  readonly warm_repository?: string | undefined;
   readonly command_count: number;
 }
 export interface UnpublishedJournalCommand extends FreshJournalCommand {
@@ -89,7 +90,6 @@ export interface AsyncCommandJournal extends OutboxCleanup {
   unpublished(): Promise<JournalCursor<UnpublishedJournalCommand>>;
   unreported(limit: number): Promise<JournalCursor<UnreportedJournalResult>>;
   mark_reported(command_ids: readonly string[]): Promise<void>;
-  shrink_to_tombstones(): Promise<void>;
   stop(options: StopOptions): Promise<void>;
   settled(): Promise<void>;
 }

@@ -1,9 +1,7 @@
 /** One card probe for every driver: its recipe, executable rule, identity and catalog readers. */
 import type { BackendIdentity, CatalogReader, CommandOutcome } from './contracts.ts';
-import type { DriverModelRules } from '../../drivers/core/driver.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendSnapshotDraft, StatusProbeContext } from '../../drivers/core/status.ts';
-import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { parse_version } from './logic/versions.ts';
 import { update_advisory } from './advisory.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS, IDENTITY_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
@@ -14,18 +12,9 @@ export interface CardProbeParts {
   readonly driver_kind: string;
   /** Its executable rule and status recipe. */
   readonly manifest: DriverManifest;
-  readonly models?: DriverModelRules;
   /** Reads the answer to the recipe's identity command. Null: no command; the catalog may tell. */
   readonly read_identity: ((outcome: CommandOutcome) => BackendIdentity) | null;
   readonly read_catalog: CatalogReader;
-}
-/** The first non-empty numerical version any built-in driver reads from the model id. */
-export function built_in_model_version(model_id: string): readonly number[] {
-  for (const driver of BUILT_IN_MANIFESTS) {
-    const version = driver.models?.version(model_id) ?? [];
-    if (version.length) return version;
-  }
-  return [];
 }
 export async function probe_card(
   parts: CardProbeParts,
@@ -53,17 +42,19 @@ export async function probe_card(
   const record_cli_version = await cli_version_recorder(parts.driver_kind, executable_path);
   const outcome = await environment.run([executable_path, '--version'], {
     timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+    home: parts.manifest.home,
   });
   record_cli_version(outcome.standard_output, outcome.exit_code);
   const version = parse_version(outcome.standard_output + outcome.standard_error);
   if (version === null)
     diagnoses.push(
-      `\`${recipe.executable_name} --version\` did not report a version, so Panels cannot tell which one is installed.`,
+      `\`${recipe.executable_name} --version\` did not report a version, so Regular Staff cannot tell which one is installed.`,
     );
   let identity: BackendIdentity | null = null;
   if (recipe.identity_arguments !== null && parts.read_identity !== null) {
     const answer = await environment.run([executable_path, ...recipe.identity_arguments], {
       timeout_seconds: IDENTITY_PROBE_TIMEOUT_SECONDS,
+      home: parts.manifest.home,
     });
     identity = { ...parts.read_identity(answer), login_command: recipe.login_command };
   }
@@ -73,6 +64,7 @@ export async function probe_card(
     executable_path,
     version,
     refresh: context.refresh,
+    signal: context.signal,
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
@@ -84,7 +76,8 @@ export async function probe_card(
     );
   if (identity?.status === 'unknown')
     diagnoses.push(
-      identity.detail || `Panels could not read who \`${recipe.executable_name}\` is signed in as.`,
+      identity.detail ||
+        `Regular Staff could not read who \`${recipe.executable_name}\` is signed in as.`,
     );
   diagnoses.push(...catalog.diagnoses);
   const advisory = context.discover_update_advisory
@@ -94,8 +87,6 @@ export async function probe_card(
     const resolved = model.resolved_model_id || model.model_id;
     return {
       ...model,
-      selected_variant: parts.models?.variant(resolved) ?? null,
-      version: context.model_version(resolved),
       resolved_model_id: resolved,
     };
   });

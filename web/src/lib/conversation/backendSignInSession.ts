@@ -78,7 +78,7 @@ function endedAfterItVanished(pending: BackendSignIn): BackendSignIn {
     state: "ended",
     verification_url: null,
     user_code: null,
-    detail: "The pending sign-in ended. Start another one if you still need it."
+    detail: "The pending sign-in ended. Start another one if it is still necessary."
   };
 }
 
@@ -110,7 +110,9 @@ export class BackendSignInSession {
     try {
       answer = await this.ports.read(backendKey);
     } catch {
-      // A reading that did not arrive is not news. The page shows what it had.
+      // A reading that did not arrive is not news. The page shows what it had, and goes on
+      // asking if that is still pending.
+      if (this.isCurrent(began)) this.watch(backendKey);
       return;
     }
     if (!this.isCurrent(began)) return;

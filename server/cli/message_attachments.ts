@@ -1,14 +1,14 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import { is_record } from '../core/records.ts';
 import {
   MESSAGE_ATTACHMENT_PATH,
   message_attachment_path,
 } from '../message_delivery/attachment_transport.ts';
 import { with_message_attachment } from '../message_delivery/local_attachment.ts';
-import { MAX_VIDEO_BYTES } from '../conversation/video_uploads/configuration.ts';
+import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
 import type { Invocation } from './contracts.ts';
 import { CliFailure } from './errors.ts';
 import { executor_request, fail_validation, upload_attachment } from './http.ts';
@@ -30,7 +30,7 @@ export async function upload_message_files(
       let path = resolve(spec);
       if (spec === '-') {
         const bytes = await inv.stdin();
-        if (bytes.length > MAX_VIDEO_BYTES) throw new Error('File exceeds the 250 MiB limit.');
+        if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error('File exceeds the 250 MiB limit.');
         temporary = await mkdtemp(join(tmpdir(), 'panels-attachment-'));
         path = join(temporary, '-');
         await writeFile(path, bytes, { mode: 0o600, flag: 'wx' });

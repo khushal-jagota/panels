@@ -1,6 +1,5 @@
 /** Verified transfer custody. The served tree is published later by the inbox. */
 import { createHash, randomUUID } from 'node:crypto';
-import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -35,7 +34,8 @@ import {
   directory_descriptor,
   file_version_at,
   fsync_directory,
-  held_path,
+  with_regular_descriptor,
+  type WritableFileHandle,
   install_verified,
   command_input_reader,
   remove_empty_directory_at,
@@ -43,6 +43,7 @@ import {
   safe_component,
   unlink_at,
 } from './files.ts';
+import { command_input_file_ids } from './input_files.ts';
 import { FileHasher } from './file_hasher.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { file_manifest_key } from './file_manifest.ts';
@@ -318,7 +319,9 @@ export class HomeFiles {
         await this.synced_file_target(manifest);
       },
       install: async (source, signal) => {
-        const [digest, count] = await this.hasher.digest(held_path(source));
+        const [digest, count] = await with_regular_descriptor(source, (incoming) =>
+          this.hasher.digest(incoming.fd),
+        );
         if (digest !== manifest.sha256 || count !== manifest.byte_count)
           throw new PlannerError('validation', 'upload is short or corrupt');
         check(signal);
@@ -422,7 +425,7 @@ export class HomeFiles {
       const parent = await directory_descriptor(this.staging, { create: true });
       const leaf = '.incoming-' + randomUUID().replaceAll('-', '');
       const source = { parent, leaf, path: join(this.staging, leaf) };
-      let output: FileHandle | undefined;
+      let output: WritableFileHandle | undefined;
       let created = false;
       let iterator: AsyncIterator<Uint8Array> | undefined;
       let pending: Promise<IteratorResult<Uint8Array>> | undefined;
@@ -566,17 +569,7 @@ export class HomeFiles {
       const absent = new PlannerError('not_found', 'no such input for this command');
       if (!command || command.child.executor_incarnation !== identity.executor_incarnation)
         throw absent;
-      const args = command.arguments;
-      const pieces =
-        args.kind === 'answer_user_input'
-          ? args.answers.flatMap((answer) => answer.attachments ?? [])
-          : args.kind === 'write_prompt' || args.kind === 'steer'
-            ? [...args.content, ...(args.sender_content ?? [])]
-            : [];
-      const allowed = pieces.some(
-        (piece) => 'stored_file_id' in piece && piece.stored_file_id === stored_file_id,
-      );
-      if (!allowed) throw absent;
+      if (!command_input_file_ids(command).includes(stored_file_id)) throw absent;
       await this.inbox.runs.authority(command.child);
       check(signal);
       let incoming: InputFileReader | undefined;

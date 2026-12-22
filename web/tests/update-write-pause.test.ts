@@ -86,13 +86,38 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1][1]?.body).toBe(body);
   expect(settleRefusedWrite).toHaveBeenCalledWith("retained-action");
+
+  // A destructive confirmation cannot survive the same refusal or a later screen replacement.
+  vi.mocked(retainRefusedWrite).mockClear();
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
+    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } }));
+  const remove = () => clientFetch("/api/tickets/sample?confirmation=sample&force=true", { method: "DELETE" });
+  expect((await remove()).status).toBe(503);
+  expect((await remove()).status).toBe(503);
+  observeUpdateAdmission(status(), false);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
+
+  // Risk: a held sign-out stops staff on a machine after the person left. A pasted code is a secret.
+  const signIn = "/api/conversation/backends/claude/sign-in";
+  for (const [method, path] of [["DELETE", signIn], ["POST", signIn], ["POST", `${signIn}/s1/return-url`]] as const) {
+    request.mockClear();
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "screens_outdated" } }),
+      { status: 409, headers: { "X-Panels-Write-Admitted": "false" } }));
+    const send = () => clientFetch(`${path}?machine_id=mac`, { method });
+    for (const answer of [await send(), await send()])
+      expect((await answer.json()).error.message).toBe("Wait for the update to finish, then try again.");
+    observeUpdateAdmission(status(), false);
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 // Progress uploads use XHR rather than fetch. The existing composer tests mock this adapter.
 it("keeps the progress-upload transport behind the same admission and explicit-refusal boundary", async () => {
-  const { videoUploadAdapter } = await import("../src/lib/conversation/videoUploads/adapter");
+  const { attachmentUploadAdapter } = await import("../src/lib/conversation/attachmentUploads/adapter");
   const { observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
   observeUpdateAdmission(status(), false);
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
@@ -117,7 +142,7 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   }
   vi.stubGlobal("XMLHttpRequest", UploadRequest);
   const file = new File(["upload bytes"], "attachment.bin");
-  const pending = videoUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
+  const pending = attachmentUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   expect(sent).toEqual([file]);
   observeUpdateAdmission(status(), false);
@@ -140,6 +165,37 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   await expect(pending).rejects.toThrow("renderer replaced");
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
+  // Risk: a saved secret becomes a stored, replayable write. A credential write waits in memory only.
+  vi.mocked(retainRefusedWrite).mockClear();
+  const secret = new AbortController();
+  const credential = clientFetch("/api/credentials/requests/r1/save", { method: "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
+  await Promise.resolve();
+  secret.abort(new Error("renderer replaced"));
+  await expect(credential).rejects.toThrow("renderer replaced");
+  expect(retainRefusedWrite).not.toHaveBeenCalled();
   vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
   observeUpdateAdmission(status(), false);
+});
+
+// Distinct gap: POST snapshots must reach the server even when the browser holds writes.
+it("dispatches navigation body reads while writes and renderer replacement are paused", async () => {
+  const { clientFetch } = await import("../src/lib/clientIdentity");
+  const { noteUpdateRefusal, observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
+  const { isUpdateScreenReplacement, retainRefusedWrite } = await import("../src/lib/updates/handoff");
+  noteUpdateRefusal("screens_outdated");
+  vi.mocked(isUpdateScreenReplacement).mockReturnValue(true);
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1000);
+  try {
+    await clientFetch("/api/navigation/view/snapshot", { method: "POST", body: "{}", signal: controller.signal });
+    expect(request).toHaveBeenCalledOnce();
+    expect(retainRefusedWrite).not.toHaveBeenCalled();
+    expect(get(updatePause).blocked).toBe(true);
+  } finally {
+    clearTimeout(timeout);
+    vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
+    observeUpdateAdmission(status(), false);
+  }
 });

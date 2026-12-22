@@ -1,6 +1,6 @@
+import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
-import { gzipSync, createGzip } from 'node:zlib';
-import { Transform, Readable } from 'node:stream';
+import { Transform } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.ts';
@@ -12,16 +12,18 @@ import {
   supported_desktop_bridge,
 } from '../../client_versions/policy.ts';
 import { parse_client_identity } from '../../client_versions/identity.ts';
-import { remember_client_version } from '../../client_versions/data.ts';
+import { client_removed, remember_client_version } from '../../client_versions/data.ts';
+import { DEVICE_REMOVED_CODE } from '../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import type { Database } from '../database/contracts.ts';
 import type { Clock } from '../clock.ts';
 import { TRUSTED_INGRESS_CONFIGURED } from '../authority/identity.ts';
-import type { HttpRequestScope } from './lifetime.ts';
+import { http_route_label, type HttpRequestScope } from './lifetime.ts';
 import { is_executor_link_connection } from './executor_link.ts';
 import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
+import { gzip_response } from './gzip.ts';
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
   /^\/api\/conversation\/conversations\/[^/]+\/user-input-answers$/,
@@ -47,26 +49,35 @@ const rawHeaders = (request: FastifyRequest) => raw_header_map(request.raw);
 function reject(reply: FastifyReply, message: string): void {
   reply.code(403).send({ error: { code: 'agent_forbidden', message, detail: {} } });
 }
-/** HTTP and raw WebSocket upgrades share the same hosted ingress authority. */
+/**
+ * HTTP and raw WebSocket upgrades share this gate. On every home, a write or an upgrade from a
+ * web page must come from the server's own address or the desktop app. A request with no Origin
+ * is not a web page. The Tailscale login applies only where trusted ingress is configured.
+ */
 export function trusted_ingress_login(
   config: Config,
   raw: ReadonlyMap<string, readonly string[]>,
   method: string,
 ): string | null {
-  if (!config.trusted_ingress_provider) return null;
   const refuse = (message: string): never => {
     throw new PlannerError('agent_forbidden', message);
   };
   if ([...securityHeaders].some((name) => (raw.get(name)?.length ?? 0) > 1))
     refuse('duplicate security header is not allowed');
   const origin = raw.get('origin')?.[0]?.trim();
+  // A home without trusted ingress has no configured address, so the page must match the Host.
+  const host = raw.get('host')?.[0];
+  const own_origins = config.trusted_ingress_provider
+    ? [config.trusted_ingress_canonical_origin]
+    : [`http://${host}`, `https://${host}`];
   if (
     origin !== undefined &&
     !safe.has(method) &&
-    origin !== config.trusted_ingress_canonical_origin &&
+    !own_origins.includes(origin) &&
     origin !== DESKTOP_APP_ORIGIN
   )
     refuse('request origin is not allowed');
+  if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
   if (login !== undefined && login !== config.trusted_ingress_allowed_login)
     refuse('Tailscale user is not allowed');
@@ -163,6 +174,17 @@ export function installMiddleware(
           .send({ error: { code: 'validation', message: (error as Error).message, detail: {} } });
         return;
       }
+      // A removed app erases itself on this answer. Its id grants nothing, so this is no lock.
+      if (client && client_versions?.database.read((sql) => client_removed(sql, client!))) {
+        reply.code(410).send({
+          error: {
+            code: DEVICE_REMOVED_CODE,
+            message: 'This device was removed from your Regular Staff.',
+            detail: {},
+          },
+        });
+        return;
+      }
       // The owner uses the web, desktop and iOS apps. The CLI on the owner's device is an
       // external sender. The client header can only withhold owner authority, never grant it.
       if (login !== null)
@@ -186,7 +208,7 @@ export function installMiddleware(
         reply.raw.once('close', close);
       };
       // The old shell follows the accepted update through the new home's bridge floor.
-      // These routes keep the update contract and the owner authorization checks.
+      // These routes keep the update contract and the same authority checks.
       const desktop_recovery =
         ((path === '/api/meta' || path === '/api/updates') &&
           ['GET', 'HEAD'].includes(request.method)) ||
@@ -205,13 +227,17 @@ export function installMiddleware(
           .send({
             error: {
               code: 'desktop_update_required',
-              message: 'Update the Panels desktop app: quit it with Cmd+Q, then open it again.',
+              message:
+                'Update the Regular Staff desktop app: quit it with Cmd+Q, then open it again.',
               details: CLIENT_COMPATIBILITY.desktop_shell,
             },
           });
         return;
       }
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
+        !is_body_read(request.method, path)
+      ) {
         const sha = request.headers['x-panels-app-sha'];
         if (sha !== undefined && sha !== config.app_sha) {
           reply
@@ -281,7 +307,7 @@ export function installMiddleware(
           .send({
             error: {
               code: 'ios_update_required',
-              message: 'Update Panels from TestFlight',
+              message: 'Update Regular Staff from TestFlight',
               details: { minimum_build: CLIENT_COMPATIBILITY.ios.minimum_build },
             },
           });
@@ -294,9 +320,10 @@ export function installMiddleware(
       }
     };
     if (!lifetime) return operation();
+    const name = http_route_label(request);
     return request.request_lifetime === lifetime
-      ? lifetime.track(operation)
-      : lifetime.run(operation);
+      ? lifetime.track(name, 'request middleware', operation)
+      : lifetime.run(name, 'request middleware', operation);
   });
   app.addHook('preParsing', async (request, _reply, payload) => {
     const path = new URL(request.url, 'http://localhost').pathname;
@@ -332,34 +359,6 @@ export function installMiddleware(
     if (String(reply.getHeader('content-type') ?? '').startsWith('application/json'))
       reply.header('content-type', 'application/json');
     if (reply.statusCode === 307 || reply.statusCode === 304) reply.removeHeader('content-type');
-    const marked = (
-      request.routeOptions.config as {
-        uncompressed?: boolean;
-      }
-    ).uncompressed;
-    if (
-      marked ||
-      reply.hasHeader('content-encoding') ||
-      String(reply.getHeader('content-type') ?? '').startsWith('text/event-stream')
-    )
-      return payload;
-    if (payload instanceof Readable) {
-      const vary = reply.getHeader('vary');
-      reply.header('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
-      if (!String(request.headers['accept-encoding'] ?? '').includes('gzip')) return payload;
-      reply.header('content-encoding', 'gzip').removeHeader('content-length');
-      const gzip = createGzip({ level: 4 });
-      payload.on('error', (error) => gzip.destroy(error));
-      return payload.pipe(gzip);
-    }
-    if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
-    const bytes = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
-    if (bytes.length < 1024) return payload;
-    const vary = reply.getHeader('vary');
-    reply.header('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
-    if (!String(request.headers['accept-encoding'] ?? '').includes('gzip')) return payload;
-    const compressed = gzipSync(bytes, { level: 4 });
-    reply.header('content-encoding', 'gzip').header('content-length', compressed.length);
-    return compressed;
+    return gzip_response(request, reply, payload, lifetime);
   });
 }

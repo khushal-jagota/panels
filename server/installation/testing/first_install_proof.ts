@@ -23,7 +23,10 @@ import { LinuxWorkerProcesses } from '../../platform_runtime/linux/worker_proces
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
 import { record_native_processes } from './native_process_births.ts';
 import { check_home_port } from '../home.ts';
-import { RELEASE_REPOSITORY } from '../../environments/release/source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+} from '../../environments/release/source.ts';
 import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
@@ -276,9 +279,16 @@ try {
     ],
     qualifying ? { ...no_node_environment, GH_TOKEN: 'local-qualification' } : no_node_environment,
   );
-  assert.ok(
-    installed.includes('Installed Panels at ' + root + '.'),
-    'The native home installer returned without reporting the installation',
+  // A replay can start on either side of the rename. Its bootstrap comes from
+  // the same revision as the installed home, independently of the success log.
+  const product = qualifying
+    ? /"(Panels|Regular Staff) setup refused:/.exec(await readFile(bootstrap, 'utf8'))?.[1]
+    : 'Regular Staff';
+  assert.ok(product, 'Unrecognized product in the predecessor bootstrap');
+  assert.equal(
+    /^Installed (.+)\. Open /m.exec(installed)?.[1],
+    `${product} at ${root}`,
+    'The native home installer must report its product and installation root',
   );
   if (!qualifying) {
     await absent(join(root, 'data/secrets/update-token'));
@@ -356,13 +366,21 @@ try {
   const command = output.split('\n').find((line) => line.startsWith('panels_join_script='));
   const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
   assert.ok(command && credential, 'The actual join command must supply a private credential');
-  // The public predecessor fetched the same pinned script through the GitHub contents API.
   const historical_api = qualifying && command.includes(' && gh api ');
-  const script_source = historical_api
-    ? `repos/${RELEASE_REPOSITORY}/contents/scripts/panels_install.py?ref=${revision}`
-    : `https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_install.py`;
+  const repositories = qualifying
+    ? [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY]
+    : [RELEASE_REPOSITORY];
+  const script_source = (repository: string) =>
+    historical_api
+      ? `repos/${repository}/contents/scripts/panels_install.py?ref=${revision}`
+      : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`;
   assert.ok(
-    command.includes(shell_quote(script_source) + (historical_api ? ' > ' : ' && python3 ')),
+    repositories.some((repository) =>
+      command.includes(
+        shell_quote(script_source(repository)) + (historical_api ? ' > ' : ' && python3 '),
+      ),
+    ),
+    'The join command must fetch the installer pinned to the installed revision',
   );
   if (!historical_api) assert.match(command, / && curl /);
   const private_input = join(base, 'join-credential');

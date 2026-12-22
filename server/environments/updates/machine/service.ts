@@ -265,7 +265,17 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     this.applied_path = join(this.root, 'applied.json');
     this.signal.throwIfAborted();
     this.restore_legacy_trial();
-    this.retain_applied(this.attempt());
+    const attempt = this.attempt();
+    this.retain_applied(attempt);
+    // Start the retained Linux archive check during trial startup. The target
+    // stays inactive until commit, and stays hidden until validation finishes.
+    if (
+      context.platform === undefined &&
+      attempt?.state === 'installing' &&
+      attempt.to_sha === this.current_app_sha &&
+      attempt.release.linux_executor
+    )
+      this.linux_owner();
     if (this.platform === 'linux' && this.archive_root === this.root) {
       const selected = this.selected_attempt();
       if (selected !== null && file(this.archive_path(selected.release)))
@@ -736,12 +746,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       try {
         this.signal.throwIfAborted();
         const downloaded = join(temporary, 'artifact.zip');
-        await this.provider.download_artifact(
-          mac.artifact_id,
-          downloaded,
-          this.signal,
-          mac.artifact_source,
-        );
+        await this.provider.download_artifact(mac.artifact_id, downloaded, this.signal);
         this.signal.throwIfAborted();
         try {
           const contents = await zip_runtime_size(

@@ -3,11 +3,12 @@ import { isIP } from 'node:net';
 import fs from 'node:fs';
 import { ExecutorValidationError } from '../protocol_errors.ts';
 import { local_server_address } from '../../server_link/logic.ts';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { homedir } from 'node:os';
 import { resolve_path_sync } from '../../core/path_resolution.ts';
 import { safe_component } from './file_metadata.ts';
+import { ManagerWorkspaces } from './manager_workspaces.ts';
 import { STOP_SECONDS } from '../../worker_supervision/config.ts';
 import {
   default_executor_root,
@@ -26,6 +27,8 @@ export const MAX_TOOL_DETAIL_CHARACTERS = 64 * 1024;
 export const FILE_MODIFIED_WINDOW_NS = 2_000_000_000;
 export const FILE_CHUNK_BYTES = 256 * 1024;
 export const TRANSFER_CHUNK_BYTES = 64 * 1024;
+// Keep a week of retries after the normal seven-day Ticket folder lifetime.
+export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
 export const CLI_RESULT_TIMEOUT_SECONDS = 420;
 export const CLI_READ_RETRY_SECONDS = 1;
@@ -34,16 +37,24 @@ export const REQUEST_TIMEOUT_SECONDS = 30;
 export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
 export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
-export const OUTBOX_ITEM_DELIVERY_SECONDS = CLI_RESULT_TIMEOUT_SECONDS;
+export const MAX_ARTIFACT_UPLOADS = 2;
+// Contact with the home that one bad item can use before later items pass it.
+export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;
 export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
 export const LAUNCH_AGENT_RESTART_THROTTLE_SECONDS = 10;
 export const LEASE_INTERVAL_SECONDS = 10;
+// Only during reconnect. A prolonged outage falls back to the ordinary lease interval.
+export const RECONNECT_LEASE_SECONDS = 0.25;
+export const ACTIVATION_LEASE_SECONDS = 1;
+export const RECONNECT_WINDOW_SECONDS = 30;
 export const LEASE_TIMEOUT_SECONDS = 10;
 export const LEASE_CONTINUITY_SECONDS = 25;
 export const MAX_LEASE_WAITING_CONVERSATIONS = 64;
 export const COMMAND_POLL_HOLD_SECONDS = 50;
+export const MIRROR_WARMUP_SECONDS = 60;
+export const NETWORK_MIRROR_WARMUP_SECONDS = 5;
 export const COMMAND_POLL_TIMEOUT_SECONDS = 60;
 export const MAX_MAILBOX_POLL_COMMANDS = 32;
 export const MAX_MAILBOX_POLL_BYTES = 4 * 1024 * 1024;
@@ -51,7 +62,6 @@ export const MAX_COMMAND_OUTCOMES_PER_REPORT = 32;
 export const MAX_COMMAND_OUTCOME_REPORT_BYTES = 4 * 1024 * 1024;
 export const COMMAND_OUTCOME_TIMEOUT_SECONDS = 10;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
-export const MODEL_LIST_LIMIT_SECONDS = 35;
 export const MAX_ITEM_BATCH_ITEMS = 32;
 export const MAX_ITEM_BATCH_BYTES = 4 * 1024 * 1024;
 export const ITEM_BATCH_TIMEOUT_SECONDS = 30;
@@ -119,9 +129,11 @@ export class ExecutorPaths {
   readonly root: string;
   /** Set only for the server's own machine code, on the local link with the home identity. */
   readonly server_folders: ServerFolders | null;
+  readonly manager_workspaces: ManagerWorkspaces;
   constructor(root: string, server_folders: ServerFolders | null = null) {
     this.root = root;
     this.server_folders = server_folders;
+    this.manager_workspaces = new ManagerWorkspaces(root);
   }
   get workspace(): string {
     return join(this.root, 'workspace');
@@ -136,12 +148,27 @@ export class ExecutorPaths {
   get chief_home(): string {
     return this.server_folders?.chief ?? join(this.root, 'chief');
   }
-  /** The folder that holds one home folder per Manager. */
+  /** A former home can still have sessions tied to this private tree. */
+  get former_manager_root(): string | null {
+    const root = this.server_folders?.managers;
+    return root && basename(root) === 'sprint-items' ? root : null;
+  }
+  /** New Manager homes always start under a canonical root. */
   get managers(): string {
-    return this.server_folders?.managers ?? join(this.root, 'managers');
+    const former = this.former_manager_root;
+    return former === null
+      ? (this.server_folders?.managers ?? join(this.root, 'managers'))
+      : join(dirname(former), 'managers');
   }
   manager_home(manager_id: string): string {
-    return join(this.managers, safe_component(manager_id));
+    const id = safe_component(manager_id);
+    const folder = this.manager_workspaces.existing_folder(id) ?? id;
+    const former = this.former_manager_root;
+    if (former !== null) {
+      const saved = join(former, folder);
+      if (fs.lstatSync(saved, { throwIfNoEntry: false })) return saved;
+    }
+    return join(this.managers, folder);
   }
   get message_files_anchor(): string {
     return join(this.root, 'artifacts', 'message-files.db');

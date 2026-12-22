@@ -86,14 +86,14 @@ struct PanelsUpdateStatus: Decodable, Sendable {
 
         // Older servers supply status and actions but have no copy for these views.
         static let legacy = Self(
-            confirm: .init(title: "Update Panels?", lead: "Panels restarts and can't be used until it's back.",
-                           interruption: "Running agents stop, then pick up again.", cancel: "Cancel", action: "Update"),
-            updating: .init(title: "Updating Panels", lead: "Panels reopens by itself when it's done."),
-            late: .init(title: "Panels isn't back yet", lead: "It's taking longer than usual. Panels reopens by itself when it's back."),
-            failed: .init(title: "The update didn't install", restored: "Panels is back on the version you had.",
+            confirm: .init(title: "Update Regular Staff?", lead: "Regular Staff restarts and can't be used until it's back.",
+                           interruption: "Active work stops, then resumes.", cancel: "Cancel", action: "Update"),
+            updating: .init(title: "Updating Regular Staff.", lead: "It reopens by itself."),
+            late: .init(title: "Updating Regular Staff.", lead: "Taking longer than usual."),
+            failed: .init(title: "Not updated.", restored: "Regular Staff is back as it was.",
                           retry: "Try again", continue: "Continue", card: "Update didn't install", row: "Didn't install"),
-            current: "Panels is up to date",
-            phone: .init(update: "Update Panels", behind: "Update this app in TestFlight first.", testflight: "Open TestFlight"))
+            current: "Regular Staff is up to date",
+            phone: .init(update: "Update Regular Staff", behind: "Update this app in TestFlight first.", testflight: "Open TestFlight"))
     }
     var title: String { card?.title ?? "Server updates" }
     var needsAttention: Bool { card?.tone == "wrong" }
@@ -119,8 +119,10 @@ struct PanelsUpdateStatus: Decodable, Sendable {
         return machineFailure?.title
     }
     var settingsNeedsAttention: Bool { !isOffered && (state == "failed" || machineFailure != nil) }
-    var stopsAgents: Bool { interruption?.stopsAgents ?? false }
-    var confirmationMessage: String { copy.confirm.lead + (stopsAgents ? " " + copy.confirm.interruption : "") }
+    var confirmationMessage: String {
+        guard let interruption else { return copy.confirm.lead }
+        return copy.confirm.lead + " " + (interruption.stopsAgents ? copy.confirm.interruption : "Work continues.")
+    }
     func phoneIsBehind(_ build: Int?) -> Bool {
         guard let build, let minimum = available?.compatibility?.ios?.minimumBuild else { return false }
         return build < minimum

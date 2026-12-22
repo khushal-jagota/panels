@@ -7,7 +7,11 @@ import { GitHubUpdateProvider } from './provider.ts';
 import { update_repository_configuration } from '../../core/config.ts';
 import { MAC_HOME } from '../release/contracts.ts';
 import type { RuntimeTarget } from '../release/contracts.ts';
-import { TRUSTED_RELEASE_WORKFLOW } from '../release/source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  TRUSTED_RELEASE_WORKFLOW,
+} from '../release/source.ts';
 import { parse_release } from './codec.ts';
 import { validate_release } from './service.ts';
 const roots: string[] = [];
@@ -85,7 +89,11 @@ function release_entry() {
   };
 }
 async function setup(
-  { target, anonymous = false }: { target?: RuntimeTarget; anonymous?: boolean } = {},
+  {
+    target,
+    anonymous = false,
+    repository: repository_name = 'owner/repo',
+  }: { target?: RuntimeTarget; anonymous?: boolean; repository?: string } = {},
   payload = publication(),
   pages = [[release_entry()]],
   receipts = new Map([[20, payload]]),
@@ -96,7 +104,7 @@ async function setup(
   if (!anonymous) await writeFile(token, 'secret');
   const repository = update_repository_configuration(
     {
-      PLAN_UPDATE_REPOSITORY: 'owner/repo',
+      PLAN_UPDATE_REPOSITORY: repository_name,
       ...(anonymous ? {} : { PLAN_UPDATE_TOKEN_FILE: token }),
     },
     root,
@@ -136,18 +144,32 @@ test.each([false, true])(
     expect(parse_release(JSON.parse(JSON.stringify(release)))).toEqual(release);
     expect(release?.mac?.artifact_source).toBe('github-release');
     expect(release?.parts?.machines.darwin?.build_id).toBeNull();
+    expect(() => parse_release({ ...release, artifact_source: undefined })).toThrow('no expiry');
     expect(release?.compatibility).toEqual(publication().compatibility);
     validate_release(release!);
-    await provider.download_artifact(
-      release!.artifact_id,
-      join(root, 'asset.zip'),
-      undefined,
-      release!.artifact_source,
-    );
+    await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);
     expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
     expect(calls.every((path) => !path.includes('/actions/'))).toBe(true);
   },
 );
+test('only the official repository names can share publication receipts after the rename', async () => {
+  const payload = publication();
+  payload.source_run.repository = PREVIOUS_RELEASE_REPOSITORY;
+  payload.source_run.workflow_ref = `${PREVIOUS_RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
+
+  const renamed = await setup({ repository: RELEASE_REPOSITORY }, payload);
+  expect((await renamed.provider.available())?.artifact_id).toBe(21);
+
+  const unrelated = await setup({}, payload);
+  await expect(unrelated.provider.available()).rejects.toThrow('trusted repository evidence');
+
+  payload.source_run.repository = RELEASE_REPOSITORY;
+  const legacy = await setup({ repository: PREVIOUS_RELEASE_REPOSITORY }, payload);
+  await expect(legacy.provider.available()).rejects.toThrow('trusted repository evidence');
+
+  payload.source_run.workflow_ref = `${RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
+  expect((await legacy.provider.available())?.artifact_id).toBe(21);
+});
 test('a Darwin home selects its own archive and retains the joined Mac archive from its pinned publication', async () => {
   const base = publication();
   const payload = {
@@ -253,20 +275,6 @@ test('refuses untrusted release provenance', async () => {
     'trusted repository evidence',
   );
 });
-test('retains Actions download interpretation for old pinned attempts', async () => {
-  const { provider, root, calls } = await setup();
-  await provider.download_artifact(7, join(root, 'legacy.zip'));
-  expect(calls).toEqual([
-    '/repos/owner/repo/actions/artifacts/7',
-    '/repos/owner/repo/actions/artifacts/7/zip',
-  ]);
-  const { compatibility: _compatibility, ...older } = publication();
-  expect(parse_release({ ...older, proof_artifact_id: 20 }).compatibility).toBeUndefined();
-  expect(() =>
-    parse_release({ ...publication(), artifact_source: undefined, proof_artifact_id: 20 }),
-  ).toThrow('no expiry');
-});
-
 test('a configured token that GitHub refuses does not fall back to an anonymous request', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-release-auth-'));
   roots.push(root);

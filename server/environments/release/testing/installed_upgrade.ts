@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
-import { chromium } from 'playwright';
+import { chromium, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
@@ -15,6 +15,7 @@ import {
   check_committed_views,
 } from './large_conversation.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
+import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
 import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
 import { healthy } from '../../updates/installer/health.ts';
@@ -101,7 +102,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       return null; // The listener disappears during the restart.
     }
   };
-  assert.equal((await read_status())?.app_sha, o.predecessor);
+  const installed = await read_status();
+  assert.equal(installed?.app_sha, o.predecessor);
+  // This same build serves the offer and, after the verified rollback, the recovery dialog.
+  const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
   const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
@@ -153,6 +157,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const retained_ready = ready + '.qualification';
   let readiness_blocked = false;
   let phase = 'installing and rolling back';
+  const retryRequests: Request[] = [];
+  let retryClicked = false;
   try {
     const page = await browser.newPage();
     await page.goto(url);
@@ -172,7 +178,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       await page
         .locator('[data-shell-status]')
-        .getByRole('button', { name: 'Update', exact: true })
+        .getByRole('button', { name: labels.install, exact: true })
         .click();
       const confirm = page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true });
       if (
@@ -320,15 +326,15 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.match(expectedBuild, /^[a-f0-9]{64}$/);
     const rolledBackAttempt = failedAttemptId;
     phase = 'checking the rollback dialog';
+    const retryReadinessStarted = performance.now();
     await page.goto(url);
-    const rollbackHeading = "The update didn't install";
-    const recoveryDialog = page.getByRole('dialog', { name: rollbackHeading, exact: true });
-    await recoveryDialog.getByRole('heading', { name: rollbackHeading, exact: true }).waitFor();
+    const recoveryDialog = page.getByRole('dialog', { name: labels.dialog, exact: true });
+    await recoveryDialog.getByRole('heading', { name: labels.heading, exact: true }).waitFor();
     await page.screenshot({
       path: join(o.base, 'evidence/update-rolled-back.png'),
       animations: 'disabled',
     });
-    phase = 'seeding active conversation views before the upgrade';
+    phase = 'seeding conversation events before the upgrade';
     const histories = await seed_active_histories(
       o.base,
       url,
@@ -336,7 +342,28 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       o.machine_id,
       workspace,
     );
-    phase = 'retrying the update';
+    const afterSeed = await read_status();
+    const retryWaitStarted = performance.now();
+    phase = 'waiting for the restored server to offer Retry';
+    await wait_for(async () => {
+      const status = await read_status();
+      return (
+        status?.app_sha === o.predecessor &&
+        status.attempt?.attempt_id === rolledBackAttempt &&
+        status.attempt.state === 'failed' &&
+        status.available?.app_sha === candidate &&
+        status.writes_admitted !== false &&
+        status.allowed_actions.includes('retry')
+      );
+    }, 'waiting for the restored server to offer Retry for the rolled-back attempt');
+    const retryReady = performance.now();
+    phase = 'waiting for Try again in the rollback dialog';
+    const retryButton = recoveryDialog.getByRole('button', { name: 'Try again', exact: true });
+    await retryButton.waitFor();
+    await page.screenshot({
+      path: join(o.base, 'evidence/update-retry-ready.png'),
+      animations: 'disabled',
+    });
     const predecessor_service = qualify_service
       ? await machine_service_snapshot(joined_label)
       : null;
@@ -349,16 +376,47 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       readiness_blocked = true;
       await writeFile(ready, 'Withhold joined machine trial confirmation.\n', { flag: 'wx' });
     }
+    phase = 'clicking Try again and awaiting its POST response';
+    const retryPath = `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`;
+    const recordRetry = (request: Request) => {
+      if (
+        request.method() === 'POST' &&
+        /^\/api\/updates\/attempts\/[^/]+\/retry$/.test(new URL(request.url()).pathname)
+      )
+        retryRequests.push(request);
+    };
+    page.on('request', recordRetry);
     const retryStarted = performance.now();
-    const retried = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname ===
-          `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`,
-    );
-    await recoveryDialog.getByRole('button', { name: 'Try again', exact: true }).click();
-    const retryResponse = await retried;
+    const [retryResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          retryRequests.includes(response.request()) &&
+          new URL(response.url()).pathname === retryPath,
+      ),
+      retryButton.click().then(() => {
+        retryClicked = true;
+      }),
+    ]);
     assert.ok(retryResponse.ok(), await retryResponse.text());
+    await writeFile(
+      join(o.base, 'evidence/update-retry.json'),
+      JSON.stringify(
+        {
+          rolled_back_attempt: rolledBackAttempt,
+          after_seed: {
+            allowed_actions: afterSeed?.allowed_actions,
+            available: afterSeed?.available?.app_sha ?? null,
+            writes_admitted: afterSeed?.writes_admitted,
+          },
+          ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
+          wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
+          request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
+          response_status: retryResponse.status(),
+        },
+        null,
+        2,
+      ),
+    );
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
     let trialTiming;
@@ -479,6 +537,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
+    assert.equal(retryRequests.length, 1, 'Expected one server Retry POST');
+    page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
         o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
@@ -539,20 +599,21 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       const response = await fetch(url + '/api/updates', { signal: AbortSignal.timeout(10_000) });
       assert.ok(response.ok, `Update status returned HTTP ${response.status}`);
       const settled = await response.json();
+      assert.equal(settled.app_sha, candidate);
       assert.equal(settled.state, 'up_to_date');
       assert.equal(settled.attempt?.to_sha, candidate);
       assert.ok(Date.parse(settled.attempt.completed_at), 'Expected the saved completion time');
       const selector = `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`;
       const slot = rail.locator(selector);
       await slot.waitFor({ state: 'attached' });
-      if (alreadyQuiet)
-        assert.equal(await slot.locator('[data-status-state="machines"]').count(), 0);
+      const cards = slot.locator('.status-card');
+      if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
-        await slot.getByText('This update stops your agents', { exact: false }).count(),
+        await slot.getByText('This update stops active work', { exact: false }).count(),
         0,
       );
       await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });
-      await slot.locator('.status-card').waitFor({ state: 'detached' });
+      await cards.waitFor({ state: 'detached' });
     };
     await reopen();
     await reopen(true); // A second visit must not revive a completed update.
@@ -641,6 +702,12 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     const journal = await readJournal().catch(() => null);
     const evidence = {
       phase,
+      error: String(error),
+      retry_clicked: retryClicked,
+      retry_requests: retryRequests.map((request) => ({
+        path: new URL(request.url()).pathname,
+        failure: request.failure()?.errorText ?? null,
+      })),
       journal: journal && {
         attempt_id: journal.attempt_id,
         from_sha: journal.from_sha,
@@ -653,6 +720,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       recovery_dialog_text: recoveryDialogs?.map(recorded_failure_detail),
       app_sha: status?.app_sha,
       state: status?.state,
+      available: status?.available?.app_sha ?? null,
+      allowed_actions: status?.allowed_actions,
+      writes_admitted: status?.writes_admitted,
       attempt: status?.attempt && {
         state: status.attempt.state,
         target: status.attempt.to_sha,

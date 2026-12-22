@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import { getContext } from "svelte";
   import type { Block } from "../../lib/pageKit";
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
@@ -7,13 +9,14 @@
 
   let {
     blockId, field, value, label, update,
-    markdown = false, multiline = false, className = ""
+    links = false, markdown = false, multiline = false, className = ""
   }: {
     blockId: string;
     field: string;
     value: string;
     label: string;
     update: (block: Block, raw: string) => Block;
+    links?: boolean;
     markdown?: boolean;
     multiline?: boolean;
     className?: string;
@@ -43,10 +46,10 @@
 </script>
 
 {#if authorText && draft}
-  <InlineEdit {value} {markdown} {multiline} {className} {draft} ariaLabel={label} placeholder={label}
+  <InlineEdit {value} markdown={markdown || (links && linkLabels(value) !== value)} {multiline} {className} {draft} ariaLabel={label} placeholder={label}
     onStart={start} onSave={save} onCancel={() => { draft.save = undefined; draft.apply = undefined; return value; }} />
 {:else if markdown}
   <div class={className}><MarkdownBlock text={value} quiet="" /></div>
 {:else}
-  <span class={className}>{value}</span>
+  <span class={className}>{#if links}<LinkedText text={value} />{:else}{linkLabels(value)}{/if}</span>
 {/if}

@@ -1,4 +1,4 @@
-import { WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
+import { USER_REVIEW, MANAGER_REVIEW, USER_ANSWER, WORKER_STATUS_LABEL, type TicketGroup } from "../../../server/tickets/logic/status_presentation";
 import type { WorkAttention } from "./types";
 
 export type WorkItemAttentionFacts = Omit<WorkAttention, 'awaiting_reply' | 'awaiting_answer' | 'agent_state'> & {
@@ -52,13 +52,13 @@ export type WorkItemTicketGroupDefinition = {
 
 /** Each group's label, display order, default and tone. The server decides membership. */
 export const WORK_ITEM_TICKET_GROUPS: readonly WorkItemTicketGroupDefinition[] = [
-  { key: "awaiting_approval", label: "Needs your approval", quiet: false, attention: true },
-  { key: "awaiting_answer", label: "Needs your answer", quiet: false, attention: true },
-  { key: "assigned", label: "Yours", quiet: false, attention: true },
+  { key: "awaiting_approval", label: USER_REVIEW, quiet: false, attention: true },
+  { key: "awaiting_answer", label: USER_ANSWER, quiet: false, attention: true },
+  { key: "assigned", label: "Paired", quiet: false, attention: true },
   { key: "errored", label: "Errored", quiet: false, attention: true },
-  { key: "backlog", label: "Backlog", quiet: false, attention: false },
+  { key: "backlog", label: "Backlogged", quiet: false, attention: false },
   { key: "agent", label: WORKER_STATUS_LABEL, quiet: false, attention: false },
-  { key: "status_awaiting_approval", label: "Awaiting an agent's approval", quiet: true, attention: false },
+  { key: "status_awaiting_approval", label: MANAGER_REVIEW, quiet: true, attention: false },
   { key: "empty", label: "Empty", quiet: true, attention: false },
   { key: "blocked", label: "Blocked", quiet: true, attention: false },
   { key: "done", label: "Done", quiet: true, attention: false }

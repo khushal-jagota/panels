@@ -9,6 +9,7 @@
   import { failureNote, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import RefreshIcon from "../RefreshIcon.svelte";
   import BackendMark from "./BackendMark.svelte";
+  import { arrive } from "../../lib/motion/presence";
   import ListboxPicker, {
     type ListboxPickerController,
     type ListboxPickerItem
@@ -16,7 +17,6 @@
   import PickerRail from "./PickerRail.svelte";
   import PickerRailRow from "./PickerRailRow.svelte";
   import UsageRings from "./UsageRings.svelte";
-  import { windowCoversModel } from "../../lib/conversation/usagePresentation";
 
   let {
     readError = null,
@@ -34,6 +34,7 @@
     chevron = "typed",
     label = "Model",
     attributes = {},
+    onOpen,
     afterChoose,
     onChooseBackend,
     onChooseModel
@@ -59,6 +60,7 @@
     align?: "left" | "right";
     label?: string;
     attributes?: Record<string, string | undefined>;
+    onOpen?: () => void;
     afterChoose?: () => void;
     onChooseBackend: (
       backend: ConversationBackendKey,
@@ -81,7 +83,7 @@
   let currentEffort = $derived(displayed.reasoningEffort);
   let activeBackendKey = $derived(displayed.backendKey);
   let activeBackendName = $derived(view.backendName);
-  let effortRows = $derived(view.offersReasoning
+  let effortRows = $derived(view.offersReasoning && view.models.length
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
@@ -110,15 +112,8 @@
     return snapshotFor(key)?.identity?.status !== "unauthenticated";
   }
 
-  function hasModelUsage(modelId: string): boolean {
-    const snapshot = view.backendKey === null ? null : snapshotFor(view.backendKey);
-    if (snapshot?.identity?.status === "unauthenticated") return false;
-    return snapshot?.cached_usage?.windows.some(
-      (window) => windowCoversModel(window, modelId)
-    ) ?? false;
-  }
-
   function preparePanel(): void {
+    onOpen?.();
     showing = "models";
     pendingModel = null;
     feedback = null;
@@ -147,15 +142,15 @@
     if (afterChoose) void tick().then(afterChoose);
   }
 
-  function chooseBackend(key: ConversationBackendKey, _unavailableReason: string | null): void {
+  function chooseBackend(key: ConversationBackendKey): void {
     if (disabled) return;
-    if (view.backendLocked && key !== activeBackendKey) {
-      feedback = _unavailableReason;
-      return;
-    }
     feedback = null;
     showing = "models";
     pendingModel = null;
+    if (view.backendLocked && key !== activeBackendKey) {
+      feedback = "Start a new conversation to use " + view.backends.find(row => row.key === key)?.name + ".";
+      return;
+    }
     if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
     void tick().then(() => picker.setActiveValue(displayed.model));
   }
@@ -214,8 +209,12 @@
   }}
 >
   {#snippet triggerContent(open)}
+    <!-- A face that comes after the composer drew (its page's read came later) fades in on the
+         state timing. One that is known when the composer draws shows at once. -->
+    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
     {#if view.backendMark}<BackendMark mark={view.backendMark} toned={tonedMark} />{/if}
     {#if triggerFace}<span class="model-picker-face">{view.modelFace}{#if view.effortFace}{" "}<span class="model-picker-effort">{view.effortFace}</span>{/if}</span>{/if}
+    </span>{/if}
   {/snippet}
   {#snippet beforeList()}
     <PickerRail label="Backend and reasoning" attributes={{ "data-conversation-backend-rail": "" }}>
@@ -223,16 +222,14 @@
         <PickerRailRow
           held={backend.key === activeBackendKey}
           on={backend.key === activeBackendKey && showing === "models"}
-          dim={view.backendLocked && backend.key !== activeBackendKey}
           disabled={pickerBusy}
           label={backend.name}
           attributes={{
             "data-conversation-backend": backend.key,
             "data-conversation-backend-showing": backend.key === activeBackendKey ? "true" : undefined,
-            "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false",
-            "aria-disabled": view.backendLocked && backend.key !== activeBackendKey ? "true" : undefined
+            "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false"
           }}
-          onclick={() => chooseBackend(backend.key, backend.unavailableReason)}
+          onclick={() => chooseBackend(backend.key)}
         >
           {#snippet icon()}<BackendMark mark={backend.mark} />{/snippet}
           {#snippet trailing()}
@@ -273,36 +270,27 @@
       </div>
     </PickerRail>
   {/snippet}
-  {#snippet optionContent(choice, selected)}
+  {#snippet optionContent(choice)}
     <span class="model-picker-choice-name">{choice.name}</span>
-    {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
-      <UsageRings
-        windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
-        checking={snapshotFor(view.backendKey)?.cached_usage?.checking ?? false}
-        modelId={choice.value}
-        label={`Usage allowances for ${choice.name}`}
-        compact
-      />
-    {/if}
   {/snippet}
   {#snippet afterList()}
     {#if foot}
-      <div class="model-picker-foot" data-conversation-picker-feedback>
-        <div class="model-picker-summary" aria-live="polite">{foot}</div>
-      </div>
-      {/if}
+      <div class="model-picker-foot" data-conversation-picker-feedback aria-live="polite">{foot}</div>
+    {/if}
   {/snippet}
 </ListboxPicker>
 
 <style>
+  :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
+  .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }
-  .model-picker-tools { margin-top: auto; padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
+  .model-picker-tools { padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
-  .model-picker-choice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .model-picker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .model-picker-foot {
+    contain: inline-size; overflow-wrap: anywhere;
     grid-column: 1 / -1; border-top: var(--border-hairline) solid var(--border-color);
     background: var(--surface-recessed); color: var(--text-muted); font-size: var(--type-xs);
     line-height: 1.45; padding: var(--space-2) var(--space-3);

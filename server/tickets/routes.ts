@@ -1,3 +1,5 @@
+import { defaultSupervisor } from '../core/authority/logic.ts';
+import { supervisor } from '../core/authority/service.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
@@ -16,11 +18,15 @@ import {
 } from '../list_reads/logic/index.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { parse_stage_review_questions } from './logic/review_questions.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
+import { discover_model } from '../conversation/backend_state.ts';
+import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import { resolve_destination } from '../machines/data.ts';
 import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
-import type { WorkflowDefinition } from '../worker_types/contracts.ts';
+import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
 import {
   ticket_json,
   ticket_creation_json,
@@ -33,8 +39,10 @@ import {
 } from './views.ts';
 import type { Json, TicketSummaryMatch } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
+import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import { decision_routes } from './decision_routes.ts';
 import { add_work_attention } from '../work_attention.ts';
 
@@ -88,10 +96,23 @@ export function parse_principal(
     });
   return { kind: raw.kind, id: raw.id } as Principal;
 }
+function parse_reviewers(value: unknown) {
+  if (!record(value) || Array.isArray(value))
+    throw new PlannerError(
+      'validation',
+      'stage_reviewers must map stage ids to Reviewers or null.',
+    );
+  return Object.fromEntries(
+    Object.entries(value).map(([stage, reviewer]) => [
+      stage,
+      parse_principal(reviewer, 'stage_reviewers'),
+    ]),
+  );
+}
 function parse_manager(raw: unknown): Principal {
   const value = parse_principal(raw, 'manager');
   if (value === null || !['chief', 'manager'].includes(value.kind))
-    throw new PlannerError('validation', 'manager must name Chief or a Manager');
+    throw new PlannerError('validation', 'manager must name The Boss or a Manager');
   return value;
 }
 function required_principal(raw: unknown, field: string): Principal {
@@ -115,17 +136,13 @@ function validate_field(workflow: WorkflowDefinition, field: string): void {
       workflow: workflow.label,
     });
 }
-export function write_create_ticket(
-  sql: TransactionSql,
+export function ticket_creation_options(
+  sql: ReadSql,
   raw: Json,
   principal: Principal,
   now: number,
-): Json {
-  if (
-    Object.keys(raw).some((k) =>
-      ['sprint_id', 'manager_id', 'sprint_item_id', 'day', 'day_id'].includes(k),
-    )
-  )
+): Parameters<typeof data.resolve_ticket_creation_context>[1] {
+  if (Object.keys(raw).some((k) => ['sprint_id', 'manager_id', 'day', 'day_id'].includes(k)))
     throw new PlannerError('validation', 'use manager assignment instead of calendar placement');
   for (const field of Object.keys(raw))
     if (!(TICKET_CREATE_KEYS as readonly string[]).includes(field))
@@ -163,9 +180,11 @@ export function write_create_ticket(
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
         : undefined;
   const manager =
-      'manager' in raw ? parse_manager(raw.manager) : ({ kind: 'chief', id: 'chief' } as const),
+      'manager' in raw
+        ? parse_manager(raw.manager)
+        : defaultSupervisor(principal, (id) => supervisor(sql, id)),
     project = resolveProject(sql, project_id, project_name);
-  const ticket = apply(sql, 'create', {
+  return {
     title,
     principal,
     now,
@@ -183,8 +202,27 @@ export function write_create_ticket(
     employee_launch_model,
     employee_launch_reasoning_effort,
     blocked_by_ticket_ids,
+    stage_review_questions:
+      'stage_review_questions' in raw
+        ? parse_stage_review_questions(raw.stage_review_questions)
+        : undefined,
+    stage_reviewers: 'stage_reviewers' in raw ? parse_reviewers(raw.stage_reviewers) : undefined,
     stated_ceiling,
     stated_holder: parse_principal(raw.ceiling_holder, 'ceiling_holder'),
+  };
+}
+
+export function write_create_ticket(
+  sql: TransactionSql,
+  raw: Json,
+  principal: Principal,
+  now: number,
+  saved_preset?: TicketWorkflowDefinition,
+): Json {
+  const ticket = apply(sql, 'create', {
+    ...ticket_creation_options(sql, raw, principal, now),
+    saved_preset,
+    saved_model: saved_preset !== undefined,
   });
   return ticket_creation_json(sql, ticket, now);
 }
@@ -216,6 +254,9 @@ export function write_patch_ticket(
       null;
   if ('manager' in body) edit.manager = parse_manager(body.manager);
   if ('recap' in body) edit.recap = body_str(body, 'recap');
+  if ('stage_reviewers' in body) edit.stage_reviewers = parse_reviewers(body.stage_reviewers);
+  if ('expected_stage_reviewers' in body)
+    edit.expected_stage_reviewers = parse_reviewers(body.expected_stage_reviewers);
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
@@ -275,21 +316,51 @@ class QueryBooleanError extends Error {
     };
   }
 }
+/** Both direct creation and schedule setup discover the machine's current model choices. */
+export async function discover_ticket_model(database: AreaServices['database'], raw: Json) {
+  const type = body_opt_str(raw, 'worker_type');
+  const registry = configured_worker_type_registry();
+  const profile =
+    type && registry.supported_worker_types().includes(type)
+      ? registry.require(type).worker_profile
+      : undefined;
+  const key = body_opt_str(raw, 'employee_backend') ?? profile?.default_backend;
+  const preference =
+    'employee_launch_model' in raw
+      ? body_str(raw, 'employee_launch_model')
+      : key === profile?.default_backend
+        ? profile?.default_model
+        : undefined;
+  let body = raw;
+  if (key && preference !== undefined) {
+    const backend = require_conversation_backend_key(key);
+    const destination = database.read((sql) =>
+      resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
+    );
+    const model = await discover_model(database, destination.machine_id, backend, preference);
+    if (!preference && model) body = { ...raw, employee_launch_model: model };
+  }
+  return body;
+}
+
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   await app.register(decision_routes, services);
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
     const { principal, conversationId } = services.identity(request);
+    const body = await discover_ticket_model(services.database, raw);
     const create = (tx: TransactionSql) =>
-      write_create_ticket(tx, raw, principal, services.clock.nowUnix());
-    const conversations = services.conversationSystem;
-    if (conversationId === null || !conversations?.record_events_transaction)
-      return services.database.write(create);
-    return conversations.record_events_transaction(conversationId, (tx) => {
-      const ticket = create(tx);
-      return { value: ticket, payloads: [ticket_created_event(ticket)] };
-    });
+      write_create_ticket(tx, body, principal, services.clock.nowUnix());
+    return write_with_chat_rows(
+      services.conversationSystem,
+      conversationId,
+      (tx) => {
+        const ticket = create(tx);
+        return { value: ticket, payloads: [ticket_created_event(ticket)] };
+      },
+      () => services.database.write(create),
+    );
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),
@@ -300,6 +371,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       offset: number | undefined,
       is_backlogged: boolean | null = null,
       include_terminal = false,
+      unblocked = false,
       active = false;
     const failures: unknown[] = [];
     for (const [key, assign] of [
@@ -330,12 +402,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (e instanceof QueryBooleanError) failures.push(e.payload());
       else throw e;
     }
+    try {
+      unblocked = boolean_query(last('unblocked'), 'unblocked') ?? false;
+    } catch (e) {
+      if (e instanceof QueryBooleanError) failures.push(e.payload());
+      else throw e;
+    }
     if (failures.length) {
       reply.code(422).send({ detail: failures });
       return;
     }
     const level = parseReadDetail(scalar('detail')),
       id = last('id'),
+      machine_id = last('machine_id'),
       scope = last('scope'),
       needs = array('needs'),
       stage = array('stage'),
@@ -354,6 +433,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       | { matches: TicketSummaryMatch[]; filters: TicketListFilters; not_shown: Json | null };
     const read = services.database.read((sql): Read => {
       const given = {
+        machine_id,
+        unblocked: unblocked || null,
         scope,
         needs,
         stage,
@@ -400,7 +481,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         );
         return { rows, body: { tickets: rows } };
       }
-      const by_need = scope !== null || needs !== null;
+      const by_need = scope !== null || needs !== null || machine_id !== null || unblocked;
       if (!by_need && active && (is_backlogged === true || include_terminal))
         throw new PlannerError('validation', 'active excludes backlogged and terminal Tickets');
       const manager =
@@ -471,6 +552,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             allowed: TICKET_NEEDS,
           });
       const filters: TicketListFilters = {
+        machine_id,
+        unblocked,
         manager,
         scope: (scope ?? 'live') as TicketListScope,
         needs: [...new Set(needs ?? [])] as TicketNeed[],
@@ -548,26 +631,31 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!dictionaryBody(request.body, reply)) return;
       const principal = services.identity(request).principal,
         id = request.params.ticket_id;
-      if (principal.kind !== 'ticket' || principal.id !== id)
-        throw new PlannerError(
-          'agent_forbidden',
-          "only the Ticket's own Worker can file its proposal",
-          { ticket_id: id },
-        );
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
-      return services.database.write((tx) => {
-        const { ticket, filed_stage } = apply(tx, 'propose', id, {
-          body,
-          principal,
-          now,
-          expected_stage,
-        });
-        return { ...ticket_json(ticket, now), filed_stage };
+      const propose = (tx: TransactionSql) =>
+        apply(tx, 'propose', id, { body, principal, now, expected_stage });
+      const answer = ({ ticket, filed_stage }: ReturnType<typeof propose>) => ({
+        ...ticket_json(ticket, now),
+        filed_stage,
       });
+      // The chat of the agent that filed it keeps a "Proposal filed" row.
+      const { conversationId } = services.identity(request);
+      return write_with_chat_rows(
+        services.conversationSystem,
+        conversationId,
+        (tx) => {
+          const filed = propose(tx);
+          return {
+            value: answer(filed),
+            payloads: [proposal_filed_event(filed.ticket, filed.filed_stage)],
+          };
+        },
+        () => services.database.write((tx) => answer(propose(tx))),
+      );
     },
   );
   for (const [action, is_backlogged] of [

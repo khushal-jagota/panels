@@ -96,22 +96,7 @@ describe('category chart projection adapters', () => {
     expect(chartHeadline(chart, [], null, undefined).value).toBeUndefined();
   });
 
-  it('keeps comparisons concise and draws no observation details', () => {
-    const source = projection({ ...dateRange, summary: summary(reading(0.45, true), reading(0.5), -0.05, false, null) });
-    source.dataset_results = [retainedResult()];
-    source.ranges[0].summary.actual.reasons = ['Provider returned a partial interval.', 'The query covers only part of 2026-10-29.'];
-    for (const placement of ['primary', 'supporting'] as const) {
-      const markup = renderToStaticMarkup(createElement(ChartView, {
-        block: { ...chart, placement }, values: [], projection: source, narrow: true, preferenceKey: `coverage-${placement}`,
-      }));
-      expect(markup).not.toContain('<details');
-      expect(markup).not.toContain('Observation details');
-      expect(markup.match(/0.05 below target/g)).toHaveLength(1);
-      expect(markup).not.toContain('Provider returned');
-    }
-  });
-
-  it('uses whole count ticks and preserves distinct fractional ticks for amounts and ratios', () => {
+  it('uses whole ticks for counts and whole readings, and keeps fractional ticks for fractional readings', () => {
     const source = projection(dateRange);
     source.dataset_results = [retainedResult()];
     const countChart: ChartBlock = { ...chart, binding: { kind: 'dataset', dataset_id: 'sales', group_by: 'team', filters: [], aggregation: 'sum', metric: { field: 'won' } } };
@@ -126,8 +111,12 @@ describe('category chart projection adapters', () => {
     expect([...countMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
     source.dataset_results[0].output.fields[0].kind = 'amount';
     expect(hasCountAxis(countChart, source)).toBe(false);
+    // An amount whose readings on show are all whole still reads in whole steps.
+    const wholeAmountMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'whole-amount-axis' }));
+    expect([...wholeAmountMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '1', '2']);
+    source.ranges[0].series[0].points[1].actual = reading(1.5);
     const fractionalMarkup = renderToStaticMarkup(createElement(ChartView, { block: countChart, values: [], projection: source, narrow: false, preferenceKey: 'amount-axis' }));
-    expect([...fractionalMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '0.5', '1', '1.5', '2']);
+    expect([...fractionalMarkup.matchAll(/<b>(.*?)<\/b>/g)].map(match => match[1])).toEqual(['0', '0.5', '1', '1.5']);
     expect([0, 0.25, 0.5, 0.75, 1].map(value => formatAxisTick(chart, value))).toEqual(['0', '0.25', '0.5', '0.75', '1']);
     expect(formatAxisTick({ ...chart, unit: '%' }, 0.025)).toBe('0.025%');
     expect(formatAxisTick({ ...chart, format: { prefix: '€' }, stacked: true }, 0.25)).toBe('€0.25');
@@ -149,19 +138,6 @@ describe('category chart projection adapters', () => {
     const series = selectedSeries(allocation, 'all', projection(range));
     expect(allocationData(data, series, range)).toMatchObject({ total: 10, series: [{ key: 'category:2026-10-29' }], reading: { values: { 'category:2026-10-29': 7 } } });
     expect(allocationData(data, series, range, '2026-10-29')).toMatchObject({ total: 6, reading: { values: { 'category:2026-10-29': 4 } } });
-  });
-
-  it('retains native indicator colors for partial values and keeps missing plans finite', () => {
-    const partial = summary(reading(7, true), reading(10), -3, false, '2026-10-29');
-    const progress = renderToStaticMarkup(createElement(ProgressCard, { block: { ...chart, kind: 'progress', target: 10 }, value: 7, summary: partial }));
-    expect(progress).toContain('var(--chart-primary)');
-    expect(progress).not.toContain('var(--chart-muted)');
-    const budget = renderToStaticMarkup(createElement(TimeBudgetCard, { block: { ...chart, kind: 'time-budget', target: 10 }, value: 7, summary: { ...partial, meets_expectation: true } }));
-    expect(budget).toContain('var(--chart-primary)');
-    expect(budget).not.toContain('var(--chart-muted)');
-    const missing = renderToStaticMarkup(createElement(TimeBudgetCard, { block: { ...chart, kind: 'time-budget', target: undefined }, value: 7, summary: summary(reading(7), reading(null), null, null, null) }));
-    expect(missing).not.toMatch(/NaN|Infinity/);
-    expect(missing).toContain('Planned reading unavailable');
   });
 
   it('uses the supplied planned reading for a named scalar budget target', () => {
@@ -262,27 +238,4 @@ describe('chart units', () => {
     expect(chosenRange('daily', ['week', 'month', 'all'])).toBe('month');
     expect(rangeChoices({ type: 'chart', id: 'authored', kind: 'bar', placement: 'primary', series: [{ name: 'A', points: [] }] })).toEqual([]);
   });
-  it('names a weekly bar by its week and puts the switch in the title row', () => {
-    const data = chartData(stacked, [], 'weekly', projection(weekly, ['weekly', 'monthly']));
-    expect(data.map(item => [item.label, item.axisLabel])).toEqual([['Week of Oct 19', 'Oct 19'], ['Week of Oct 26', 'Oct 26']]);
-    const monthly = chartData(stacked, [], 'monthly', projection({ ...weekly, id: 'monthly' }, ['weekly', 'monthly']));
-    expect(monthly.map(item => [item.label, item.axisLabel])).toEqual([['October 2026', 'Oct'], ['October 2026', 'Oct']]);
-    for (const compact of [false, true]) {
-      const html = renderToStaticMarkup(createElement(ChartView, { block: stacked, values: [], projection: projection(weekly, ['weekly', 'monthly']), narrow: false, preferenceKey: 'units-test', compact }));
-      const top = html.slice(html.indexOf('class="metric-top"'), html.indexOf('</div>', html.indexOf('aria-label="Time range"')));
-      expect(top).toContain('>Weekly<');
-      expect(top).toContain('>Monthly<');
-      expect(html).not.toContain('>Daily<');
-    }
-  });
-});
-
-it('shows the server headline label, then the inspected date and value', () => {
-  const block: ChartBlock = { ...chart, kind: 'bar', stacked: true, headline: 'most_recent' };
-  const range = { ...dateRange, headline_label: 'Most recent week', summary: summary(reading(0.41), null, null, null, '2026-10-19') };
-  const source = projection(range), data = chartData(block, [], 'all', source);
-  expect(chartHeadline(block, data, null, source)).toMatchObject({ value: 0.41, figureLabel: 'Most recent week · Week of Oct 19' });
-  expect(chartHeadline(block, data, '2026-10-29', source)).toMatchObject({ value: 0.55, figureLabel: 'Oct 29' });
-  const markup = renderToStaticMarkup(createElement(ChartView, { block, values: [], projection: source, narrow: false, preferenceKey: 'headline-label' }));
-  expect(markup).toContain('Most recent week · Week of Oct 19');
 });

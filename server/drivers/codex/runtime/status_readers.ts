@@ -32,13 +32,13 @@ export function read_codex_identity(
     return identity(
       'unknown',
       label,
-      'Panels could not read the saved codex login, so it cannot say more.',
+      'Regular Staff could not read the saved codex login, so it cannot say more.',
     );
   if (stored.access_token_has_expired({ now }))
     return identity(
       'unknown',
       label,
-      'This saved login expired and codex has not refreshed it yet. Panels cannot confirm it works until a turn runs.',
+      'This saved login expired and codex has not refreshed it yet. Regular Staff cannot confirm it works until a turn runs.',
     );
   if (!reported) return identity('unknown', label);
   return identity('authenticated', label);
@@ -47,7 +47,7 @@ export function codex_catalog_reader(source: CodexModelCatalogSource | null): Ca
   return async (request) => {
     try {
       if (source === null) throw new CodexModelCatalogUnavailable();
-      const catalog = await source(request.executable_path);
+      const catalog = await source(request.executable_path, request.signal);
       return answer({
         complete: catalog.complete,
         models: catalog.models.map((value) =>

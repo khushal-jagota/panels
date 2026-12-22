@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// The web spinner: a faint ring and one solid quarter-turn arc.
+/// Web Ticket marks use a half-turn arc. Other rings use a quarter turn.
 struct RingSpinner: View {
     enum Size {
-        case compact, small, regular
+        case ticket, item, focus, compact, small, regular
         var diameter: CGFloat {
             switch self {
+            case .ticket: 10
+            case .item: PanelsTheme.Item.ring
+            case .focus: 13
             case .compact: PanelsTheme.Spinner.compact
             case .small: PanelsTheme.Spinner.small
             case .regular: PanelsTheme.Spinner.regular
@@ -16,17 +19,20 @@ struct RingSpinner: View {
     private let label: String?
     let size: Size
     let color: Color
+    /// A ring that is drawn but does not turn, such as for activity the phone cannot confirm.
+    let still: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ label: String? = nil, size: Size = .regular, color: Color = PanelsTheme.accent) {
+    init(_ label: String? = nil, size: Size = .regular, color: Color = PanelsTheme.accent, still: Bool = false) {
         self.label = label
         self.size = size
         self.color = color
+        self.still = still
     }
 
     var body: some View {
         VStack(spacing: PanelsTheme.Space.sm) {
-            RingSpinnerRepresentable(color: color, reduceMotion: reduceMotion)
+            RingSpinnerRepresentable(ticket: size == .ticket, focus: size == .focus, color: color, reduceMotion: reduceMotion || still)
                 .frame(width: size.diameter, height: size.diameter)
             if let label { Text(label).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
         }
@@ -36,10 +42,12 @@ struct RingSpinner: View {
 }
 
 private struct RingSpinnerRepresentable: UIViewRepresentable {
+    let ticket: Bool
+    let focus: Bool
     let color: Color
     let reduceMotion: Bool
 
-    func makeUIView(context: Context) -> RingSpinnerUIView { RingSpinnerUIView() }
+    func makeUIView(context: Context) -> RingSpinnerUIView { RingSpinnerUIView(ticket: ticket, focus: focus) }
     func updateUIView(_ view: RingSpinnerUIView, context: Context) {
         view.tintColor = UIColor(color)
         view.reduceMotion = reduceMotion
@@ -53,13 +61,20 @@ final class RingSpinnerUIView: UIView {
     private let arc = CAShapeLayer()
     var reduceMotion = false { didSet { updateAnimation() } }
 
-    override init(frame: CGRect) {
+    private let ticket: Bool
+    private let focus: Bool
+    init(ticket: Bool = false, focus: Bool = false, frame: CGRect = .zero) {
+        self.ticket = ticket
+        self.focus = focus
         super.init(frame: frame)
         isUserInteractionEnabled = false
         for shape in [track, arc] {
             shape.fillColor = UIColor.clear.cgColor
-            shape.lineWidth = PanelsTheme.Spinner.stroke
+            shape.lineWidth = ticket ? 1.5 : PanelsTheme.Spinner.stroke
             layer.addSublayer(shape)
+        }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RingSpinnerUIView, _) in
+            view.updateColors()
         }
         updateColors()
     }
@@ -69,17 +84,23 @@ final class RingSpinnerUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let radius = max(0, (min(bounds.width, bounds.height) - PanelsTheme.Spinner.stroke) / 2)
+        let radius = max(0, (min(bounds.width, bounds.height) - arc.lineWidth) / 2)
         track.path = UIBezierPath(arcCenter: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
-        arc.path = UIBezierPath(arcCenter: center, radius: radius, startAngle: -.pi * 0.75, endAngle: -.pi * 0.25, clockwise: true).cgPath
+        arc.path = UIBezierPath(arcCenter: center, radius: radius, startAngle: -.pi * 0.75, endAngle: ticket ? .pi * 0.25 : -.pi * 0.25, clockwise: true).cgPath
     }
 
     override func tintColorDidChange() { super.tintColorDidChange(); updateColors() }
     override func didMoveToWindow() { super.didMoveToWindow(); updateAnimation() }
 
     private func updateColors() {
-        track.strokeColor = tintColor.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
-        arc.strokeColor = tintColor.cgColor
+        let color = tintColor.resolvedColor(with: traitCollection)
+        if focus {
+            track.strokeColor = UIColor(PanelsTheme.Focus.spinnerTrack).resolvedColor(with: traitCollection).cgColor
+        } else {
+            track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).resolvedColor(with: traitCollection).cgColor
+                : color.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
+        }
+        arc.strokeColor = color.cgColor
     }
 
     private func updateAnimation() {
@@ -92,6 +113,9 @@ final class RingSpinnerUIView: UIView {
             spin.duration = PanelsTheme.Motion.loopSpin
             spin.repeatCount = .infinity
             spin.timingFunction = CAMediaTimingFunction(name: .linear)
+            // Every ring turns in step, as on the web: start this one where the shared clock is
+            // in its turn, so a ring that appears later points the same way as the rest.
+            spin.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: spin.duration)
             layer.add(spin, forKey: "panels-ring-spin")
         }
     }

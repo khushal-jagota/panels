@@ -1,16 +1,18 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount, onDestroy } from "svelte";
-  import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
+  import { onMount, onDestroy, untrack } from "svelte";
+  import { readPage } from "../lib/pageReads";
+  import { createPageBody } from "../lib/pageBody.svelte";
+  import PageBodyPlaceholder from "./PageBodyPlaceholder.svelte";
+  import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
   import {holderPageQuery} from "../lib/pageKit/holderEditing";
-  import { createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
-  import WorkspaceRailHover from "./WorkspaceRailHover.svelte";
-  import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import type { EffectiveNavigationView } from "../lib/navigation/knowledge";
 
@@ -21,13 +23,19 @@
     type DeliveredMessage,
     type OwnerSendBody
   } from "../lib/conversation/wire";
+  import { restoreManager } from "../lib/managers/restore";
+  import { archivedDay } from "../lib/settings/statusText";
+  import Button from "./Button.svelte";
+  import ErrorLine from "./ErrorLine.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
+  import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
+  import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   export type ManagerWorkspaceResource = {
     data: ManagerWorkspaceContent | undefined;
@@ -62,11 +70,25 @@
   let rawPublicItem=$derived(shared?.managersById.get(itemId));
   const fullRecap=selectedRecap(()=>rawPublicItem?.recap_reference,()=>true);
   let publicItem=$derived(rawPublicItem?.recap_reference && fullRecap.body===undefined?undefined:rawPublicItem?{...rawPublicItem,recap:fullRecap.body ?? rawPublicItem.recap}:undefined);
+  let archivedAt=$derived(rawPublicItem?.archived_at ?? null);
+  let restoring=$state(false);
+  let restoreError=$state<unknown>(null);
+  async function restore(): Promise<void> {
+    restoring=true; restoreError=null;
+    try { await restoreManager(itemId); }
+    catch(error) { restoreError=error; }
+    finally { restoring=false; }
+  }
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:fullRecap.error ?? content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
-  let hoverElement=$state<HTMLDivElement | null>(null);
+  // The page draws its line and title at once from what the sidebar holds. The rest waits for what
+  // the page reads (lib/pageReads) and comes in one piece: at once when the reads were done before
+  // the page drew, or with a short fade when they come after it.
+  const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
+  const bodyComesLate = body.comesLate;
+  let whole = $derived(body.whole);
 
   const startValues = createQuery(() => queries.managerConversationStartValues(itemId));
   let conversationId = $state<string | null>(null);
@@ -83,40 +105,10 @@
     selectedPastConversationId = requestedConversationId && requestedConversationId !== workspace.data.conversation_id ? requestedConversationId : null;
     if (requestedConversationId) conversationState = "opened";
   });
-  let backends = $state<readonly BackendSnapshot[]>([]);
+  const backendCards = createQuery(() => queries.backends());
+  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
+  let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
 
-  let hoverTarget = $state<HTMLElement | null>(null);
-  let hoverWorkerId = $state<string | null>(null);
-  let rawHoverWorker = $derived(shared?.ticketsByParent.get(`manager:${itemId}`)?.find(ticket=>ticket.id===hoverWorkerId) ?? null);
-  let hoverVisible = $state(false);
-  const hoverBody=selectedRecap(()=>rawHoverWorker?.recap_reference,()=>hoverVisible);
-  let hoverWorker=$derived(rawHoverWorker && hoverBody.body!==undefined?{...rawHoverWorker,recap:hoverBody.body}:rawHoverWorker);
-  let hoverInstant = $state(false);
-  const hover = createRailHoverController<{target:HTMLElement; ticket:WorkItemTicketFacts}>((value, instant) => {
-    if (!value.target.isConnected) return;
-    hoverTarget = value.target; hoverWorkerId = value.ticket.id;
-    hoverVisible = true; hoverInstant = instant;
-  }, () => hoverVisible = false);
-  onDestroy(() => hover.dispose());
-  // A touch hold keeps the preview after the finger lifts (createRailPreviewInput), so a
-  // press outside it and its row, or the person's own scrolling, is what dismisses it.
-  onMount(() => {
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (hoverVisible && !hoverElement?.contains(target) && !hoverTarget?.contains(target)) hover.leave();
-    };
-    window.addEventListener("pointerdown", outside);
-    const stopUserScroll = listenForUserScroll(window, event => {
-      const target = event.target as Node | null;
-      // A key on the previewed row itself moves focus, which opens the next preview.
-      if (hoverElement?.contains(target) || (event.type === "keydown" && hoverTarget?.contains(target))) return;
-      hover.leave();
-    });
-    return () => { window.removeEventListener("pointerdown", outside); stopUserScroll(); };
-  });
-  function hoverRow(target: HTMLElement, ticket: WorkItemTicketFacts, immediate = false): void {
-    hover.enter({target, ticket}, immediate);
-  }
   let observedPointer=$state<string | null>(null);
   $effect(() => {
     const item=publicItem;
@@ -129,22 +121,7 @@
   });
 
   // The cards follow the change signal, so a usage refresh in progress ends on screen too.
-  const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
-
-  let settleBusy = $state(false);
-  let settleError = $state("");
-  async function setSettled(settled: boolean): Promise<void> {
-    settleBusy = true;
-    settleError = "";
-    try {
-      await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(itemId)}/settled`, {method:"PATCH",body:{settled}});
-    } catch (error) {
-      settleError = error instanceof Error ? error.message : "The manager could not be updated.";
-    } finally {
-      settleBusy = false;
-    }
-  }
 
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
     return postOwnerSend(`/api/managers/${encodeURIComponent(itemId)}/conversation/send`, body);
@@ -159,6 +136,11 @@
 
 </script>
 
+{#snippet archivedNotice()}
+  <span class="manager-archived">Archived {archivedDay(archivedAt ?? 0)}. Restore it to send a message.
+    <Button disabled={restoring} onclick={() => void restore()}>Restore</Button></span>
+  {#if restoreError}<ErrorLine error={restoreError} />{/if}
+{/snippet}
 <ManagerFrame
   class="manager-resource-workspace"
   bind:conversationState
@@ -167,73 +149,78 @@
 >
     <ResourceState shape="document"
       error={workspace.error}
-      loading={workspace.isLoading}
-      hasData={workspace.data !== undefined}
+      loading={!rawPublicItem}
+      hasData={rawPublicItem !== undefined}
       loadingText="Loading manager…"
     >
-      {#if workspace.data}
-        {@const item = workspace.data}
+      {#if rawPublicItem}
+          {@const head = rawPublicItem}
           <div bind:this={headerElement}>
-          <HolderPageHeader owner={{kind:"manager",id:item.id}} place={item.project ?? "No project"} stateFact={item.settled ? "Settled" : null}
-            machineId={item.machine_id} movable={!item.settled}
-            actions={[{id:"settle", label:item.settled ? "Reopen" : "Settle", disabled:settleBusy, run:()=>void setSettled(!(item.settled??false))}]}
-            recap={{text:item.recap, updatedAt:item.recap_updated_at, requestedAt:item.recap_requested_at}}
-            error={settleError ? {message: settleError} : null} signal={item.conversation_signal} conversationId={item.conversation_id}>
-            {#snippet title()}{item.title}{/snippet}
+          <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={archivedAt !== null ? "Archived" : head.settled ? "Settled" : null}
+            machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null} recapArrives={bodyComesLate}
+            recap={whole && workspace.data ? {text:workspace.data.recap, updatedAt:workspace.data.recap_updated_at, requestedAt:workspace.data.recap_requested_at} : undefined}>
+            {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
           </div>
+      {/if}
+      {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
+      {#if whole && workspace.data}
+        {@const item = workspace.data}
+          <div class:page-arrives={bodyComesLate}>
 
           {#snippet tickets()}
             <section class="manager-workers" aria-label="Workers">
-              <PageTickets principal={{ kind: "manager", id: itemId }} publication={displayedView?.publication}
-                onHover={(element, id, immediate) => {
-                  const ticket = shared?.ticketsByParent.get(`manager:${itemId}`)?.find(candidate=>candidate.id===id);
-                  if (ticket) hoverRow(element, ticket, immediate);
-                }} onLeave={() => hover.leave()} />
+              <PageTickets principal={{ kind: "manager", id: itemId }} />
             </section>
           {/snippet}
           {@render tickets()}
           {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          <div class="manager-bands disclosure-bands">
-            <details class="disclosure-band goal-band" data-goal-band>
-              <summary>Goal<span class="disclosure-band-trailing goal-chevron" aria-hidden="true"></span></summary>
-              <div class="disclosure-band-body">
-                <div class="manager-goal">
-                  <MarkdownBlock text={item.goal} quiet="" />
-                </div>
+          <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
+            <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
+              <div class="manager-goal">
+                {#if item.goal.trim()}<MarkdownBlock text={item.goal} quiet="" />{:else}<p class="page-meta">No goal set.</p>{/if}
               </div>
-            </details>
+            </PageCardRow>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
+          </div>
           </div>
       {/if}
     </ResourceState>
   {#snippet conversation()}
+    {#if whole && content.data && (!content.data.id || content.data.id === itemId)}
+      {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
+      <div class="manager-conversation" class:page-arrives={bodyComesLate}>
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
-        persistenceKey={`owner:sprint-item:${itemId}`}
-        uploadOwner={{kind:"manager",id:itemId}}
-        readOnly={selectedPastConversationId !== null}
+        {persistenceKey}
+        uploadOwner={historyOwner}
+        readOnly={selectedPastConversationId !== null || archivedAt !== null}
+        readOnlyNotice={selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
         bind:selectedPastConversationId
         label="Manager"
         title={workspace.data?.title ?? null}
-        composerPlaceholder={workspace.data?.title ? `Message ${workspace.data.title}…` : "Message this manager…"}
+        composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
         startValues={startValues.data ?? null}
         senderLabel="owner"
         {sendMessage}
         onNewConversation={newConversation}
       />
+      </div>
+    {/if}
   {/snippet}
 </ManagerFrame>
 
-<WorkspaceRailHover bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hoverWorker?.title ?? ""} kicker={workspace.data?.title ?? "Manager"} worker={hoverWorker} cards={[]} rail={hoverTarget} recapTarget={hoverWorker ? { kind: "ticket", id: hoverWorker.id } : null} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
 <style>
+  /* The page's own text stands above the bands, so they wait for it the same way. */
+  .manager-bands.page-waiting { visibility:hidden; }
+  /* Holds the conversation in the layer's flex column, so it can fade in with the page's body. */
+  .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
-  .manager-goal { font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
-  .goal-chevron { font-size:var(--type-body); line-height:1; }
-  .goal-chevron::before { content:"\203A"; }
-  .goal-band[open] > summary .goal-chevron::before { content:"\2304"; }
+  .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
+  .manager-archived { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-2) var(--space-3); }
+  .manager-goal p { margin:0; }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

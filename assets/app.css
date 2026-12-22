@@ -228,25 +228,56 @@ strong {
 .count-badge.hidden { display:none; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
-.focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 8%); transition:background var(--motion-fast) var(--motion-ease); }
+.focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(var(--lift-rgb) / 8%); transition:background var(--motion-fast) var(--motion-ease); }
 .focus-switch-stop { position:absolute; top:3px; width:14px; height:14px; border-radius:50%; pointer-events:none; }
 .focus-switch-stop::before { content:""; position:absolute; inset:5px; border-radius:50%; background:var(--tone-faint); transition:inset var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
 .focus-switch-stop:nth-child(1) { left:3px; }
 .focus-switch-stop:nth-child(2) { left:21px; }
 .focus-switch-stop:nth-child(3) { left:39px; }
 .focus-switch-knob { position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--tone-secondary); transition:transform var(--motion-base) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
-.focus-switch:hover .focus-switch-knob { background:var(--tone-strong); }
+
 .focus-switch[data-setting="1"] .focus-switch-knob { transform:translateX(18px); }
 .focus-switch[data-setting="2"] .focus-switch-knob { transform:translateX(36px); }
-.focus-switch:not([data-setting="0"]) .focus-switch-track { background:color-mix(in srgb, var(--accent-bright) 28%, var(--surface-input)); }
-.focus-switch:not([data-setting="0"]) .focus-switch-knob { background:var(--accent-bright); }
-.focus-switch:not([data-setting="0"]) .focus-switch-stop::before { background:color-mix(in srgb, var(--accent-bright) 55%, transparent); }
-.focus-switch .focus-switch-stop[data-aimed]::before { inset:0; background:rgb(255 255 255 / 16%); }
+.focus-switch{
+ --left-track:var(--control-sidebar-fill-hover);--left-knob:var(--control-lit-ink);
+ --left-stop:color-mix(in srgb,var(--left-knob) 60%,transparent);
+ --switch-track:var(--left-track);--switch-ink:var(--left-knob);--switch-marks:var(--left-stop);
+}
+.focus-switch[data-setting="1"]{--switch-track:var(--focus-pulse-1-track);--switch-ink:var(--focus-pulse-1-knob);--switch-marks:var(--focus-pulse-1-stop)}
+.focus-switch[data-setting="2"]{--switch-track:var(--focus-pulse-2-track);--switch-ink:var(--focus-pulse-2-knob);--switch-marks:var(--focus-pulse-2-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(1)){--switch-track:var(--left-track);--switch-ink:var(--left-knob);--switch-marks:var(--left-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(2)){--switch-track:var(--focus-pulse-1-track);--switch-ink:var(--focus-pulse-1-knob);--switch-marks:var(--focus-pulse-1-stop)}
+.focus-switch:not([data-fresh]):has([data-aimed]:nth-child(3)){--switch-track:var(--focus-pulse-2-track);--switch-ink:var(--focus-pulse-2-knob);--switch-marks:var(--focus-pulse-2-stop)}
+.focus-switch .focus-switch-knob{box-shadow:inset 0 0 0 var(--border-strong) transparent;transition:background var(--timing-state-duration) var(--timing-ease),box-shadow var(--timing-state-duration) var(--timing-ease),transform var(--motion-base) var(--motion-ease)}
+
+@media (hover:hover) and (pointer:fine){
+ .focus-switch:hover:not([data-fresh]) .focus-switch-track,
+ .focus-switch:hover:not([data-fresh]) .focus-switch-stop::before,
+ .focus-switch:hover:not([data-fresh]) .focus-switch-knob{
+   transition:background var(--timing-state-duration) var(--timing-ease),inset var(--timing-state-duration) var(--timing-ease),box-shadow var(--timing-state-duration) var(--timing-ease),transform var(--timing-move-duration) var(--timing-ease)
+ }
+ .focus-switch:hover .focus-switch-track{background:color-mix(in srgb,var(--switch-track) 76%,var(--surface-input))}
+ .focus-switch:hover .focus-switch-knob{background:var(--switch-ink)}
+ .focus-switch:hover .focus-switch-stop::before{background:var(--switch-marks)}
+ .focus-switch:hover:not([data-fresh]) .focus-switch-stop[data-aimed]::before{background:var(--switch-ink);inset:3px}
+}
+/* Each new position pulses its deep colour, then goes back to the look above (RailFocusSwitch
+   holds data-fresh for the pulse's in and hold, then data-settling for its out). In over
+   --pulse-in, back over --pulse-out. Reduced motion never sets either. */
+.focus-switch[data-settling] .focus-switch-track { transition:background var(--pulse-out) ease-in-out, box-shadow var(--pulse-out) ease-in-out; }
+.focus-switch[data-settling] .focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-out) ease-in-out; }
+.focus-switch[data-settling] .focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-out) ease-in-out; }
+.focus-switch[data-fresh] .focus-switch-track { transition:background var(--pulse-in) ease-out, box-shadow var(--pulse-in) ease-out; }
+.focus-switch[data-fresh] .focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-in) ease-out; }
+.focus-switch[data-fresh] .focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-in) ease-out; }
+.focus-switch[data-fresh] .focus-switch-track { background:var(--switch-track); box-shadow:inset 0 0 0 var(--border-hairline) var(--border-color); }
+.focus-switch[data-fresh] .focus-switch-knob { background:var(--switch-ink); }
+.focus-switch[data-fresh] .focus-switch-stop::before { background:var(--switch-marks); }
 @media (prefers-reduced-motion:reduce) {
   .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
-@keyframes shell-panel-in { from { opacity:0; transform:translateY(var(--space-2)); } to { opacity:1; transform:none; } }
 .compact-bar { display:none; }
+.compact-status { display:none; }
 .destination-pane { display:flex; flex-direction:column; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; }
 .destination-pane--document { padding:var(--page-gutter); }
 .board-workspace-right.board-workspace-right--destination { padding:0; background:var(--surface-1); }
@@ -256,12 +287,14 @@ strong {
   .rail-foot { display:none; }
   .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
   .compact-bar-row { display:flex; align-items:stretch; }
+  /* It stands on the page: it hides the page's own bottom hairline, which the bar's top edge repeats. */
+  .compact-status { position:relative; z-index:1; display:block; flex:none; margin-top:-1px; padding:0 var(--stage-gap); background:var(--surface-1); }
   .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
   .bar-item[aria-current="page"] { color:var(--text-strong); font-weight:var(--weight-title); }
   .bar-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
   .bar-item .count-badge { position:static; box-shadow:none; }
   .bar-caret { color:var(--text-faintest); font-size:var(--type-small); }
-  .destination-sheet { animation:shell-panel-in var(--motion-base) var(--motion-ease); position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
+  .destination-sheet { position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
   .sheet-grab { display:block; }
   .sheet-group { padding:var(--space-2) var(--space-2) var(--space-1); color:var(--text-faintest); font-size:var(--type-xs); letter-spacing:var(--tracking-label); text-transform:uppercase; }
   .sheet-item { display:flex; align-items:center; gap:var(--space-3); width:100%; padding:var(--space-3) var(--space-2); border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); font:inherit; font-size:var(--type-md); text-align:left; cursor:pointer; text-decoration:none; }
@@ -271,9 +304,8 @@ strong {
   .compact-scrim { position:absolute; z-index:11; inset:0; width:100%; padding:0; border:0; background:var(--scrim); }
   /* While the owner writes in the open conversation it fills the screen, so its composer
      stands directly above the keyboard, never with the bar between them. */
-  .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) .compact-bar { display:none; }
+  .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) :is(.compact-bar, .compact-status) { display:none; }
 }
-@media(prefers-reduced-motion:reduce) { .fb-pop,.destination-sheet { animation:none; } }
 
 .ticket-row-backlog { margin-left: auto; padding-left: var(--space-2); color: var(--text-faintest); font-size: var(--type-sm); }
 
@@ -417,6 +449,12 @@ strong {
   margin: var(--space-4) 0;
 }
 
+/* Every Markdown table, in every place Panels shows one. The table is its own sideways scroll
+ * box: when its columns need more width than the space has, the table scrolls and the page
+ * does not. Inside it, no word ever breaks between letters, so a column is at least as wide as
+ * its longest word, and long text wraps between words. `.markdown` breaks long words anywhere
+ * for prose; a table cell must not inherit that, or the browser squeezes short columns down to
+ * one letter. */
 .markdown table {
   display: block;
   max-width: 100%;
@@ -428,14 +466,12 @@ strong {
   overflow-x: auto;
 }
 
-/* Ticket tables remain readable by scrolling the table itself when their
- * columns are intrinsically wide. The page and Ticket document stay bounded;
- * chat tables keep their existing fixed-layout, wrapped treatment. */
-.ticket-doc .markdown table th,
-.ticket-doc .markdown table td {
-  min-width: max-content;
+.markdown table :is(th, td),
+.markdown table :is(th, td) *,
+.markdown table a.file-preview-artifact-link,
+.chat-thread .markdown table a {
   overflow-wrap: normal;
-  white-space: nowrap;
+  word-break: normal;
 }
 
 .markdown th,
@@ -465,19 +501,28 @@ strong {
   vertical-align: middle;
 }
 
-/* A link is text in the strong tone with a quiet underline. The accent is kept for needs-you
- * marks, so a link never borrows it. */
-.markdown a {
-  color: var(--tone-strong);
+/* A link in text is pink with a soft pink underline; on hover it becomes a cobalt block with
+ * white words (DESIGN.md, "Character in the frame"). The needs-you accent stays out of links. */
+.markdown a:not(.pv-act, .pv-name) {
+  color: var(--link-ink);
   text-decoration: underline;
-  text-decoration-color: var(--tone-faint);
+  text-decoration-color: var(--link-underline);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
-  transition: text-decoration-color var(--motion-fast) var(--motion-ease);
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background-color: transparent;
+  box-shadow: 0 0 0 2px transparent;
+  transition: color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-.markdown a:hover {
-  text-decoration-color: var(--tone-secondary);
+.markdown a:not(.pv-act, .pv-name):hover {
+  color: var(--link-hover-ink);
+  text-decoration-color: transparent;
+  background-color: var(--link-hover-block);
+  box-shadow: 0 0 0 2px var(--link-hover-block);
 }
 
 .file-preview {
@@ -549,7 +594,10 @@ strong {
   text-underline-offset: var(--link-artifact-underline-offset);
   overflow-wrap: anywhere;
 }
-.file-preview-artifact-link:hover, .markdown a.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
+.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
+/* In text, an artifact's link is an ordinary link: pink, and the cobalt block on hover. */
+.markdown a.file-preview-artifact-link { color: var(--link-ink); text-decoration-color: var(--link-underline); }
+.markdown a.file-preview-artifact-link:hover { color: var(--link-hover-ink); text-decoration-color: transparent; }
 .file-preview-artifact-link:focus { outline: 0; }
 .file-preview-artifact-link:focus-visible {
   outline: var(--focus-width) solid var(--focus-ring);
@@ -630,9 +678,10 @@ strong {
    With a recorded size the box has the media's own shape, never upscaled, within the
    largest box its place allows. A conversation fits media without a size into one fixed
    frame (below). The media fades in inside its box. */
-.file-preview-media { --media-box-width: 28rem; --media-box-height: var(--media-max-height); }
-@media (max-width: 600px) { .file-preview-media { --media-box-height: var(--media-max-height-phone); } }
-.file-preview-media[data-media-frame="sized"] {
+.chat-image-frame { display: block; overflow: auto; object-fit: scale-down; }
+.file-preview-media, .chat-image-frame { --media-box-width: 28rem; --media-box-height: var(--media-max-height); }
+@media (max-width: 600px) { .file-preview-media, .chat-image-frame { --media-box-height: var(--media-max-height-phone); } }
+:is(.file-preview-media, .chat-image-frame)[data-media-frame="sized"] {
   width: min(var(--media-w), var(--media-box-width), calc(var(--media-box-height) * var(--media-ratio)));
   aspect-ratio: var(--media-ratio);
   background: var(--surface-2);
@@ -644,7 +693,7 @@ strong {
   min-width: 0;
   object-fit: cover;
 }
-:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) .file-preview-media[data-media-frame="fixed"] {
+:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) :is(.file-preview-media, .chat-image-frame)[data-media-frame="fixed"] {
   width: var(--media-box-width);
   height: var(--media-box-height);
   background: var(--surface-2);
@@ -681,7 +730,7 @@ strong {
 .file-preview-grid > br { display: none; }
 .file-preview-grid > *, .file-preview-grid .file-preview { min-width: 0; margin: 0; }
 .file-preview-grid .file-preview-media,
-.file-preview-grid .file-preview-media[data-media-frame] { width: 100%; height: auto; max-width: none; aspect-ratio: 1; border-radius: var(--radius-md); }
+.file-preview-grid :is(.file-preview-media, .chat-image-frame)[data-media-frame] { width: 100%; height: auto; max-width: none; aspect-ratio: 1; border-radius: var(--radius-md); }
 .file-preview-grid .file-preview-media > .file-preview-image,
 .file-preview-grid .file-preview-media > .file-preview-video-poster,
 .file-preview-grid .file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) {
@@ -1147,12 +1196,6 @@ select {
   gap: var(--space-1);
   padding: var(--space-5) 0 var(--space-4);
   margin-right: calc(var(--space-3) * -1);
-}
-
-/* In the top line the controls hold their own edge (PageLine). */
-.review-ticket-decision-line--top {
-  padding: 0;
-  margin-right: 0;
 }
 
 /* Inside the decision card the line joins the card's own action row. */
@@ -1738,6 +1781,15 @@ select {
   font-style: italic;
 }
 
+/* Disclosure rows: every row that opens and closes content below it carries `disclosure-row`,
+ * and this rule alone lights one. At rest the row looks the same, open or closed: no rule lights
+ * a row because its content is open. Only hover adds the fill. Keyboard focus keeps its outline.
+ * The row's component sets its lit ink. `:root` lifts the rule over each row's own rest fill. */
+@media (hover: hover) {
+  :root .disclosure-row:hover { background-color: var(--cv-control); }
+}
+:root .disclosure-row:is(:focus-visible, :has(> button:focus-visible)) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
+
 /* THE DISCLOSURE — one native <details> family for every expand/collapse surface.
  * Base = the content/support look (ticket notes, recaps, proposals). The summary reset,
  * the ::-webkit-details-marker reset, the chevron glyph + [open] swap live here once;
@@ -1899,16 +1951,17 @@ select {
   border-color: var(--accent-surface);
   border-right-color: var(--accent-bright);
   border-top-color: var(--accent-bright);
-  animation: stage-mark-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 .stage-mark--current-waiting {
   border-color: var(--accent-bright);
 }
 
+/* In a sidebar card the dot takes the card's colour (WorkspaceRailCard); elsewhere the accent. */
 .stage-mark--current-awaiting-approval {
-  background: var(--accent-bright);
-  border-color: var(--accent-bright);
+  background: var(--rail-mark-yours-shown, var(--accent-bright));
+  border-color: var(--rail-mark-yours-shown, var(--accent-bright));
 }
 
 .stage-mark--errored {
@@ -1935,7 +1988,14 @@ select {
   border-color: var(--text-faintest);
 }
 
-@keyframes stage-mark-spin {
+/* The one spinner turn. Every spinner in the app uses these keyframes and --motion-loop-spin;
+ * web/src/lib/spinnerClock.ts finds them by this name and starts each on the page's clock. The
+ * turn starts at 0deg whatever a spinner's resting angle is, so one that rests turned (the
+ * conversation's system line) still points with the rest. */
+@keyframes panels-spin {
+  from {
+    transform: rotate(0deg);
+  }
   to {
     transform: rotate(360deg);
   }
@@ -3165,12 +3225,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 }
 
-/* A Ticket group: a readable heading (12/600 at 64%, no count) 4px over its rows, the rows
-   tight under it with no gap, so the group reads as one list. The header unit (eyebrow and
-   name) and every group stand 12px apart; all of it on the rail's 4px grid. */
-.workspace-ticket-bucket { display:flex; flex-direction:column; margin-top:var(--rail-group-gap); }
-.manager-card > :not(.workspace-ticket-bucket) + .workspace-ticket-bucket { margin-top:var(--rail-header-clear); }
-.workspace-ticket-bucket .bucket-label { box-sizing:border-box; display:block; min-height:var(--rail-heading-line); padding:0 var(--rail-pad); margin:0 0 var(--rail-heading-gap); position:relative; top:var(--rail-heading-nudge); border:0; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); text-transform:uppercase; line-height:var(--rail-heading-line); color:var(--rail-tone-heading); overflow-wrap:anywhere; }
+/* A card's Tickets: one list straight under its header, with no headings and no gaps. Each
+   block of rows that show one mark is a plain column. */
+.workspace-ticket-bucket { display:flex; flex-direction:column; }
 /* A Ticket row: 13.5/400 on a 20px line inside its 24px fill (padding 2/2), on the rail's one text edge,
    the unread dot in a fixed column at the right. A row that needs the person is bright; every
    other row rests dim (tone only). */
@@ -3179,10 +3236,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* As staging: a Ticket's title stays on one line and ends in an ellipsis (CSS only); the full
    title is in its hover preview and on its page. */
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-/* Every mark in a row's mark column (the Review icon, the unread dot, the working mark) stands in
-   one 14px box, centred, so a dot and an icon share one centre line (owner). */
-.workspace-ticket-bucket .worker-row .conversation-signal-marks { grid-column:2; justify-self:end; align-self:start; height:var(--rail-row-line); width:14px; justify-content:center; }
-.workspace-ticket-bucket:is([data-bucket-key="awaiting_approval"], [data-bucket-key="awaiting_answer"], [data-bucket-key="errored"]) .worker-row,
+/* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
+   14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
+.workspace-ticket-bucket .worker-row .rail-mark { align-self:start; }
+.workspace-ticket-bucket .worker-row:is([data-ticket-group="awaiting_approval"], [data-ticket-group="awaiting_answer"], [data-ticket-group="errored"]),
 .workspace-ticket-bucket .worker-row[data-unread="true"] { color:var(--rail-tone-attention); }
 .workspace-ticket-bucket .worker-row:is(:hover, [aria-current="page"]) { color:var(--rail-tone-bright); }
 .workspace-ticket-bucket .worker-row:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
@@ -3221,8 +3278,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-row--title{height:34.72px}
 
 /* 4 — only the placeholder has an entrance. Ready content appears immediately. */
-.skeleton[data-entering]{animation:skeleton-in calc(var(--skeleton-fade) * .6) ease-in-out}
+.skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
+
+/* 4b — a page draws its line and title at once. Its body comes in one piece when it is read:
+       at once when it was read before the page drew, or with a short fade when it comes after. */
+.page-arrives{animation:skeleton-in var(--timing-state-duration) var(--timing-ease) both}
 
 /* 5 — an inline wait: a hole one or two lines tall inside something already drawn.
        No edge dissolve; the bar shares the delay and entrance of other shapes. */
@@ -3230,7 +3291,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   background:var(--skeleton-line)}
 
 @media (prefers-reduced-motion:reduce){
-  .skeleton[data-entering]{animation:none}
+  .skeleton,.page-arrives{animation:none}
   .skeleton--frame,
   .skeleton-region[data-shape="frame"] > .skeleton-content{transition:none}
 }
@@ -3249,6 +3310,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton-region--fill > .skeleton-content:has([data-page-scroll]){overflow:clip}
 .skeleton-region > .skeleton{pointer-events:none}
 .skeleton-region--inline{display:inline-block;vertical-align:middle;min-width:72px;height:24px}
+/* An inline wait takes its place in the line only once its skeleton draws, so a wait shorter
+   than the skeleton's delay leaves the line where it is. */
+.skeleton-region--inline[data-active]:not(:has(> .skeleton)){display:contents}
 .skeleton-region--inline > .skeleton{display:flex;align-items:center;mask-image:none;-webkit-mask-image:none}
 .skeleton-region--inline .skeleton-inline{width:72px}
 .skeleton-status{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -3271,11 +3335,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
    minimum, with the skeleton and the artifact as layers inside it. */
 .skeleton-region[data-shape="frame"]{min-height:18rem}
 .skeleton-region[data-shape="frame"] > .skeleton-content{position:absolute;inset:0;overflow:hidden;
-  opacity:1;transition:opacity var(--skeleton-fade) ease-in-out}
+  opacity:1;transition:opacity var(--skeleton-fade) var(--timing-ease)}
 .skeleton-region[data-shape="frame"][data-active] > .skeleton-content{opacity:0;pointer-events:none}
 .skeleton-region[data-shape="frame"] .file-preview-frame{height:100%;min-height:0}
 /* No bottom fade: this shape ends at the box, rather than suggesting more below it. */
-.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) ease-in-out;
+.skeleton--frame{opacity:1;transition:opacity var(--skeleton-fade) var(--timing-ease);
   mask-image:none;-webkit-mask-image:none}
 @starting-style{.skeleton--frame{opacity:0}}
 .skeleton--frame.skeleton--leaving{opacity:0}
@@ -3285,32 +3349,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 @media (max-width:720px){.skeleton-frame{padding:var(--space-5) var(--space-4)}}
 .managed-html-fetch-notice{display:flex;align-items:center;justify-content:center;height:100%;padding:var(--space-5)}
 @media (max-width:720px){.skeleton-document{padding:var(--space-5) var(--space-4)}}
-
-/* Native document bands share their summary and body rhythm. */
-.disclosure-band {
-  line-height:1.6;
-  border-top:var(--border-hairline) solid var(--border-color);
-  border-bottom:var(--border-hairline) solid var(--border-color);
-}
-.disclosure-bands > .disclosure-band + .disclosure-band { border-top:0; }
-.disclosure-band > summary {
-  display:flex;
-  align-items:center;
-  gap:var(--space-3);
-  padding:14px var(--space-2);
-  margin-inline:calc(-1 * var(--space-2));
-  border-radius:var(--radius-sm);
-  font-size:var(--type-sm);
-  font-weight:var(--weight-title);
-  color:var(--text-faint);
-  cursor:pointer;
-  list-style:none;
-}
-.disclosure-band > summary::-webkit-details-marker { display:none; }
-.disclosure-band > summary:hover { background-image:var(--interaction-hover); color:var(--text-strong); }
-.disclosure-band > summary:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-.disclosure-band-trailing { margin-left:auto; font-weight:var(--weight-small); color:var(--text-faintest); }
-.disclosure-band-body { padding-bottom:var(--space-4); }
 
 /* One moving decoration per scroller keeps selection distinct from the rail content. */
 .approved-rail :is(.active-work-scroll, .settled-body) { position:relative; isolation:isolate; }
@@ -3331,7 +3369,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .approved-rail :is(.utility:hover, .utility[aria-current="page"], .utility[aria-expanded="true"]) { border-color:transparent; background:none; }
 .approved-rail :is(.item-head, .worker-row, .settled-title, .utility):focus-visible { outline:none; }
 .approved-rail .workspace-ticket-bucket .worker-row { background:none; }
-.approved-rail .bucket-label { border-bottom:0; }
 .approved-rail .settled-row:hover .settled-title, .approved-rail .settled-title[aria-current="page"] { color:var(--rail-tone-bright); }
 
 /* === The main pane's page system ==========================================
@@ -3381,6 +3418,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 /* As staging, a Manager's title carries its conversation marks (working, unread) after its words. */
 .manager-page .manager-column .manager-workspace-head .manager-workspace-title { display: flex; align-items: center; gap: var(--space-3); }
+/* A Manager's or the Chief's avatar leads its title, beside the heading rather than in it, on
+   the title's first line. The row takes the title's top margin. */
+.manager-workspace-title-row { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-1); }
+.manager-page .manager-column .manager-workspace-head .manager-workspace-title-row > .manager-workspace-title { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 
 /* THE RECAP — body text in the primary tone, never wider than the prose measure. */
 .ticket-recap {
@@ -3604,7 +3645,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   flex: none;
   box-sizing: border-box;
   border-radius: var(--cv-r-pill);
-  animation: cv-spin var(--cv-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 [data-conversation-pane] .cv-spinner {
   width: var(--cv-s3);
@@ -3633,14 +3674,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .cv-glyph--danger { color: var(--cv-danger); }
 .cv-glyph--caution { color: var(--cv-caution); }
-@keyframes cv-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .cv-spinner { animation: none; transform: rotate(35deg); }
 }
 /* A status mark fades in when it appears. */
 @keyframes cv-status-icon-in { from { opacity: 0; } }
 [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) {
-  animation: cv-status-icon-in var(--cv-dur-status-icon) ease-out;
+  animation: cv-status-icon-in var(--cv-dur-status-icon) var(--timing-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-conversation-pane] :is(.c2-meta-slot, .c2-status-slot, .c2-rest-activity > :is(.cv-spinner, .cv-dot, .cv-glyph)) { animation: none; }
@@ -3659,16 +3699,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-lg);
   background: var(--cv-float);
   box-shadow: var(--cv-shadow-float);
-  animation: cv-pop-in var(--cv-dur-base) var(--cv-ease-out);
 }
-@keyframes cv-pop-in { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .chat-overflow-menu { animation: none; } }
 /* On a floating plane the control fill (hover, the active row) is a light wash over the
  * float, so it still steps up from a surface that is itself lighter than the raised plane. */
 .chat-overflow-menu,
 .chat-menu,
 .chat-add-menu,
-[data-conversation-composer] .listbox-picker-panel { --cv-control: rgb(255 255 255 / 9%); --cv-control-hover: rgb(255 255 255 / 13%); }
+[data-conversation-composer] .listbox-picker-panel { --cv-control: rgb(var(--lift-rgb) / 9%); --cv-control-hover: rgb(var(--lift-rgb) / 13%); }
 .chat-overflow-actions { display: grid; }
 .chat-overflow-item {
   display: flex;
@@ -3786,8 +3823,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .cv-button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .cv-button--small { min-height: 28px; padding: 0 10px; }
-.cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: #f2f2f2; color: #121212; }
-.cv-button--primary:hover:not(:disabled) { background: #ffffff; }
+.cv-button--primary { border-radius: 18px; padding-inline: var(--cv-s4); background: var(--cv-send-fill); color: var(--cv-send-ink); }
+.cv-button--primary:hover:not(:disabled) { background: var(--cv-send-fill-hover); }
 .cv-button--secondary { background: var(--cv-control); color: var(--cv-t1); }
 .cv-button--secondary:hover:not(:disabled) { background: var(--cv-control-hover); }
 .cv-button--ghost { color: var(--cv-t2); }
@@ -3905,23 +3942,24 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
 }
-/* A turn's final message is the brightest agent ink; streaming text is never faded. */
+/* A turn's final message reads in the app's body tone; its headings, bold and
+ * table heads stand one step brighter. Streaming text is never faded. */
 .chat-a .markdown {
   font-weight: var(--cv-weight-body);
-  color: var(--cv-ink);
+  color: var(--cv-t2);
 }
-/* The agent's working narration and the words still streaming step back a tone and a size,
- * so what it said to the person stands as the turn's voice: placement and tone, not a rule.
- * In Full they keep the body's leading. */
+/* The agent's working narration steps back a tone, so what it said to the person stands as the
+ * turn's voice: placement and tone, not a rule. In Full it keeps the body's leading. Words still
+ * arriving are not narration: they arrive in the look of the message they become, so nothing
+ * changes when they land. */
 .chat-a--narration,
-.chat-a--narration .markdown,
-.c2-streaming .markdown {
+.chat-a--narration .markdown {
   font-size: var(--cv-type-ui);
   line-height: var(--cv-leading-narration-compact);
   color: var(--cv-narration-compact-ink);
 }
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming),
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming) .markdown {
+[data-conversation-lens="full"] .chat-a--narration,
+[data-conversation-lens="full"] .chat-a--narration .markdown {
   text-wrap: pretty;
   line-height: var(--cv-leading-prose);
   color: var(--cv-narration-ink);
@@ -3945,9 +3983,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-t1);
   font-weight: var(--cv-weight-title);
 }
-.chat-a:not(.chat-a--narration, .c2-streaming) .markdown :is(strong, b) { color: var(--cv-ink); }
+.chat-a:not(.chat-a--narration) .markdown :is(strong, b) { color: var(--cv-ink); }
 .chat-a--narration .markdown :is(strong, b) { color: var(--cv-t2); }
-[data-conversation-lens="full"] :is(.chat-a--narration, .c2-streaming) .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
+[data-conversation-lens="full"] .chat-a--narration .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
 
 /* Headings: one size and weight, set apart by the space above them. */
 .chat-thread .markdown :is(h1, h2, h3, h4, h5, h6) {
@@ -4008,8 +4046,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 1px; }
 .chat-thread .markdown li > code.cv-code-leads { margin-inline-start: calc(-1 * var(--cv-s1)); }
 /* Narration's code steps back with its prose; in Full it is plain mono in the line. */
-.chat-thread :is(.chat-a--narration, .c2-streaming) .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
-[data-conversation-lens="full"] .chat-thread :is(.chat-a--narration, .c2-streaming) .markdown :not(pre) > code {
+.chat-thread .chat-a--narration .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
+[data-conversation-lens="full"] .chat-thread .chat-a--narration .markdown :not(pre) > code {
   line-height: inherit;
   padding: 0;
   border-radius: 0;
@@ -4017,16 +4055,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-code-ink);
 }
 
-/* A link is the agent's ink with a soft underline; the accent stays "needs you". */
+/* A link in the conversation is the same pink link, its underline a little lower. */
 .chat-thread .markdown a { overflow-wrap: anywhere; }
 .chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act) {
-  color: var(--cv-ink);
-  text-decoration-color: var(--cv-answer-link-underline);
   text-underline-offset: 3px;
-}
-.chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act):hover {
-  color: var(--cv-hover-ink);
-  text-decoration-color: var(--cv-ink);
 }
 .chat-thread .markdown a:focus-visible {
   outline: var(--cv-focus-width) solid var(--cv-accent);
@@ -4034,22 +4066,19 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--cv-r-sm);
 }
 
-/* Tables: the column's full width, no outer box. The head row is set apart by tone and weight
+/* Tables: no outer box. The head row is set apart by tone and weight
  * over the one firmer rule; quiet hairlines between rows are structure only. */
 .chat-thread .markdown table {
-  display: table;
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
   font-variant-numeric: normal;
 }
 .chat-thread .markdown :is(th, td) {
   height: 40px;
-  min-width: 0;
   padding: var(--cv-s2) var(--cv-s4) var(--cv-s2) 0;
   border: 0;
   border-block-end: 1px solid var(--cv-surface-edge);
   vertical-align: middle;
-  overflow-wrap: anywhere;
 }
 .chat-thread .markdown th {
   padding-block-start: 0;
@@ -4087,6 +4116,71 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
   .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
 }
+
+/* Agent text. An agent's words are read, not scanned: a 22px line, 12px between paragraphs and
+ * 4px between list items, so a list reads as one block. Sizes stay on the shared scale: h1-h3
+ * are the one heading size, h4-h6 are small labels as on pages, code is the code size, and
+ * Ticket ids stay quiet. The person's own bubble keeps the rules above. */
+.chat-a {
+  --cv-leading-prose: 22px;
+  --cv-gap-paragraph: 12px;
+  --cv-gap-list-item: 4px;
+}
+.chat-thread .chat-a .markdown > :first-child { margin-block-start: 0; }
+
+.chat-thread .chat-a .markdown :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 var(--cv-s2); color: var(--cv-ink); }
+.chat-thread .chat-a .markdown :is(h4, h5, h6) {
+  color: var(--cv-t3);
+  font-size: var(--cv-type-control);
+  font-weight: var(--cv-weight-label);
+  line-height: var(--cv-leading-control);
+}
+
+.chat-thread .chat-a .markdown :is(ul, ol) { padding-inline-start: 20px; }
+.chat-thread .chat-a .markdown li > :is(ul, ol) { margin-block: var(--cv-gap-list-item) 0; }
+.chat-thread .chat-a .markdown ul { list-style-type: disc; }
+.chat-thread .chat-a .markdown ul ul { list-style-type: circle; }
+.chat-thread .chat-a .markdown ul ul ul { list-style-type: square; }
+.chat-thread .chat-a .markdown ol ol { list-style-type: lower-alpha; }
+.chat-thread .chat-a .markdown li::marker { color: var(--cv-t3); }
+/* A list the writer spaced out keeps its space; a tight list stays tight. */
+.chat-thread .chat-a .markdown :is(ul, ol):has(> li > p) > li + li { margin-block-start: var(--cv-gap-paragraph); }
+
+.chat-thread .chat-a .markdown :not(pre) > code {
+  font-size: var(--cv-type-code);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: rgb(var(--lift-rgb) / 9%);
+  color: var(--cv-inline-code-ink);
+}
+.chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
+.chat-thread .chat-a .markdown :not(pre) > code.cv-code-after-punctuation { padding-inline-start: 1px; }
+.chat-thread .chat-a .markdown li > code.cv-code-leads { margin-inline-start: 0; }
+/* A Ticket id opens its Ticket, and stays quiet until pointed at. */
+.chat-thread .chat-a .markdown a.cv-ticket-ref {
+  font-family: var(--cv-mono);
+  font-size: var(--cv-type-code);
+  color: var(--cv-t3);
+  text-decoration: none;
+  background: none;
+}
+.chat-thread .chat-a .markdown a.cv-ticket-ref:hover { color: var(--cv-t2); text-decoration: underline; text-underline-offset: 3px; }
+
+.chat-thread .chat-a .markdown .markdown-code { border-color: transparent; border-radius: var(--cv-r-md); }
+.chat-thread .chat-a .markdown .markdown-code-head { min-height: 32px; padding: 2px 4px 0 14px; font-size: var(--cv-type-caption); }
+.chat-thread .chat-a .markdown .markdown-code-copy { height: 28px; padding: 0 10px; font-size: var(--cv-type-caption); }
+.chat-thread .chat-a .markdown .markdown-code > pre { padding: 2px 14px 12px; font-size: var(--cv-type-code); line-height: var(--cv-leading-code); }
+
+/* Tables: rows as tall as their words, the head set apart by weight and one step of tone. */
+.chat-thread .chat-a .markdown table { font-size: var(--cv-type-prose); line-height: var(--cv-leading-ui); }
+.chat-thread .chat-a .markdown :is(th, td) { height: auto; padding: 8px 24px 8px 0; vertical-align: top; font-size: var(--cv-type-prose); line-height: var(--cv-leading-ui); }
+.chat-thread .chat-a .markdown :is(th, td):last-child { padding-inline-end: 0; }
+.chat-thread .chat-a .markdown th { padding-block-start: 0; color: var(--cv-ink); }
+.chat-thread .chat-a .markdown td { color: var(--cv-t2); }
+/* A short cell keeps its words together: "about 6.5 s" never leaves the "s" alone. */
+.chat-thread .chat-a .markdown :is(td, th).cv-cell-short { white-space: nowrap; }
+
+.chat-thread .chat-a .markdown blockquote { padding: 0 0 0 12px; border-inline-start: 2px solid rgb(var(--lift-rgb) / 22%); color: var(--cv-t2); }
 
 /* Charts: the Surface, the title at the meta size, the key straight under it, quiet grid and
  * axes. The selectors outrank the Markdown heading and
@@ -4149,7 +4243,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * dissolve into the canvas. */
 [data-conversation-pane] .file-preview-media { border-radius: var(--cv-r-lg); }
 [data-conversation-pane] .file-preview-media::after { box-shadow: inset 0 0 0 1px var(--cv-media-edge); }
-[data-conversation-pane] .markdown img { outline: 1px solid rgb(255 255 255 / 10%); outline-offset: -1px; }
+[data-conversation-pane] .markdown img { outline: 1px solid rgb(var(--lift-rgb) / 10%); outline-offset: -1px; }
 /* Pictures in a bubble (sent or waiting) are at most 320 wide and 200 tall, their aspect ratio
  * kept, so a mock can be read in place; they open the viewer. The bubble is as wide as its
  * widest content. */
@@ -4163,28 +4257,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :is(.chat-u, .chat-qrow) .file-preview-grid { width: 320px; max-width: 100%; gap: var(--cv-s1); margin: 0; }
 :is(.chat-u, .chat-qrow) .file-preview-grid .file-preview-media { max-width: none; border-radius: var(--cv-r-md); }
 
-/* --- Tool rows ------------------------------------------------------------------------------
- * A turn's tool calls (WorkGroup, ToolRunSummary and ToolCallRow style their own rows): a run
- * of rows stacks in one grid, and wide output scrolls inside its own box, never widening the
- * row: the grid's items are capped so a long line cannot push the track, and its sibling
- * rows, past the pane. */
-.acp-steps { display: grid; gap: var(--space-1); }
-.acp-steps > * { min-width: 0; }
-/* A backend's own answer to a slash command: the tool voice, kept whole, never a bubble. */
-.acp-command-reply {
-  margin: 0;
-  font-family: var(--cv-mono);
-  font-size: var(--cv-type-code);
-  line-height: var(--cv-leading-code);
-  color: var(--cv-t2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* --- The composer -------------------------------------------------------------------------
  * One Surface, the same box wherever a person writes (Composer.svelte, which also styles its
  * shapes: one line, two rows, an ask): the draft (and, over it, waiting messages and pending
- * attachments) on top, the controls on a 32px row under it. Meaning is carried by placement, weight and tone; the
+ * attachments) on top, the controls on a 32px row under it, 4px from the frame. Meaning is carried by placement, weight and tone; the
  * shell's own edge is the only line it draws. */
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
@@ -4193,7 +4269,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--cv-s3) var(--cv-s2);
+  padding: var(--cv-s2) var(--cv-s1) var(--cv-s1);
   border: 1px solid var(--cv-surface-edge);
   border-radius: var(--cv-surface-radius);
   background: var(--cv-surface);
@@ -4330,13 +4406,13 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-box.drag .chat-drop-label { display: flex; }
 
-/* Row 1: the draft, in the strongest tone, 8px in from the shell's own inset. */
+/* Row 1: the draft, in the strongest tone, 12px in from the shell's own inset. */
 .chat-ta {
   display: block;
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: 0 var(--cv-s2);
+  padding: 0 var(--cv-s3);
   background: none;
   border: none;
   outline: none;
@@ -4351,7 +4427,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * while a voice take owns the draft's row. */
 .chat-ta[hidden] { display: none; }
 .chat-ta::placeholder { color: var(--cv-placeholder); opacity: 1; }
-/* Row 2: the controls, 32px tall, 8px under the draft. Add at the left; the run choice,
+/* Row 2: the controls, 32px tall, 4px under the draft (8px under an ask's well). Add at the left; the run choice,
  * delivery, voice and send at the right. Nothing here moves between states. */
 .chat-foot {
   display: flex;
@@ -4361,7 +4437,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: 100%;
   min-width: 0;
   height: 32px;
-  margin-top: var(--cv-s2);
+  margin-top: var(--cv-s1);
   color: var(--cv-t3);
   font-family: var(--cv-font);
   font-size: var(--cv-type-meta);
@@ -4408,7 +4484,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   padding: 0 12px;
   border: 0;
   border-radius: var(--cv-r-pill);
-  background: #232323;
+  background: var(--cv-inline-code-surface);
   color: var(--cv-t2);
   font-family: var(--cv-font);
   font-size: var(--cv-type-control);
@@ -4445,8 +4521,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-foot > span.chat-submit { margin-inline-start: auto; }
 .chat-foot > [data-conversation-model-picker] + .chat-submit { margin-inline-start: 0; }
 /* Send and Stop: one 32px round at the row's end. Send is the inverse primary when there is
- * something to send and a quiet control fill when there is not; Stop is the one white control
- * while the agent works, a small rounded square inside it. */
+ * something to send, cobalt on hover, and a quiet control fill when there is not; Stop is the
+ * one white control while the agent works, a small rounded square inside it, pink on hover. */
 .chat-send {
   width: 32px;
   height: 32px;
@@ -4455,7 +4531,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border: 0;
   border-radius: 50%;
   background: var(--cv-control);
-  color: #9a9a9a;
+  color: var(--composer-quiet-tone);
   cursor: pointer;
   line-height: 1;
   display: grid;
@@ -4472,10 +4548,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat-send.on { background: #f2f2f2; color: #121212; }
-.chat-send.on:hover:not(:disabled) { background: #ffffff; }
-.chat-send.stop { background: var(--cv-ink); color: #141414; }
-.chat-send.stop:hover { background: #ffffff; }
+.chat-send.on { background: var(--cv-send-fill); color: var(--cv-send-ink); }
+.chat-send.on:hover:not(:disabled) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
+.chat-send.stop { background: var(--cv-ink); color: var(--cv-send-ink); }
+.chat-send.stop:hover { background: var(--control-stop-fill-hover); color: var(--control-lit-ink); }
 /* The stop square: the voice take's stop draws it at 2.5px round, the turn's Stop at 2px. */
 .chat-send-fill {
   display: block;
@@ -4500,22 +4576,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 .chat-receipt svg { flex: none; width: 14px; height: 14px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Something happening right now (recording, transcribing), said in movement: the words
- * themselves travel. With reduced motion it is the brighter reading, so being alive is said in
- * colour to anyone who does not want it said in movement. */
-.live-text-shimmer {
-  background: linear-gradient(90deg, var(--text-faint) 30%, var(--text-strong) 50%, var(--text-faint) 70%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-          background-clip: text;
-  color: transparent;
-  animation: acp-shimmer var(--motion-loop-bounce) linear infinite;
-}
-@keyframes acp-shimmer { to { background-position: -200% 0; } }
-@keyframes acp-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .live-text-shimmer { background: none; color: var(--text-strong); animation: none; }
-}
 /* A spinner for progress marks outside the send control. */
 .working-spinner {
   width: 14px;
@@ -4523,7 +4583,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
   border-top-color: currentColor;
-  animation: acp-spin var(--motion-loop-spin) linear infinite;
+  animation: panels-spin var(--motion-loop-spin) linear infinite;
 }
 
 /* --- The dock ---------------------------------------------------------------------------------
@@ -4596,7 +4656,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   width: min(var(--page-measure), calc(100% - 2 * var(--space-5)));
   transform: translateX(-50%);
   height: 1px;
-  background: rgb(255 255 255 / 8%);
+  background: rgb(var(--lift-rgb) / 8%);
   opacity: var(--conversation-dock-line, 1);
   pointer-events: none;
 }
@@ -4688,23 +4748,41 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading)) { padding-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-artifact])) { padding-top: var(--stage-card-height); }
   .destination-pane--document { padding-top: 0; }
   /* The line above each title has moved onto the top line, so the title is the page's first line. */
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
+  .manager-workspace-head .manager-workspace-title-row { margin-top: 0; }
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  /* An artifact's or a file's own bar stands directly under the top line, so nothing fades over it. */
-  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting]), [data-file-preview-route]) > .stage-top-line::after { display: none; }
-  /* An open Review artifact makes the card inert. The card's lifted line goes with it, so its
-   * actions cannot act behind the artifact. */
-  .board-workspace-right:has([data-review-artifact] > .ticket-artifact:not([data-artifact-waiting])) > .stage-top-line .stage-top-line-content { visibility: hidden; }
+  /* Put the viewer's own toolbar in the top row. The document underneath keeps
+     its scroll area and the sidebar button keeps its place beside the toolbar. */
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
+  [data-review-root]:has([data-review-artifact]) > [data-deck-scroll] { margin-top: var(--stage-card-height); }
+  :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
+  .ticket-artifact-bar {
+    flex: none;
+    height: var(--stage-card-height);
+    padding: 0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start);
+    background: var(--surface-1);
+    border: 0;
+  }
+  .ticket-artifact-bar button { -webkit-app-region: no-drag; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-bar { padding-left: calc(var(--stage-chip-width) + var(--space-3)); }
+  /* Only the full-width viewer covers the resting controls. Leave the dock mounted
+     and measured so the draft and the page beneath it keep their positions. */
+  .board-workspace-shell--rail-hidden .ticket-artifact { bottom: 0; }
+  .board-workspace-shell--rail-hidden :is(.ticket-page, .manager-page):has(.ticket-artifact:not([data-artifact-waiting]))[data-conversation-dock-state="rest"] > .conversation-layer { visibility: hidden; }
+  .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
 /* In the desktop app, full-window layers keep their own controls out of the drag region: the
  * media viewer's bar starts under it, and a dialog's controls take their own clicks. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
-}
+
+/* A provider's one-colour mark is drawn light, for the dark ground. On paper it turns dark and keeps
+   its hue. */
+:root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }

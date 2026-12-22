@@ -1,3 +1,5 @@
+import { run_schedule_command } from '../schedules/cli.ts';
+import { save, list_schedules } from '../schedules/data.ts';
 import { setup as core_setup } from '../tests/conversation_core_fixture.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,6 +23,7 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { expect, test, vi } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
+import { read_ticket } from '../tickets/data/index.ts';
 import { buildClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
@@ -72,7 +75,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
     // A Manager child's conversation is that Manager's current one, as a real start links it.
     if (owner.kind === 'manager') {
       tx.run(
-        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','gpt-6.1-sol',0,0)",
+        "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,'Manager','project_vylo','codex','sample-primary',0,0)",
         [owner.id],
       );
       tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [
@@ -225,9 +228,10 @@ test('an agent request runs its route once as the child and keeps that one recei
   expect(agent_response_json(200, '42', { 'content-type': 'text/markdown' })).toEqual({
     text: '42',
   });
-  expect(agent_response_json(200, '{"a":1}', { 'content-type': 'application/json' })).toEqual({
-    a: 1,
-  });
+  const move = { moved: true, error: null };
+  expect(
+    agent_response_json(200, JSON.stringify(move), { 'content-type': 'application/json' }),
+  ).toEqual(move);
 });
 
 // Risk: a generic conversation's child, which has no Panels identity, makes the canonical writes
@@ -330,9 +334,21 @@ test("a reset Manager's old child can no longer act for it", async () => {
 
 // Gap: existing Home tests inject native envelopes and miss CLI JsonNumber markers.
 // One connected case crosses the real IPC socket, gateway, spool, and Home route.
-test('CLI numeric JSON reaches the Home route unchanged through the relay', async () => {
+test('CLI relay preserves numeric JSON writes and schedule lists in both output formats', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
+  const actor = { kind: 'manager' as const, id: 'm_numeric' };
+  made.database.write((tx) =>
+    save(
+      tx,
+      actor,
+      'Water',
+      { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
+      0,
+      false,
+    ),
+  );
+  const rows = made.database.read((sql) => list_schedules(sql, actor));
   const app = Fastify();
   const scope = install_request_lifetime(app);
   const seen: unknown[] = [];
@@ -384,8 +400,12 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
     outbox: new ConnectedOutbox(store),
     presence: {} as GatewayOptions['presence'],
     client: {
-      async read() {
-        return { cli_request: true };
+      async read(request) {
+        if (request.path === '/api/executor/capabilities') return { cli_request: true };
+        expect(request.path).toBe('/api/schedules');
+        return agent_response_json(200, JSON.stringify(rows), {
+          'content-type': 'application/json',
+        });
       },
     },
     request_exit() {},
@@ -414,6 +434,13 @@ test('CLI numeric JSON reaches the Home route unchanged through the relay', asyn
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
+    const list = (...flags: string[]) =>
+      run_schedule_command({
+        ...invocation,
+        ...parse(['schedule', 'list', ...flags], create_commands, environment),
+      });
+    expect((await list()).stdout).toContain('Water · Manager wake');
+    expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
     // Reject exact integers that the executor number contract cannot retain.
     for (const number of ['9007199254740993', '-9007199254740993'])
       await expect(
@@ -584,9 +611,10 @@ test('an expired Chief link wait refuses the send and records the next owner rep
     });
     expect(await accept(first)).toEqual(refusal);
     expect(await accept(reply)).toEqual(recorded);
-    expect(f.store.read_events_after(w.child.conversation_id, 0).map((row) => row.kind)).toEqual([
-      'message_to_owner',
-    ]);
+    // The refused send stays in the Chief's own thread as a failed Message sent row.
+    const events = f.store.read_events_after(w.child.conversation_id, 0);
+    expect(events.map((row) => row.kind)).toEqual(['message_to_agent', 'message_to_owner']);
+    expect(events[0]).toMatchObject({ payload: { delivery_failure: expect.any(String) } });
     held.resolve();
     await holder;
     await lock.run(async () => {});
@@ -703,17 +731,15 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   }
 });
 
-// Risk: an agent on a joined machine creates a Ticket through the transactional inbox, not the
-// route. Its chat must record the Ticket once, also when the machine sends the item again.
-test('a queued Ticket creation records the Ticket once in the chat that asked', async () => {
-  const w = world({ kind: 'chief', id: 'chief' });
-  w.database.write((tx) => {
-    tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']);
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      'chief_of_staff',
-      w.child.conversation_id,
-    ]);
-  });
+// Risk: an agent on a joined machine creates a Ticket or files its proposal through the
+// transactional inbox, not the route. Its chat must record each once, also when the machine
+// sends the item again. Team shows the proposal only from this row.
+test('a queued Ticket creation and proposal each record once in the chat that asked', async () => {
+  const w = world({ kind: 'ticket', id: '' });
+  w.database.write((tx) =>
+    tx.run('INSERT INTO conversation_runtime_epoch VALUES(1,?)', ['test-runtime']),
+  );
+  const ticket_id = w.owner.id;
   const f = core_setup({ restart_of: w.database });
   await f.start();
   await f.core.start_conversation(
@@ -723,11 +749,25 @@ test('a queued Ticket creation records the Ticket once in the chat that asked', 
       workspace_folder: '/workspace',
     }),
   );
+  w.database.write((tx) =>
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [w.child.conversation_id, ticket_id]),
+  );
   w.writes.conversations = f.core;
-  const item = w.envelope(1, 'ticket.create', {
-    body: { title: 'From a joined machine', brief: 'Brief', worker_type: 'coding' },
+  const ticket = w.database.read((sql) => read_ticket(sql, ticket_id));
+  const field = ticket.workflow.stages.find((stage) => stage.id === ticket.stage)!.gating_field;
+  const creation = w.envelope(1, 'ticket.create', {
+    body: {
+      title: 'From a joined machine',
+      brief: 'Brief',
+      worker_type: 'coding',
+      ceiling_holder: { kind: 'owner', id: 'owner' },
+    },
   });
+  const item = w.envelope(2, 'ticket.propose', { ticket_id, body: { body: 'The plan' } });
   try {
+    const created = await w.send(creation);
+    expect(created.disposition).toBe('accepted');
+    expect(await w.send(creation)).toEqual(created);
     const receipt = await w.send(item);
     expect(receipt.disposition).toBe('accepted');
     expect(await w.send(item)).toEqual(receipt);
@@ -735,8 +775,14 @@ test('a queued Ticket creation records the Ticket once in the chat that asked', 
       [
         expect.objectContaining({
           kind: 'ticket_created',
-          ticket_id: (receipt.result as { id: string }).id,
+          ticket_id: (created.result as { id: string }).id,
         }),
+        {
+          kind: 'proposal_filed',
+          ticket_id,
+          ticket_title: ticket.title,
+          field_label: ticket.workflow.fields.find((each) => each.id === field)!.label,
+        },
       ],
     );
   } finally {

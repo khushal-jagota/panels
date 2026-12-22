@@ -2,8 +2,8 @@
  * The start of a command stage's step, and the home's receiver for its result.
  *
  * The mover calls the start for each ready command stage, in place of a Worker opener. A command
- * starts when its stage is due, whatever the Worker is doing. A Ticket has one open attempt, so no
- * opener goes out while the command runs. One guarded write makes the queued attempt active, as
+ * starts when its stage is due, whatever the Worker is doing. No other step starts until its run
+ * ends. One guarded write makes the queued attempt active, as
  * for an agent stage. The run request then goes into the machine's mailbox, and the attempt is marked sent in
  * that same write, so a home restart never sends one attempt's run twice. A run that could not be
  * placed leaves the step due again.
@@ -17,12 +17,11 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
 } from '../command_runs/contracts.ts';
+import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
 import type { Ticket } from '../tickets/contracts.ts';
-import { step_opener_key } from '../needs/logic/derive.ts';
-import { turn_stopped } from '../needs/data.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { automatic_ticket_admitted } from './automatic_work.ts';
@@ -103,10 +102,18 @@ export async function start_ready_command_step(
     )
       return false;
     return conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
+      // A move holds the Ticket for its whole length, but not this lock.
+      if (
+        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
+      )
+        return false;
       const now = options.now();
       const started = database.write((tx) =>
         apply(tx, 'start_step', ticket_id, {
-          readiness_check: worker_step_readiness.is_ready_for_worker_step,
+          // The stage can change between the mover's choice of this start and the lock.
+          readiness_check: (sql, ticket, checked) =>
+            is_command_stage(ticket) &&
+            worker_step_readiness.is_ready_for_worker_step(sql, ticket, checked),
           now,
         }),
       );
@@ -136,15 +143,11 @@ export async function start_ready_command_step(
   });
 }
 
-/**
- * The home's one receiver of run results. A result also ends a stop that waits for its run, so
- * the next step can start.
- */
+/** The home's one receiver of run results. */
 export function command_run_receiver(now: () => number): CommandRunReceiver {
   return (tx, result) => {
     const attempt_id = Number(result.attempt_id);
     if (!Number.isSafeInteger(attempt_id)) return;
     apply(tx, 'command_run_ended', attempt_id, result, now());
-    turn_stopped(tx, step_opener_key(result.ticket_id, attempt_id));
   };
 }

@@ -1,7 +1,8 @@
 import type { NavigationPublication } from './publication';
 import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
 
-export type DurableFact = 'message_for_owner' | 'last_turn_failed';
+/** The fact that a read receipt can settle before the next publication. */
+export type DurableFact = 'message_for_owner';
 export type FactProvenance = {
   readonly conversationId: string;
   readonly publicationId: number;
@@ -17,6 +18,7 @@ export type ConversationKnowledge = {
   readonly activity: KnownFact<ConversationActivity>;
   readonly working: KnownFact<boolean>;
   readonly awaiting_answer: KnownFact<boolean>;
+  readonly latestOwnerMessageSequence?: number | null;
   readonly message_for_owner: KnownFact<boolean>;
   readonly last_turn_failed: KnownFact<boolean>;
 };
@@ -37,11 +39,18 @@ export function createNavigationKnowledge() {
     for (const [id, knowledge] of view.conversations) {
       const retain = (fact: KnownFact<boolean>): KnownFact<boolean> => fact.state === 'unknown'
         ? fact : Object.freeze({ ...fact, state: 'retained' });
-      conversations.set(id, Object.freeze({ activity: unknown, working: unknown, awaiting_answer: unknown,
+      conversations.set(id, Object.freeze({ ...knowledge, activity: unknown, working: unknown, awaiting_answer: unknown,
         message_for_owner: retain(knowledge.message_for_owner), last_turn_failed: retain(knowledge.last_turn_failed) }));
     }
     view = Object.freeze({ ...view, runtimeCurrent: false, conversations });
     return view;
+  }
+  // A read receipt and the sidebar's latest message settle the dot even before
+  // the next publication. Keep the receipt until that publication catches up.
+  function afterRead(latest: number | null | undefined, through: number, prior: KnownFact<boolean>): KnownFact<boolean> {
+    if (latest === undefined || prior.state === 'unknown') return unknown;
+    return Object.freeze({ state: 'retained', value: latest !== null && latest > through,
+      provenance: Object.freeze({ ...prior.provenance, boundary: through }) });
   }
   return {
     getView: () => view,
@@ -57,16 +66,20 @@ export function createNavigationKnowledge() {
         const known = <T>(value: T, boundary: number): KnownFact<T> => Object.freeze({state:'fresh',value,provenance:provenance(boundary)});
         const durable = (fact: DurableFact, boundary: number): KnownFact<boolean> => {
           const required = invalidated.get(record.id)?.[fact];
-          if (required !== undefined && boundary < required) return unknown;
+          const observed = known(attention.durable[fact], boundary);
+          if (required !== undefined && boundary < required) {
+            return afterRead(record.value.latest_owner_message_sequence, required, observed);
+          }
           if (required !== undefined) delete invalidated.get(record.id)![fact];
-          return known(attention.durable[fact], boundary);
+          return observed;
         };
         conversations.set(record.id, Object.freeze({
           activity: attention.current === null ? unknown : known(attention.current.activity, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           working: attention.current === null ? unknown : known(attention.current.signal.working, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           awaiting_answer: attention.current === null ? unknown : known(attention.current.awaiting_answer, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
+          latestOwnerMessageSequence: record.value.latest_owner_message_sequence,
           message_for_owner: durable('message_for_owner', record.value.owner_read_through_sequence),
-          last_turn_failed: durable('last_turn_failed', record.value.error_acknowledged_through_sequence),
+          last_turn_failed: known(attention.durable.last_turn_failed, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
         }));
       }
       for (const id of invalidated.keys()) if (!conversations.has(id)) invalidated.delete(id);
@@ -80,7 +93,8 @@ export function createNavigationKnowledge() {
       const current = view?.conversations.get(conversationId);
       const prior = current?.[fact];
       // A newer canonical observation can already cover a late, older confirmation.
-      if (prior?.state === 'fresh' && prior.provenance.boundary >= requirements[fact]!) {
+      if (prior && prior.state !== 'unknown' && prior.provenance.boundary >= requirements[fact]!) {
+        if (prior.state === 'retained') return view;
         delete requirements[fact];
         if (Object.keys(requirements).length) invalidated.set(conversationId,requirements);
         else invalidated.delete(conversationId);
@@ -90,7 +104,8 @@ export function createNavigationKnowledge() {
       if (!view) return;
       if (!current) return view;
       const conversations = new Map(view.conversations);
-      conversations.set(conversationId, Object.freeze({...current,[fact]:unknown}));
+      const updated = afterRead(current.latestOwnerMessageSequence, requirements[fact]!, current[fact]);
+      conversations.set(conversationId, Object.freeze({...current,[fact]:updated}));
       view = Object.freeze({...view,conversations});
       return view;
     },

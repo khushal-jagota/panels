@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
+  import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
@@ -19,23 +21,30 @@
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
-  import { RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll } from "../lib/workspaceRailInteraction";
+  import { RAIL_HOVER_ENTER_MS, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ViewerTarget } from "../lib/filePreview";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { cachedImport } from "../lib/lazyViews";
+  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
+  import ManagerRetirementDialog, { provideManagerRetirement } from "../components/ManagerRetirementDialog.svelte";
+  import TicketDeletionDialog, { provideTicketDeletion } from "../components/TicketDeletionDialog.svelte";
+  import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
   import StageTopLine from "../components/stage/StageTopLine.svelte";
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
+  import StageSeams from "../components/stage/StageSeams.svelte";
+  import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
+  import { createSidebarMotion } from "../lib/stage/sidebarMotion";
+  import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
 
   import type { Snippet } from "svelte";
   // The Stage: the sidebar's two cards and the list between them, and the page panel. A page
@@ -59,6 +68,10 @@
     if (!context) throw new Error("Workspace requires the application navigation owner");
     return context;
   })();
+  // Windows read ahead for a page with a Tickets card go once its card asks for them
+  // (ManagerChildren). A Ticket page has no card, so they go once it shows.
+  const shownPage = $derived(pageOf(address));
+  $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
   // Chief recap is dedicated content outside navigation records, so the popover
   // reads it from the same settings query the Chief conversation pane already uses.
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -77,9 +90,11 @@
 
   let opening = $derived(whatTheAddressOpens(address));
   let managerId=$derived(opening.openManagerId);
+  // One import each (lib/pageReads). A page that opens another Ticket or Manager draws from the
+  // module already loaded: a fresh import() waits for the browser before it resolves.
   const selectedPaneModule = $derived.by(() => {
-    if (opening.markedTicketId) return cachedImport("./TicketRoute.svelte", () => import("./TicketRoute.svelte"));
-    if (managerId) return cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
+    if (opening.markedTicketId) return ticketView();
+    if (managerId) return managerView();
     return null;
   });
   // A link of the shape #/workspace/<id> is read as a Ticket, and a manager id of
@@ -97,7 +112,32 @@
     const corrected = correctedWorkspaceAddress(address, (id) => managerIds.has(id));
     if (corrected !== null) window.location.replace(corrected);
   });
+  const avatars = createQuery(() => queries.avatars());
+  const seamTicketColour = $derived.by(() => {
+    const raw = opening.markedTicketId ? workspace?.rawTicketsById.get(opening.markedTicketId)?.value : undefined;
+    if (raw) return seamColourOf(raw.manager_id, avatars.data);
+    return opening.openManagerId ? seamColourOf(opening.openManagerId, avatars.data) : null;
+  });
+  const seamColour = $derived.by<string | null>(() => {
+    // Review's base page; a Review card's own colour stands in for it (ReviewRoute).
+    if (onReview) return seamColourOf(null, avatars.data);
+    if (externalPane) return null;
+    if (opening.markedTicketId) return seamTicketColour;
+    if (managerId) return seamColourOf(managerId, avatars.data);
+    if (opening.chiefMarked) return seamColourOf(null, avatars.data);
+    return null;
+  });
   const selectedItemWorkspace = createQuery(() => ({ ...queries.managerWorkspaceContent(managerId ?? ""), enabled: managerId !== null }));
+  $effect(() => {
+    const current = selectedItemWorkspace.data?.id;
+    if (!current || selectedItemWorkspace.data?.previous_manager_id !== managerId) return;
+    const selection = address.selection;
+    if (selection.kind !== "manager" && selection.kind !== "ticket") return;
+    const replacement = selection.kind === "manager"
+      ? { ...selection, id: current }
+      : { ...selection, openedFromManagerId: current };
+    window.location.replace(workspaceAddress(replacement, address.view, address.openFile, address.selectedConversationId));
+  });
   let allCards = $derived(workspace?.tickets ?? []);
   let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
   function railPage(key:string,anchor:string,direction:'before'|'after'){railWindows={...railWindows,[key]:{anchor,direction}};}
@@ -151,25 +191,48 @@
   let shellElement = $state<HTMLDivElement | null>(null);
   let railWidth = $state<number | null>(null);
   let measuredRailWidth = $state(272);
+  // An open bottom card leaves the update card its height.
+  let railStatusHeight = $state(0);
   let resizing = $state(false);
-  // The sidebar hides from the top card's button (⌃⌘S), and an open artifact covers the whole
-  // window, sidebar included. The grid track animates only while it hides or shows, so a
-  // resize from the grip stays immediate. An artifact's own coming and going never slides it:
-  // the file fades over the whole window, and the sidebar steps aside behind it at once.
+  // Only a sidebar toggle moves the page over the sidebar. A resize from the grip stays immediate.
   const railHidden = $derived(stageSidebar.hidden);
-  let railMoving = $state(false);
+  let pageElement = $state<HTMLElement | null>(null);
+  const sidebarMotion = createSidebarMotion(() => shellElement, () => pageElement);
   let railHiddenBefore: boolean | null = null;
+  $effect.pre(() => {
+    const hidden = railHidden;
+    untrack(() => { if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.before(); });
+  });
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      // Only a wide layout moves the grid track; a phone has no transition to end the move.
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore && matchMedia("(min-width: 721px)").matches
-        && !matchMedia("(prefers-reduced-motion: reduce)").matches && !layoutChangesJump()) railMoving = true;
+      // Only a wide layout moves the page; a phone shows the sidebar on its own screen.
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump());
       railHiddenBefore = hidden;
     });
   });
-  function railMoved(event: TransitionEvent): void {
-    if (event.target === shellElement && event.propertyName === "grid-template-columns") railMoving = false;
+  // The preview can switch instantly across rows. Full reads still need a pause on each link.
+  let ticketReadTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(ticketReadTimer));
+  function readPageAhead(event: PointerEvent | FocusEvent): void {
+    const target = event.target as Element;
+    const link = target.closest<HTMLAnchorElement>("a[data-ticket-id]");
+    const ticketId = link?.dataset.ticketId;
+    if (link && ticketId) {
+      if (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
+      clearTimeout(ticketReadTimer);
+      const read = () => readPage({ markedTicketId: ticketId, openManagerId: null, chiefMarked: false }, navigation);
+      if (event.type === "focusin") read();
+      if (event.type === "pointerover") ticketReadTimer = setTimeout(() => {
+        if (link.isConnected) read();
+      }, RAIL_HOVER_ENTER_MS);
+      return;
+    }
+    if (event.type === "pointerout") return;
+    const head = target.closest(".item-head");
+    const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
+    const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
+    if (managerId || chiefMarked) readPage({ markedTicketId: null, openManagerId: managerId ?? null, chiefMarked }, navigation);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -218,7 +281,7 @@
     if (parent) return parent.title;
     const card = allCards.find((ticket) => ticket.id === hoverWorker.id);
     return card && (card.manager?.kind === "chief" || (!card.manager && !card.manager_id))
-      ? workspace?.chief?.label ?? "Chief of Staff" : "Worker";
+      ? workspace?.chief?.label ?? "The Boss" : "Worker";
   });
   type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; kicker: string; worker?: WorkItemTicketFacts; itemId?: string; chief?: boolean };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
@@ -235,15 +298,23 @@
     if (restoringFocus) return;
     hover.enter(value, immediate);
   }
-  function dismissHover(): void {
+  /** `chosen`: a press on the row chose its page, so the preview goes in the same frame and does
+   *  not fade over the page change. */
+  function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
+    if (!chosen) return;
+    hoverInstant = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
   }
   onMount(() => {
     railWidth = readRailWidth(preferenceStorage());
     const outside = (event: PointerEvent) => {
       // A touch hold keeps every row preview after the finger lifts, so a press outside
-      // the preview and its row is what dismisses it.
-      if (hoverVisible && !hoverElement?.contains(event.target as Node) && !hoverTarget?.contains(event.target as Node)) dismissHover();
+      // the preview and its row is what dismisses it. A mouse press on the row's link chooses
+      // its page, so the preview leaves at once and does not stand over the page change.
+      const target = event.target as Node;
+      const choosing = event.pointerType === "mouse" && hoverTarget?.contains(target) && (target as Element).closest?.("a[href]") !== null;
+      if (hoverVisible && !hoverElement?.contains(target) && (!hoverTarget?.contains(target) || choosing)) dismissHover(Boolean(choosing));
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !hoverVisible || event.defaultPrevented) return;
@@ -298,13 +369,74 @@
     if (next !== null) { event.preventDefault(); setWidth(next); }
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
   }
-  function openFileOnTicket(file: ManagedFileTarget | null): void {
+  function openFileOnTicket(file: ViewerTarget | null): void {
     window.location.hash = workspaceAddress(address.selection, address.view, file, address.selectedConversationId);
   }
-  function selectCard(id: string, insideItemId: string | null): void {
-    window.location.hash = workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id }, opening.view);
+  // Each sidebar row is a link to the address its plain click opens.
+  const chiefHref = $derived(workspaceAddress({ kind: "chief" }, opening.view));
+  function ticketHref(id: string, insideItemId: string | null): string {
+    return workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id }, opening.view);
   }
-  function selectItem(id: string): void { window.location.hash = workspaceAddress({ kind: "manager", id }); }
+  function managerHref(id: string): string { return workspaceAddress({ kind: "manager", id }); }
+  function selectCard(id: string, insideItemId: string | null): void { window.location.hash = ticketHref(id, insideItemId); }
+  function selectItem(id: string): void { window.location.hash = managerHref(id); }
+
+  /* The right-click menu on a row. A long press on a phone keeps opening the row's preview,
+   * so a right-click that comes from touch only stops the browser's own link menu. */
+  let rowMenu = $state<{ key: number; target: RailRowMenuTarget; at: { x: number; y: number } | null; row: HTMLElement; byKeyboard: boolean } | null>(null);
+  let deletion: TicketDeletionDialog;
+  provideTicketDeletion((id, manager) => {
+    // Drop the menu's retained Ticket query before its record can disappear.
+    if (rowMenu?.target.kind === "ticket" && rowMenu.target.id === id) rowMenu = null;
+    deletion.open(id, manager);
+  });
+  let retirement: ManagerRetirementDialog;
+  provideManagerRetirement((action, id) => {
+    // Drop the menu's retained Manager query before its record can disappear.
+    if (rowMenu?.target.kind === "manager" && rowMenu.target.id === id) rowMenu = null;
+    retirement.open(action, id);
+  });
+  let lastPointerType = "";
+  function rowMenuTarget(row: HTMLElement): RailRowMenuTarget | null {
+    const href = row.getAttribute("href") ?? "";
+    const ticketId = row.dataset.ticketId;
+    if (ticketId) {
+      const { terminal, machineId, locale } = row.dataset;
+      return { kind: "ticket", id: ticketId, href, terminal: terminal === "true", machineId, locale: locale === "vps" || locale === "external" ? locale : undefined };
+    }
+    if (row.dataset.chiefDestination !== undefined) return { kind: "chief", href };
+    const managerId = row.closest<HTMLElement>("[data-manager]")?.dataset.manager;
+    if (managerId) return { kind: "manager", id: managerId, href, settled: false };
+    const settledId = row.closest<HTMLElement>("[data-settled-item]")?.dataset.settledItem;
+    return settledId ? { kind: "manager", id: settledId, href, settled: true } : null;
+  }
+  function openRowMenu(event: MouseEvent): void {
+    const node = event.target as Element;
+    if (event.defaultPrevented) return;
+    const row = node.closest<HTMLElement>("a[data-ticket-id], a.item-head, a.settled-title")
+      ?? node.closest(".identity, .settled-row")?.querySelector<HTMLElement>("a.item-head, a.settled-title");
+    if (!row) return;
+    event.preventDefault();
+    const pointerType = "pointerType" in event ? (event as PointerEvent).pointerType : lastPointerType;
+    if (pointerType === "touch") return;
+    const target = rowMenuTarget(row);
+    if (!target) return;
+    dismissHover();
+    // The menu key opens the menu under the focused row; a pointer opens it where it pressed.
+    const byKeyboard = pointerType === "";
+    const box = row.getBoundingClientRect();
+    rowMenu = { key: (rowMenu?.key ?? 0) + 1, target, row, byKeyboard, at: byKeyboard ? { x: box.left, y: box.bottom } : { x: event.clientX, y: event.clientY } };
+  }
+  // A press anywhere outside the menu ends it, also while a Ticket's menu still waits for
+  // its data, so a slow load never opens it late at the old place.
+  function pressOutsideRowMenu(event: PointerEvent): void {
+    if (rowMenu?.at && !(event.target as Element | null)?.closest?.("[data-row-menu]")) rowMenu.at = null;
+  }
+  function closeRowMenu(returnFocus: boolean): void {
+    if (!rowMenu) return;
+    rowMenu.at = null;
+    if (returnFocus && rowMenu.byKeyboard) rowMenu.row.focus();
+  }
   function hoverItem(target: HTMLElement, item: WorkspaceRailItem, immediate = false, focusTarget?: HTMLElement): void {
     if(item.settled)return;
     enterHover({ target, focusTarget, title:item.title, kicker:item.project ?? "Manager", itemId:item.id }, immediate);
@@ -323,38 +455,45 @@
   }
 </script>
 
-<section class="board-screen" data-screen="workspace">
+<svelte:window onpointerdowncapture={pressOutsideRowMenu} />
+<TicketDeletionDialog bind:this={deletion} />
+<ManagerRetirementDialog bind:this={retirement} />
+<!-- The pointer and focus listeners only start reads ahead. The links keep their own behaviour. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} class:board-workspace-shell--rail-moving={railMoving} ontransitionend={railMoved} ontransitioncancel={railMoved} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+        {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
-        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace">
+        <section use:workspaceRailWash bind:this={railElement} class="board-workspace-left approved-rail workspace-rail" aria-label="Workspace" style:--rail-status-height={`${railStatusHeight}px`}>
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
-            <WorkspaceRailCard onHeadlineNavigate={dismissHover} {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" headline={holderHeadline('chief','chief')} title={workspace?.chief?.label ?? "Chief of Staff"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = workspaceAddress({kind:"chief"}, opening.view)} onTicket={(id) => selectCard(id,null)} onSettle={() => undefined} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "Chief of Staff",kicker:"Chief of Staff",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "The Boss"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "The Boss",kicker:"The Boss",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#each rail.items as item (item.id)}
-              <WorkspaceRailCard onHeadlineNavigate={dismissHover} {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} headline={holderHeadline('manager',item.id)} title={item.title} project={item.project} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} busy={busyItem === item.id} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onSettle={() => void settle(item,true)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+              <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
             {#if settleError}<p role="alert">{settleError}</p>{/if}
+            {#if rowMenu}{#key rowMenu.key}<RailRowMenu target={rowMenu.target} at={rowMenu.at} onclose={closeRowMenu} />{/key}{/if}
             </div>
           </div>
           </ResourceState>
           <!-- Outside the loading region, so the one card never remounts and shows while the workspace cannot load. -->
-          {#if railStatus}<div class="rail-status">{@render railStatus()}</div>{/if}
+          {#if railStatus}<div class="rail-status" bind:offsetHeight={railStatusHeight}>{@render railStatus()}</div>{/if}
           </div>
           <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}
-                  <div class="settled-body" data-settled-scroll use:navigationScrollWindow={{window:settledWindow,activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
+                  <div class="settled-body stage-drawer-scroll" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
                     <!-- The whole row is the washed area, so a press anywhere on it opens the item. Reopen keeps its own press. -->
                     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-                    <div class="settled-row" onclick={(event) => { if (!(event.target as HTMLElement).closest('button')) selectItem(item.id); }}>
-                      <button class="settled-title" type="button" aria-current={opening.markedManagerId === item.id ? "page" : undefined} aria-label={`Open ${item.title}`} onclick={() => selectItem(item.id)}><span>{item.title}</span><ConversationSignalMark signal={item.conversationSignal} conversationId={item.conversationId} /></button>
-                      <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${item.title}`} onclick={() => void settle(item,false)}>Reopen</button>
+                    <div class="settled-row" data-avatar-gaze onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) selectItem(item.id); }}>
+                      <a class="settled-title" href={managerHref(item.id)} draggable="false" aria-current={opening.markedManagerId === item.id ? "page" : undefined} aria-label={`Open ${linkLabels(item.title)}`} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); selectItem(item.id); }} onkeydown={spaceOpensRow}><FeltAvatar owner={{kind:"manager",id:item.id}} size={32} role="settled" /><span>{linkLabels(item.title)}</span><ConversationSignalMark signal={item.conversationSignal} conversationId={item.conversationId} /></a>
+                      <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${linkLabels(item.title)}`} onclick={() => void settle(item,false)}>Reopen</button>
                     </div>
                     </div>
                   {/each}
@@ -375,7 +514,8 @@
           class:board-workspace-right--chief={opening.chiefMarked && !managerId}
           class:board-workspace-right--item={itemPane}
           class="board-workspace-right"
-          aria-label={opening.chiefMarked && !managerId ? "Chief of Staff conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
+          bind:this={pageElement}
+          aria-label={opening.chiefMarked && !managerId ? "The Boss conversation" : itemPane ? "Manager workspace" : "Workspace inspector"}
         >
           {#if externalPane}
             {@render externalPane()}
@@ -385,7 +525,7 @@
           <LazyRegion promise={selectedPaneModule} shape="document" layout="fill">
           {#if opening.markedTicketId}
             {#key opening.markedTicketId}
-              {#await import("./TicketRoute.svelte") then view}
+              {#await ticketView() then view}
 <view.default
                 id={opening.markedTicketId}
                 requestedConversationId={address.selectedConversationId ?? null}
@@ -398,7 +538,7 @@
             {/key}
           {:else if itemPane && managerId}
             {#key managerId}
-              {#await import("../components/ManagerWorkspace.svelte") then view}
+              {#await managerView() then view}
 <view.default
                 itemId={managerId}
                 requestedConversationId={address.selectedConversationId ?? null}
@@ -425,7 +565,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} />
+<WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
@@ -438,15 +578,21 @@
   @media(min-width:721px) {
     .approved-rail-shell { background:var(--stage-ground); }
     .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
-    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:var(--stage-gap); }
-    .board-workspace-shell--rail-moving .board-workspace-right { transition:margin-left var(--motion-slow) var(--motion-ease); }
+    /* With the sidebar away, the page reaches back over the sidebar's column to the gap. */
+    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:calc(var(--stage-gap) - var(--rail-width)); }
+    /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
+       in the top layer, above both. */
+    .board-workspace-right { z-index:2; }
   }
-  .approved-rail { display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
+  /* A size container, so the bottom card can limit an open drawer to the sidebar's height. */
+  .approved-rail { container-type:size; display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
     /* The list starts under the top card and ends at the bottom card. */
     .approved-rail { background:transparent; padding-top:calc(var(--stage-gap) + var(--stage-card-height)); }
   }
   .rail-work { position:relative; display:flex; flex-direction:column; flex:1; min-height:0; }
+  /* An open bottom card can leave less than the update card's height: its foot is cut here. */
+  .workspace-rail > .rail-work { overflow-y:clip; }
   /* The rail's lists scroll themselves. The wrapper clips their bleed, scrollbar
      included, without becoming a scroller that a hover could slide sideways. */
   .rail-work > :global(.skeleton-region--fill > .skeleton-content) { overflow:clip; }
@@ -455,23 +601,28 @@
      no scroll bar. Each end dissolves into its card (a mask, so the list itself fades to the
      ground), --rail-edge-fade deep, and only while more of the list is out of sight past that
      end: a scroll timeline sets each depth, so an end's fade grows over its first 24px of
-     travel and a list that fits shows none. A browser without scroll timelines shows no fade. */
-  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade);
-    -webkit-mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
-    mask-image:linear-gradient(to bottom, transparent, #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), transparent);
+     travel and a list that fits shows none. The scrolling part of a bottom card fades the same
+     way. A browser without scroll timelines shows no fade. */
+  .active-work-scroll { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; padding:var(--rail-bubble-gap); scroll-padding-block:var(--rail-edge-fade); }
+  .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) {
+    mask-image:linear-gradient(to bottom, var(--rail-fade-edge), #000 var(--rail-fade-top), #000 calc(100% - var(--rail-fade-bottom)), var(--rail-fade-edge));
     animation:rail-fade-top linear both, rail-fade-bottom linear both;
     animation-timeline:scroll(self), scroll(self);
     animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100%; }
   .active-work-scroll::-webkit-scrollbar { display:none; }
   @property --rail-fade-top { syntax:"<length>"; inherits:false; initial-value:0px; }
   @property --rail-fade-bottom { syntax:"<length>"; inherits:false; initial-value:0px; }
-  @keyframes rail-fade-top { from { --rail-fade-top:0px; } to { --rail-fade-top:var(--rail-edge-fade); } }
+  /* Without a scroll timeline the edge color stays unset, so the mask is
+     absent. A full-column mask costs a composite on every spinner frame. */
+  @keyframes rail-fade-top {
+    from, to { --rail-fade-edge:transparent; }
+    from { --rail-fade-top:0px; }
+    to { --rail-fade-top:var(--rail-edge-fade); }
+  }
   @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
-  /* Settled, in the bottom card: its list scrolls once it is half the window tall. */
+  /* Settled, in the bottom card (StageBottomCard), which gives its list the room it scrolls in. */
   .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
-  .settled-body { max-height:50dvh; min-height:0; overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
-  .settled-body::-webkit-scrollbar { display:none; }
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* The grip straddles the rail's edge above both panes. It keeps a compositing layer of its own:
      without one Chromium squashes it with the page under it and, after some page changes, kept
@@ -482,12 +633,13 @@
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
   .resizing { user-select:none; cursor:col-resize; }
-  /* The update card, when there is one: the list's own 8px stands above it, its margin below. */
-  .rail-status { flex:none; padding:0 var(--rail-edge); }
+  /* The update card, when there is one: the stage cards' inset at the sides, its margin below. */
+  .rail-status { flex:none; padding:0 var(--stage-gap); }
   .settled-item + .settled-item { margin-top:var(--rail-row-gap); }
   .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; min-height:var(--rail-row-height); padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-row:hover { color:var(--rail-tone-bright); }
   .settled-title,.reopen { border:0; background:none; font:inherit; cursor:pointer; color:var(--text-faintest); padding:0; }
+  .settled-title { text-decoration:none; -webkit-touch-callout:none; }
   .settled-title { flex:1; display:flex; align-items:center; gap:var(--space-2); text-align:left; min-width:0; color:var(--rail-tone-rest); }
   .settled-title > span { flex:1; min-width:0; overflow-wrap:anywhere; }
   .reopen { opacity:0; margin-left:auto; color:var(--rail-tone-label); font-size:var(--type-small); }
@@ -495,16 +647,12 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   /* The whole sidebar moves as its top card does, on the same curve. Resized, the column eases
      to its new width and everything in it lays out against that moving edge, while the page
-     follows the grip at once. Hidden, nothing slides away: each card narrows into the sidebar
-     button and its fill fades, as the top card's does, while what it holds fades out (the
-     cards' own rules, WorkspaceRailCard and StageBottomCard). The rail keeps its width, so no
-     card re-wraps while it closes. An open artifact covers the whole window, and the sidebar
-     steps aside behind it at once. */
+     follows the grip at once. Hidden, the page slides over the sidebar, and shown, it slides off
+     it, its left margin moving on the motion engine (lib/stage/sidebarMotion.ts): the sidebar stays whole and still under the page, so nothing in it fades, re-wraps or
+     shows on top of the page. Only the top card narrows into the sidebar button. */
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--motion-slow) var(--motion-ease); }
-    .board-workspace-shell--rail-hidden { grid-template-columns:0px minmax(0,1fr); }
-    .board-workspace-shell--rail-moving { transition:grid-template-columns var(--motion-slow) var(--motion-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--motion-slow) var(--motion-ease), visibility 0s linear var(--motion-slow); }
+    .workspace-rail { width:var(--rail-width); transition:width var(--timing-move-duration) var(--timing-ease); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--timing-move-duration) var(--timing-ease), visibility 0s linear var(--timing-move-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
@@ -516,7 +664,7 @@
     .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right, .rail-status { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay (the rail's reduced-motion rule
        stops every other animation in it). */
-    .active-work-scroll { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
+    .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
       animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100% !important; }
   }
   @media(max-width:720px) {

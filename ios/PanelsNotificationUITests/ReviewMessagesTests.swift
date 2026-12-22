@@ -7,8 +7,10 @@ final class ReviewMessagesTests: XCTestCase {
     /// card docks the card's reply and returns to it. Review new leaves skipped cards out, and
     /// Review skipped, on the summary or in a card's top bar, brings them back.
     @MainActor func testSplitCardsSkipAndReturn() async throws {
+        // Its writes change the fixture, so it runs alone on a fresh stub. The runner sets the
+        // split gate when this method is selected alone; a shared run fails here, never skips.
         guard ProcessInfo.processInfo.environment["PANELS_REVIEW_SPLIT"] == "1" else {
-            throw XCTSkip("Run alone with the split fixture")
+            return XCTFail("Run alone: PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn")
         }
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
@@ -63,7 +65,7 @@ final class ReviewMessagesTests: XCTestCase {
         back.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 12))
         XCTAssertFalse(approve.exists)
-        let reply = app.textFields["conversation-input"].firstMatch
+        let reply = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         reply.tap(); reply.typeText("Keep this Review reply")
         tapReviewGutter(app)
@@ -75,7 +77,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
         XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
-        let viewerReply = app.textFields["conversation-input"].firstMatch
+        let viewerReply = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(viewerReply.waitForExistence(timeout: 5))
         XCTAssertEqual(viewerReply.value as? String, "Keep this Review reply", "The viewer's reply is the card's draft")
         XCTAssertTrue(app.buttons["review.markRead"].exists)
@@ -127,7 +129,7 @@ final class ReviewMessagesTests: XCTestCase {
         app.openDestination("sidebar-chief", timeout: 8)
         XCTAssertTrue(app.descendants(matching: .any)["chief-screen"].waitForExistence(timeout: 8))
         let back = app.backButton
-        let parentInput = app.textFields["conversation-input"].firstMatch
+        let parentInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(parentInput.waitForExistence(timeout: 8))
         parentInput.tap(); parentInput.typeText("Retain Chief draft without focus")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -135,8 +137,13 @@ final class ReviewMessagesTests: XCTestCase {
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
-        // Prior parent focus alone caused restoration. Do not focus the child here.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The parent must release focus before the push")
+        // The keyboard passes to the full page's composer, so the push keeps it still.
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "The keyboard must stay up across the push")
+        let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'conversation-input' AND hasKeyboardFocus == true")).firstMatch
+        XCTAssertTrue(focusedInput.waitForExistence(timeout: 5), "The page's composer must hold the keyboard")
+        // Closed on the page, it stays closed after Back: the parent's earlier focus is not restored.
+        app.scrollViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert chat tap must end editing")
         back.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8))
         capture(app, "chief-parent-return-before-focus-check")
@@ -148,7 +155,7 @@ final class ReviewMessagesTests: XCTestCase {
         app.openDestination("sidebar-review", timeout: 8)
         app.openReviewCards()
         XCTAssertTrue(app.readableText("First unread message").waitForExistence(timeout: 12))
-        let input = app.textFields["conversation-input"].firstMatch
+        let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
         input.typeText("Reply kept after refusal")

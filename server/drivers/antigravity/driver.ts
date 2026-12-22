@@ -6,7 +6,6 @@ import type { AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { antigravity_client } from './client.ts';
 import { antigravity_manifest } from './manifest.ts';
-import { antigravity_models } from './models.ts';
 
 export const antigravity_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('antigravity'),
@@ -22,7 +21,6 @@ export const antigravity_driver: AgentDriver<null> = {
   plan_selection_transition: acp_selection_transition,
   config: NO_DRIVER_CONFIG,
   recorded_subagent_launches: { kind: 'completed_tool', titles: ['Run invoke_subagent'] },
-  models: antigravity_models,
   async transcript_usage(environment) {
     return (await import('./runtime/transcript_usage.ts')).antigravity_configured_transcript_usage(
       environment,

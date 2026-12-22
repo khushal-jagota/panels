@@ -1,3 +1,10 @@
+import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
+import {
+  begin_cancellation,
+  restore_cancellation,
+  settle_cancellation,
+  settle_cleanup_cancellation,
+} from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import { recipient_messages_for_command } from '../../message_delivery/data/recipient_deliveries.ts';
 import { prompt_row, refused_row, uncertain_row } from './messages.ts';
@@ -20,6 +27,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
 } from '../backends/contracts.ts';
@@ -36,6 +44,7 @@ import {
 } from '../events.ts';
 import { MessageText, message_content_text } from '../message_content.ts';
 import { adopted_running_turn } from '../logic/retained_turn.ts';
+import { recorded_failure_detail } from '../logic/backend_events.ts';
 import { read_facts } from '../record/data/lifecycle.ts';
 import type {
   AcceptedRecordEvent,
@@ -48,6 +57,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  recovery_refusal,
 } from '../record/lifecycle.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
 import type { WireValue } from '../../executor/contracts.ts';
@@ -60,9 +70,9 @@ import {
   same_turn,
   set_phase,
 } from './state.ts';
-import { background_tasks_ended_with_child } from './maintenance.ts';
+import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
-import { write_replayed_prompt } from './delivery.ts';
+import { child_dangerous_mode, write_replayed_prompt } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
 
@@ -400,6 +410,7 @@ export function initialize_retained_runs(
       // Without a recovered child the prompt settles as uncertain and is never sent again.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
+    restore_cancellation(host, state, true);
     host.conversations.set(record.conversation_id, state);
   }
   return adopted;
@@ -437,6 +448,7 @@ function resume_pending_admission(
     Promise.resolve().then(async () => {
       let accepted: Awaited<ReturnType<BackendChild['write_prompt']>> | null = null;
       let refused = false;
+      let failure_reason: string | null = null;
       try {
         const resume = child?.resume_prompt_admission?.bind(child);
         if (resume === undefined)
@@ -450,13 +462,20 @@ function resume_pending_admission(
           error instanceof BackendSpawnFailed ||
           error instanceof SessionLoadFailed ||
           error instanceof NeedsRebind;
+        const detail = recorded_failure_detail(error instanceof Error ? error.message : null);
+        failure_reason = refused
+          ? recovery_refusal(PromptDeliveryRefusalReason.write_to_backend_failed, detail)
+          : detail === null
+            ? 'Recovery delivery is uncertain.'
+            : `Recovery delivery is uncertain. ${detail}`;
       }
       await state.lock.run(async () => {
         if (
           host.shutting_down ||
           reservation.shutdown_owned ||
           state.reserved_turn !== reservation ||
-          !same_reference(state.retained_child_reference, run.reference)
+          (state.retained_child_reference !== null &&
+            !same_reference(state.retained_child_reference, run.reference))
         )
           return;
         const facts = host.options.store.lifecycle_facts(state.record.conversation_id);
@@ -469,24 +488,32 @@ function resume_pending_admission(
         await host.persist(
           state,
           () =>
-            host.options.store.transition_lifecycle(state.record.conversation_id, [
+            host.options.store.transition_lifecycle(
+              state.record.conversation_id,
+              [
+                {
+                  kind: K.turn,
+                  identity: String(run.turn.turn_number),
+                  turn_number: run.turn.turn_number,
+                  operation: O.turn,
+                  status: accepted !== null ? S.running : S.unavailable,
+                  provider_identity: null,
+                },
+                {
+                  kind: K.attempt,
+                  identity: `prompt:${run.turn.turn_number}`,
+                  turn_number: run.turn.turn_number,
+                  operation: O.prompt,
+                  status: accepted !== null ? S.started : refused ? S.refused : S.unknown,
+                  provider_identity: null,
+                },
+              ],
               {
-                kind: K.turn,
-                identity: String(run.turn.turn_number),
-                turn_number: run.turn.turn_number,
-                operation: O.turn,
-                status: accepted !== null ? S.running : S.unavailable,
-                provider_identity: null,
+                composed_content_delivered: accepted?.composed_content_delivered,
+                sender_message_ids: recipient_messages.map((message) => message.sender_message_id),
+                failure_reason,
               },
-              {
-                kind: K.attempt,
-                identity: `prompt:${run.turn.turn_number}`,
-                turn_number: run.turn.turn_number,
-                operation: O.prompt,
-                status: accepted !== null ? S.started : refused ? S.refused : S.unknown,
-                provider_identity: null,
-              },
-            ]),
+            ),
           [field_mutation(state, 'running_turn', running)],
         );
         if (accepted?.agent_acceptance_proven) await host.accept_automatic_start(state, run.turn);
@@ -533,6 +560,18 @@ function resume_pending_admission(
           );
           host.note_written(state, rows);
         }
+        // A restart can restore the old Stop before this replacement's admission commits.
+        // Match the same later start that excludes that Stop on a fresh startup.
+        const hold = state.stop_hold;
+        if (
+          accepted !== null &&
+          hold !== null &&
+          typeof hold === 'object' &&
+          run.turn.turn_number > hold.interrupted_turn &&
+          same_reference(state.retained_child_reference, prompt.child) &&
+          same_turn(prompt.turn, run.turn)
+        )
+          state.stop_hold = null;
         state.has_delivered_prompt ||= accepted !== null;
         state.delivery_uncertain = accepted === null && !refused;
         state.child_is_quarantined = state.delivery_uncertain;
@@ -661,6 +700,7 @@ export function schedule_child_retirement(
   state: ConversationState,
   child: BackendChild,
   wait_for_reservation = true,
+  cancellation?: CancellationAttempt,
 ): Promise<boolean> {
   const reference = state.retained_child_reference;
   if (reference === null) throw new TypeError('Retirement lacks retained identity');
@@ -684,11 +724,13 @@ export function schedule_child_retirement(
     (async () => {
       if (dependency !== null) await dependency.resolved.promise;
       try {
-        await child.stop();
+        await child.stop(undefined, cancellation?.command);
       } catch (error) {
+        settle_cleanup_cancellation(host, cancellation, 'uncertain');
         console.error('Remote child termination remains unconfirmed', error);
         return false;
       }
+      settle_cleanup_cancellation(host, cancellation, 'succeeded');
       const retired = await state.lock.run(async () => {
         const retained = retained_run(host, state);
         if (
@@ -711,7 +753,7 @@ export function schedule_child_retirement(
           state.child = null;
           state.child_event_sink = null;
         }
-        await background_tasks_ended_with_child(host, state);
+        await session_ended_with_child(host, state);
         if (same_reference(state.retained_child_reference, reference)) {
           state.retained_child_reference = null;
           state.child_is_quarantined = false;
@@ -772,7 +814,7 @@ async function confirm_termination(
     state.child_event_sink = null;
     state.retained_child_reference = null;
     state.child_is_quarantined = false;
-    await background_tasks_ended_with_child(host, state);
+    await session_ended_with_child(host, state);
     if (state.reserved_turn !== null) {
       state.last_ended_turn_token = state.reserved_turn.token;
       state.reserved_turn.resolved.resolve();
@@ -795,19 +837,26 @@ async function interrupt_rewritten(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   running: RunningTurn,
+  error?: unknown,
 ): Promise<void> {
+  const failure =
+    error instanceof SessionContinuityFailed ? recorded_failure_detail(error.message) : null;
   const interrupted = await state.lock.run(async () => {
     if (host.shutting_down || state.running_turn !== running || running.ended) return false;
-    await host.end_turn(state, running, 'interrupted', null);
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure);
+    if (failure) {
+      if (state.held_prompts.length) state.stop_hold = 'load_failed';
+      if (state.child) await host.discard_child(state, state.child);
+    }
     set_phase(state, state.running_turn === null ? 'idle' : 'running');
     return true;
   });
-  if (!interrupted) {
+  if (!interrupted || failure) {
     if (!host.shutting_down)
       await recovery(host).close_rewritten(
         state.record.conversation_id,
         running.token.turn_number,
-        'The turn ended before its message was written again.',
+        failure ?? 'The turn ended before its message was written again.',
       );
     return;
   }
@@ -840,7 +889,7 @@ async function deliver_rewritten(
       `conversation ${state.record.conversation_id}: a fresh machine agent did not take a prompt that never ran`,
       error,
     );
-    await interrupt_rewritten(host, state, running);
+    await interrupt_rewritten(host, state, running, error);
     return;
   }
   await recovery(host).close_rewritten(
@@ -877,25 +926,35 @@ export async function resume_undelivered_prompt(
   await own_settlement(
     state,
     (async () => {
-      if (start_needed) {
-        const previous = state.record.resolved_start();
-        const { ResolvedConversationStart } = await import('../contracts.ts');
-        try {
+      const cursor = state.record.vendor_session_cursor;
+      try {
+        const wait =
+          cursor !== null &&
+          host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions
+            .requiresVerifiedResume;
+        if (start_needed) {
+          const previous = state.record.resolved_start();
+          const { ResolvedConversationStart } = await import('../contracts.ts');
+          const resolved = new ResolvedConversationStart({
+            ...previous,
+            ...selection_change_from_wire(prompt, previous),
+            dangerous_mode: host.options.dangerous_mode?.() ?? false,
+          });
+          child_dangerous_mode.set(child, resolved.dangerous_mode);
           await host.native_operation(() =>
-            child.start(
-              new ResolvedConversationStart({
-                ...previous,
-                ...selection_change_from_wire(prompt, previous),
-              }),
-              { vendor_session_cursor: state.record.vendor_session_cursor },
-            ),
+            child.start(resolved, {
+              vendor_session_cursor: cursor,
+              ...(wait ? { require_session_load: true } : {}),
+            }),
           );
-        } catch (error) {
-          if (host.shutting_down && is_shutdown_business_cancellation(error)) return;
-          log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
-          await interrupt_rewritten(host, state, running);
-          return;
+        } else if (wait && child.observe_session_load) {
+          await host.native_operation(() => child.observe_session_load!());
         }
+      } catch (error) {
+        if (host.shutting_down && is_shutdown_business_cancellation(error)) return;
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+        await interrupt_rewritten(host, state, running, error);
+        return;
       }
       await deliver_rewritten(host, state, running, prompt);
     })(),
@@ -990,6 +1049,7 @@ export async function kill_initial_delivery(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   discard: () => Promise<void>,
+  origin: CancellationOrigin,
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const reservation = state.reserved_turn;
@@ -1020,6 +1080,14 @@ export async function kill_initial_delivery(
     }
     if (!reservation.shutdown_owned && child?.stop_outside_lock && reservation.prompt_accepted)
       return false;
+    const cancellation = await begin_cancellation(
+      host,
+      state,
+      reservation.token,
+      child,
+      child?.stop_outside_lock ? 'stop' : 'withdraw',
+      origin,
+    );
     reservation.shutdown_owned = true;
     let suppressed = child === null || (await child.withdraw_delivery());
     const previous = host.options.store
@@ -1087,7 +1155,11 @@ export async function kill_initial_delivery(
     state.reserved_turn = null;
     set_phase(state, 'idle');
     reservation.resolved.resolve();
-    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child);
+    if (child?.stop_outside_lock) schedule_child_retirement(host, state, child, true, cancellation);
+    else
+      await host.persist(state, () =>
+        settle_cancellation(host, cancellation, suppressed ? 'succeeded' : 'uncertain'),
+      );
     return true;
   });
 }

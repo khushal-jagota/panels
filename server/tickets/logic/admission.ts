@@ -1,20 +1,14 @@
-import { PlannerError, type Principal } from '../../core/contracts.ts';
-import { RETIRED_WORKER_TYPES, type WorkflowDefinition } from '../../worker_types/contracts.ts';
-export const REVISION_GUIDANCE_MAX_CHARACTERS = 10000;
-export const TICKET_FIELDS_ONLY_FROM_ABOVE = new Set([
-  'title',
-  'project_id',
-  'manager_id',
-  'manager',
-  'field_values',
-  'replaced_field_values',
-  'ceiling',
-  'ceiling_holder',
-]);
-export const TICKET_FIELD_THAT_MOVES_THE_PARENT = 'manager_id';
+import { legacyActor, PlannerError, type Principal } from '../../core/contracts.ts';
+import {
+  BRIEF_FIELD_ID,
+  NEEDS_BRIEF_STAGE_ID,
+  RETIRED_WORKER_TYPES,
+  type WorkflowDefinition,
+} from '../../worker_types/contracts.ts';
+import type { DecisionCommand, PendingTicketProposal } from '../contracts.ts';
 export function validate_manager(manager: Principal): void {
   if (!['chief', 'manager'].includes(manager.kind))
-    throw new PlannerError('validation', 'manager must name Chief or a Manager');
+    throw new PlannerError('validation', 'manager must name The Boss or a Manager');
 }
 export function require_creatable_worker_type(worker_type: string): void {
   if (RETIRED_WORKER_TYPES.has(worker_type))
@@ -25,6 +19,30 @@ export function validate_creation_ceiling(ceiling: string): void {
     throw new PlannerError(
       'validation',
       'A new Ticket cannot use Done as its ceiling. Choose an earlier stage.',
+    );
+}
+// A Brief from a different Ticket needs its source. A later proposal by the
+// new Ticket's own Worker still uses the ordinary 'worker' label.
+const SOURCE_TICKET = 'ticket:';
+export function brief_author(creator: Principal): string {
+  return creator.kind === 'ticket' ? SOURCE_TICKET + creator.id : legacyActor(creator);
+}
+export function brief_from_another_ticket(proposal: PendingTicketProposal | null): boolean {
+  return proposal?.field === BRIEF_FIELD_ID && proposal.proposed_by.startsWith(SOURCE_TICKET);
+}
+export function validate_worker_creation(
+  brief: string | null | undefined,
+  ceiling: string,
+  manager: string | null,
+  supervisor: string | null,
+): void {
+  if (!brief?.trim()) throw new PlannerError('validation', 'A Worker must supply a written Brief.');
+  if (ceiling !== NEEDS_BRIEF_STAGE_ID)
+    throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
+  if (manager !== null && manager !== supervisor)
+    throw new PlannerError(
+      'agent_forbidden',
+      'A Worker can assign a Ticket only to The Boss or its own Manager.',
     );
 }
 export function validate_title(title: string, max_chars: number): void {
@@ -76,10 +94,11 @@ export function validate_deadline(deadline: string | null): void {
 export function validate_body(body: string, what: string): void {
   if (!body) throw new PlannerError('validation', `${what} must be non-empty`);
 }
+export function has_revision_attachments(command: DecisionCommand): boolean {
+  return (
+    command.decision === 'send_back' && command.field !== 'brief' && !!command.attachments?.length
+  );
+}
 export function validate_revision_guidance(message: string): void {
   validate_body(message, 'revision guidance');
-  if (Array.from(message).length > 10000)
-    throw new PlannerError('validation', 'revision guidance must be at most 10000 characters', {
-      maximum_characters: 10000,
-    });
 }

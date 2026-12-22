@@ -1,72 +1,87 @@
 import SwiftUI
 import UIKit
 
-/// Mirrors assets/tokens.css. Typography uses Dynamic Type; motion never bounces.
-enum PanelsTheme {
-    static let surface = Color(hex: 0x151515)
-    static let raised = Color(hex: 0x1c1c1c)
-    static let recessed = Color(hex: 0x111111)
-    static let ink = Color(hex: 0x111318)
-    static let strong = Color(hex: 0xf2f2f2)
-    static let text = Color(hex: 0xd8d8d8)
-    static let muted = Color(hex: 0xbfbfbf)
-    static let faint = Color(hex: 0x8e8e8e)
-    static let accent = Color(hex: 0x9aadd2)
-    static let accentSurface = Color(hex: 0x222a38)
-    static let accentText = Color(hex: 0xdce6f8)
-    static let success = Color(hex: 0x7fa564)
-    static let error = Color(hex: 0xd85d5d)
-    static let border = Color.white.opacity(0.10)
-    /// The approved web presentation, scoped to Workspace and proposal decisions.
-    enum Web {
-        static let surface = Color(hex: 0x121212)
-        static let surface2 = Color(hex: 0x1a1a1a)
-        static let raised = Color(hex: 0x242424)
-        static let recessed = Color(hex: 0x0e0e0e)
-        static let composer = Color(hex: 0x2a2a2a)
-        static let rail = Color(hex: 0x1b1b1b)
-        static let selected = Color(hex: 0x353535)
-        static let hover = Color(hex: 0x272727)
-        static let strong = Color(hex: 0xececec)
-        static let text = Color(hex: 0xdadada)
-        static let secondary = Color(hex: 0xa7a7a7)
-        static let tertiary = Color(hex: 0x8c8c8c)
-        static let faint = Color(hex: 0x626262)
-        static let railTitle = Color(hex: 0xc2c2c2)
-        static let railRow = Color(hex: 0x949494)
-        static let border = Color.white.opacity(0.08)
-        static let code = Color.white.opacity(0.03)
-        /// A proposal or ask card: one step lighter than the page.
-        static let cardFill = Color.white.opacity(0.045)
-        static let errorSurface = Color(hex: 0x382226)
-        static let errorText = Color(hex: 0xf0c9c6)
-        /// The summary screen's second line.
-        static let heroMuted = Color(hex: 0x8a8a93)
-        static let accent = PanelsTheme.accent
-        static let success = PanelsTheme.success
-        static let attention = PanelsTheme.PageKit.attention
-        static let error = Color(hex: 0xc97c77)
-        static let pageTitleSize: CGFloat = 26
-        static let bodySize: CGFloat = 14
-        static let rowSize: CGFloat = 13.5
-        static let smallSize: CGFloat = 12.5
-        static let cardRadius: CGFloat = 12
-        static let cardPadding: CGFloat = 20
-        static func statusTone(_ status: String) -> Color {
-            switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
-        }
-        enum Rail {
-            enum Motion {
-                static let space = 0.34
-            }
-            static let inset: CGFloat = 8
-            static let gap: CGFloat = 8
-            static let padding: CGFloat = 4
-            static let textInset: CGFloat = 10
-            static let titleSize: CGFloat = 18
-            static let titleLine: CGFloat = 24
-            static let hazeHeight: CGFloat = 70
-        }
+/// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
+extension PanelsTheme {
+    static let surface = Color(dark: 0x151515, light: 0xfaefe3)
+    /// Focus mirrors the conversation tokens without changing Full's surfaces.
+    enum Focus {
+        static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
+        static let bubbleOwnInk = Color(dark: 0xffffff, light: 0xfefaf5) // --cv-bubble-own-ink
+        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
+        static let bubble = Color(dark: 0x242424, light: 0xeee0cf) // --cv-bubble
+        static let codeSurface = Color(dark: 0x1a1a1a, light: 0xf2e6d7) // --cv-code-surface
+        static let radius: CGFloat = 18
+        static let spinnerTrack = Item.ringTrack
+        static let pictureWidth: CGFloat = 220
+        static let threadInset: CGFloat = 16
+        static let bubbleInset: CGFloat = 13
+        // Aim for about one screen of prose per selectable view at the default size.
+        static let proseLength = 360
+        static let width: CGFloat = 0.76
+        static let itemWidth: CGFloat = 0.88
+    }
+    static let composer = Color(dark: 0x151515, light: 0xfefaf5)
+    static let bubble = Color(dark: 0x1c1c1c, light: 0xeee0cf)
+    static let progressTrack = Color(dark: 0x1c1c1c, light: 0xd6c7b3)
+    static let chartShadow = Color(dark: Color(hex: 0x0a0908).opacity(0.45), light: lift.opacity(0.10))
+
+    static func providerColor(_ hex: UInt32) -> Color {
+        hex == 0xe6e6e6 || hex == 0xffffff ? Color(dark: Color(hex: hex), light: Color(hex: 0x1f1e1c)) : Color(hex: hex)
+    }
+    static let raised = Color(dark: 0x1c1c1c, light: 0xfefaf5)
+    static let recessed = Color(dark: 0x111111, light: 0xf1e4d4)
+    static let strong = Color(dark: 0xf2f2f2, light: 0x1a1611)
+    static let text = Color(dark: 0xd8d8d8, light: 0x312c25)
+    static let muted = Color(dark: 0xbfbfbf, light: 0x61584d)
+    static let faint = Color(dark: 0x8e8e8e, light: 0x6f6559)
+    static let accentSurface = Color(dark: 0x222a38, light: 0xe3e8f3)
+    static let accentText = Color(dark: 0xdce6f8, light: 0x263b71)
+    static let success = Color(dark: 0x7fa564, light: 0x49772e)
+    static let error = Color(dark: 0xd85d5d, light: 0xac423a)
+    static let border = PanelsTheme.lift.opacity(0.10)
+    /// The conversation items' values, from assets/tokens.css (the conversation pane's scope).
+    /// Used only inside the conversation thread.
+    enum Item {
+        /// --cv-narration-ink: an item's label.
+        static let label = Color(dark: 0xc4c4c4, light: 0x534b40)
+        /// --cv-system-ink: an item's preview and ending, and the thread's status lines.
+        static let system = Color(dark: 0x8f8f8f, light: 0x6f6559)
+        /// --cv-system-action-ink: a text action on a status line ("Try again").
+        static let action = Color(dark: 0xd0d0d0, light: 0x312c25)
+        /// --cv-t3 in the pane: icons and the words inside an open card.
+        static let quiet = Color(dark: 0xb0b0b0, light: 0x61584d)
+        /// --cv-ink: the label of a row being pressed.
+        static let ink = Color(dark: 0xececec, light: 0x1a1611)
+        /// --cv-accent in the pane: what needs the person.
+        static let accent = Color(dark: 0xbccbf0, light: 0x385598)
+        /// --cv-failure-ink: the one red dot of a failure.
+        static let failure = Color(dark: 0xff8f85, light: 0xb13126)
+        /// --cv-danger in the pane: a failed turn's words.
+        static let danger = Color(dark: 0xf08a7e, light: 0xac423a)
+        /// --cv-well: an open card and a code block.
+        static let well = Color(dark: 0x191919, light: 0xf2e6d7)
+        /// --cv-control: a pressed row, a nested open step.
+        static let control = Color(dark: 0x2a2a2a, light: 0xecdecd)
+        /// --cv-spinner-track and the ring's turning arc.
+        static let ringTrack = Color(dark: 0x4a4a4a, light: 0xd6c7b3)
+        static let ringHead = Color(dark: 0xd9d9d9, light: 0x27211b)
+        static let keyText = Color(dark: 0xd9d9d9, light: 0x312c25)
+        static let keyWell = Color(dark: 0x121212, light: 0xfefaf5)
+        static let primaryInk = Color(dark: 0x141414, light: 0xfaefe3)
+        static let primaryFill = Color(dark: 0xededed, light: 0x1a1611)
+        /// --cv-type-control, --cv-type-caption, --cv-type-meta, --cv-type-output.
+        static let labelSize: CGFloat = 12.5
+        static let captionSize: CGFloat = 12
+        static let metaSize: CGFloat = 13
+        static let outputSize: CGFloat = 12
+        static let codeSize: CGFloat = 12.5
+        static let rowHeight: CGFloat = 32
+        static let nestedRowHeight: CGFloat = 28
+        static let slot: CGFloat = 16
+        static let ring: CGFloat = 12
+        static let radius: CGFloat = 12
+        static let innerRadius: CGFloat = 8
     }
     static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
@@ -126,19 +141,7 @@ enum PanelsTheme {
     }
     enum Motion {
         static let loopSpin = 0.9
-        static let exit = 0.12
-        static let fast = 0.09
-        static let base = 0.15
-        static let slow = 0.24
-        static let enter = 0.32
-        static let fade = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: base)
-        static let entrance = Animation.timingCurve(0.2, 0.7, 0.3, 1, duration: enter)
-        static let disclosure = Animation.smooth(duration: slow, extraBounce: 0)
     }
-}
-
-extension Color {
-    init(hex: UInt32) { self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255, opacity: 1) }
 }
 
 struct PanelsScreen: ViewModifier {
@@ -267,26 +270,29 @@ extension View {
 // Page kit matches assets/tokens.css and charts/lib/{motion-tokens,chart-motion}.
 extension PanelsTheme {
     enum PageKit {
-        static let attention = Color(hex: 0xd4ab6c)
-        static let faint = Color(hex: 0xa6a6a6)
-        static let recessed = Color(hex: 0x0d0d0d)
-        static let surface = Color(hex: 0x1a1a1a)
-        static let raised = Color(hex: 0x252525)
-        static let mutedSurface = Color(hex: 0x212121)
-        static let border = Color.white.opacity(0.055)
-        static let grid = Color.white.opacity(0.047)
-        static let reference = Color(hex: 0x777777)
-        static let range = Color(hex: 0x232323)
-        static let selectedRange = Color(hex: 0x191919)
-        static let meter = Color(hex: 0x2a2a2a)
-        static let budget = Color(hex: 0x424242)
-        static let remaining = Color(hex: 0x676767)
+        static let attention = Color(dark: 0xd4ab6c, light: 0x945e03)
+        static let faint = Color(dark: 0xa6a6a6, light: 0x6f6559)
+        static let recessed = Color(dark: 0x0d0d0d, light: 0xf1e4d4)
+        static let surface = Web.surface2
+        static let raised = Color(dark: 0x252525, light: 0xecdecd)
+        static let mutedSurface = Color(dark: 0x212121, light: 0xf3e7d8)
+        static let border = PanelsTheme.lift.opacity(0.055)
+        static let grid = PanelsTheme.lift.opacity(0.047)
+        static let reference = Color(dark: 0x777777, light: 0x8a7e6f)
+        static let range = Color(dark: 0x232323, light: 0xe7d9c7)
+        static let selectedRange = Color(dark: 0x191919, light: 0xfaefe3)
+        static let meter = Color(dark: 0x2a2a2a, light: 0xe7d9c7)
+        static let budget = Color(dark: 0x424242, light: 0xd6c7b3)
+        static let remaining = Color(dark: 0x676767, light: 0xaea08e)
         static let chartPrimary = Color(hex: 0x0064bb)
         static let chartGood = Color(hex: 0x248346)
         static let chartBad = Color(hex: 0xad2d27)
         static let chartAttention = Color(hex: 0xaf7402)
         static let seriesNames = ["blue", "orange", "teal", "plum", "ochre", "violet", "green", "red", "sky", "magenta"]
         static let palette = [chartPrimary, Color(hex: 0xc66828), Color(hex: 0x1c9987), Color(hex: 0x9e1d50), Color(hex: 0x8a6700), Color(hex: 0x965cc8), Color(hex: 0x5a9831), chartBad, Color(hex: 0x438cbf), Color(hex: 0x872c8a)]
+        static let avatarColours = AvatarPalette.avatarColours
+        static let paperColours = avatarColours.map(\.onPaper)
+        /// A series colour by name, or by its place in the palette when it has none. The palette repeats after ten.
         static func seriesColor(_ name: String?, index: Int, composed: Bool = false, active: Bool = false) -> Color {
             let hue = name == "blue-muted" ? "orange" : name == "blue-dark" ? "teal" : name
             let slot = hue.flatMap { seriesNames.firstIndex(of: $0) } ?? index % palette.count
@@ -304,51 +310,50 @@ extension PanelsTheme {
         static let ringWidth: CGFloat = 12
         static let activeRingWidth: CGFloat = 16
         static let ringSize: CGFloat = 200
-        static let barDuration = 0.6
-        static let gaugeReveal = 0.768
-        static let lineReveal = 0.84
-        static let standardDuration = 0.24
-        static let instantDuration = 0.12
-        static let delay = 0.08
         static let checkedHold = 0.72
-        static let itemCollapse = 0.28
-        static let panelCollapse = 0.26
-        static let bodyCollapse = 0.32
-        static let completedCollapse = 0.24
-        static let summaryEnterDuration = 0.22
-        static let headingExitDuration = 0.15
-        static let countExitDuration = 0.14
-        static let chevronDuration = 0.15
-        static let smoothDuration = 0.4
-        static let pressDuration = 0.11
         static let tickDelay = 0.05
-        static let tickDuration = 0.15
-        /// Motion's `visualDuration` springs, written as the stiffness and damping Motion derives
-        /// from them (`motion-dom` spring generator): root = 2π / (visualDuration × 1.2).
-        static func visualSpring(_ visualDuration: Double, bounce: Double = 0) -> Animation {
-            let root = 2 * Double.pi / (visualDuration * 1.2)
-            return .interpolatingSpring(mass: 1, stiffness: root * root, damping: 2 * (1 - bounce) * root)
-        }
-        static let snappy = visualSpring(0.26)
-        static let smooth = visualSpring(smoothDuration)
-        static let morph = visualSpring(0.42)
-        /// A gauge's first fill: the smooth spring stretched to the reveal duration.
-        static let gaugeRevealSpring = visualSpring(gaugeReveal)
-        static let disclosure = Animation.interpolatingSpring(mass: 1, stiffness: 280, damping: 34)
-        static let standard = Animation.timingCurve(0.22, 1, 0.36, 1, duration: standardDuration)
-        /// Motion's tween default when a transition names only a duration.
-        static func easeInOut(_ duration: Double) -> Animation { .timingCurve(0.42, 0, 0.58, 1, duration: duration) }
-        static func standardEase(_ duration: Double) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: duration) }
-        static func enter(_ duration: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: duration) }
-        /// The app curve in assets/tokens.css (`--motion-ease`).
-        static func appEase(_ duration: Double) -> Animation { .timingCurve(0.2, 0.7, 0.3, 1, duration: duration) }
-        /// Svelte's `cubicOut`, used by the checklist's grow and fly transitions.
-        static func cubicOut(_ duration: Double) -> Animation { Animation(PageCubicOut(duration: duration)) }
-        /// Chart.js `easeInOutCubic`, the read-only bar chart's 0.6 s update.
-        static let bars = Animation(PageCubicInOut(duration: barDuration))
-        static let reveal = Animation.timingCurve(0.65, 0, 0.35, 1, duration: lineReveal)
         static func tone(_ name: String) -> Color {
             switch name { case "good": PanelsTheme.success; case "bad": PanelsTheme.error; case "attention": attention; case "info": PanelsTheme.accent; default: PanelsTheme.muted }
         }
+    }
+}
+
+extension PanelsTheme.Web {
+    static let reviewerPressed = Color(hex: 0x1f46e0)
+    static let raised = Color(dark: 0x242424, light: 0xfefaf5)
+    static let recessed = Color(dark: 0x0e0e0e, light: 0xf1e4d4)
+    static let rail = Color(dark: 0x1b1b1b, light: 0xf3e7d8)
+    static let selected = Color(dark: 0x353535, light: 0xe3d4c1)
+    // The input hover surface keeps pressed Review labels above their original 12.40:1 contrast.
+    static let inputHover = Color(dark: 0x353535, light: 0xe4d5c2)
+    static let hover = Color(dark: 0x272727, light: 0xecdecd)
+    static let faint = Color(dark: 0x626262, light: 0xa19585)
+    static let sidebarShade = Color(dark: .black.opacity(0.55), light: Color(hex: 0x28221a).opacity(0.28))
+    static let sidebarShadow = Color(dark: .black.opacity(0.65), light: Color(hex: 0x282014).opacity(0.10))
+    static let railRow = Color(dark: 0x949494, light: 0x6d6357)
+    static let code = PanelsTheme.lift.opacity(0.03)
+    /// The page card wash for proposals and questions.
+    static let cardFill = PanelsTheme.lift.opacity(0.045)
+    /// The summary screen's second line.
+    static let heroMuted = Color(dark: 0x8a8a93, light: 0x6f6559)
+    static let success = PanelsTheme.success
+    static let attention = PanelsTheme.PageKit.attention
+    static let pageTitleSize: CGFloat = 26
+    static let bodySize: CGFloat = 14
+    static let rowSize: CGFloat = 13.5
+    static let smallSize: CGFloat = 12.5
+    static let cardRadius: CGFloat = 12
+    static let cardPadding: CGFloat = 20
+    static func statusTone(_ status: String) -> Color {
+        switch status { case "bad": error; case "attention": attention; case "good": success; default: tertiary }
+    }
+    enum Rail {
+        static let inset: CGFloat = 8
+        static let gap: CGFloat = 8
+        static let padding: CGFloat = 4
+        static let textInset: CGFloat = 10
+        static let titleSize: CGFloat = 18
+        static let titleLine: CGFloat = 24
+        static let pressWash = PanelsTheme.lift.opacity(0.06)
     }
 }

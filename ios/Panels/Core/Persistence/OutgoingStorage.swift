@@ -37,6 +37,7 @@ import SwiftData
     @Attribute(originalName: "proposalRevision") var proposalID: Int?
     var proposalCreatedAt: Double?
     var videoDelivery: Data? = nil
+    var askID: String?
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -51,6 +52,7 @@ import SwiftData
         identity = work.id
         ownerKey = owner
         conversationID = destination
+        askID = work.askAnswer?.request.id
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
@@ -86,11 +88,11 @@ import SwiftData
     }
 }
 
-/// Main-actor ownership serializes outgoing payload, metadata and composer transactions.
-/// Payload bytes are immutable after insertion. Mutable delivery facts live in metadata.
-@MainActor final class OutgoingStore {
-    struct DraftCapture: Equatable {
-        struct Value: Equatable {
+/// A context stays on the caller's executor. The phone store's write lock orders
+/// all outgoing transactions, including sequence assignment and draft cleanup.
+final class OutgoingStore {
+    struct DraftCapture: Equatable, Sendable {
+        struct Value: Equatable, Sendable {
             let payload: Data
             let updated: Date
         }
@@ -103,6 +105,7 @@ import SwiftData
         let id: String
         let ownerKey: String?
         let conversationID: String?
+        let askID: String?
         let ownerReadThroughSequence: Int?
         let ticketID: String?
         let draftID: String?
@@ -121,6 +124,7 @@ import SwiftData
         let expiresAt: Date?
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
+            askID = value.askID
             ticketID = value.ticketID; draftID = value.draftID; lane = value.lane
             state = value.state; kind = value.kind; note = value.note; sequence = value.sequence
             attempted = value.attempted; unsettledAttempts = value.unsettledAttempts
@@ -137,33 +141,77 @@ import SwiftData
         var refusalAttempt: String { "\(id)@\(completed?.timeIntervalSince1970 ?? 0)" }
     }
     nonisolated static let finishedLifetime: TimeInterval = 24 * 60 * 60
-    private let context: ModelContext
+    private let container: ModelContainer
+    private let writes: NSLock
+    private var transactionContext: ModelContext?
+    private var context: ModelContext { transactionContext ?? Self.makeContext(container) }
     private let beforeSave: (() throws -> Void)?
     private let onPayloadDecode: (() -> Void)?
     private let changed: (String) -> Void
     private let failed: (Error) -> Void
-    init(context: ModelContext, beforeSave: (() throws -> Void)? = nil, onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String) -> Void, failed: @escaping (Error) -> Void) {
-        self.context = context; self.beforeSave = beforeSave; self.onPayloadDecode = onPayloadDecode; self.changed = changed; self.failed = failed
+    init(container: ModelContainer, writes: NSLock, beforeSave: (() throws -> Void)? = nil,
+         onPayloadDecode: (() -> Void)? = nil, changed: @escaping (String) -> Void = { _ in },
+         failed: @escaping (Error) -> Void = { _ in }) {
+        self.container = container; self.writes = writes; self.beforeSave = beforeSave
+        self.onPayloadDecode = onPayloadDecode; self.changed = changed; self.failed = failed
     }
+
+    static func makeContext(_ container: ModelContainer) -> ModelContext {
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        return context
+    }
+
+    /// Earlier stores have the request ID only in the answer payload. Repair those
+    /// rows before the first card read or enqueue, leaving other outbox work untouched.
+    static func backfillAskIDs(in container: ModelContainer) throws {
+        let context = makeContext(container)
+        let missing = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
+            $0.kind == "askAnswer" && $0.askID == nil
+        })
+        for row in try context.fetch(missing) {
+            let key = row.key
+            let payload = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })
+            guard let record = try context.fetch(payload).first,
+                  let work = try? JSONDecoder().decode(PendingWork.self, from: record.payload),
+                  let answer = work.askAnswer else { continue }
+            row.askID = answer.request.id
+        }
+        if context.hasChanges { try context.save() }
+    }
+
     @discardableResult
     private func transaction<T>(_ server: String, _ body: () throws -> T) throws -> T {
         do {
-            let result = try body()
-            if context.hasChanges { try beforeSave?(); try context.save(); changed(server) }
+            let (result, saved) = try writes.withLock {
+                let context = Self.makeContext(container)
+                transactionContext = context
+                defer { transactionContext = nil }
+                do {
+                    let result = try body()
+                    let saved = context.hasChanges
+                    if saved { try beforeSave?(); try context.save() }
+                    return (result, saved)
+                } catch { context.rollback(); throw error }
+            }
+            if saved { changed(server) }
             return result
-        } catch { context.rollback(); if !(error is StoreError) { failed(error) }; throw error }
+        } catch {
+            if !(error is StoreError) { failed(error) }
+            throw error
+        }
     }
-    private func metadata(_ server: String, _ id: String) throws -> OutgoingMetadata? {
+    private func metadata(_ server: String, _ id: String, in context: ModelContext? = nil) throws -> OutgoingMetadata? {
         let key = LocalStore.key(server, "outbox", id)
         var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.key == key })
         query.fetchLimit = 1
-        return try context.fetch(query).first
+        return try (context ?? self.context).fetch(query).first
     }
-    private func raw(_ server: String, _ kind: String, _ id: String) throws -> LocalRecord? {
+    private func raw(_ server: String, _ kind: String, _ id: String, in context: ModelContext? = nil) throws -> LocalRecord? {
         let key = LocalStore.key(server, kind, id)
         var query = FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })
         query.fetchLimit = 1
-        return try context.fetch(query).first
+        return try (context ?? self.context).fetch(query).first
     }
     private func laneRows(_ server: String, _ lane: String) throws -> [OutgoingMetadata] {
         try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.lane == lane }, sortBy: [SortDescriptor(\.sequence)]))
@@ -231,7 +279,9 @@ import SwiftData
         return rows.filter { seen.insert($0.lane).inserted && $0.state == "waiting" }.map(Summary.init)
     }
     func work(server: String, id: String) throws -> PendingWork? {
-        guard let row = try raw(server, "outbox", id), let metadata = try metadata(server, id) else { return nil }
+        let context = self.context
+        guard let row = try raw(server, "outbox", id, in: context),
+              let metadata = try metadata(server, id, in: context) else { return nil }
         onPayloadDecode?()
         var work = try JSONDecoder().decode(PendingWork.self, from: row.payload)
         work.state = PendingWork.State(rawValue: metadata.state) ?? .failed
@@ -284,14 +334,16 @@ import SwiftData
     }
     nonisolated private static func videoFiles(_ work: PendingWork) -> Set<String> {
         let pieces = (work.message?.content ?? []) + (work.decisionIntent?.attachments ?? []) + (work.decisionAttachments ?? [])
-        return Set(pieces.compactMap { $0.localVideo?.filePath })
+        let answers = work.askAnswer?.questions.flatMap { $0.attachments ?? [] } ?? []
+        return Set((pieces + answers).compactMap { $0.localVideo?.filePath })
     }
 
     // MARK: Drafts
 
     func captureDraft(server: String, id: String) throws -> DraftCapture {
+        let context = self.context
         func value(_ kind: String) throws -> DraftCapture.Value? {
-            try raw(server, kind, id).map { .init(payload: $0.payload, updated: $0.updatedAt) }
+            try raw(server, kind, id, in: context).map { .init(payload: $0.payload, updated: $0.updatedAt) }
         }
         return try DraftCapture(id: id, text: value("draft"), attachments: value("attachments"))
     }
@@ -304,17 +356,17 @@ import SwiftData
         try clear("draft", capture.text, empty: Data())
         try clear("attachments", capture.attachments, empty: Data("[]".utf8))
     }
-    private func capturePhotoDraft(_ work: PendingWork, server: String, capturedDraft: DraftCapture?) throws -> PendingWork {
+    private func captureMessageDraft(_ work: PendingWork, server: String, capturedDraft: DraftCapture?) throws -> PendingWork {
         var frozen = work
         if let capturedDraft {
             let capturedStillCurrent = try captureDraft(server: server, id: capturedDraft.id) == capturedDraft
             try clearCaptured(capturedDraft, server: server)
-            if capturedStillCurrent, work.message?.content.contains(where: { $0.piece == "image" }) == true {
+            if capturedStillCurrent, work.kind == .message {
                 let cleared = try captureDraft(server: server, id: capturedDraft.id)
                 // Only versions that were cleared by this transaction can be restored.
                 if cleared.text?.payload.isEmpty ?? true,
                    cleared.attachments?.payload == nil || cleared.attachments?.payload == Data("[]".utf8) {
-                    frozen.rejectedPhotoDraft = RejectedPhotoDraft(id: capturedDraft.id,
+                    frozen.rejectedPhotoDraft = RejectedMessageDraft(id: capturedDraft.id,
                         originalText: capturedDraft.text.flatMap { String(data: $0.payload, encoding: .utf8) },
                         clearedTextUpdatedAt: cleared.text?.updated,
                         clearedAttachmentsUpdatedAt: cleared.attachments?.updated)
@@ -323,7 +375,7 @@ import SwiftData
         }
         return frozen
     }
-    private func restorePhotoDraft(_ work: PendingWork, server: String, restoredAt: Date) throws {
+    private func restoreMessageDraft(_ work: PendingWork, server: String, restoredAt: Date) throws {
         guard let recovery = work.rejectedPhotoDraft, let message = work.message else { return }
         let current = try captureDraft(server: server, id: recovery.id)
         func matches(_ value: DraftCapture.Value?, updated: Date?, empty: Data) -> Bool {
@@ -372,7 +424,27 @@ import SwiftData
     }
     func enqueue(_ work: PendingWork, server: String, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
-            try insert(try capturePhotoDraft(work, server: server, capturedDraft: capturedDraft), server: server)
+            if let answer = work.askAnswer {
+                let existing = try summaries(server: server, conversationID: answer.conversationID)
+                guard !existing.contains(where: { $0.askID == answer.request.id && $0.state == "waiting" }) else {
+                    throw APIError(status: 0, message: "An answer is already saved for this request.")
+                }
+            }
+            try insert(try captureMessageDraft(work, server: server, capturedDraft: capturedDraft), server: server)
+        }
+    }
+    func enqueueApproval(_ work: PendingWork, server: String, proposal: TicketProposal) throws {
+        try transaction(server) {
+            guard let ticketID = work.ticketID else { throw StoreError.invalidTransition }
+            let saved = try decisionSummaries(server: server, ticketID: ticketID)
+            guard !saved.contains(where: {
+                $0.proposalField == proposal.field && $0.proposalID == proposal.proposalID
+                    && $0.proposalCreatedAt == proposal.createdAt && !$0.refused
+            }) else { throw APIError(status: 0, message: "This proposal already has a saved decision.") }
+            try insert(work, server: server)
+#if DEBUG && targetEnvironment(simulator)
+            try ApprovalFixture.holdStorage("commit")
+#endif
         }
     }
     /// Save a new item, or update the state and note of a saved one. Its bytes stay as saved.
@@ -426,18 +498,21 @@ import SwiftData
     }
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
-                decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil, restoreRejectedPhotoDraft: Bool = false) throws {
+                decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
+                attachmentVersion: PendingWork.DecisionAttachmentVersion? = nil, restoreRejectedMessageDraft: Bool = false) throws {
         try transaction(server) {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
-            if restoreRejectedPhotoDraft, let work = try work(server: server, id: id) {
-                try restorePhotoDraft(work, server: server, restoredAt: row.completed ?? now)
+            if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
+                try restoreMessageDraft(work, server: server, restoredAt: row.completed ?? now)
             }
+            if state == .sent, row.kind == "askAnswer" { try clearAcceptedAnswerDraft(server: server, id: id) }
             if state == .sent, let decisionDraft,
                let draft = try raw(server, "draft", decisionDraft.id), draft.payload == Data(decisionDraft.text.utf8), draft.updatedAt == decisionDraft.updated {
                 draft.payload = Data(); draft.updatedAt = .now
             }
             // An applied decision's pictures and files leave the note, unless they changed since.
             if state == .sent, let decisionAttachments, let saved = try raw(server, "attachments", decisionAttachments.id),
+               (attachmentVersion.map { $0.updatedAt == saved.updatedAt } ?? true),
                (try? JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload)) == decisionAttachments.pieces {
                 saved.payload = Data("[]".utf8); saved.updatedAt = .now
             }
@@ -464,12 +539,31 @@ import SwiftData
             return true
         }
     }
+    private func clearAcceptedAnswerDraft(server: String, id: String) throws {
+        guard let answer = try work(server: server, id: id) else { return }
+        for question in answer.askAnswer?.questions ?? [] {
+            guard let key = question.draftID else { continue }
+            if let text = try raw(server, "draft", key), text.updatedAt == question.textVersion {
+                text.payload = Data(); text.updatedAt = .now
+            }
+            if let files = try raw(server, "attachments", key), files.updatedAt == question.attachmentVersion {
+                files.payload = Data("[]".utf8); files.updatedAt = .now
+            }
+        }
+        // Clear the saved selections (or the single text draft from an older version).
+        guard let draftID = answer.draftID,
+              let version = answer.answerDraftUpdatedAt,
+              let draft = try raw(server, "draft", draftID), draft.updatedAt == version else { return }
+        draft.payload = Data(); draft.updatedAt = .now
+    }
+
     /// Home accepted a message and refused it later: it fails with the refusal, so Try Again
     /// sends it again. Returns whether it changed.
     func reopenRefused(server: String, id: String, note: String, now: Date = .now) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == PendingWork.Kind.message.rawValue,
                   row.state == PendingWork.State.sent.rawValue else { return false }
+            if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
             row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: now)
             return true
@@ -512,7 +606,7 @@ import SwiftData
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
             guard let original = try metadata(server, id), original.state == "failed", replacement.state == .waiting else { throw StoreError.invalidTransition }
-            let next = try insert(try capturePhotoDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
+            let next = try insert(try captureMessageDraft(replacement, server: server, capturedDraft: capturedDraft), server: server, sequence: original.sequence)
             next.lane = original.lane
             // A replacement saved without a conversation joins or starts the current one.
             if replacement.message?.conversationId != nil {
@@ -528,6 +622,7 @@ import SwiftData
     func convertLateAnswer(server: String, id: String, message: PendingWork) throws {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == "askAnswer", row.state == "waiting" else { throw StoreError.invalidTransition }
+            try clearAcceptedAnswerDraft(server: server, id: id)
             row.state = PendingWork.State.sent.rawValue; row.completed = .now
             row.expiresAt = Self.expiry(kind: row.kind, state: .sent, completed: .now)
             if try metadata(server, message.id) == nil { try insert(message, server: server, sequence: row.sequence) }
@@ -537,12 +632,11 @@ import SwiftData
     /// The due index and limit bound every foreground cleanup transaction.
     @discardableResult
     func expire(server: String, now: Date = .now) throws -> [String] {
-        let never = Date.distantFuture
-        var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
-        query.fetchLimit = Self.expiryBatchLimit
-        let due = try context.fetch(query)
-        guard !due.isEmpty else { return [] }
-        return try transaction(server) {
+        try transaction(server) {
+            let never = Date.distantFuture
+            var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
+            query.fetchLimit = Self.expiryBatchLimit
+            let due = try context.fetch(query)
             let files = Set(due.compactMap(\.audioFile))
             for row in due {
                 if let payload = try raw(server, "outbox", row.identity) { context.delete(payload) }

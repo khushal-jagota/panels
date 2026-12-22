@@ -8,8 +8,8 @@ enum NotificationReplies {
         case invalidReply, anotherServer
         var errorDescription: String? {
             switch self {
-            case .invalidReply: "This notification cannot receive a reply. Open the conversation in Panels."
-            case .anotherServer: "This notification belongs to another Panels server. Select that server before you reply."
+            case .invalidReply: "This notification cannot receive a reply. Open the conversation in Regular Staff."
+            case .anotherServer: "This notification belongs to another Regular Staff server. Select that server before you reply."
             }
         }
     }

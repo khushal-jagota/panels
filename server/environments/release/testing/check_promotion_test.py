@@ -9,22 +9,69 @@ import check_promotion
 
 
 class PromotionTest(unittest.TestCase):
-    def prove(self, conclusion="success", tree="tree", attempt=2, expired=False, number=9, candidate_tree="tree", missing_package=False, replace_app=False):
+    def test_explicit_choices_only(self):
+        self.assertEqual(check_promotion.selection("Release checks: none"), [])
+        self.assertEqual(check_promotion.selection(
+            "Update paths changed.\r\nRelease checks: mac-upgrade, linux-upgrade\r\n"),
+            ["linux-upgrade", "mac-upgrade"])
+        for body in [None, "Release checks:", "Release checks: none, first-install",
+                     "Release checks: none\nRelease checks: mac-upgrade",
+                     "Release checks: mac-upgrade, mac-upgrade", "Release checks: anything"]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                check_promotion.selection(body)
+
+    def test_gate_requires_exact_selection_and_builds(self):
+        results = {job: {"result": "success"} for job in ["linux", "linux-executor", "mac", "inventory"]}
+        results["mac"]["outputs"] = {"signature_result": "skipped"}
+        for job in ["linux-upgrade", "mac-upgrade", "mac-join", "first-install",
+                    "machine-compatibility", "server-suite", "web-suite"]:
+            results[job] = {"result": "skipped"}
+        check_promotion.gate([], results)
+        with self.assertRaises(ValueError):
+            check_promotion.gate(["mac-signature"], results)
+        results["mac"]["outputs"]["signature_result"] = "success"
+        selected = ["mac-signature", "linux-upgrade"]
+        for status in ["failure", "skipped", "cancelled"]:
+            results["linux-upgrade"]["result"] = status
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                check_promotion.gate(selected, results)
+        results["linux-upgrade"]["result"] = "success"
+        check_promotion.gate(selected, results)
+        for job, status in [("web-suite", "success"), ("linux", "skipped")]:
+            with self.subTest(job=job), self.assertRaises(ValueError):
+                check_promotion.gate(selected, {**results, job: {"result": status}})
+
+    def prove(self, conclusion="success", tree="tree", attempt=2, expired=False, number=9,
+              candidate_tree="tree", missing_package=False, replace_app=False, changed_digest=False,
+              checks="none", edited=False, missing_history=False):
         pull = {"number": 9, "merged_at": "now", "merge_commit_sha": "merge",
+                "body": "Release checks: " + ("web-suite" if edited else checks),
                 "base": {"repo": {"full_name": "test/repo"}, "ref": "main"},
                 "head": {"sha": "head", "ref": "feature", "repo": {"full_name": "test/repo"}}}
         run = {"id": 51, "run_attempt": 2, "conclusion": conclusion, "pull_requests": [],
                "head_branch": "feature", "head_repository": {"full_name": "test/repo"},
                "path": ".github/workflows/publish-typescript-release.yml"}
+        names = check_promotion.ARTIFACTS.copy()
+        if checks == "machine-compatibility":
+            names.update(check_promotion.COMPATIBILITY)
+        artifacts = [{"name": name, "id": i + 20, "expired": missing_package,
+                      "digest": "sha256:" + f"{i:064x}"} for i, name in enumerate(names.values())]
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as output:
-            output.writestr("qualified.json", json.dumps({"source_sha":"a"*40, "tree":tree, "head":"head", "pr":number, "run":"51","attempt":str(attempt),
-                "artifacts":{k:i+20 for i,k in enumerate(check_promotion.ARTIFACTS)}}))
+            output.writestr("qualified.json", json.dumps({
+                "source_sha": "a"*40, "tree": tree, "head": "head", "pr": number, "run": "51",
+                "attempt": str(attempt), "checks": [] if checks == "none" else [checks],
+                "artifacts": {k: a["id"] for k, a in zip(names, artifacts)},
+                "digests": {k: a["digest"] for k, a in zip(names, artifacts)}}))
+        if replace_app:
+            artifacts[0]["id"] = 99
+        if changed_digest:
+            artifacts[0]["digest"] = "sha256:" + "f"*64
+        if missing_history:
+            artifacts.pop()
         results = [
             [pull], {"workflow_runs": [run, {**run, "id": 50, "conclusion": "success"}]},
-            {"artifacts": [{"name": "qualified-merge-tree-2", "id": 12, "expired": expired}] +
-             [{"name": name, "id": i + 20 + (1 if replace_app and name == "panels-app" else 0), "expired": missing_package}
-              for i, name in enumerate(check_promotion.ARTIFACTS.values())]},
+            {"artifacts": [{"name": "qualified-merge-tree-2", "id": 12, "expired": expired}] + artifacts},
             archive.getvalue(), {"tree": {"sha": "tree"}}, {"tree": {"sha": candidate_tree}},
         ]
         with patch.dict("os.environ", {"GITHUB_REPOSITORY": "test/repo", "GITHUB_SHA": "merge"}), \
@@ -32,12 +79,19 @@ class PromotionTest(unittest.TestCase):
             return check_promotion.main()
 
     def test_matching_tree_can_publish(self):
-        self.assertEqual(self.prove()["artifacts"]["app"], 20)
+        minimal = self.prove()["artifacts"]
+        self.assertEqual(minimal["app"], 20)
+        self.assertNotIn("machine-compatibility-linux", minimal)
+        historical = self.prove(checks="machine-compatibility")["artifacts"]
+        self.assertIn("machine-compatibility-darwin", historical)
+        self.assertIn("machine-compatibility-linux", historical)
 
     def test_red_canceled_pending_stale_and_expired_cannot_publish(self):
         for case in [{"conclusion": "failure"}, {"conclusion": "cancelled"}, {"conclusion": None},
                      {"tree": "different"}, {"attempt": 1}, {"expired": True}, {"number": 8},
-                     {"candidate_tree":"other"}, {"missing_package":True},{"replace_app":True}]:
+                     {"candidate_tree":"other"}, {"missing_package":True},{"replace_app":True},
+                     {"edited": True}, {"changed_digest": True},
+                     {"checks": "machine-compatibility", "missing_history": True}]:
             with self.subTest(case=case), self.assertRaises(ValueError):
                 self.prove(**case)
 

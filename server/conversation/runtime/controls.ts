@@ -1,8 +1,20 @@
+import { observe_promise } from '../../core/promise_observer.ts';
+import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
+import type { CancellationOrigin } from '../cancellations.ts';
+import {
+  begin_cancellation,
+  await_cancellation_result,
+  stop_notice,
+  begin_cleanup_cancellation,
+  settle_cancellation,
+} from './cancellations.ts';
 import { reconcile_recipient_message } from '../../message_delivery/recovery.ts';
 import {
   mark_recipient_attempt,
   finish_recipient_delivery,
   recipient_attempts_for,
+  read_steer_file_preparation,
+  require_recipient_target,
   with_recipient_attempts,
 } from '../../message_delivery/data/recipient_deliveries.ts';
 import { note_pending_owner_sends } from '../record/owner_send_receipts.ts';
@@ -14,13 +26,21 @@ import {
   PromptWriteFailed,
   PromptWriteRefused,
 } from '../backends/contracts.ts';
-import type { BackendChild, BackendSteerOutcome, TurnToken } from '../backends/contracts.ts';
+import type {
+  BackendChild,
+  BackendSteerOutcome,
+  SteerFilePreparation,
+  TurnToken,
+} from '../backends/contracts.ts';
+import { recorded_failure_detail } from '../logic/backend_events.ts';
+import { record_send_refusal } from './send.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import {
   backend_supports_active_steering,
   PromptDeliveryInjected,
   PromptDeliveryMode,
   PromptDeliveryQueued,
+  PromptDeliveryRefused,
   PromptDeliveryRefusalReason as R,
   PromptDeliveryStarted,
   PromptDeliverySuppressed,
@@ -34,7 +54,9 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecycle.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
+import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
 import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
@@ -47,6 +69,8 @@ import {
   PromptDiscardedEventPayload,
 } from '../events.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { same_reference } from '../../executor/child_reference.ts';
+import { decode_json } from '../../executor/protocol.ts';
 
 function settle_phase(state: ConversationState): void {
   set_phase(state, state.running_turn === null ? 'idle' : 'running');
@@ -100,43 +124,121 @@ export async function cancel_and_end_running_turn(
   state: ConversationState,
   running: NonNullable<ConversationState['running_turn']>,
   lease: LockLease,
+  origin: CancellationOrigin,
 ): Promise<void> {
   set_phase(state, 'ending');
   running.ending_is_the_cores = true;
   await host.revoke_turn_requests(state, running);
   const child = state.child;
   let cancel_fact: LifecycleFact | null = null;
+  let follow: (() => void) | undefined;
+  let waiting = false;
   await lease.unlocked(async () => {
+    const cancellation = await begin_cancellation(
+      host,
+      state,
+      running.token,
+      child,
+      'cancel',
+      origin,
+    );
     if (!child) return;
-    const attempt = await host.begin_attempt(state, running.token, O.cancel);
+    const entry = host.options.backend_registry.get(state.record.backend_key);
+    const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
+    const needs_result = driver?.capabilities.turns.requiresCancellationResult;
+    const attempt = await host.begin_attempt(
+      state,
+      running.token,
+      O.cancel,
+      needs_result ? cancellation.id : null,
+    );
+    let admitted: Awaited<ReturnType<BackendChild['cancel_running_turn']>>;
     try {
-      await host.native_operation(() => child.cancel_running_turn());
-      cancel_fact = { ...attempt, status: S.accepted };
+      const command = cancellation.command;
+      const request = host.native_operation(() => child.cancel_running_turn(command));
+      if (needs_result && command) {
+        // Placement in the mailbox is not confirmation from the agent. Observe the same
+        // command after the deadline and across reconnects, without another cancel.
+        const completion = request.then((placed) =>
+          placed === false || !child.observe_cancellation
+            ? ('unconfirmed' as const)
+            : child.observe_cancellation(command),
+        );
+        const result = await observe_promise(
+          completion,
+          CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000,
+        );
+        admitted = result.completed ? result.value : { completion };
+      } else admitted = await request;
     } catch (error) {
       if (host.shutting_down) throw error;
+      if (needs_result) {
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+        follow = () =>
+          await_cancellation_result(
+            host,
+            state,
+            child,
+            cancellation,
+            Promise.resolve('unconfirmed'),
+          );
+        cancel_fact = { ...attempt, status: S.unknown };
+        return;
+      }
+      await host.persist(state, () =>
+        settle_cancellation(
+          host,
+          cancellation,
+          error instanceof PromptWriteRefused ? 'failed' : 'uncertain',
+        ),
+      );
       log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
       await host.discard_child(state, child);
       cancel_fact = { ...attempt, status: S.unknown };
+      return;
     }
+    if (
+      typeof admitted === 'object' ||
+      admitted === 'unconfirmed' ||
+      admitted === 'publication_failed'
+    ) {
+      waiting = typeof admitted === 'object';
+      const completion =
+        typeof admitted === 'object' ? admitted.completion : Promise.resolve(admitted);
+      follow = () => await_cancellation_result(host, state, child, cancellation, completion);
+      cancel_fact = { ...attempt, status: admitted === 'unconfirmed' ? S.unknown : S.accepted };
+      return;
+    }
+    if (admitted === false || !cancellation.command || needs_result)
+      await host.persist(state, () =>
+        settle_cancellation(host, cancellation, admitted === false ? 'failed' : 'succeeded'),
+      );
+    cancel_fact = { ...attempt, status: admitted === false ? S.refused : S.accepted };
   });
   await host.end_turn(state, running, 'interrupted', null, cancel_fact);
+  follow?.();
+  if (waiting)
+    await stop_notice(
+      host,
+      state,
+      child?.reference
+        ? 'Messages are queued until the machine confirms the previous turn and its final report.'
+        : 'The turn ended. Messages are queued until Regular Staff publishes the final report.',
+    );
 }
 export async function interrupt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  options: { turn_number?: number } = {},
+  origin: CancellationOrigin,
+  turn_number?: number,
 ): Promise<void> {
   const lease = await host.acquire_settled(state);
   try {
     if (!state.running_turn) return;
     // A later turn, such as one a held message started, is not the turn asked to stop.
-    if (
-      options.turn_number !== undefined &&
-      state.running_turn.token.turn_number !== options.turn_number
-    )
-      return;
+    if (turn_number !== undefined && state.running_turn.token.turn_number !== turn_number) return;
     try {
-      await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+      await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
     } finally {
       settle_phase(state);
     }
@@ -149,26 +251,30 @@ export async function discard_held_prompt(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   identity: string,
-  options: { withdrawn_for_edit?: boolean; suppression_reason?: string } = {},
+  withdrawn_for_edit = false,
+  operation_id?: string,
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
-    if (index < 0 || state.held_prompts[index].delivery_uncertain) return false;
-    const [message] = state.held_prompts.splice(index, 1);
-    host.publish_held_prompts_changed(state);
+    // Only the same request for this exact queue entry can recover a lost success.
+    const request =
+      withdrawn_for_edit && operation_id ? JSON.stringify([identity, operation_id]) : null;
+    if (index < 0)
+      return (
+        request !== null &&
+        host.options.store.withdrew_for_edit(state.record.conversation_id, request)
+      );
+    const message = state.held_prompts[index];
+    if (is_task_notice(message) || message.delivery_uncertain) return false;
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
-        [
-          discarded_row(
-            message,
-            options.suppression_reason ?? null,
-            options.withdrawn_for_edit ?? false,
-          ),
-        ],
+        [discarded_row(message, null, withdrawn_for_edit, request)],
         { recording_receipt: message.recording_receipt },
       ),
     );
+    state.held_prompts.splice(index, 1);
+    host.publish_held_prompts_changed(state);
     host.note_written(state, rows);
     await host.settle_automatic_ids(state, [message.sender_message_id]);
     return true;
@@ -198,27 +304,30 @@ export async function discard_all(
 export async function kill(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  origin: CancellationOrigin,
   restart?: Parameters<SqliteProcessConversationSystem['confirm_killed_source']>[1],
 ): Promise<void> {
   state.being_killed = true;
   let succeeded = false;
   let background_settled = false;
   try {
-    await kill_owned(host, state);
+    await kill_owned(host, state, origin);
     if (restart && !host.shutting_down) {
-      await host.persist(state, () =>
-        host.options.store.take_background_tasks(state.record.conversation_id),
-      );
+      await host.persist(state, () => {
+        host.options.store.release_native_timer_slot(state.record.conversation_id);
+        return host.options.store.take_background_tasks(state.record.conversation_id);
+      });
       background_settled = true;
     }
-    await host.confirm_killed_source(state, restart);
+    await host.confirm_killed_source(state, restart, origin);
     succeeded = true;
   } finally {
     try {
       if (!host.shutting_down && !background_settled)
-        await host.persist(state, () =>
-          host.options.store.take_background_tasks(state.record.conversation_id),
-        );
+        await host.persist(state, () => {
+          host.options.store.release_native_timer_slot(state.record.conversation_id);
+          return host.options.store.take_background_tasks(state.record.conversation_id);
+        });
     } catch (error) {
       succeeded = false;
       throw error;
@@ -227,7 +336,7 @@ export async function kill(
       if (
         !succeeded &&
         !state.restart_retired &&
-        !state.child_is_quarantined &&
+        !state.dispatch_blocked &&
         !host.options.store.blocked_local_conversations.has(state.record.conversation_id)
       )
         host.schedule_drain(state);
@@ -236,7 +345,7 @@ export async function kill(
   if (!restart) await host.drain_held_prompts(state);
 }
 export const SAVE_FAILURE_TURN_SUMMARY =
-  'Panels could not save this conversation, so it ended this turn and stopped the agent. A server restart clears the failure.';
+  'Regular Staff could not save this conversation, so it ended this turn and stopped the agent. A server restart clears the failure.';
 /** A save gave up: stop the child, then end the running turn as failed. Each save gets one attempt. */
 export async function fail_after_save_failure(
   host: SqliteProcessConversationSystem,
@@ -245,7 +354,14 @@ export async function fail_after_save_failure(
   // The core owns this ending, so late child events for the turn are not taken in.
   if (state.running_turn) state.running_turn.ending_is_the_cores = true;
   // Stop outside the lock, so an unfinished delivery cannot hold the stop back.
-  if (state.child) await host.discard_child(state, state.child);
+  const child = state.child;
+  if (child) {
+    const cancellation = begin_cleanup_cancellation(host, state, child, 'stop', {
+      reason: 'conversation_save_failure',
+      subsystem: 'conversation_runtime',
+    });
+    await host.discard_child(state, child, cancellation);
+  }
   if (host.shutting_down) return;
   const lease = await host.acquire_after_steers(state);
   try {
@@ -270,8 +386,9 @@ export async function fail_after_save_failure(
 async function kill_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  origin: CancellationOrigin,
 ): Promise<void> {
-  if (await kill_initial_delivery(host, state, () => discard_all(host, state))) {
+  if (await kill_initial_delivery(host, state, () => discard_all(host, state), origin)) {
     await state.retirement_task;
     return;
   }
@@ -285,7 +402,7 @@ async function kill_owned(
             state.retained_child_reference,
           ) ?? null;
       if (state.running_turn)
-        await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+        await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
       if (state.child) await host.discard_child(state, state.child);
     } finally {
       if (!host.shutting_down) settle_phase(state);
@@ -309,7 +426,8 @@ export async function send_now(
       // A prompt that started during recovery preparation can carry the same context.
       if (
         state.being_killed ||
-        state.child_is_quarantined ||
+        state.dispatch_blocked ||
+        (state.interrupted_session !== null && state.held_prompts.length > 0) ||
         state.held_prompts.some((entry) => entry.delivery_uncertain) ||
         state.running_turn?.automatic_compaction ||
         (state.running_turn !== null && message.recovery_references.length > 0)
@@ -322,13 +440,16 @@ export async function send_now(
       }
       if (state.running_turn) {
         try {
-          await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+          await cancel_and_end_running_turn(host, state, state.running_turn, lease, {
+            reason: 'send_now',
+            principal: message.sender,
+          });
         } catch (error) {
           settle_phase(state);
           throw error;
         }
       }
-      if (state.child_is_quarantined) {
+      if (state.dispatch_blocked) {
         settle_phase(state);
         return host.hold_prompt(state, message);
       }
@@ -356,7 +477,9 @@ async function attempt_steer(
   token: TurnToken,
   child: BackendChild,
   message: Message,
+  files: SteerFilePreparation | null,
 ): Promise<SteerAttempt> {
+  const prepared_files_command_id = files?.kind === 'ready' ? files.command_id : undefined;
   const attempt = await host.begin_attempt(state, token, O.steer);
   const decisions = await state.lock.run(async () => {
     const { decisions: result } = await host.persist(state, () =>
@@ -415,6 +538,7 @@ async function attempt_steer(
         child.steer(token, message.content, {
           sender_content: message.content,
           sender_label: message.sender_label,
+          ...(prepared_files_command_id === undefined ? {} : { prepared_files_command_id }),
         }),
       ),
     );
@@ -532,7 +656,7 @@ async function record_steer_outcome(
         native_message_admission: { fate },
         recording_receipt: message.recording_receipt,
         owner_read_through_sequence:
-          message.sender?.kind === 'owner' && (accepted || message.acknowledge_owner_on_failure)
+          accepted || message.acknowledge_owner_on_failure
             ? message.owner_read_through_sequence
             : null,
       }),
@@ -545,9 +669,7 @@ async function record_steer_outcome(
   }
   host.note_written(state, rows);
   const boundary =
-    message.sender?.kind === 'owner' && (accepted || message.acknowledge_owner_on_failure)
-      ? message.owner_read_through_sequence
-      : null;
+    accepted || message.acknowledge_owner_on_failure ? message.owner_read_through_sequence : null;
   if (boundary !== null)
     state.record = new ConversationRecord({
       ...state.record,
@@ -577,12 +699,116 @@ async function record_steer_outcome(
   }
   return fate;
 }
+function has_files(message: Message): boolean {
+  return message.content.some((piece) => !(piece instanceof MessageText));
+}
+
+function prepare_steer_files(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  child: BackendChild,
+  turn: TurnToken,
+  resume: boolean,
+): Promise<SteerFilePreparation> {
+  const database = host.options.store.start_admission_database;
+  const attempts = recipient_attempts_for(database, state.record.conversation_id, [message]);
+  const prepare = child.prepare_steer_files?.bind(child);
+  if (attempts.length === 0 || prepare === undefined)
+    return Promise.resolve({ kind: 'unavailable' });
+  let command_id: string | undefined;
+  if (resume) {
+    const prior = database.read((sql) => read_steer_file_preparation(sql, attempts[0]!));
+    if (prior !== undefined) {
+      const command = decode_json(prior.command_json, 'MailboxCommand').child_command!;
+      if (
+        !child.reference ||
+        !same_reference(command.child, child.reference) ||
+        !same_turn(command.turn, turn)
+      )
+        return Promise.resolve({ kind: 'unavailable' });
+      command_id = command.command_id;
+    }
+  }
+  return with_recipient_attempts(attempts, () => prepare(turn, message.content, command_id));
+}
+
+async function prepare_active_steer(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  target: { child: BackendChild; turn: TurnToken; backend: BackendInstanceId },
+  resume: boolean,
+): Promise<{ lease: LockLease; files: SteerFilePreparation }> {
+  const { child, turn, backend } = target;
+  const prepared = await prepare_steer_files(host, state, message, child, turn, resume);
+  const lease = await host.acquire_settled(state);
+  try {
+    if (state.restart_retired)
+      throw new PlannerError('retry_later', 'This Worker conversation was restarted');
+    host.options.store.start_admission_database.read((sql) =>
+      require_recipient_target(sql, `${state.record.conversation_id}:${message.sender_message_id}`),
+    );
+    if (state.child === child && state.record.backend_key === backend && !state.being_killed) {
+      if (prepared.kind === 'refused') return { lease, files: prepared };
+      if (
+        prepared.kind === 'ready' &&
+        same_turn(state.running_turn?.token ?? null, turn) &&
+        active_steer_hold_reason(host, state, message) === null &&
+        host.execution_refusal(state.record.conversation_id) === null
+      )
+        return { lease, files: prepared };
+    }
+    return { lease, files: { kind: 'unavailable' } };
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+}
+
+async function refuse_steer_files(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  reason: string,
+): Promise<PromptDeliveryRefused> {
+  const refusal_reason = R.write_to_backend_failed;
+  await record_send_refusal(
+    host,
+    state,
+    message,
+    refusal_reason,
+    recorded_failure_detail(reason) ?? undefined,
+  );
+  return new PromptDeliveryRefused({ refusal_reason });
+}
+
+export function active_steer_hold_reason(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+): PromptQueueReason | null {
+  if (has_files(message) && !state.child?.supports_steer_file_preparation?.())
+    return PromptQueueReason.attachment;
+  if (message.selection_change !== null) return PromptQueueReason.run_change;
+  if (
+    state.dispatch_blocked ||
+    state.held_prompts.some((entry) => entry.delivery_uncertain) ||
+    state.running_turn === null ||
+    state.child === null ||
+    !backend_supports_active_steering(host.options.backend_registry, state.record.backend_key)
+  )
+    return PromptQueueReason.steer_refused;
+  return null;
+}
+
 export async function steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
 ): Promise<PromptDeliveryFate> {
-  const lease = await host.acquire_settled(state);
+  let lease: LockLease | null = await host.acquire_settled(state);
+  let files: SteerFilePreparation | null = null;
   let reservation: ReservedTurn | null = null;
   let queued: PromptDeliveryQueued | null = null;
   let child: BackendChild | null = null;
@@ -594,7 +820,7 @@ export async function steer(
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
     if (state.being_killed) queued = host.hold_prompt(state, message);
     else if (
-      !state.child_is_quarantined &&
+      !state.dispatch_blocked &&
       state.phase === 'idle' &&
       state.held_prompts.length === 0 &&
       state.late_steers.size === 0
@@ -602,24 +828,29 @@ export async function steer(
       if (host.start_admission.begin_queued([message.sender_message_id]))
         reservation = await host.reserve_turn(state, false, [message.sender_message_id]);
       else queued = host.hold_prompt(state, message);
-    } else if (message.content.some((piece) => !(piece instanceof MessageText)))
-      queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.attachment });
-    else if (message.selection_change !== null)
-      queued = host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.run_change });
-    else if (
-      state.child_is_quarantined ||
-      state.held_prompts.some((entry) => entry.delivery_uncertain) ||
-      state.running_turn === null ||
-      state.child === null ||
-      !backend_supports_active_steering(host.options.backend_registry, state.record.backend_key)
-    )
-      queued = host.hold_prompt(state, {
-        ...message,
-        queue_reason: PromptQueueReason.steer_refused,
-      });
+    } else {
+      const reason = active_steer_hold_reason(host, state, message);
+      if (reason !== null) queued = host.hold_prompt(state, { ...message, queue_reason: reason });
+    }
     if (!reservation && !queued) {
-      child = state.child;
+      child = state.child!;
       token = state.running_turn!.token;
+      if (has_files(message)) {
+        const target = { child, turn: token, backend: state.record.backend_key };
+        lease.release();
+        lease = null;
+        ({ lease, files } = await prepare_active_steer(host, state, message, target, true));
+        if (files.kind === 'refused') {
+          lease.release();
+          lease = null;
+          return refuse_steer_files(host, state, message, files.reason);
+        }
+        if (files.kind === 'unavailable')
+          return host.hold_prompt(state, {
+            ...message,
+            queue_reason: PromptQueueReason.steer_refused,
+          });
+      }
       held_before = state.held_prompts.map((held) => held.held_prompt_id);
       await host.persist(state, () =>
         host.options.store.all_sender_messages_are_manager_notices(state.record.conversation_id, [
@@ -630,12 +861,12 @@ export async function steer(
       state.steer_settlements.add(barrier);
     }
   } finally {
-    lease.release();
+    lease?.release();
   }
   if (reservation) return host.deliver_and_finalize(state, reservation, [message], false);
   if (queued) return queued;
   try {
-    const result = await attempt_steer(host, state, token!, child!, message);
+    const result = await attempt_steer(host, state, token!, child!, message, files);
     if (result.outcome instanceof PromptDeliverySuppressed) return result.outcome;
     if (result.outcome instanceof BackendSteerRefused) {
       await host.persist(state, () =>
@@ -675,8 +906,10 @@ export async function promote_held_prompt(
   state: ConversationState,
   identity: string,
   mode: HeldPromptPromotionMode,
+  origin: CancellationOrigin,
 ): Promise<PromptDeliveryFate | null> {
-  const lease = await host.acquire_settled(state);
+  let lease: LockLease | null = await host.acquire_settled(state);
+  let files: SteerFilePreparation | null = null;
   let message: Message | null = null;
   let reservation: ReservedTurn | null = null;
   let child: BackendChild | null = null;
@@ -689,27 +922,29 @@ export async function promote_held_prompt(
     const index = state.held_prompts.findIndex((entry) => entry.held_prompt_id === identity);
     if (index < 0) return null;
     message = state.held_prompts[index];
+    if (is_task_notice(message)) return null;
+    const queue_position = user_queue_position(state.held_prompts, index);
     if (message.delivery_uncertain) return new PromptDeliveryUncertain();
-    if (state.child_is_quarantined || state.held_prompts.some((entry) => entry.delivery_uncertain))
-      return new PromptDeliveryQueued({ queue_position: index + 1 });
+    if (state.dispatch_blocked || state.held_prompts.some((entry) => entry.delivery_uncertain))
+      return new PromptDeliveryQueued({ queue_position });
     if (mode === 'send_now') {
       if (!host.start_admission.begin_queued([message.sender_message_id])) {
         host.defer_start_drain(state);
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       }
       if (state.running_turn?.automatic_compaction)
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       if (state.running_turn) {
         try {
-          await cancel_and_end_running_turn(host, state, state.running_turn, lease);
+          await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
         } catch (error) {
           settle_phase(state);
           throw error;
         }
       }
-      if (state.child_is_quarantined) {
+      if (state.dispatch_blocked) {
         settle_phase(state);
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       }
       begin_held(state, message);
       state.held_prompts.splice(index, 1);
@@ -725,8 +960,13 @@ export async function promote_held_prompt(
       }
       reservation.mode = PromptDeliveryMode.send_now;
     } else {
-      if (message.selection_change !== null)
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+      if (message.selection_change !== null) return new PromptDeliveryQueued({ queue_position });
+      if (
+        has_files(message) &&
+        state.child?.reference &&
+        !state.child.supports_steer_file_preparation?.()
+      )
+        return new PromptDeliveryQueued({ queue_position });
       begin_held(state, message);
       held_before = state.held_prompts.slice(0, index).map((held) => held.held_prompt_id);
       state.held_prompts.splice(index, 1);
@@ -741,19 +981,61 @@ export async function promote_held_prompt(
           : null;
       if (reason) immediate = keep_refused_promotion(host, state, message, held_before, reason);
       else {
-        child = state.child;
+        child = state.child!;
         token = state.running_turn!.token;
-        await host.persist(state, () =>
-          host.options.store.all_sender_messages_are_manager_notices(state.record.conversation_id, [
-            message!.sender_message_id,
-          ]),
-        );
-        barrier = new Deferred<void>();
-        state.steer_settlements.add(barrier);
+        if (has_files(message) && child.reference) {
+          const target = { child, turn: token, backend: state.record.backend_key };
+          lease.release();
+          lease = null;
+          try {
+            ({ lease, files } = await prepare_active_steer(host, state, message, target, false));
+          } catch (error) {
+            await state.lock.run(() => {
+              if (state.restart_retired || state.closing) finish_held(state, message!);
+              else
+                keep_refused_promotion(
+                  host,
+                  state,
+                  message!,
+                  held_before,
+                  R.remote_steer_not_delivered,
+                );
+            });
+            host.schedule_drain(state);
+            throw error;
+          }
+          if (files.kind === 'refused') {
+            lease.release();
+            lease = null;
+            try {
+              return await refuse_steer_files(host, state, message, files.reason);
+            } finally {
+              await state.lock.run(() => finish_held(state, message!));
+            }
+          }
+          if (files.kind === 'unavailable')
+            immediate = keep_refused_promotion(
+              host,
+              state,
+              message,
+              held_before,
+              R.remote_steer_not_delivered,
+            );
+        }
+        if (immediate === null) {
+          await host.persist(state, () =>
+            host.options.store.all_sender_messages_are_manager_notices(
+              state.record.conversation_id,
+              [message!.sender_message_id],
+            ),
+          );
+          barrier = new Deferred<void>();
+          state.steer_settlements.add(barrier);
+        }
       }
     }
   } finally {
-    lease.release();
+    lease?.release();
   }
   if (reservation) {
     try {
@@ -768,7 +1050,7 @@ export async function promote_held_prompt(
     return immediate;
   }
   try {
-    const result = await attempt_steer(host, state, token!, child!, message!);
+    const result = await attempt_steer(host, state, token!, child!, message!, files);
     if (result.outcome instanceof PromptDeliverySuppressed) return result.outcome;
     if (result.outcome instanceof BackendSteerRefused) {
       const { refusal_reason } = result.outcome;
@@ -863,6 +1145,7 @@ export async function await_late_steer(
       recording_receipt: null,
       delivery_uncertain: false,
       system_generated: payload.sender === null,
+      step_decisions: payload.step_decisions,
     },
     [],
   );

@@ -21,9 +21,11 @@ function signal(knowledge: ConversationKnowledge | undefined): Partial<Conversat
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
   return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
-/** A Ticket's conversation facts, with the server's word that its Worker is being set up. */
+/** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
+ *  its stage's command runs. */
 function ticketSignal(knowledge: ConversationKnowledge | undefined, presentation: TicketPresentation): Partial<ConversationSignal> {
-  return presentation.agent_state === 'setting_up' ? {...signal(knowledge),setting_up:true} : signal(knowledge);
+  const state=presentation.agent_state;
+  return state === 'setting_up' || state === 'running_command' ? {...signal(knowledge),[state]:true} : signal(knowledge);
 }
 /** A Manager's state, from its conversation's activity as the server decides it. Unknown
  *  runtime never becomes an idle fact. */
@@ -104,7 +106,8 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const projectId=raw.manager_id===null ? raw.project_id : parent!.value.project_id;
     if(projectId!==null && !rawProjectsById.has(projectId)) continue;
     ticketMastheadsById.set(ticket.id,{id:ticket.id,machine_id:ticket.machine_id,locale:ticket.locale ?? "vps",title:raw.title,worker_type:raw.worker_type,workflow_label:'workflow_label' in raw ? raw.workflow_label : undefined,
-      project:projectId===null ? null : rawProjectsById.get(projectId)!.value.name,
+      manager:parent ? parent.value.title : chiefRecord?.value.label ?? 'The Boss',
+      managerOwner:parent ? {kind:'manager',id:parent.id} : {kind:'chief'},
       conversation_id:raw.conversation_id,conversation_signal:signal(raw.conversation_id===null ? undefined : view.conversations.get(raw.conversation_id)),
       worker_setup:ticket.worker_setup ?? null});
   }
@@ -112,7 +115,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const row=record.value;
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
-      settled:row.settled,project_id:row.project_id,project:projects.get(row.project_id)?.name,
+      settled:row.settled,archived_at:row.archived_at ?? null,project_id:row.project_id,project:projects.get(row.project_id)?.name,
       recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),
@@ -216,7 +219,10 @@ export type NavigationTicketMasthead = {
   readonly title:string;
   readonly worker_type:string | null;
   readonly workflow_label?:string;
-  readonly project:string | null;
+  /** The name of the Ticket's Manager, or the Chief's name for a Chief Ticket. */
+  readonly manager:string;
+  /** Whose avatar leads that name. */
+  readonly managerOwner:{readonly kind:'chief'} | {readonly kind:'manager';readonly id:string};
   readonly conversation_id:string | null;
   readonly conversation_signal:Partial<ConversationSignal>;
   /** Ticket-level: the Worker can be setting up before any conversation exists. */

@@ -5,28 +5,33 @@ import {
   type TicketCreateKey,
   type TicketEditKey,
 } from '../tickets/logic/body_keys.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from '../worker_types/contracts.ts';
 
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
-  workflow:
-    'Custom workflow: label, guidance, stages and fields. Consequences is optional. A workflow from ticket show can be copied with matching derived values. A stage owner is agent, paired or command. A command stage adds command: {text, time_limit_seconds (1 to 86400), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.',
+  stage_review_questions:
+    'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Consequences is optional. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
-  brief: 'Required. What the Ticket is for, in Markdown.',
+  brief:
+    'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same review stage applies to both authors.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
   starting_branch:
     'Remote branch for the initial checkout and default pull request target, or null.',
   project: 'Project name. Use project or project_id.',
   project_id: 'Project id.',
   manager:
-    'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: the Chief.',
+    'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
   blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
-  ceiling: 'The Stage where proposals start waiting for a person. Default: the brief.',
+  stage_reviewers:
+    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User or direct supervisor) or null for None. Include at least one review. Workers must use the Brief review path.',
+  ceiling: 'The first Stage that needs review. Default: Brief.',
   ceiling_holder:
-    'Who decides at the ceiling: {"kind":"owner","id":"owner"}, the Chief, or a Manager. Default: the creator.',
+    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly.',
 };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',
@@ -40,8 +45,21 @@ const EDIT: Record<TicketEditKey, string> = {
     'Stage result fields to replace: {"FIELD_ID": "text"}. Editing clears the approval.',
   replaced_field_values:
     'Required with field_values: the text each field held when you read it, {"FIELD_ID": "text"}. The edit is refused if a field changed since.',
-  ceiling: 'A new ceiling Stage.',
-  ceiling_holder: 'Who decides at the ceiling: owner, the Chief, or a Manager, as {"kind","id"}.',
+  stage_reviewers:
+    'Map unfinished stage ids to Reviewer principals or null. Only the named stages change. A pending review cannot be removed.',
+  expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
+  ceiling: 'A new review stage.',
+  ceiling_holder: 'Reviewer: User, The Boss, or a Manager, as {"kind","id"}.',
+};
+const PRESET_EXAMPLE = {
+  worker_type: 'coding',
+  title: 'Export the report',
+  brief: 'Export all 12 rows of the sample report to CSV. Keep the column names.',
+  manager: { kind: 'chief', id: 'chief' },
+  ceiling_holder: { kind: 'chief', id: 'chief' },
+  stage_review_questions: {
+    needs_implementation: ['Do the column names match the report?'],
+  },
 };
 const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
   create: {
@@ -58,7 +76,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           label: 'Brief',
           gating_field: 'brief',
           is_terminal: false,
-          ownership_mode: 'agent',
+          ownership_mode: 'worker',
           instructions: 'Describe the job.',
         },
         {
@@ -66,7 +84,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           label: 'Work',
           gating_field: 'work',
           is_terminal: false,
-          ownership_mode: 'agent',
+          ownership_mode: 'worker',
           instructions: 'Do the work.',
         },
         {
@@ -111,6 +129,7 @@ export function ticket_schema_document(operations: string[]) {
         {
           command: `panels ticket ${operation}${operation === 'edit' ? ' TICKET_ID' : ''} < FILE`,
           keys: Object.fromEntries(keys.map((key) => [key, meaning[key]])),
+          ...(operation === 'create' ? { preset_example: PRESET_EXAMPLE } : {}),
           example: EXAMPLES[operation as 'create' | 'edit'],
         },
       ];
@@ -123,6 +142,9 @@ export function ticket_schema_text(document: ReturnType<typeof ticket_schema_doc
     return [
       `ticket ${operation} takes one JSON object: ${entry.command}`,
       ...Object.entries(entry.keys).map(([key, meaning]) => `  ${key.padEnd(width)}${meaning}`),
+      ...(entry.preset_example
+        ? ['Worker type with extra review questions:', '  ' + JSON.stringify(entry.preset_example)]
+        : []),
       'Example:',
       `  ${JSON.stringify(entry.example)}`,
     ].join('\n');

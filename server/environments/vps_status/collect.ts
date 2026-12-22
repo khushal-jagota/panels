@@ -177,7 +177,7 @@ async function workloads_section(dependencies: VpsStatusDependencies): Promise<S
         age: fields[3],
       });
   }
-  return { state: 'healthy', summary: 'recognised Panels workloads', items };
+  return { state: 'healthy', summary: 'recognised Regular Staff workloads', items };
 }
 async function worktrees_section(
   root: string,

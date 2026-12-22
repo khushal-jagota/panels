@@ -11,7 +11,7 @@ import type {
 } from '../contracts.ts';
 import type { BackendEventSink, BackendChild, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
-import type { ConversationLiveTailFrame } from '../events.ts';
+import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
@@ -35,12 +35,16 @@ export interface Message {
   readonly acknowledge_owner_on_failure: boolean;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly recording_receipt: NativeMessageOperation | null;
+  readonly record_refusal?: boolean;
   readonly queue_reason: PromptQueueReason;
   readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
+  readonly internal_task_notice?: true;
   readonly dispatch_memory_note?: boolean;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
+  /** The decisions a Worker step opener carries; carried onto its prompt row. */
+  readonly step_decisions?: readonly StepDecision[];
 }
 export interface SenderAdmission {
   readonly admitted?: Deferred<void>;
@@ -61,6 +65,7 @@ export interface ReservedTurn {
   shutdown_fate: import('../contracts.ts').PromptDeliveryFate | null;
 }
 export interface DeliveryAttempt {
+  readonly continuity_failed?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
   readonly record_refusal: boolean;
@@ -103,6 +108,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
+  /** Whether the owner's Dangerous mode is on now. Absent means off. */
+  readonly dangerous_mode?: () => boolean;
   readonly emit_change?: () => void;
   readonly save_attempt?: SaveAttempt;
   readonly require_runtime_ownership?: () => void;

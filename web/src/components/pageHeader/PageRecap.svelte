@@ -10,14 +10,18 @@
   import RequestRecapAction from "../RequestRecapAction.svelte";
   import { RECAP_AGE_TICK_MS, RECAP_AWAIT_LIMIT_MS } from "../../lib/pageHeader/config";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
-  import { recapAgeText, recapAwaitedUntil } from "../../lib/pageHeader/logic/recap";
+  import { recapAwaitedUntil } from "../../lib/pageHeader/logic/recap";
+  import { ageText } from "../../lib/age";
+  import { unansweredRecapNote } from "../../lib/recapRequest";
 
-  let { kind, id, recap, times, stageChanged = false, onSave, outcomes }: {
+  let { kind, id, recap, times, stageChanged = false, canAsk = true, onSave, outcomes }: {
     kind: "ticket" | "manager" | "chief";
     id: string;
     recap: string;
     times: RecapTimes;
     stageChanged?: boolean;
+    /** False when nobody can write a new recap, as for an archived Manager. */
+    canAsk?: boolean;
     /** A recap that the owner can write here. Without it, the recap is only read. */
     onSave?: (raw: string) => Promise<unknown>;
     /** What became of the page's own actions, under the recap. */
@@ -25,6 +29,7 @@
   } = $props();
 
   let note = $state<string | null>(null);
+  const shownNote = $derived(unansweredRecapNote({ kind, id }, times.updatedAt) ?? note);
 
   let expanded = $state(false);
   let canExpand = $state(false);
@@ -75,15 +80,15 @@
     <div class="page-recap-meta">
       {#if written}
         {#if canExpand}<span><Button variant="ghost" class="page-recap-link" aria-expanded={expanded} data-recap-toggle onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</Button></span>{/if}
-        {#if times.updatedAt !== null}<span data-recap-age>{recapAgeText(times.updatedAt, now)}</span>{/if}
+        {#if times.updatedAt !== null}<span data-recap-age>{ageText(times.updatedAt * 1000, now)}</span>{/if}
         {#if stageChanged}<span data-recap-stage-changed>stage changed since</span>{/if}
       {:else if !onSave}
         <span>No recap yet</span>
       {/if}
-      <span><RequestRecapAction {kind} {id} class="page-recap-ask" bind:note noteInline={false} /></span>
+      {#if canAsk}<span><RequestRecapAction {kind} {id} updatedAt={times.updatedAt} class="page-recap-ask" bind:note noteInline={false} /></span>{/if}
     </div>
   {/if}
-  {#if note}<p class="page-recap-note" role="status" data-request-recap-note>{note}</p>{/if}
+  {#if shownNote}<p class="page-recap-note" role="status" data-request-recap-note>{shownNote}</p>{/if}
   {@render outcomes?.()}
 </div>
 

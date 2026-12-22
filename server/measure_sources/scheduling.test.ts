@@ -1,8 +1,12 @@
+import { SourceScheduleParticipant } from './scheduling.ts';
+import { save, schedule } from '../schedules/data.ts';
+import { CHIEF } from '../core/contracts.ts';
 /** Gap: route admission cannot prove concurrent execution ownership or shutdown drains.
  * Reuse the shared Ticket schema and a deferred runtime, without a browser or child host.
  */
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
+import type { Database } from '../core/database/contracts.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { loadConfig } from '../core/config.ts';
@@ -10,16 +14,65 @@ import { TestClock } from '../core/clock.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import type { RunAdmission, RunResult, SourceRuntime } from './contracts.ts';
 import { failure } from './contracts.ts';
-import { create_source, submit_script } from './actions.ts';
+import { create_source, set_schedule, submit_script } from './actions.ts';
 import { request_run, claim_run } from './run_actions.ts';
 import { read_run } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
+import { occurrences } from '../schedules/logic/timing.ts';
 import { latest_due_slot } from './logic/local_time.ts';
+import { compose_background_services } from '../lifecycle/background.ts';
+import { SourceScheduleLoop } from './schedule_loop.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
-test('daily catch-up resolves real local occurrences across DST and the 24-hour boundary', () => {
+function scripted_source(database: Database, name: string, now: number) {
+  const actor = { principal: OWNER, now };
+  return database.write((sql) => {
+    const source = create_source(
+      sql,
+      {
+        name,
+        scope: { project_id: 'project_other', account: name },
+        responsible: { kind: 'chief', id: 'chief' },
+      },
+      actor,
+    );
+    return submit_script(
+      sql,
+      source.id,
+      { text: '// never executed', expected_revision: source.source_revision },
+      actor,
+    );
+  });
+}
+
+test('daily schedules reject non-ASCII digits and respect DST and the 24-hour boundary', () => {
   vi.stubEnv('TZ', 'Europe/Berlin');
   try {
+    const database = fixture();
+    const now = new Date('2026-10-27T09:06:00+01:00');
+    const actor = { principal: OWNER, now: Date.parse('2026-10-27T09:00:00+01:00') / 1000 };
+    const source = scripted_source(database, 'daily', actor.now);
+    const save = (local_time: string) =>
+      database.write((sql) =>
+        set_schedule(
+          sql,
+          source.id,
+          { enabled: true, local_time, expected_revision: source.source_revision },
+          actor,
+        ),
+      );
+    expect(() => save('09:0５')).toThrow('５');
+    const saved = save('09:05');
+    expect(latest_due_slot(saved.local_time!, now)?.toISOString()).toBe('2026-10-27T08:05:00.000Z');
+
+    // A Manager names its own zone. A gap advances the time, a fold uses only its first instant.
+    const rule = { zone: 'Europe/London', times: ['01:30'], repeat: { daily: true as const } };
+    for (const instant of ['2026-03-29T01:30:00Z', '2026-10-25T00:30:00Z']) {
+      const at = Date.parse(instant) / 1000;
+      expect(occurrences(rule, at - 1).next).toBe(at);
+      expect(occurrences(rule, at + 3600).latest).toBe(at);
+      expect(occurrences(rule, at).next).toBeGreaterThan(at + 3600);
+    }
     const cases = [
       ['02:30', '2026-03-29T03:30:00+02:00', '2026-03-28T01:30:00.000Z'],
       ['02:30', '2026-03-29T03:30:01+02:00', null],
@@ -73,26 +126,8 @@ test('two source executions retain per-source exclusion and drain cancellation b
       pending.get(id)?.(result(true));
     },
   };
-  const source = (name: string) =>
-    database.write((sql) => {
-      const created = create_source(
-        sql,
-        {
-          name,
-          scope: { project_id: 'project_other', account: name },
-          responsible: { kind: 'chief', id: 'chief' },
-        },
-        { principal: OWNER, now: clock.nowUnix() },
-      );
-      return submit_script(
-        sql,
-        created.id,
-        { text: '// deferred test runtime', expected_revision: 1 },
-        { principal: OWNER, now: clock.nowUnix() },
-      );
-    });
-  const first = source('first'),
-    second = source('second');
+  const first = scripted_source(database, 'first', clock.nowUnix()),
+    second = scripted_source(database, 'second', clock.nowUnix());
   const enqueue = (id: string) =>
     database.write((sql) =>
       request_run(sql, id, {
@@ -164,25 +199,7 @@ test('two source executions retain per-source exclusion and drain cancellation b
 test('a new dispatcher interrupts an abandoned run before it admits another execution', async () => {
   const database = fixture();
   const clock = new TestClock('2027-01-01T08:30:00+14:00');
-  const source = database.write((sql) =>
-    create_source(
-      sql,
-      {
-        name: 'abandoned',
-        scope: { project_id: 'project_other', account: 'abandoned' },
-        responsible: { kind: 'chief', id: 'chief' },
-      },
-      { principal: OWNER, now: clock.nowUnix() },
-    ),
-  );
-  database.write((sql) =>
-    submit_script(
-      sql,
-      source.id,
-      { expected_revision: 1, text: '// never executed' },
-      { principal: OWNER, now: clock.nowUnix() },
-    ),
-  );
+  const source = scripted_source(database, 'abandoned', clock.nowUnix());
   const run = database.write((sql) =>
     request_run(sql, source.id, {
       mode: 'test',
@@ -218,8 +235,6 @@ test('a new dispatcher interrupts an abandoned run before it admits another exec
 
 /** Gap: the dispatcher tests do not cross production composition admission. */
 test('source clock is off by default and shares dispatcher ownership and the stop deadline', async () => {
-  const { compose_background_services } = await import('../lifecycle/background.ts');
-  const { SourceScheduleLoop } = await import('./schedule_loop.ts');
   const database = fixture();
   const context: OwnedAreaContext = {
     database,
@@ -249,9 +264,37 @@ test('source clock is off by default and shares dispatcher ownership and the sto
       dispatcher_owned: true,
       areaLoops: { measureSources: true },
     });
-    await admitted.start();
-    expect(start).toHaveBeenCalledTimes(1);
-    await admitted.close({ deadline });
+    // Exercise the real server composition. A failed source cannot starve the next participant.
+    const now = context.clock.nowUnix();
+    database.write((tx) =>
+      save(
+        tx,
+        CHIEF,
+        'Orchard',
+        { note: 'Check pears', daily: true, times: ['18:30'], zone: 'UTC' },
+        now - 60,
+        false,
+      ),
+    );
+    const broken = new Error('source poll failed');
+    const source = vi
+      .spyOn(SourceScheduleParticipant.prototype, 'poll')
+      .mockImplementationOnce(() => {
+        throw broken;
+      });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await admitted.start();
+      expect(start).toHaveBeenCalledTimes(1);
+      // The server schedules its first tick immediately on startup.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(database.read((sql) => schedule(sql, CHIEF, 'Orchard')).last_at).toBe(now);
+      expect(log).toHaveBeenCalledWith(expect.any(String), broken);
+    } finally {
+      log.mockRestore();
+      source.mockRestore();
+      await admitted.close({ deadline });
+    }
     expect(stop).toHaveBeenCalledWith({ deadline });
   } finally {
     start.mockRestore();

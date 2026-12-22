@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import { SvelteSet } from "svelte/reactivity";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
+import { ThreadController } from "../src/components/conversation/viewport/threadController.svelte";
 import type {
   ConversationViewItem,
   ConversationViewPage,
@@ -40,30 +41,46 @@ function page(scope: ViewHistoryScope, items: ConversationViewItem[]): Conversat
   };
 }
 
-function draw(options: { expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
+function draw(options: { tasks?: ConversationViewItem[]; later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
   const expanded = new Set(options.expanded ? ["turn:turn:e1"] : []);
   const pages = [
-    page({ kind: "timeline", key: null }, [turn(options.settled ?? true)]),
+    page({ kind: "timeline", key: null }, [turn(options.settled ?? true), ...options.tasks ?? [], ...options.later ? [{ ...turn(true), key: "turn:e9", order: { sequence: 9, slot: 1 }, duration_seconds: 60 } as ConversationViewItem] : []]),
     page({ kind: "turn", key: "turn:e1" }, [options.summary ? { ...group, call_summary: options.summary } : group]),
     ...options.calls === false ? [] : [page({ kind: "work_group", key: "work:e2" }, [tool(3, "npm run check", options.failed ? "failed" : "completed"), tool(4, "git status", options.running ? "running" : "completed")])]
   ];
   const reader = {
     id: "c", lens: options.lens ?? "focus", pages, coverage: 5, entryPhase: "ready",
-    status: { turn_key: "turn:e1", pending_permission: null, pending_user_input: null, ...options.status },
+    status: { rest: {}, turn_key: "turn:e1", pending_permission: null, pending_user_input: null, ...options.status },
     restorationAnchor: null, restorationAttempt: 0, discardedBodies: 0, openTools: new SvelteSet<string>(),
     isExpanded: (scope: ViewHistoryScope) => expanded.has(`${scope.kind}:${scope.key}`),
     expand: async () => {}, load: async () => {}, textBodyReady: () => {}, failTextRestoration: () => {},
     body: async () => ""
   } as unknown as ConversationViewReader;
   return render(ProjectedTranscript, {
-    props: { reader, models: [], ownSenderLabel: null }
+    props: { reader, controller: new ThreadController(() => reader.lens === "focus"), models: [], ownSenderLabel: null }
   }).body;
 }
 
 describe("Focus is focus: no tool activity at all", () => {
-  it("draws no tool call, no count and no fold onto tool calls", () => {
+  it("shows the subagent but keeps its child, tool calls and counts off the timeline", () => {
+    // Only the parent belongs on the timeline once both pages are present.
+    const task = (sequence: number, parent_task_key?: string): ConversationViewItem => ({
+      kind: "row", key: `e${sequence}`, row_kind: "background_task_started", order: { sequence, slot: 0 },
+      source_sequence: sequence, sender_message_id: null, changed_through_sequence: sequence,
+      created_at: sequence, turn_key: "turn:e1", work_group_key: null, fold_rule: "never", parent_task_key,
+      body: { kind: "inline", value: {
+        kind: "background_task_started", task_id: `t${sequence}`, task_description: "Check results",
+        launches_subagent: !parent_task_key, task_status: parent_task_key ? "stopped" : "completed"
+      } }
+    });
+    const child = task(6, "e5");
+    expect(draw({ expanded: false, tasks: [child] })).toContain(">Stopped</span>");
     for (const expanded of [false, true]) {
-      const html = draw({ expanded });
+      const html = draw({ expanded, tasks: [task(5), child] });
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain(">Subagent</span>");
+      expect(html).not.toContain(">Background task</span>");
+      expect(html).not.toContain(">Stopped</span>");
       expect(html).not.toContain("tool call");
       expect(html).not.toContain('data-conversation-row="tool_call"');
       expect(html).not.toContain("data-conversation-work-summary");
@@ -72,40 +89,35 @@ describe("Focus is focus: no tool activity at all", () => {
     }
   });
 
-  it("draws no running command either, only the turn's Working line at its top", () => {
-    const html = draw({ expanded: false, settled: false, running: true });
-    expect(html).toContain("data-conversation-alive-word");
-    expect(html).not.toContain("git status");
-    expect(html).not.toContain("data-conversation-live-activity");
-  });
-
-  it("keeps the Working head on a running turn held by an ask: the server counts it working", () => {
-    const html = draw({
-      expanded: false, settled: false,
-      status: { pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
-    });
-    expect(html).not.toContain("Waiting for your approval");
-    expect(html).toContain("data-conversation-alive-word");
-    expect(html).toContain("data-conversation-live-mark");
-    expect(html).not.toContain("tool call");
-    expect(html).not.toContain("data-conversation-paused");
+  // The live bubble follows the server activity, including a pause for an ask.
+  it("shows the live clock only in Focus, pauses it for asks and keeps earlier work at its own gap", () => {
+    const states: Partial<ConversationViewStatus>[] = [
+      { activity: "working" },
+      { activity: "waiting_for_you", pending_permission: { kind: "permission", request_id: "a1" } as ConversationViewStatus["pending_permission"] }
+    ];
+    for (const lens of ["focus", "full"] as const) {
+      for (const status of states) {
+        const html = draw({ expanded: false, settled: false, running: true, lens, status });
+        const active = lens === "focus" && status.activity === "working";
+        expect(html.includes("data-conversation-turn")).toBe(active);
+        expect(html.includes("Working")).toBe(active);
+      }
+      const held = draw({ expanded: false, lens, status: { activity: "background", rest: { background_work: { key: "turn:e1" } } } as Partial<ConversationViewStatus> });
+      expect(held.includes("data-conversation-turn")).toBe(lens === "focus");
+      // Risk: a later turn's gap opens under an earlier turn whose background work still
+      // runs, with no line to say why. That turn counts there until its work ends.
+      const html = draw({ expanded: false, lens, later: true, status: { activity: "background", rest: { background_work: { key: "turn:e1", duration_seconds: null } } } as Partial<ConversationViewStatus> });
+      expect([...html.matchAll(/data-conversation-turn-label="?"?[^>]*>([^<]*)</g)].map(m => m[1])).toEqual(["Working", "Worked for 1m"]);
+    }
   });
 });
 
-describe("a turn's head in Full", () => {
-  it("heads the running turn at its top with the Working line, over its work", () => {
-    const html = draw({ expanded: false, lens: "full", settled: false, running: true });
-    expect(html.indexOf("data-conversation-alive-word")).toBeGreaterThan(-1);
-    expect(html.indexOf("data-conversation-alive-word")).toBeLessThan(html.indexOf("data-conversation-work-group"));
-    expect(html).toContain("data-conversation-work-group");
-    expect(html).not.toContain("data-conversation-tool-elapsed");
-  });
-
-  it("heads the settled turn again with its meta line, over its work", () => {
+describe("a finished turn's line in Full", () => {
+  // Risk: "Worked for" goes back over the turn's work instead of ending the turn.
+  it("ends the turn, after its work", () => {
     const html = draw({ expanded: false, lens: "full" });
-    expect(html).toContain("data-conversation-turn-settled-head");
-    expect(html).not.toContain("data-conversation-live-tail");
-    expect(html.indexOf("data-conversation-turn-label")).toBeLessThan(html.indexOf("data-conversation-work-group"));
+    expect(html).toContain("Worked for 7m");
+    expect(html.indexOf("data-conversation-turn-label")).toBeGreaterThan(html.indexOf("data-conversation-work-group"));
   });
 });
 
@@ -152,12 +164,6 @@ describe("an answer that reached the machine", () => {
 });
 
 describe("the rest line's tool sentence", () => {
-  it("reads as the row reads", () => {
-    expect(toolCallSentence({
-      key: "e1", kind: "tool_call", sequence: 1, createdAt: 1, toolCallId: "t", title: "bash -lc 'npm test'",
-      toolKind: "execute", detail: "ok", startedDetail: "/w", cappedDetailSequence: null, status: "completed", progress: null
-    })).toBe("Ran npm test");
-  });
   it("says a call that is still running as it happens, and an ended one in the past", () => {
     const row = {
       key: "e1", kind: "tool_call" as const, sequence: 1, createdAt: 1, toolCallId: "t", title: "bash -lc 'npm test'",
@@ -165,6 +171,7 @@ describe("the rest line's tool sentence", () => {
     };
     expect(toolCallSentence({ ...row, status: "running" })).toBe("Running npm test");
     expect(toolCallSentence({ ...row, status: "failed" })).toBe("Ran npm test");
+    expect(toolCallSentence({ ...row, status: "completed", detail: "ok" })).toBe("Ran npm test");
     expect(presentTense("Searched for TODO")).toBe("Searching for TODO");
     expect(presentTense("Read store.ts")).toBe("Reading store.ts");
     expect(presentTense("Updated to-dos 2 of 5 done")).toBe("Updating to-dos 2 of 5 done");

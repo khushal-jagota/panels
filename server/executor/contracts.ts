@@ -1,8 +1,12 @@
+import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import type { FileHandle } from 'node:fs/promises';
 import type { Principal } from '../core/contracts.ts';
 import type { WireRootName, WireTypes } from './wire.generated.ts';
+export interface WorkspaceStates extends Omit<WireTypes['WorkspaceStatesReply'], 'states'> {
+  states: WorkspaceState[];
+}
 export interface ExecutorRefusal extends Omit<
   WireTypes['ExecutorRefusal'],
   'server_identity' | 'peer_identity'
@@ -50,8 +54,8 @@ export interface MachinePresenceOptions {
   clock?: () => number;
 }
 
-/** Caller-owned Linux descriptor capabilities. Paths are diagnostic only. */
-export type DirectoryHandle = FileHandle;
+/** Caller-owned directory descriptors. Paths are diagnostic only. */
+export type DirectoryHandle = Pick<FileHandle, 'fd' | 'close' | 'sync'>;
 export interface HeldFileLocation {
   readonly parent: DirectoryHandle;
   readonly leaf: string;
@@ -66,7 +70,7 @@ export interface InputFileReader {
     buffer: Buffer,
     offset: number,
     length: number,
-    position: number,
+    position: number | null,
   ): Promise<{ bytesRead: number }>;
   close(): Promise<void>;
 }
@@ -114,6 +118,7 @@ export const CommandSettlementReason = {
   executor_process_replaced: 'executor_process_replaced',
   executor_process_restarted: 'executor_process_restarted',
   steer_turn_not_running: 'steer_turn_not_running',
+  cancel_turn_no_longer_active: 'cancel_turn_no_longer_active',
   steer_delivery_limit_passed: 'steer_delivery_limit_passed',
   answered_request_not_open: 'answered_request_not_open',
   model_list_limit_passed: 'model_list_limit_passed',

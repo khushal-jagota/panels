@@ -9,7 +9,7 @@ import UIKit
     let update: PanelsUpdateCover?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var shown: Bool { updateRequired || update != nil || store.serverConnection.isCovered }
+    private var shown: Bool { updateRequired || update != nil || store.homeCompatibility.requiresUpdate || store.serverConnection.isCovered }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -52,7 +52,7 @@ import UIKit
         private var update: PanelsUpdateCover?
         private var reduceMotion = false
         private var shown = false
-        private var dismissing = false
+        private var fade: UIViewPropertyAnimator?
 
         func update(store: AppStore, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
             let fadeOut = self.update != nil && !updateRequired && !reduceMotion
@@ -62,8 +62,8 @@ import UIKit
             self.reduceMotion = reduceMotion
             self.shown = shown
             if shown { presentIfNeeded() }
-            else if fadeOut { fadeAway() }
-            else if !dismissing { hide() }
+            else if fadeOut, let window = coverWindow { animate(window, to: 0) }
+            else if fade == nil || reduceMotion || updateRequired { hide() }
         }
 
         func attach(to window: UIWindow?) {
@@ -82,10 +82,14 @@ import UIKit
             }
             let root = ServerConnectionCoverRoot(store: store, updateRequired: updateRequired, update: update)
             if let hosting {
-                if dismissing {
-                    dismissing = false
-                    coverWindow?.layer.removeAllAnimations()
-                    coverWindow?.alpha = 1
+                if let fade, let window = coverWindow {
+                    if reduceMotion || updateRequired {
+                        fade.stopAnimation(true)
+                        self.fade = nil
+                        window.alpha = 1
+                    } else {
+                        animate(window, to: 1)
+                    }
                 }
                 hosting.rootView = root
                 return
@@ -96,7 +100,6 @@ import UIKit
             hiddenWindows = scene.windows.map { ($0, $0.accessibilityElementsHidden) }
             for (window, _) in hiddenWindows { window.accessibilityElementsHidden = true }
             let hosting = UIHostingController(rootView: root)
-            hosting.overrideUserInterfaceStyle = .dark
             hosting.view.accessibilityViewIsModal = true
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert + 1
@@ -107,24 +110,31 @@ import UIKit
             let fadeIn = update != nil && !updateRequired && !reduceMotion
             if fadeIn { window.alpha = 0 }
             window.makeKeyAndVisible()
-            if fadeIn { UIView.animate(withDuration: 0.26) { window.alpha = 1 } }
+            if fadeIn { animate(window, to: 1) }
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
 
-        private func fadeAway() {
-            guard let window = coverWindow, !dismissing else { return }
-            dismissing = true
-            UIView.animate(withDuration: 0.26, delay: 0, options: .beginFromCurrentState) {
-                window.alpha = 0
-            } completion: { [weak self] _ in
-                guard let self, self.dismissing, self.coverWindow === window else { return }
-                self.hide()
+        private func animate(_ window: UIWindow, to alpha: CGFloat) {
+            if let fade {
+                guard window.alpha != alpha else { return }
+                fade.stopAnimation(false)
+                fade.finishAnimation(at: .current)
             }
+            let animator = PanelsTiming.colour.animator()
+            fade = animator
+            animator.addAnimations { window.alpha = alpha }
+            animator.addCompletion { [weak self] position in
+                guard position == .end, let self, self.coverWindow === window else { return }
+                self.fade = nil
+                if !self.shown { self.hide() }
+            }
+            animator.startAnimation()
         }
 
         func hide() {
             guard let window = coverWindow else { return }
-            dismissing = false
+            fade?.stopAnimation(true)
+            fade = nil
             window.isHidden = true
             window.rootViewController = nil
             coverWindow = nil
@@ -139,6 +149,7 @@ import UIKit
 }
 
 private struct ServerConnectionCoverRoot: View {
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     let store: AppStore
     let updateRequired: Bool
     let update: PanelsUpdateCover?
@@ -156,11 +167,13 @@ private struct ServerConnectionCoverRoot: View {
                             MoreUnavailableText(text: "Your drafts and pending messages stay on this device.", secondary: true)
                         } actions: {
                             Link("Open TestFlight", destination: URL(string: "itms-beta://")!)
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                         }
                         .accessibilityIdentifier("ios-update-required")
                     } else if let update {
                         NativeUpdateCover(store: store, update: update)
+                    } else if store.homeCompatibility.requiresUpdate {
+                        HomeCompatibilityCover(store: store)
                     } else {
                         ServerUnreachableView(retry: { await store.pull() }, continueOffline: store.serverConnection.continueOffline)
                     }
@@ -171,7 +184,43 @@ private struct ServerConnectionCoverRoot: View {
         }
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearance.scheme)
+    }
+}
+
+private struct HomeCompatibilityCover: View {
+    let store: AppStore
+    @State private var editingAddress = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(HomeCompatibility.message, systemImage: "arrow.down.circle")
+        } description: {
+            MoreUnavailableText(text: "This iPhone app needs a newer server. Your drafts and pending messages stay on this device.", secondary: true)
+        } actions: {
+            VStack(spacing: 12) {
+                if let status = store.updateStatus, status.isOffered, store.updateConnected {
+                    if status.phoneIsBehind(Int(NativeBuildGate.build)) {
+                        Link(status.copy.phone.testflight, destination: URL(string: "itms-beta://")!)
+                            .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                    }
+                    HomeInstallButton(store: store, status: status)
+                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                } else {
+                    Button("Check for an update") { Task { await store.pull() } }
+                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                }
+                if let error = store.updateActions.error ?? store.updateResource.error {
+                    MoreUnavailableText(text: error, secondary: true)
+                }
+                Button("Change server address") { editingAddress = true }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .accessibilityIdentifier("home-update-required")
+        .sheet(isPresented: $editingAddress) {
+            ServerAddressSheet(initialAddress: store.baseURL.absoluteString) { store.configure(baseURL: $0) }
+        }
     }
 }
 
@@ -183,7 +232,7 @@ private struct ServerUnreachableView: View {
     var body: some View {
         ContentUnavailableView {
             Label {
-                MoreUnavailableText(text: "Panels can’t reach the server.")
+                MoreUnavailableText(text: "Regular Staff can’t reach the server.")
             } icon: { Image(systemName: "network.slash") }
         } description: {
             MoreUnavailableText(text: "Check that Tailscale is connected.", secondary: true)
@@ -199,7 +248,7 @@ private struct ServerUnreachableView: View {
                 } label: {
                     Text(retrying ? "Retrying…" : "Try again").frame(minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
                 .disabled(retrying)
                 .accessibilityIdentifier("server-unreachable.retry")
                 Button("Open Tailscale") {
@@ -211,7 +260,7 @@ private struct ServerUnreachableView: View {
                 .accessibilityIdentifier("server-unreachable.tailscale")
                 Button("Continue offline", action: continueOffline)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PanelsTheme.muted)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("server-unreachable.offline")
             }

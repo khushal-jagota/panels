@@ -20,25 +20,25 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'awaiting_reply',
     label: 'Message',
-    description: 'An unread message needs your reply.',
+    description: 'An unread message needs a User reply.',
     default_enabled: true,
   },
   {
     id: 'awaiting_answer',
-    label: 'Needs an answer',
-    description: 'A worker is waiting on an answer only you can give.',
+    label: 'Needs User answer',
+    description: 'A question needs a User answer.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
-    label: 'Needs approval',
-    description: 'A Ticket has a proposal waiting for your decision.',
+    label: 'Needs User review',
+    description: 'A Ticket proposal needs User review.',
     default_enabled: true,
   },
   {
     id: 'assigned',
-    label: 'Assigned',
-    description: 'A Ticket stage is assigned to you.',
+    label: 'Paired',
+    description: 'The User and the Worker share a Paired stage.',
     default_enabled: true,
   },
   {
@@ -50,7 +50,7 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   {
     id: 'stall_alarm',
     label: 'Stalled work',
-    description: 'Panels work stopped moving and needs a look.',
+    description: 'Regular Staff work stopped moving and needs a look.',
     default_enabled: true,
   },
   {
@@ -76,7 +76,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   },
   {
     key: 'chief_of_staff',
-    label: 'Chief of Staff',
+    label: 'The Boss',
     principal_kind: 'chief',
     notification_type_ids: ['awaiting_reply', 'awaiting_answer', 'errored'],
   },
@@ -88,7 +88,7 @@ export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   },
   {
     key: 'panels',
-    label: 'Panels',
+    label: 'Regular Staff',
     principal_kind: null,
     notification_type_ids: ['stall_alarm', 'backup_failed'],
   },

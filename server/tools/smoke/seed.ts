@@ -24,11 +24,11 @@ type SeedRequest = (
   method: string,
   path: string,
   body?: unknown,
-  options?: { status?: number; authorization?: string },
+  options?: { status?: number; authorization?: string; signal?: AbortSignal },
 ) => Promise<Json>;
 
 const backend_key = DEFAULT_LAUNCH.employee_backend;
-const model = DEFAULT_LAUNCH.employee_launch_model;
+const model = 'scripted-model';
 const proposal = { body: 'Navigation proof proposal' };
 const ticket = (title: string, project_id: string, extra: Json = {}) => ({
   title,
@@ -41,14 +41,24 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
   title,
   project_id,
   ceiling: 'needs_consequences',
+  brief: 'Check the navigation entry for ' + title,
   workflow: {
     label: 'Navigation fixture',
     guidance: '',
     fields: [
+      { id: 'brief', label: 'Brief' },
       ...(with_input ? [{ id: 'input', label: 'Input' }] : []),
       { id: 'consequences', label: 'Consequences' },
     ],
     stages: [
+      {
+        id: 'needs_brief',
+        label: 'Brief',
+        gating_field: 'brief',
+        is_terminal: false,
+        ownership_mode: 'worker',
+        instructions: '',
+      },
       ...(with_input
         ? [
             {
@@ -56,7 +66,7 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
               label: 'Input',
               gating_field: 'input',
               is_terminal: false,
-              ownership_mode: 'paired',
+              ownership_mode: 'user',
               instructions: '',
             },
           ]
@@ -66,7 +76,7 @@ const workflow = (title: string, project_id: string, with_input: boolean, extra:
         label: 'Consequences',
         gating_field: 'consequences',
         is_terminal: false,
-        ownership_mode: 'agent',
+        ownership_mode: 'worker',
         instructions: '',
       },
       {
@@ -128,6 +138,45 @@ async function populate(
   });
   const managed = { manager: { kind: 'manager', id: ma } };
   const create = async (body: Json) => id(await request('POST', '/api/tickets', body));
+  const interrupt = (conversation_id: unknown) =>
+    request(
+      'POST',
+      `/api/conversation/conversations/${String(conversation_id)}/interrupt`,
+      {},
+      {
+        status: 204,
+      },
+    );
+  const agent = await create({
+    ...ticket('Agent claim', p1, managed),
+    ceiling: 'needs_implementation',
+    brief: 'Ready for the synthetic step',
+    employee_backend: backend_key,
+    employee_launch_model: model,
+  });
+  const restart = await request('POST', `/api/tickets/${agent}/restart-worker`, {});
+  const queued = JSON.stringify({
+    step_queued: restart.step_queued,
+    step_waits_for: restart.step_waits_for,
+  });
+  const signal = AbortSignal.timeout(15_000);
+  let claimed: Json;
+  try {
+    // The test route waits for the mover's pass to drain. Give it only the Agent claim.
+    await request('POST', '/api/test/poll/mover', undefined, { signal });
+    claimed = await request('GET', `/api/tickets?detail=full&id=${agent}`, undefined, { signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    throw new Error(`Timed out waiting for the worker conversation after restart: ${queued}`, {
+      cause: error,
+    });
+  }
+  assert.ok(
+    typeof claimed.conversation_id === 'string',
+    `The worker step started no conversation after restart: ${queued}`,
+  );
+  await interrupt(claimed.conversation_id);
+
   await create(ticket('Chief empty', p1));
   const a2 = await create(ticket('Alpha 2', p1, managed));
   for (const title of ['Alpha 10', 'Äpfel', 'Éclair', 'Zebra'])
@@ -169,27 +218,6 @@ async function populate(
   await request('PATCH', `/api/tickets/${a2}`, {
     recap: 'The populated smoke Ticket awaits its next authorized step.',
   });
-  const agent = await create({
-    ...ticket('Agent claim', p1, managed),
-    ceiling: 'needs_implementation',
-    brief: 'Ready for the synthetic step',
-    employee_backend: backend_key,
-    employee_launch_model: model,
-  });
-  // The owner restart runs the one per-Ticket worker step flow for this Ticket alone.
-  await request('POST', `/api/tickets/${agent}/restart-worker`, {});
-  const claimed = await request('GET', `/api/tickets?detail=full&id=${agent}`);
-  assert.ok(typeof claimed.conversation_id === 'string', 'The worker step started no conversation');
-  const interrupt = (conversation_id: unknown) =>
-    request(
-      'POST',
-      `/api/conversation/conversations/${String(conversation_id)}/interrupt`,
-      {},
-      {
-        status: 204,
-      },
-    );
-  await interrupt(claimed.conversation_id);
   await request('POST', `/api/tickets/${a2}/conversation/send`, send('Historical turn'));
   await request('POST', `/api/tickets/${a2}/conversation/reset`, {});
   const current = await request(
@@ -290,7 +318,7 @@ export async function seed_populated_fixture(
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',
-        signal: AbortSignal.timeout(30_000),
+        signal: options.signal ?? AbortSignal.timeout(30_000),
       });
       const text = await response.text();
       assert.equal(

@@ -1,17 +1,19 @@
+import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
-  TicketListScope,
   TicketNeed,
 } from './contracts.ts';
-import { ticket_need, ticketIsTerminal } from '../navigation/views/logic.ts';
+import { settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
+import { current_send_back } from './data/step_attempts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -19,7 +21,9 @@ export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    'SELECT t.*, CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END AS effective_project_id, p.name AS project_name, m.title AS manager_title FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END WHERE t.id=?',
+    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
+     FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
+     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -41,6 +45,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     : 'TicketIntegrityError: structural fault reason unavailable';
   return {
     id: row.id,
+    machine_id: row.machine_id,
     title: row.title,
     worker_type: row.worker_type,
     stage: row.stage,
@@ -97,9 +102,13 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     recap: ticket.recap,
     recap_updated_at: ticket.recap_updated_at,
     recap_stage_changed: ticket.recap_stage_changed,
+    stage_reviewers: ticket.stage_reviewers,
     ceiling: ticket.ceiling,
     ceiling_holder: ticket.ceiling_holder,
     ticket_status: ticket.ticket_status,
+    ...(ticket.step_attempt?.error_reason
+      ? { worker_error_reason: ticket.step_attempt.error_reason }
+      : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
     field_approvals: ticket.field_approvals,
@@ -111,39 +120,20 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
-export function ticket_creation_json(sql: ReadSql, ticket: Ticket, now: number): Json {
-  const holder = ticket.ceiling_holder;
-  const recipient =
-    holder.kind === 'chief'
-      ? 'Chief'
-      : holder.kind === 'manager'
-        ? `the manager ${sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [holder.id])!.title}`
-        : 'the owner';
-  const stages = ticket.workflow.stages.filter((s) => !s.is_terminal),
-    current = ticket.workflow.stages.findIndex((s) => s.id === ticket.stage),
-    cap = ticket.workflow.stages.findIndex((s) => s.id === ticket.ceiling);
-  const remaining = stages.filter((s) => ticket.workflow.stages.indexOf(s) >= current);
-  const automatic = remaining.filter((s) => ticket.workflow.stages.indexOf(s) < cap),
-    autonomous = automatic.filter((s) => s.ownership_mode === 'agent'),
-    paired = automatic.filter((s) => s.ownership_mode === 'paired');
-  const review = remaining.find((s) => !automatic.includes(s));
+export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
+  const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
-  if (!review) parts.push('Nothing in this grant ever parks for review.');
-  parts.push(
-    autonomous.length
-      ? 'Runs unsupervised: ' + autonomous.map((s) => s.label).join(', ') + '.'
-      : 'Nothing runs unsupervised.',
-  );
-  if (paired.length)
-    parts.push(
-      'Paired with you at ' +
-        paired.map((s) => s.label).join(', ') +
-        ', even though its proposals auto-accept.',
-    );
-  if (review) {
-    parts.push(`First parks for review at ${review.label}, with ${recipient}.`);
-    if (review.ownership_mode === 'paired')
-      parts.push(`${review.label} is paired with you before its proposal review.`);
+  if (ticket.ceiling === 'done') parts.push('No further review.');
+  for (const s of stages) {
+    const p = ticket.stage_reviewers[s.id];
+    const label =
+      p?.kind === 'chief'
+        ? 'The Boss'
+        : p?.kind === 'manager'
+          ? `Manager ${ticket.manager_title}`
+          : 'User';
+    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
@@ -154,8 +144,10 @@ export function ticket_detail(sql: ReadSql, id: string, now: number): Json {
     summary = blocker_summary(sql, id);
   const result = {
     ...ticket_json(ticket, now),
+    send_back: current_send_back(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
+    ...reviewChoices(ticket),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     conversation_history: sql.all<{ conversation_id: string; created_at: number }>(
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
@@ -178,7 +170,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push('CASE WHEN t.manager_id IS NOT NULL THEN m.project_id ELSE t.project_id END=?');
+    clauses.push(`${TICKET_PROJECT_ID}=?`);
     params.push(project_id);
   }
   if (manager_id !== null) {
@@ -189,12 +181,13 @@ export function list_tickets(
     .all<{ id: string }>(
       'SELECT t.id FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id' +
         (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '') +
-        ' ORDER BY t.created_at,t.id',
+        ' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id',
       params,
     )
     .map((r) => broken_ticket(sql, r.id) ?? ticket_json(data.read_ticket(sql, r.id), now));
 }
 interface SummaryRecord {
+  done_at: number | null;
   id: string;
   value: string;
   project_name: string | null;
@@ -203,9 +196,11 @@ interface SummaryRecord {
   field_values: string;
   pending_proposal: string | null;
 }
-function summary_records(sql: ReadSql): SummaryRecord[] {
+function summary_records(sql: ReadSql, search: string | null): SummaryRecord[] {
+  // Only a text search needs the bodies. The navigation record already carries the recap.
+  const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
   return sql.all<SummaryRecord>(
-    "SELECT r.id,r.value,p.name AS project_name,m.title AS manager_title,t.recap,t.field_values,t.pending_proposal FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY json_extract(r.value,'$.created_at'),r.id",
+    `SELECT r.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM navigation_records r LEFT JOIN managers m ON m.id=json_extract(r.value,'$.manager_id') LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') JOIN tickets t ON t.id=r.id WHERE r.kind='ticket' ORDER BY t.done_at IS NOT NULL,t.done_at DESC,json_extract(r.value,'$.created_at'),r.id`,
   );
 }
 function summary_row(row: SummaryRecord, v: Json): Json {
@@ -249,7 +244,7 @@ export function list_ticket_summaries_by_flags(
 ): { tickets: Json[]; page: ReturnType<typeof pageFacts> } {
   checkPage(page);
   const matches: Json[] = [];
-  for (const row of summary_records(sql)) {
+  for (const row of summary_records(sql, filters.search)) {
     const v = JSON.parse(row.value) as Json;
     if (!in_manager(filters, v)) continue;
     if (
@@ -296,14 +291,18 @@ export function list_ticket_summaries_by_flags(
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
-    matches.push(summary_row(row, v));
+    // The iPhone orders loaded rows by activity_at, then by title.
+    matches.push({
+      ...summary_row(row, v),
+      ...(row.done_at != null ? { activity_at: row.done_at } : {}),
+    });
   }
   const tickets = matches.slice(page.offset, page.offset + page.limit);
   return { tickets, page: pageFacts(matches.length, tickets.length, page) };
 }
 export interface TicketSummaryMatch {
   row: Json;
-  /** Most recent activity first within one need: `updated_at`, else `created_at`. */
+  /** Done uses completion time. Other needs use recent activity. */
   activity: number;
 }
 /**
@@ -317,7 +316,7 @@ export function list_ticket_summaries(
   project_id: string | null,
   manager_id: string | null,
 ): { matches: TicketSummaryMatch[]; not_shown: { backlog: number; done: number } | null } {
-  const records = summary_records(sql);
+  const records = summary_records(sql, filters.search);
   const matches: TicketSummaryMatch[] = [];
   const not_shown = filters.scope === 'live' ? { backlog: 0, done: 0 } : null;
   const wanted = (need: TicketNeed) => !filters.needs.length || filters.needs.includes(need);
@@ -329,7 +328,9 @@ export function list_ticket_summaries(
       (manager_id !== null && v.manager_id !== manager_id)
     )
       continue;
-    const activity = Number(v.updated_at ?? v.created_at ?? 0);
+    if (filters.machine_id !== null && v.machine_id !== filters.machine_id) continue;
+    if (filters.unblocked && v.blocked !== false) continue;
+    const activity = Number(row.done_at ?? v.updated_at ?? v.created_at ?? 0);
     if ('integrity_error' in v) {
       // A broken Ticket needs repair, so it is live whatever its stored Stage or backlog says.
       if (!['live', 'all'].includes(filters.scope) || !wanted('errored')) continue;
@@ -349,12 +350,8 @@ export function list_ticket_summaries(
       filters.excluded_stages.includes(String(v.stage))
     )
       continue;
-    const terminal = ticketIsTerminal(v),
-      backlogged = Boolean(v.is_backlogged);
-    // Scopes follow the need rule: backlog wins over done.
-    const bucket: TicketListScope = backlogged ? 'backlog' : terminal ? 'done' : 'live';
-    const in_scope = filters.scope === 'all' || filters.scope === bucket;
-    const settled_need = bucket === 'live' ? null : ticket_need(v, null);
+    const settled_need = settled_ticket_group(v);
+    const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
     if (filters.search) {
@@ -367,8 +364,8 @@ export function list_ticket_summaries(
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
-    if (!in_scope) {
-      not_shown![bucket as 'backlog' | 'done']++;
+    if (not_shown && settled_need !== null) {
+      not_shown[settled_need]++;
       continue;
     }
     matches.push({

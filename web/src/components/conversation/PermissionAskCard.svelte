@@ -1,10 +1,11 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
   /** What the agent has stopped for, in the ask shell (AskShell) every ask wears, inside the
    * composer's own frame while it waits.
    *
    * The ask is read first: its title, then the command in a well, then the answers as one
-   * list of numbered tiles, the same tiles a question's choices are. Allow once leads and is
-   * chosen by default (key 1); the standing permissions follow, and decline comes last, a
+   * list of numbered tiles, the same tiles a question's choices are. Only a one-time grant gets
+   * key 1. The standing permissions follow, and decline comes last, a
    * tone down. v10 (4): there is no confirm pill: each row is the action, docked or not. A
    * click or its number answers at once. No row is pre-highlighted; hover and keyboard focus
    * light a row. The turn is stopped from the footer's "Stop turn" (the composer draws it).
@@ -56,7 +57,7 @@
 
   let shape = $derived(askShape(ask));
   let rows = $derived(shape === "question"
-    ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const, supplied: true }))
+    ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const }))
     : permissionAnswerRows(ask));
   let detail = $derived(readableConversationDetail(ask.detail));
   /** v17 (7): the command wraps only at spaces. Each run of non-space characters is one
@@ -64,9 +65,9 @@
   let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
   /** v9 (2): Deny is an option row (the last one), never a separate button. */
   let tiles = $derived(rows);
-  // v5: a permission ask says "Needs your permission" (v16: with the dot); a question keeps
-  // "Needs your answer". "Needs your approval" belongs to proposals.
-  let eyebrow = $derived(shape === "question" ? "Needs your answer" : "Needs your permission");
+  // v5: a permission ask says "Needs User permission" (v16: with the dot); a question keeps
+  // "Needs User answer". "Needs User review" belongs to proposals.
+  let eyebrow = $derived(shape === "question" ? "Needs User answer" : "Needs User permission");
   let rawOpen = $state(false);
 
   /** v10 (4): a row is the action: choosing it answers. */
@@ -110,7 +111,7 @@
     <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
   {/if}
   {#if shape !== "question" && ask.reason}
-    <p class="c2-ask-note" data-conversation-ask-reason>{ask.reason}</p>
+    <p class="c2-ask-note" data-conversation-ask-reason><LinkedText text={ask.reason} /></p>
   {/if}
   <div class="cv-ask-rows c2-ask-choices" class:after-detail={shape !== "question" && detail} role="group" aria-label="Answers">
     {#each tiles as row, index (row.optionId)}
@@ -120,10 +121,8 @@
         data-conversation-ask-choice={row.optionId}
         data-conversation-ask-action={shape === "question" ? undefined : row.optionId}
         data-conversation-ask-emphasis={shape === "question" ? undefined : row.emphasis}
-        data-conversation-ask-supplied={row.supplied ? "true" : "false"}
         data-conversation-ask-shortcut={row.shortcutDigit ?? undefined}
         aria-keyshortcuts={row.shortcutDigit === null ? undefined : String(row.shortcutDigit)}
-        title={row.supplied ? undefined : "Panels supplied this answer; the backend may not take it"}
         disabled={busy || !answerAvailable}
         onclick={() => pick(row.optionId)}
       >
@@ -146,8 +145,7 @@
 
   {#if shape === "shapeless"}
     <p class="c2-ask-note" data-conversation-ask-fallback>
-      This ask did not offer the usual answers, so Panels offers these. Stopping the turn
-      always works.
+      No answers are available. Stop the turn to cancel the request.
     </p>
   {/if}
   {#if note}
@@ -168,7 +166,7 @@
     border: 1px solid var(--cv-control-edge);
     border-radius: var(--cv-r-lg);
     background: var(--cv-code-surface);
-    color: #e0e0e0;
+    color: var(--cv-inline-code-ink);
     font: var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono);
     white-space: pre-wrap;
     overflow-wrap: normal;
@@ -180,7 +178,7 @@
   /* The declining row's label is the failure red; the first option's label (Allow once) is
      white and 500. Nothing is preselected: the row itself looks like every other row. */
   .c2-ask-choice[data-conversation-ask-emphasis="decline"] :global(.cv-ask-label) { color: var(--cv-failure-ink); }
-  .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: #ffffff; font-weight: var(--cv-weight-label); }
+  .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: var(--cv-hover-ink); font-weight: var(--cv-weight-label); }
   .c2-ask-note {
     margin: var(--cv-s3) 0 0;
     color: var(--cv-t3);

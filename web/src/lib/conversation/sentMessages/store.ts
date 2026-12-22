@@ -1,17 +1,14 @@
 /** The one store of sent messages. A ledger is kept for the tab in sessionStorage, and a
  *  ledger that carries files keeps its bytes in IndexedDB, with a short pointer in
  *  sessionStorage. A person's words must survive a reload, so a message is saved before it
- *  goes. The byte limits for images and files in flight are counted here too. */
+ *  goes. */
 import { mediaSizeOf } from "../../mediaFrame";
-import { MAX_CONVERSATION_MESSAGE_IMAGE_BYTES } from "../pendingImages";
-import {
-  MAX_CONVERSATION_MESSAGE_FILE_BYTES,
-  base64DecodedByteCount as decodedFileByteCount,
-  conversationFileMediaType
-} from "../pendingFiles";
-import { hydrateAttachmentFile } from "../videoUploads/updateHandoff";
-import type { PendingAttachment } from "../videoUploads/contracts";
+import { conversationFileMediaType } from "../pendingFiles";
+import { hydrateAttachmentFile } from "../attachmentUploads/updateHandoff";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { MessagePiece, PromptDeliveryMode, SentMessagePiece } from "../wire";
+import { randomClientId } from "../../clientIdentity";
+import { completeMessage, messageUploads, type MessagePart } from "./parts";
 import type { SentMessage, SentMessageFate } from "./fate";
 import type { RunSelection } from "../composer";
 
@@ -71,8 +68,8 @@ export function setSentMessageFileStoreForTest(store: DurableStore): void {
   tails.clear();
 }
 
-type Pointer = { storage: "indexed_db"; store_key: string; reservations: Reservation[] };
-type Reservation = { message_id: string; image_bytes: number; file_bytes: number };
+/** The released build reads a pointer only when it lists `reservations`, so the empty list stays. */
+type Pointer = { storage: "indexed_db"; store_key: string; reservations: [] };
 
 function readSession(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
@@ -81,7 +78,7 @@ function pointerFrom(stored: string | null): Pointer | null {
   if (stored === null) return null;
   try {
     const value = JSON.parse(stored) as Partial<Pointer>;
-    if (value?.storage !== "indexed_db" || typeof value.store_key !== "string" || !Array.isArray(value.reservations)) return null;
+    if (value?.storage !== "indexed_db" || typeof value.store_key !== "string") return null;
     return value as Pointer;
   } catch { return null; }
 }
@@ -90,19 +87,20 @@ function serializable(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (name, entry) => LOCAL_ONLY.has(name) ? undefined : entry));
 }
 
-/** One message as it is saved: live upload handles become their saved fields. */
+/** One message as it is saved: live upload handles become their saved fields. An upload keeps
+ *  its saved name "video" in the attachment order, the only one the released build knows. */
 function saved(message: SentMessage): unknown {
-  const { composerAttempt, uploads, ...rest } = message;
+  const { composerAttempt, ...rest } = completeMessage(message);
+  const order = composerAttempt?.draftBeforeSend.attachmentOrder?.map(item => item.kind === "upload" ? { ...item, kind: "video" } : item);
   return serializable({
     ...rest,
-    ...(uploads ? { uploads } : {}),
     ...(composerAttempt ? { composerAttempt: { ...composerAttempt,
-      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingVideos: undefined } } } : {})
+      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingUploads: undefined, attachmentOrder: order } } } : {})
   });
 }
 
 function carriesFiles(messages: readonly SentMessage[]): boolean {
-  return messages.some(message => fileBytes(message) > 0
+  return messages.some(message => message.content.some(part => part.piece === "file" && "data" in part)
     || (message.composerAttempt?.draftBeforeSend.pendingFiles.length ?? 0) > 0);
 }
 
@@ -110,29 +108,38 @@ async function write(key: string, messages: readonly SentMessage[]): Promise<boo
   const sessionKey = LEDGER_PREFIX + key;
   const previous = pointerFrom(readSession(sessionKey));
   if (messages.length === 0) {
-    try { window.sessionStorage.removeItem(sessionKey); } catch { return true; }
+    try { window.sessionStorage.removeItem(sessionKey); } catch { return false; }
     if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
     return true;
   }
   const value = messages.map(saved);
   if (carriesFiles(messages)) {
-    const storeKey = previous?.store_key ?? `${key}:${messages[0]!.messageId}`;
+    const storeKey = key + ":" + randomClientId();
     try {
       await fileStore.write(storeKey, value);
-      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: messages.map(reservationOf) };
+      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
       window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
-      return true;
-    } catch { return false; }
+    } catch {
+      await fileStore.remove(storeKey).catch(() => undefined);
+      return false;
+    }
+    if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
+    return true;
   }
   try { window.sessionStorage.setItem(sessionKey, JSON.stringify(value)); }
-  catch { return true; } // Words and pictures are saved where storage allows. A refusal keeps the live state.
+  catch { return false; }
   if (previous) await fileStore.remove(previous.store_key).catch(() => undefined);
   return true;
 }
 
 /** Save a ledger. Writes for one key run in order, and the answer says whether it held. */
-export function saveSentMessages(key: string, messages: readonly SentMessage[]): Promise<boolean> {
-  const next = (tails.get(key) ?? Promise.resolve(true)).then(() => write(key, messages));
+export function saveSentMessages(key: string, messages: readonly SentMessage[] | (() => readonly SentMessage[]),
+  onSaved?: () => void): Promise<boolean> {
+  const next = (tails.get(key) ?? Promise.resolve(true)).then(async () => {
+    const saved = await write(key, typeof messages === "function" ? messages() : messages);
+    if (saved) onSaved?.();
+    return saved;
+  });
   tails.set(key, next);
   return next.finally(() => { if (tails.get(key) === next) tails.delete(key); });
 }
@@ -162,14 +169,22 @@ export const KEPT_NOTE = "This message was kept in the browser. Try again or edi
 export function recalled(message: SentMessage): SentMessage {
   // A file still on its way comes back with the bytes this tab kept, when it kept them. The
   // ledger starts it again, or lets its message step out when the bytes are gone.
-  const uploads = message.uploads?.map(upload => hydrateAttachmentFile({ ...upload,
-    phase: upload.phase === "ready" ? "ready" : "interrupted",
-    error: upload.phase === "ready" ? undefined : "Select the file again, then press Send." }));
-  const composerAttempt = message.composerAttempt && uploads
-    ? { ...message.composerAttempt, draftBeforeSend: { ...message.composerAttempt.draftBeforeSend, pendingVideos: uploads } }
-    : message.composerAttempt;
+  const complete = completeMessage(message);
   const fate: SentMessageFate = message.fate.kind === "sending" ? { kind: "checking" } : message.fate;
-  return { ...message, restored: true, fate, ...(uploads ? { uploads } : {}), ...(composerAttempt ? { composerAttempt } : {}) };
+  const content = complete.content.map(part => {
+    const upload = part.transfer;
+    if (!upload) return part;
+    // A repeat uses the exact submitted token, even when the update handoff is validating a draft.
+    if (fate.kind !== "waiting" && upload.phase === "ready" && upload.uploadId) return part;
+    return { ...part, transfer: hydrateAttachmentFile({ ...upload,
+      phase: upload.phase === "ready" ? "ready" : "interrupted",
+      error: upload.phase === "ready" ? undefined : "Select the file again, then press Send." }) };
+  });
+  const result = { ...complete, content, restored: true, fate };
+  const attempt = message.composerAttempt;
+  if (attempt) result.composerAttempt = { ...attempt, draftBeforeSend: { ...attempt.draftBeforeSend,
+    pendingUploads: messageUploads(result) } };
+  return result;
 }
 
 // --- reading a saved message back ------------------------------------------------------------
@@ -200,7 +215,12 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
   const fate = fateFrom(held.fate);
   if (typeof held.messageId !== "string" || held.messageId === "" || fate === null) return null;
   if (!Array.isArray(held.content)) return null;
-  const content = held.content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; });
+  const content = held.content.flatMap((part): MessagePart[] => {
+    if (part?.piece === "attachment_upload" && part.transfer?.destination && typeof part.transfer.fileName === "string")
+      return [part];
+    const read = sentMessagePieceFrom(part);
+    return read ? [{ ...read, ...(part.stored?.stored_file_id ? { stored: part.stored } : {}) }] : [];
+  });
   if (content.length !== held.content.length) return null;
   if (typeof held.senderLabel !== "string" || typeof held.sentAtUnixMilliseconds !== "number") return null;
   const mode = held.mode === "run_when_free" ? "queue" : held.mode;
@@ -215,8 +235,6 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
     ...(request ? { request } : {}),
     ...(typeof held.displayMessageId === "string" ? { displayMessageId: held.displayMessageId } : {}),
     ...(typeof held.sentFrom === "string" ? { sentFrom: held.sentFrom } : {}),
-    ...(Array.isArray(held.attachmentNames) && held.attachmentNames.every(name => typeof name === "string")
-      ? { attachmentNames: held.attachmentNames as string[] } : {}),
     ...(held.queueWhilePending === true ? { queueWhilePending: true } : {}),
     ...runSelectionEntry(held),
     ...(Array.isArray(held.uploads) ? { uploads: held.uploads as PendingAttachment[] } : {}),
@@ -278,7 +296,8 @@ export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]
       const storeKey = previous?.store_key ?? `${key}:draft`;
       try {
         await fileStore.write(storeKey, value);
-        window.sessionStorage.setItem(sessionKey, JSON.stringify({ storage: "indexed_db", store_key: storeKey, reservations: [] }));
+        const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
+        window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
         return true;
       } catch { return false; }
     }
@@ -295,74 +314,4 @@ export async function readDraftPieces(key: string): Promise<SentMessagePiece[]> 
   const [first] = await readStored(DRAFT_PREFIX + key);
   const content = (first as { content?: unknown } | undefined)?.content;
   return Array.isArray(content) ? content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; }) : [];
-}
-
-// --- the byte limits for messages in flight --------------------------------------------------
-
-const imageReservations = new Map<string, number>();
-const fileReservations = new Map<string, number>();
-let scanned = false;
-
-function bytesOf(data: string): number {
-  if (data === "") return 0;
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return Math.floor(data.length / 4) * 3 - padding;
-}
-function piecesOf(message: Pick<SentMessage, "content">): readonly (MessagePiece | SentMessagePiece)[] { return message.content; }
-export function imageBytes(message: Pick<SentMessage, "content">): number {
-  return piecesOf(message).reduce((total, piece) => total + (piece.piece === "image" && "data" in piece ? bytesOf(piece.data) : 0), 0);
-}
-export function fileBytes(message: Pick<SentMessage, "content">): number {
-  return piecesOf(message).reduce((total, piece) => total + (piece.piece === "file" && "data" in piece ? decodedFileByteCount(piece.data) : 0), 0);
-}
-function reservationOf(message: SentMessage): Reservation {
-  return { message_id: message.messageId, image_bytes: imageBytes(message), file_bytes: fileBytes(message) };
-}
-
-/** A tab that reloaded still holds the bytes it saved, so they count from the start. */
-function scanSavedLedgers(): void {
-  if (scanned) return;
-  scanned = true;
-  try {
-    for (let index = 0; index < window.sessionStorage.length; index += 1) {
-      const key = window.sessionStorage.key(index);
-      if (!key?.startsWith(LEDGER_PREFIX)) continue;
-      const stored = readSession(key);
-      const pointer = pointerFrom(stored);
-      const reservations = pointer ? pointer.reservations : (() => {
-        try { const value = JSON.parse(stored ?? "[]"); return Array.isArray(value) ? value.flatMap(entry => {
-          const message = sentMessageFrom(entry); return message ? [reservationOf(message)] : []; }) : []; } catch { return []; }
-      })();
-      for (const reservation of reservations) {
-        imageReservations.set(reservation.message_id, reservation.image_bytes);
-        fileReservations.set(reservation.message_id, reservation.file_bytes);
-      }
-    }
-  } catch { /* Storage is an aid to recall. The live tab still counts its own sends. */ }
-}
-
-/** Count a message's images and files against the limits, or say which limit it passes. */
-export function reserveBytes(message: Pick<SentMessage, "messageId" | "content">): "images" | "files" | null {
-  scanSavedLedgers();
-  if (imageReservations.has(message.messageId)) return null;
-  const sum = (map: Map<string, number>) => [...map.values()].reduce((total, value) => total + value, 0);
-  const images = imageBytes(message);
-  const files = fileBytes(message);
-  if (sum(imageReservations) + images > MAX_CONVERSATION_MESSAGE_IMAGE_BYTES) return "images";
-  if (sum(fileReservations) + files > MAX_CONVERSATION_MESSAGE_FILE_BYTES) return "files";
-  imageReservations.set(message.messageId, images);
-  fileReservations.set(message.messageId, files);
-  return null;
-}
-
-export function releaseBytes(messageId: string): void {
-  imageReservations.delete(messageId);
-  fileReservations.delete(messageId);
-}
-
-/** Test isolation for the tab-local counts. A real tab resets them by ending. */
-export function resetSentMessageBytesForTest(): void {
-  imageReservations.clear();
-  fileReservations.clear();
-  scanned = false;
 }

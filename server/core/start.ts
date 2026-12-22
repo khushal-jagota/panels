@@ -40,6 +40,7 @@ export type {
 import { assert_test_database_path } from './test_paths.ts';
 import { ServerServices } from './server_services.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import type { HttpExposure } from '../app.ts';
 
 export interface ExecutorCompositionContext {
   readonly database: Database;
@@ -73,6 +74,10 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 }
 /** Shared process lifecycle for the normal entry point and comparison host. */
 export interface ServerOptions {
+  config?: Config;
+  httpExposure?: HttpExposure;
+  /** A socket opened by the entry's own launcher. An exposed home adopts no other listener. */
+  listenerFd?: number;
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
@@ -116,7 +121,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   const request_lifetime = new HttpRequestScope();
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
-  const config = loadConfig();
+  const config = options.config ?? loadConfig();
   config.db_path = assert_test_database_path(config.db_path);
   const ownership = acquireRuntimeOwnership(config.db_path);
   let stop_options: StopOptions | undefined;
@@ -164,7 +169,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       try {
         writeSync(
           2,
-          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
         );
       } catch {
         /* A closed log sink must not skip cancellation. */
@@ -180,7 +185,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         try {
           writeSync(
             2,
-            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
           );
         } catch {
           /* Attempt force even when stderr is closed. */
@@ -206,8 +211,8 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // its latch/deadlines and referenced hard timer before entering this callback.
       stages.own('HTTP admission', () => request_lifetime.seal());
       stages.own('conversation write admission', () => conversationWrites.seal());
-      stages.own('video admission', () => {
-        services.video.value?.seal();
+      stages.own('attachment admission', () => {
+        services.uploads.value?.seal();
       });
       stages.own('preview producer admission', () => areas.sealPreviews());
       stages.own('write admission', () => services.write_admission.stop());
@@ -216,7 +221,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.app.value?.server.close(() => {});
         services.executor_link?.close();
       });
-      stages.own('video timer', () => clearInterval(services.video_cleanup_timer));
+      stages.own('attachment timer', () => clearInterval(services.attachment_cleanup_timer));
       stages.own('normal work release', () => services.stop_normal_work_release());
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
@@ -228,7 +233,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
           console.error('Environment setup failed before shutdown', error),
         ),
       );
-      for (const resource of [services.backend, services.executor, services.core, services.video])
+      for (const resource of [services.backend, services.executor, services.core, services.uploads])
         resource.begin(stages, stop);
       const http_actual = request_lifetime.settled();
       const previews = services.resources.service<typeof areas>(
@@ -241,7 +246,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('one-shot children', () => one_shot_children.settled());
       services.app.begin(stages, stop);
       stages.own('HTTP work', () => http_actual);
-      stages.own('media cleanup', () => services.video_cleanup_work);
+      stages.own('media cleanup', () => services.attachment_cleanup_work);
       stages.own('HTTP writes', () => conversationWrites.drain());
       services.credentials.begin(stages, stop);
       stages.own('startup recovery', () =>

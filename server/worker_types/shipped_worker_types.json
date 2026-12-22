@@ -21,8 +21,8 @@
     "label": "Coding",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-coding",
       "toolset_profile": "default"
     },
@@ -32,28 +32,28 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "what_changes",
         "id": "needs_what_changes",
         "is_terminal": false,
         "label": "What Changes",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "implementation",
         "id": "needs_implementation",
         "is_terminal": false,
         "label": "Implementation",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -91,8 +91,8 @@
     "label": "Debugging",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-debugging",
       "toolset_profile": "default"
     },
@@ -102,35 +102,35 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "problem_understanding",
         "id": "needs_problem_understanding",
         "is_terminal": false,
         "label": "Problem Understanding",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "root_cause",
         "id": "needs_root_cause",
         "is_terminal": false,
         "label": "Root Cause",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "proposed_fix",
         "id": "needs_proposed_fix",
         "is_terminal": false,
         "label": "Proposed Fix",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -176,8 +176,8 @@
     "label": "New Worker",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-new-worker",
       "toolset_profile": "default"
     },
@@ -187,49 +187,49 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "purpose_and_boundaries",
         "id": "needs_purpose_and_boundaries",
         "is_terminal": false,
         "label": "Purpose and Boundaries",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "stages",
         "id": "needs_stages",
         "is_terminal": false,
         "label": "Stages",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "what_good_looks_like_at_each_stage",
         "id": "needs_what_good_looks_like_at_each_stage",
         "is_terminal": false,
         "label": "What Good Looks Like at Each Stage",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "model_and_effort",
         "id": "needs_model_and_effort",
         "is_terminal": false,
         "label": "Model and Effort",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "drafting",
         "id": "needs_drafting",
         "is_terminal": false,
         "label": "Drafting",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -275,8 +275,8 @@
     "label": "Exploration",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-exploration",
       "toolset_profile": "default"
     },
@@ -286,49 +286,49 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "understanding",
         "id": "needs_understanding",
         "is_terminal": false,
         "label": "Understanding",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "research_plan",
         "id": "needs_research_plan",
         "is_terminal": false,
         "label": "Research Plan",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "findings",
         "id": "needs_findings",
         "is_terminal": false,
         "label": "Findings",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "answer",
         "id": "needs_answer",
         "is_terminal": false,
         "label": "Answer",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "proposed_follow_up",
         "id": "needs_proposed_follow_up",
         "is_terminal": false,
         "label": "Proposed Follow-up",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -370,8 +370,8 @@
     "label": "Initiative Planning",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6.1-sol",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-initiative-planning",
       "toolset_profile": "default"
     },
@@ -381,42 +381,42 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "rough_split_into_parts",
         "id": "needs_rough_split_into_parts",
         "is_terminal": false,
         "label": "Rough Split into Parts",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "question_tree",
         "id": "needs_question_tree",
         "is_terminal": false,
         "label": "Question Tree",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "question_answers",
         "id": "needs_question_answers",
         "is_terminal": false,
         "label": "Question Answers",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "proposed_tickets",
         "id": "needs_proposed_tickets",
         "is_terminal": false,
         "label": "Proposed Tickets",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -454,8 +454,8 @@
     "label": "Initiative Review",
     "profile": {
       "default_backend": "codex",
-      "default_model": "gpt-6-astra",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-initiative-review",
       "toolset_profile": "default"
     },
@@ -465,35 +465,35 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "review",
         "id": "needs_review",
         "is_terminal": false,
         "label": "Review",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "feedback",
         "id": "needs_feedback",
         "is_terminal": false,
         "label": "Feedback",
-        "ownership_mode": "paired"
+        "ownership_mode": "user"
       },
       {
         "gating_field": "followups",
         "id": "needs_followups",
         "is_terminal": false,
         "label": "Follow-ups",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -527,8 +527,8 @@
     "label": "Product Design",
     "profile": {
       "default_backend": "claude",
-      "default_model": "claude-opus-5-5",
-      "default_reasoning_effort": "medium",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-product-design",
       "toolset_profile": "default"
     },
@@ -538,28 +538,28 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "wireframe",
         "id": "needs_wireframe",
         "is_terminal": false,
         "label": "Wireframe",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "design",
         "id": "needs_design",
         "is_terminal": false,
         "label": "Design",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -593,8 +593,8 @@
     "label": "Research",
     "profile": {
       "default_backend": "claude",
-      "default_model": "claude-opus-5-5",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-research",
       "toolset_profile": "default"
     },
@@ -604,28 +604,28 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "research_plan",
         "id": "needs_research_plan",
         "is_terminal": false,
         "label": "Research Plan",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "findings",
         "id": "needs_findings",
         "is_terminal": false,
         "label": "Findings",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,
@@ -675,8 +675,8 @@
     "label": "Release Prep",
     "profile": {
       "default_backend": "claude",
-      "default_model": "sonnet",
-      "default_reasoning_effort": "high",
+      "default_model": "",
+      "default_reasoning_effort": null,
       "specialist_skill": "panels-worker-release-prep",
       "toolset_profile": "default"
     },
@@ -686,56 +686,56 @@
         "id": "needs_brief",
         "is_terminal": false,
         "label": "Brief",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "prep_plan",
         "id": "needs_prep_plan",
         "is_terminal": false,
         "label": "Prep Plan",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "staging_checks",
         "id": "needs_staging_checks",
         "is_terminal": false,
         "label": "Staging Checks",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "rehearsal",
         "id": "needs_rehearsal",
         "is_terminal": false,
         "label": "Rehearsal",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "iphone",
         "id": "needs_iphone",
         "is_terminal": false,
         "label": "iPhone",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "published_equals_tested",
         "id": "needs_published_equals_tested",
         "is_terminal": false,
         "label": "Published Equals Tested",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "verdict",
         "id": "needs_verdict",
         "is_terminal": false,
         "label": "Verdict",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": "consequences",
         "id": "needs_consequences",
         "is_terminal": false,
         "label": "Consequences",
-        "ownership_mode": "agent"
+        "ownership_mode": "worker"
       },
       {
         "gating_field": null,

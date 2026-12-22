@@ -1,6 +1,8 @@
+import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
+import type { StepDecision } from './events.ts';
 /** The Python conversation boundary, with caller-owned conversation identities. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -147,6 +149,9 @@ export class ResolvedConversationStart {
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
+  /** The owner's Dangerous mode was on when this process started. A backend that Panels
+   * normally keeps from acting without approval starts in its own full-access mode. */
+  readonly dangerous_mode: boolean;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -156,6 +161,7 @@ export class ResolvedConversationStart {
     workspace_folder: string;
     access: ConversationAccess;
     workspace_path_policy?: WorkspacePathPolicy;
+    dangerous_mode?: boolean;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -168,6 +174,7 @@ export class ResolvedConversationStart {
       values.workspace_path_policy === undefined
         ? WorkspacePathPolicy.home_relative
         : values.workspace_path_policy;
+    this.dangerous_mode = values.dangerous_mode ?? false;
   }
 }
 export class DeploymentRecoveryReference {
@@ -298,7 +305,11 @@ export type PromptDeliveryFate =
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
 export interface NativeMessageOperation {
-  in_admission?: (transaction: TransactionSql, conversation_id: string) => void;
+  in_admission?: (
+    transaction: TransactionSql,
+    conversation_id: string,
+    queue_reason?: PromptQueueReason,
+  ) => void;
   admitted?: () => void;
   sender_id: string;
   submission_id: string;
@@ -332,6 +343,8 @@ export interface SendOptions {
   recovery_references?: readonly DeploymentRecoveryReference[];
   record_refusal?: boolean;
   recording_receipt?: NativeMessageOperation | null;
+  /** The decisions a Worker step opener carries; its prompt row records them. */
+  step_decisions?: readonly StepDecision[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;
@@ -340,6 +353,17 @@ export interface RecordMessageToOwnerOptions {
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
   recording_receipt?: NativeMessageOperation | null;
+}
+
+/** The sender's own record of a message its agent sent to another agent. */
+export interface RecordMessageToAgentOptions {
+  sender_label: string;
+  sender: Principal;
+  recipient: Principal;
+  sender_message_id?: string | null;
+  sent_at_unix_milliseconds?: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  delivery_failure: string | null;
 }
 
 export interface ConversationSystem {
@@ -378,8 +402,17 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToOwnerOptions,
   ): Promise<void>;
+  record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: RecordMessageToAgentOptions,
+  ): Promise<void>;
   /** End the running turn. With `turn_number`, end it only while that turn is the one running. */
-  interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void>;
+  interrupt(
+    conversation_id: string,
+    origin?: CancellationOrigin,
+    turn_number?: number,
+  ): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
@@ -387,26 +420,28 @@ export interface ConversationSystem {
     conversation_id: string,
     held_prompt_id: string,
     mode: HeldPromptPromotionMode,
+    origin?: CancellationOrigin,
   ): Promise<HeldPromptPromotionFate | null>;
-  /**
-   * ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row).
-   * ``suppression_reason``: the owner of the message's need dropped it, as delivery would.
-   */
+  /** ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row). */
   discard_held_prompt(
     conversation_id: string,
     held_prompt_id: string,
-    options?: { withdrawn_for_edit?: boolean; suppression_reason?: string },
+    withdrawn_for_edit?: boolean,
+    operation_id?: string,
   ): Promise<boolean>;
-  kill(conversation_id: string): Promise<void>;
-  kill_for_agent_reset(conversation_id: string): Promise<boolean>;
+  kill(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
+  kill_for_agent_reset(conversation_id: string, origin?: CancellationOrigin): Promise<boolean>;
   kill_for_restart(
     conversation_id: string,
     ticket_id: string,
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
+    origin?: CancellationOrigin,
   ): Promise<void>;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
+  /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
+  settle_permission_asks_for_dangerous_mode?(): Promise<void>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 
@@ -414,10 +449,21 @@ export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;
 }
+/** One question that waits for the User's answer, named by the event that asked it. */
+export interface OpenQuestion {
+  readonly kind: 'permission' | 'user_input';
+  readonly request_id: string;
+  readonly sequence: number;
+  readonly asked_at: number;
+}
+/** What a conversation needs from the User. The coordinator decides it and publishes it once. */
 export interface ConversationAttention {
   readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
+  /** Oldest first. A key request is not one of them, because it outlives the turn. */
+  readonly open_questions: readonly OpenQuestion[];
+  /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
 }
 export class ConversationSignalPublicationV1 {

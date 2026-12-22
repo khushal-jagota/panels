@@ -3,53 +3,68 @@
   import type { DesktopUpdateView } from "../../../desktop/src/updates/contracts";
   import UpdateConfirm from "../components/UpdateConfirm.svelte";
   import UpdateCover from "../components/UpdateCover.svelte";
-  import type { UpdateCoverView } from "../lib/updates/cover";
-  import { updateWords } from "../lib/updates/logic/presentation";
+  import { desktopUpdateCover } from "./updateCover";
   import { desktopBridge } from "./bridge";
 
   const bridge = desktopBridge();
   let confirmation: UpdateConfirm;
   let native = $state.raw<DesktopUpdateView>();
+  let restored = $state(false);
   let error = $state<string | null>(null);
-  let cover = $derived.by((): UpdateCoverView | null => {
-    const words = updateWords(native?.status ?? undefined);
-    switch (native?.phase) {
-      case "running":
-        return { phase: "updating", ...words.updating, detail: {
-          server: "Updating the server", machines: "Waiting for machine updates", mac: "Preparing the Mac app restart",
-        }[native.step] };
-      case "late":
-        return { phase: "late", ...words.late };
-      case "failed":
-        return {
-          phase: "failed", title: words.failed.title, lead: native.restored ? words.failed.restored : "",
-          detail: native.detail, retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
-        };
-      case "unavailable":
-        return {
-          phase: "failed", title: words.failed.title, lead: "", detail: error ?? "The Mac update is no longer available.",
-          continue: words.failed.continue,
-        };
-      default: return null;
-    }
-  });
+  // The screen the person pressed Update on. The confirm stands over it, so nothing changes
+  // on screen before the press.
+  let backdrop = $state<string | null>(null);
+  let picture = $state<HTMLImageElement>();
+  let version = $state<string | null>(null);
+  let cover = $derived(desktopUpdateCover(native, error, version));
 
   async function action(name: Parameters<typeof bridge.desktopUpdate>[0]): Promise<void> {
     try {
-      native = await bridge.desktopUpdate(name);
+      const next = await bridge.desktopUpdate(name);
+      // Dismissal closes the modal or returns from the standalone recovery page.
+      if (name === "dismiss") return;
+      if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
+      native = next;
       error = null;
-      if (name === "open" && native.phase === "offer") {
+      if (native.phase === "offer") {
         await tick();
         await confirmation.open(native.withServer ? native.status ?? undefined : undefined);
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Panels could not open the update.";
+      error = cause instanceof Error ? cause.message : "Regular Staff could not open the update.";
       if (!native) native = { phase: "unavailable", status: null };
     }
   }
 
+  async function painted() {
+    await tick();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }
+
+  async function open() {
+    try {
+      const page = await bridge.desktopUpdatePage();
+      version = page.version;
+      backdrop = page.backdrop;
+      if (backdrop) {
+        await tick();
+        await picture!.decode();
+        await painted();
+        await bridge.desktopUpdate("ready");
+      }
+      await action("open");
+    } catch {
+      error = "Regular Staff could not open the update. Try again.";
+      native = { phase: "unavailable", status: null };
+    }
+    if (restored || error) {
+      await painted();
+      await bridge.desktopUpdate("ready");
+    }
+  }
+
   onMount(() => {
-    void action("open");
+    void open();
     const timer = window.setInterval(() => {
       if (native?.phase === "running" || native?.phase === "late") void action("status");
     }, 750);
@@ -57,5 +72,16 @@
   });
 </script>
 
-<UpdateConfirm bind:this={confirmation} mac onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />
-<UpdateCover view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />
+<svelte:window onkeydown={event => {
+  if (event.key === "Escape" && !native && backdrop) void action("dismiss");
+}} />
+
+{#if backdrop}<img bind:this={picture} class="backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
+<UpdateConfirm bind:this={confirmation} mac={native?.phase === "offer" && native.mac === "available"}
+  checkWarning={native?.phase === "offer" ? native.warning : null}
+  onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />
+<UpdateCover boot={restored} view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />
+
+<style>
+  .backdrop { position: fixed; inset: 0; width: 100vw; height: 100dvh; object-fit: cover; pointer-events: none; user-select: none; }
+</style>

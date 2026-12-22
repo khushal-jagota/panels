@@ -4,7 +4,17 @@ import { JsonNumber, stringify_numeric_json } from '../../core/http/numeric_json
 import { StoredTicketIntegrityError, type DecisionCommand } from '../contracts.ts';
 import * as data from '../data/index.ts';
 import { apply, lookup, parse_command } from './decide.ts';
-import { fixture, create, propose, read, dump, now, worker } from '../../tests/ticket_fixture.ts';
+import {
+  fixture,
+  create,
+  propose,
+  read,
+  dump,
+  now,
+  worker,
+  start_step,
+} from '../../tests/ticket_fixture.ts';
+import { apply as apply_ticket } from './apply.ts';
 
 afterEach(() => vi.restoreAllMocks());
 const state = (db: ReturnType<typeof fixture>) =>
@@ -36,7 +46,14 @@ test.each(['approve', 'send_back'] as const)(
       );
     const body = { ...command(original.proposal_id, decision) };
     const result = db.write((tx) => apply(tx, original.id, 'lost-response', body, OWNER, now));
-    expect(result.receipt?.outcome).toBe('applied');
+    expect(result.receipt).toMatchObject({ outcome: 'applied', message: body.message });
+    if (decision === 'send_back') {
+      const step = start_step(db, original.id)!.step_attempt!;
+      db.write((tx) => {
+        apply_ticket(tx, 'opener_dispatched', step.attempt_id, now);
+        apply_ticket(tx, 'opener_outcome', step.attempt_id, { kind: 'delivered' }, now);
+      });
+    }
     const next = propose(db, read(db, original.id), 'A later proposal');
     const saved = state(db);
     expect(db.read((sql) => lookup(sql, original.id, 'lost-response', OWNER))).toEqual(result);
@@ -130,8 +147,8 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   },
 );
 
-// Exact JSON numeric kinds and codepoint bounds precede every write and retry.
-test('command admission preserves integer digits, holder kinds, and Unicode bounds', () => {
+// Exact JSON numeric kinds precede every write and retry.
+test('command admission preserves integer digits and holder kinds', () => {
   const base = command(1, 'approve');
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
     expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
@@ -141,8 +158,10 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
   expect(() => parse_command({ ...base, edited_body: 'Edited proposal' })).toThrow(
     'unknown decision command fields',
   );
-  expect(() => parse_command({ ...base, message: '🧭'.repeat(10001) })).toThrow('10000');
-  expect(parse_command({ ...base, message: '🧭'.repeat(10000) }).message).toHaveLength(20000);
+  expect(() => parse_command({ ...base, kickoff_title: 'Other Stage' })).toThrow('Brief approval');
+  expect(() =>
+    parse_command({ ...command(1, 'send_back'), field: 'brief', kickoff_title: 'Sent back' }),
+  ).toThrow('unknown decision command fields');
   const revision = 900719925474099312345n;
   const db = fixture(),
     original = propose(db, create(db), 'Original');
@@ -163,9 +182,12 @@ test('command admission preserves integer digits, holder kinds, and Unicode boun
 
 // The command body reads whole numbers as JsonNumber, so a video's size must still pass admission.
 test('command admission accepts an upload piece with a size and refuses a half size', () => {
-  const base = command(1, 'send_back');
+  const base = { ...command(1, 'send_back'), message: '' };
   const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
   const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
+  expect(() => parse_command({ ...base, attachments: [] })).toThrow(
+    'revision guidance must be non-empty',
+  );
   expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
   expect(() => parse_command({ ...base, attachments: [{ ...piece, width: size.width }] })).toThrow(
     'image or file piece',

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { desktopBridge } from "./bridge";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import installation from "../../../ops/mac-home/installation.md?raw";
@@ -10,6 +11,8 @@
   let place = $state<"local" | "remote" | null>(null);
   let have = $state<"yes" | "no" | null>(null);
   let stored = $state<string | null>(null);
+  // The app came here because the owner removed this Mac on the Devices list.
+  const removed = location.hash === "#removed";
   let local = $state("http://127.0.0.1:8767");
   let address = $state("");
   let problem = $state("");
@@ -25,7 +28,7 @@
   const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
   // The guide ships offline. Supporting pages open from the official public product repository.
   const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
-    `](${new URL(relative, "https://github.com/khushal-jagota/headroom/blob/main/ops/mac-home/installation.md").href})`);
+    `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
   const canContinue = $derived(!busy && (step === "where" ? place !== null : step === "have" ? have !== null : step === "connect" ? address.trim().length > 0 : true));
 
   onMount(async () => {
@@ -97,7 +100,7 @@
       await navigator.clipboard.writeText(command);
       copied = true;
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copied = false, 1600);
+      copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
     } catch { copyProblem = "The command could not be copied. Select it and copy it."; }
   }
   async function openGuideAtStepFour(): Promise<void> {
@@ -134,8 +137,9 @@
         <section class="step" class:reverse aria-labelledby="setup-title" data-step={step}>
           {#if step === "where"}
             <img class="mark" src="/static/icon-192.png" alt="" />
-            <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Panels run?"}</h1>
-            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Panels server. It never runs one.{/if}</p>
+            {#if removed}<p class="removed" role="status">This Mac was removed from your Regular Staff. It erased what it kept.</p>{/if}
+            <h1 id="setup-title">{stored !== null ? "Change server" : "Where does Regular Staff run?"}</h1>
+            <p class="lead">{#if stored !== null}Connected to <b>{stored}</b>{:else}This app opens a Regular Staff server. It never runs one.{/if}</p>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
               {#each ["local", "remote"] as value, index}
                 <button type="button" class="tile" role="radio" aria-checked={place === value} tabindex={place === value || (place === null && index === 0) ? 0 : -1}
@@ -144,12 +148,12 @@
                     {#if value === "local"}<rect x="5" y="6" width="18" height="12.5" rx="1.75" /><path d="M2.5 22h23" />{:else}<rect x="4" y="5" width="20" height="7" rx="1.75" /><rect x="4" y="16" width="20" height="7" rx="1.75" /><path d="M8.5 8.5h.01M8.5 19.5h.01" stroke-width="2.2" stroke-linecap="round" />{/if}
                   </svg>
                   {@render tickMark()}
-                  <strong>{value === "local" ? "On this Mac" : "On another machine"}</strong><span>{value === "local" ? "Keep this Mac on while your agents work." : "Connect over Tailscale to a Linux or Apple Silicon home."}</span>
+                  <strong>{value === "local" ? "On this Mac" : "On another machine"}</strong><span>{value === "local" ? "Keep this Mac on while work continues." : "Connect over Tailscale to a Linux or Apple Silicon home."}</span>
                 </button>
               {/each}
             </div>
           {:else if step === "have"}
-            <h1 id="setup-title">Is Panels already on {place === "local" ? "this Mac" : "that machine"}?</h1>
+            <h1 id="setup-title">Is Regular Staff already on {place === "local" ? "this Mac" : "that machine"}?</h1>
             <div class="tiles" role="radiogroup" aria-labelledby="setup-title">
               {#each ["yes", "no"] as value, index}
                 <button type="button" class="tile" role="radio" aria-checked={have === value} tabindex={have === value || (have === null && index === 0) ? 0 : -1}
@@ -158,23 +162,23 @@
                     {#if value === "yes"}<path d="M12 16a4.5 4.5 0 006.4 0l3.6-3.6a4.5 4.5 0 00-6.4-6.4l-1.2 1.2M16 12a4.5 4.5 0 00-6.4 0L6 15.6a4.5 4.5 0 006.4 6.4l1.2-1.2" />{:else}<path d="M14 4.5v13M8.5 12l5.5 5.5 5.5-5.5M5 23h18" />{/if}
                   </svg>
                   {@render tickMark()}
-                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "You need its address." : "One command installs the server and machine code."}</span>
+                  <strong>{value === "yes" ? "Yes, connect to it" : "No, install it"}</strong><span>{value === "yes" ? "The server address is required." : "One command installs the server and machine code."}</span>
                 </button>
               {/each}
             </div>
           {:else if step === "install"}
-            <h1 id="setup-title">Install Panels on {place === "local" ? "this Mac" : "the other machine"}</h1>
+            <h1 id="setup-title">Install Regular Staff on {place === "local" ? "this Mac" : "the other machine"}</h1>
             <p class="hint">{place === "local" ? "Run this command in Terminal:" : "Run this command on that machine:"}</p>
             <div class="command"><span>{command}</span><button type="button" class="button button--ghost copy" onclick={copy}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" /><path d="M3 10.5V4a1 1 0 011-1h6.5" /></svg>{copied ? "Copied" : "Copy"}</button></div>
             {#if copyProblem}<p class="problem" role="alert">{copyProblem}</p>{/if}
-            <p class="hint">{#if place === "local"}The installer prints the server’s address when it is ready.{:else}Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before you continue.{/if}</p>
+            <p class="hint">{#if place === "local"}The installer prints the server’s address when it is ready.{:else}Set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button> before the next step.{/if}</p>
             <button type="button" class="button button--ghost disclose" aria-expanded={guideOpen} aria-controls="guide" onclick={() => guideOpen = !guideOpen}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>Installation guide
             </button>
             <div id="guide" class="guide" hidden={!guideOpen} bind:this={guideHost}><MarkdownBlock text={guide} /></div>
           {:else}
-            <h1 id="setup-title">Connect to your server</h1>
-            <p class="lead">{#if have === "no"}{#if place === "local"}Use the address the installer printed.{:else}Use the address from <code>tailscale serve status</code>.{/if}{:else}{place === "local" ? "A server on this Mac listens here unless you chose another port." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
+            <h1 id="setup-title">Connect to the server</h1>
+            <p class="lead">{#if have === "no"}{#if place === "local"}Use the address the installer printed.{:else}Use the address from <code>tailscale serve status</code>.{/if}{:else}{place === "local" ? "This is the default address for a server on this Mac." : "Use the server’s Tailscale HTTPS address."}{/if}</p>
             <form id="address-form" onsubmit={event => { event.preventDefault(); void connect(); }}>
               <label for="address">{place === "local" ? "Local server address" : "Tailscale HTTPS address"}</label>
               <input id="address" bind:this={input} bind:value={address} oninput={() => problem = ""} placeholder={place === "local" ? local : "https://machine.tailnet.ts.net"} spellcheck="false" autocomplete="url" disabled={busy} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? "problem" : undefined} />
@@ -208,6 +212,7 @@
   .mark { display: block; width: var(--setup-icon-size); height: var(--setup-icon-size); border-radius: var(--setup-icon-radius); box-shadow: var(--setup-icon-shadow); margin-bottom: var(--space-5); }
   h1 { font-size: var(--type-page-title); font-weight: var(--weight-page-title); color: var(--tone-strong); margin: 0; letter-spacing: -.01em; line-height: 1.25; }
   .lead { color: var(--tone-secondary); margin: var(--space-2) 0 0; }
+  .removed { color: var(--tone-secondary); font-size: var(--type-small); margin: 0 0 var(--space-2); }
   .lead b { font-weight: var(--weight-small); color: var(--tone-primary); overflow-wrap: anywhere; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-6); }
   .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-5); min-height: var(--setup-tile-height); border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--tone-primary); text-align: left; cursor: pointer; transition: background-color var(--motion-fast) var(--motion-ease); }
@@ -243,7 +248,6 @@
   .guide[hidden] { display: none; }
   .guide :global(.flash) { animation: flash var(--setup-flash-duration) var(--motion-ease); border-radius: var(--radius-sm); }
   @keyframes flash { 0%, 40% { background: var(--accent-surface); } 100% { background: transparent; } }
-  .spinner { width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: spin var(--motion-loop-spin) linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { width: var(--type-body); height: var(--type-body); border: var(--border-strong) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .step, .spinner, .guide :global(.flash) { animation: none; } .tile, .tick, .disclose svg { transition: none; } }
 </style>

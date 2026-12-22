@@ -8,13 +8,14 @@ import { net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { serverAddress } from './server_address';
+import { workspace } from './failures/report';
 import { desktopIdentityHeaders } from './client_identity';
-import type { ScreenPresentation } from './screens/controller';
+import { DESKTOP_UPDATE_HOST } from './updates/configuration';
+import { SCREENS_HOST } from './screens/configuration';
+import type { ScreenPresentation } from './screens/contracts';
 
 // Node gives a URL of a custom scheme the origin "null", so pages are told apart by host.
-export const DESKTOP_UPDATE_HOST = 'update';
-export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
-export const SCREENS_HOST = 'app';
+export { SCREENS_HOST };
 export const ADDRESS_PAGE_HOST = 'setup';
 export const SCREEN_RECOVERY_HOST = 'recovery';
 export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
@@ -23,7 +24,7 @@ export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
 /** The packed bundle: `web/dist`, `assets` and `static`, and the address page. */
 export const PACKED = join(__dirname, 'packed');
-let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: false };
+let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
 export function selectScreenPresentation(value: ScreenPresentation): void { presentation = value; }
 
 const MIME: Record<string, string> = {
@@ -34,6 +35,7 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/vnd.microsoft.icon',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -90,7 +92,18 @@ function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
     const write = details.method !== 'GET' && details.method !== 'HEAD';
     const fromTheApp = details.frame?.origin === `panels://${SCREENS_HOST}`;
+    if (fromTheApp && details.frame?.parent === null && new URL(details.url).pathname.startsWith('/api/'))
+      workspace?.request(details.id);
     callback({ cancel: write && !fromTheApp && isForwarded(new URL(details.url)) });
+  });
+  // Only completed requests from this navigation count. A native probe, headers
+  // alone or a reply from a previous document cannot prove workspace contact.
+  const api = { urls: [`panels://${SCREENS_HOST}/api/*`] };
+  session.defaultSession.webRequest.onCompleted(api, details => {
+    workspace?.complete(details.id, details.statusCode >= 200 && details.statusCode < 300);
+  });
+  session.defaultSession.webRequest.onErrorOccurred(api, details => {
+    workspace?.complete(details.id, false);
   });
 }
 

@@ -1,3 +1,5 @@
+import { reporter } from '../failures/report';
+import { UpdateFault, reportCheck } from './failures';
 import { app, autoUpdater, BrowserWindow, dialog } from 'electron';
 import { rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -11,7 +13,7 @@ import { DesktopReleaseSource, prepareNativeInstall } from './package';
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
-  readinessChanged: () => void,
+  confirmationOpen: () => boolean,
 ): ShellUpdates {
   const source = new DesktopReleaseSource();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -35,14 +37,18 @@ export function startShellUpdates(
     if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
+  // An open check blocks background installs but does not mean a Mac release is available.
+  function busy(): boolean { return confirmationOpen() || runActive(); }
+
   function ready(): boolean {
-    return !stopped && !quittingForInstall && !installing && !checking && !runActive() && !dialogOpen && offered && !!verified && !issue;
+    return !stopped && !quittingForInstall && !installing && !checking && !busy() && !dialogOpen && offered && !!verified && !issue;
   }
 
   function check(): Promise<void> {
     if (checking) return checking;
     lastCheckStarted = Date.now();
     lifecycle.downloadPending();
+    const report = reporter();
     checking = (async () => {
       try {
         const release = await source.latest();
@@ -61,64 +67,72 @@ export function startShellUpdates(
         issue = null;
       } catch (error) {
         logError(error);
-        issue = new Error('Panels could not download or verify the Mac update.', { cause: error });
+        if (!stopped) reportCheck(error, report);
+        issue = new Error('Regular Staff could not download or verify the Mac update.', { cause: error });
       }
     })().finally(() => {
       checking = undefined;
-      readinessChanged();
       // Set the timer only after a successful check. A failed C never installs the retained B.
       if (ready()) lifecycle.downloaded();
       void offerCompatibility().catch(logError);
     });
-    readinessChanged();
     return checking;
   }
 
-  async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate> {
+  async function latestVerified(requiredBridge = 0): Promise<VerifiedDesktopUpdate | null> {
+    // Let an earlier background check finish before looking up the current release.
+    if (checking) await checking;
     await check();
     if (issue) throw issue;
     const candidate = verified;
-    if (!offered || !candidate) throw new Error('The Mac update is no longer available.');
+    if (!offered || !candidate) return null;
     if (candidate.bridgeVersion < Math.max(floor, requiredBridge))
       throw new Error('The available Mac update does not support this server yet.');
     return candidate;
   }
 
-  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number): Promise<void> {
-    if (stopped || quittingForInstall || (runActive() && !confirmedRun)) return;
+  async function install(relaunch: boolean, confirmedRun: boolean, requiredBridge?: number, beforeInstall?: (version: string) => void, requireMachineResume = false): Promise<boolean> {
+    if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
     lifecycle.downloadPending();
-    readinessChanged();
     try {
       // Resolve a newer release even if this process already verified a previous one.
       const candidate = await latestVerified(requiredBridge);
-      if (stopped || (confirmedRun && !runActive())) return;
+      if (!candidate || stopped || (confirmedRun && !runActive())) return false;
+      if (requireMachineResume && !candidate.resumesMachines) return false;
+      beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
-      await prepareNativeInstall(candidate);
-      console.info(`Desktop update: macOS staged ${candidate.version}`);
-      quittingForInstall = true;
-      if (relaunch) autoUpdater.quitAndInstall();
-      else app.quit();
+      const report = reporter();
+      try {
+        await prepareNativeInstall(candidate);
+        console.info(`Desktop update: macOS staged ${candidate.version}`);
+        quittingForInstall = true;
+        if (relaunch) autoUpdater.quitAndInstall();
+        else app.quit();
+        return true;
+      } catch (error) {
+        report(error instanceof UpdateFault ? error.failure : 'install');
+        throw error;
+      }
     } finally {
       installing = false;
-      readinessChanged();
     }
   }
 
   async function offerCompatibility(): Promise<void> {
     const address = serverAddress();
-    if (stopped || installing || runActive() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
+    if (stopped || installing || busy() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
     const canRestart = ready() && verified!.bridgeVersion >= floor;
     dialogOpen = true;
     let tryAgain = false;
     try {
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
-        title: canRestart ? 'Restart Panels' : 'Update Panels',
-        message: canRestart ? 'Panels needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
-        detail: 'Your agents keep running.',
-        buttons: [canRestart ? 'Restart Panels' : 'Try Again', 'Later'],
+        title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
+        message: canRestart ? 'Regular Staff needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
+        detail: 'Work continues.',
+        buttons: [canRestart ? 'Restart Regular Staff' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
         noLink: true,
@@ -165,11 +179,19 @@ export function startShellUpdates(
   return {
     windowChanged: lifecycle.windowChanged,
     requireBridgeVersion,
-    readyToInstall: ready,
-    restartToUpdate: () => { if (ready()) void install(true, false).catch(logError); },
     available: () => !stopped && (!installing || runActive()) && (offered || runActive()),
-    prepareForUpdate: async requiredBridge => { await latestVerified(requiredBridge); },
-    installForUpdate: requiredBridge => install(true, true, requiredBridge),
+    // The offer reads metadata only. It must not wait for a background ZIP or
+    // replace the provider state used by its download.
+    checkForOffer: async () => {
+      const report = reporter();
+      try { return (await new DesktopReleaseSource().latest()) !== null; }
+      catch (error) {
+        if (!stopped) reportCheck(error, report);
+        logError(error);
+        throw error;
+      }
+    },
+    installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
     interceptQuit: () => {
       if (quittingForInstall) return false;
       if (installing) return true;

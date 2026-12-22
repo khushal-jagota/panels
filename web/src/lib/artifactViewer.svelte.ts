@@ -11,40 +11,17 @@
  * The rules are plain functions, so every case is testable without a browser. The one
  * piece that touches a frame is `watchArtifactFrame`.
  */
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
-import { flushSync, untrack } from "svelte";
-import type { LinkClick } from "./linkClick";
+import { flushSync } from "svelte";
+import { TIMINGS, cssTiming } from "./motion/timings";
+import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
-/** How many viewers are open, and whether the reader brought the sidebar back over one.
- *
- * An open viewer covers the whole window, so the sidebar steps aside while one is open and
- * returns when the last one closes. On desktop the sidebar button and ⌃⌘S bring it back
- * over the viewer; each new viewer starts without it. */
-export const artifactViewerWindow = $state({ open: 0, sidebarShown: false });
-
-/** Count a viewer as open until the returned function is called. The page lays out again
- *  around the first viewer and after the last one, and that change jumps: the viewer is
- *  the motion the reader sees, never the page moving under it. */
-export function artifactViewerOpened(): () => void {
-  untrack(() => {
-    if (artifactViewerWindow.open === 0) {
-      artifactViewerWindow.sidebarShown = false;
-      holdLayoutJumpBriefly();
-    }
-    artifactViewerWindow.open += 1;
-  });
-  return () => untrack(() => {
-    artifactViewerWindow.open -= 1;
-    if (artifactViewerWindow.open === 0) holdLayoutJumpBriefly();
-  });
-}
-
 /* --- The fade ---------------------------------------------------------------------------
- * The file comes and goes as one layer over the whole window, and it fades. Nothing under it
+ * The file comes and goes as a layer over the document, and it fades. Nothing under it
  * slides: the browser's view transition keeps a picture of the screen as it was, the page
- * changes its layout at once behind that picture (the sidebar steps aside, the conversation
- * returns to rest), and the new screen fades in over the picture. Closing is the same the
+ * returns the conversation to rest behind that picture, and the new screen fades in. Closing is the same the
  * other way: the picture of the file fades out over the page, already back in place.
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
@@ -88,7 +65,7 @@ export function layoutChangesJump(): boolean {
 
 function wide(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(min-width: 721px)").matches;
+    && !window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
 }
 
 /** Whether the viewer fades here: wider than a phone, without reduced motion, in a browser
@@ -164,14 +141,6 @@ function fileOpacityNow(fade: ViewerFade): number {
   return fadeOpacity(fade.from, fade.to, timing?.progress ?? (fade.animation.playState === "finished" ? 1 : 0));
 }
 
-function motionToken(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
-
-function durationMs(value: string): number {
-  return (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
-}
-
 type DocumentWithTransitions = Document & {
   startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> };
 };
@@ -198,10 +167,8 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const transition = page.startViewTransition(() => flushSync(update));
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
-    const duration = durationMs(direction === "in" ? motionToken("--motion-slow", "240ms") : motionToken("--motion-base", "150ms"));
-    const easing = direction === "in"
-      ? motionToken("--motion-ease", "cubic-bezier(0.2, 0.7, 0.3, 1)")
-      : motionToken("--motion-ease-exit", "cubic-bezier(0.4, 0, 1, 1)");
+    // The file comes in on the move timing and goes on the state timing.
+    const { milliseconds: duration, easing } = cssTiming(direction === "in" ? "move" : "state");
     fade.animation = root.animate([{ opacity: fade.from }, { opacity: fade.to }], {
       duration, easing, fill: "both",
       pseudoElement: direction === "in" ? "::view-transition-new(root)" : "::view-transition-old(root)"
@@ -368,6 +335,7 @@ export function watchArtifactFrame(
   frame: HTMLIFrameElement,
   handlers: {
     changed: (state: FrameState) => void;
+    openPreview?: (url: URL) => boolean;
     link: (action: "outside" | "inside", url: URL) => void;
     key: (action: "page" | "back" | "forward", event: KeyboardEvent) => void;
     desktop: boolean;
@@ -385,8 +353,13 @@ export function watchArtifactFrame(
     if (!anchor) return;
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
+    const isDownload = anchor.hasAttribute("download");
+    if (!isDownload && isPlainLinkClick({ href: url.href }, event) && handlers.openPreview?.(url)) {
+      event.preventDefault();
+      return;
+    }
     const action = frameLinkAction(
-      { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload: anchor.hasAttribute("download") },
+      { url, target: anchor.getAttribute("target") ?? anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") ?? "", isDownload },
       event,
       window.location,
       handlers.desktop

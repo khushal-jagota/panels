@@ -12,9 +12,10 @@ import {
   type ReadSql,
   type TransactionSql,
 } from '../core/database/index.ts';
+import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 import { seed_home_machine_row } from '../environments/bootstrap.ts';
 import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
 import { seed_packaged_skills } from '../skills/data.ts';
 import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
@@ -41,6 +42,17 @@ createDatabaseFromSeed(seed, schema, (tx) => {
   seed_packaged_skills(tx);
   seed_shipped_worker_types(tx);
   seed_chief_settings(tx);
+  // This fixture has no machine connection. Give the saved choices the scripted
+  // backend's model so direct domain tests need no discovery service.
+  const scripted = new TicketModelSnapshots();
+  tx.run(
+    "UPDATE worker_types SET definition_json=json_set(definition_json, '$.profile.default_model', ?, '$.profile.default_reasoning_effort', ?)",
+    [scripted.model, scripted.efforts[0]],
+  );
+  tx.run('UPDATE chief_settings SET employee_launch_model=?, employee_launch_reasoning_effort=?', [
+    scripted.model,
+    scripted.efforts[0],
+  ]);
 }).close();
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const databases: Database[] = [];
@@ -153,25 +165,38 @@ export function row(db: Database, id: string): unknown {
   return db.read((sql) => sql.get('SELECT * FROM tickets WHERE id=?', [id]));
 }
 export function dump(db: Database): unknown {
+  // Compare application rows. Virtual tables and their shadow tables are derived storage.
   return db.read((sql) =>
     sql
-      .all<{ name: string }>(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      .all<{ name: string; wr: number }>(
+        "SELECT name,wr FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
-      .map((r) => [r.name, sql.all(`SELECT * FROM "${r.name}" ORDER BY rowid`)]),
+      .map(({ name, wr }) => {
+        // WITHOUT ROWID tables use the declared primary key for stable row order.
+        const order = wr
+          ? sql
+              .all<{ name: string }>(
+                'SELECT name FROM pragma_table_info(?) WHERE pk>0 ORDER BY pk',
+                [name],
+              )
+              .map((column) => `"${column.name.replaceAll('"', '""')}"`)
+              .join(',')
+          : 'rowid';
+        return [name, sql.all(`SELECT * FROM "${name.replaceAll('"', '""')}" ORDER BY ${order}`)];
+      }),
   );
 }
 export function manager(db: Database, title: string): string {
   const id = `si_test_${serial++}`;
   db.write((tx) =>
     tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,'project_vylo','codex','gpt-6.1-sol',?,?)",
+      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,'project_vylo','codex','sample-primary',?,?)",
       [id, title, now, now],
     ),
   );
   return id;
 }
-/** Start the queued Step Attempt of an agent stage, as a test setup step. */
+/** Start the queued Step Attempt of a Worker-owned stage, as a test setup step. */
 export function start_step(db: Database, id: string, time = now): Ticket | null {
   return db.write(
     (tx) =>
@@ -181,7 +206,7 @@ export function start_step(db: Database, id: string, time = now): Ticket | null 
           !t.is_backlogged &&
           t.ticket_status === 'empty' &&
           !t.workflow.stages.find((s) => s.id === t.stage)!.is_terminal &&
-          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'agent',
+          t.workflow.stages.find((s) => s.id === t.stage)!.ownership_mode === 'worker',
       })?.ticket ?? null,
   );
 }

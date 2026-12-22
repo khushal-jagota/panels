@@ -1,3 +1,5 @@
+import type { WorkspaceStates } from './contracts.ts';
+import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
 /** Invocation-owned VPS executor. Request disconnects do not cancel admitted saves. */
 import { apply } from '../tickets/core/apply.ts';
@@ -33,6 +35,7 @@ import {
   inject_agent_request,
 } from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
+import { current_manager_id } from '../managers/id_replacements.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
 import { HomeCatalogRelay } from './catalog_relay.ts';
@@ -40,6 +43,7 @@ import { HomeBackendControlRelay } from './backend_control_relay.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { as_object, decode_event_arguments } from './protocol.ts';
 import {
+  busy_workspace_tickets,
   can_clean_workspace,
   read_workspace_states_for_tickets,
   register_workspace as register_ticket_workspace,
@@ -264,7 +268,7 @@ export class HomeExecutor {
   workspace_states(
     identity: ExecutorIdentity,
     request: WireValue<'WorkspaceStatesRequest'>,
-  ): Promise<WireValue<'WorkspaceStatesReply'>> {
+  ): Promise<WorkspaceStates> {
     return this.owned_work(
       async () =>
         this.database.read((sql) => {
@@ -273,14 +277,26 @@ export class HomeExecutor {
             identity.executor_incarnation,
             this.machine_id,
           );
+          // Only the same machine can recover its previous executors' verification keys.
+          const key =
+            request.simulator_issuer &&
+            request.ticket_ids.length === 1 &&
+            sql.get<{ simulator_public_key: string | null }>(
+              "SELECT i.simulator_public_key FROM executor_incarnations i JOIN executor_child_assignments a USING(executor_incarnation) WHERE i.machine_id=? AND i.executor_incarnation=? AND a.principal_kind='ticket' AND a.principal_id=? LIMIT 1",
+              [this.machine_id, request.simulator_issuer, request.ticket_ids[0]!],
+            )?.simulator_public_key;
+          const busy = busy_workspace_tickets(sql);
           // Each Ticket is answered on its own. A deleted Ticket reads as deleted, so its
           // folder goes. An ended Ticket of another machine is answered too, so the home's
           // served copy of its files follows the seven-day clock. Another machine's live
           // Ticket is left out, and only its folder waits.
           return {
-            states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter(
-              (state) =>
-                state.deleted || state.ended_at !== null || this.owns_ticket(sql, state.ticket_id),
+            ...(key ? { simulator_public_key: key } : {}),
+            states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter((state) =>
+              state.deleted || state.done_at !== null
+                ? !busy.has(state.ticket_id)
+                : this.owns_ticket(sql, state.ticket_id) &&
+                  (!state.is_backlogged || !busy.has(state.ticket_id)),
             ),
             at_vps_ms: this.clock.nowUnix() * 1000,
           };
@@ -407,7 +423,7 @@ export class HomeExecutor {
   }
   retire_workspace(
     identity: ExecutorIdentity,
-    state: WireValue<'WorkspaceState'>,
+    state: WorkspaceState,
     workspace: WireValue<'WorkspaceIdentity'>,
   ): Promise<WireValue<'WorkspaceRetirementReply'>> {
     return this.owned_work(
@@ -469,7 +485,7 @@ export class HomeExecutor {
     identity: ExecutorIdentity,
     after: WireValue<'WaitingConversation'>['oldest_sequence'],
     wait_seconds: number,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; local?: boolean } = {},
   ): Promise<WireValue<'MailboxPollReply'>> {
     this.admit();
     if (after < 0 || !(wait_seconds >= 0 && wait_seconds <= COMMAND_POLL_HOLD_SECONDS))
@@ -534,6 +550,13 @@ export class HomeExecutor {
         else this.require_ticket_owner(sql, manifest.owner_id);
       });
   }
+  private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {
+    if (manifest.scope !== 'manager') return manifest;
+    return {
+      ...manifest,
+      owner_id: this.database.read((sql) => current_manager_id(sql, manifest.owner_id)),
+    };
+  }
   save_ticket_file(
     identity: ExecutorIdentity,
     sha256: string,
@@ -542,14 +565,16 @@ export class HomeExecutor {
     chunks: UploadSource,
   ): Promise<void> {
     return this.owned_work(
-      () =>
-        this.files.save_ticket_file(
+      () => {
+        const current = this.current_file_manifest(manifest);
+        return this.files.save_ticket_file(
           sha256,
-          manifest,
+          current,
           content_length,
           chunks,
-          this.ticket_file_authority(identity, manifest),
-        ),
+          this.ticket_file_authority(identity, current),
+        );
+      },
       undefined,
       true,
     );
@@ -559,7 +584,13 @@ export class HomeExecutor {
     manifest: WireValue<'FileManifest'>,
   ): Promise<void> {
     return this.owned_work(
-      () => this.files.remove_ticket_file(manifest, this.ticket_file_authority(identity, manifest)),
+      () => {
+        const current = this.current_file_manifest(manifest);
+        return this.files.remove_ticket_file(
+          current,
+          this.ticket_file_authority(identity, current),
+        );
+      },
       undefined,
       true,
     );
@@ -692,6 +723,7 @@ export class HomeExecutor {
   stop(options: StopOptions): Promise<void> {
     if (this.actual_stop === null) {
       this.closed = true;
+      this.inbox.begin_stop();
       this.actual_stop = this.actual_settlement;
       const pending = [...this.owned];
       const drain = (async () => {

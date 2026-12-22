@@ -1,3 +1,4 @@
+import { CommandSettlementReason } from '../../contracts.ts';
 /** Native effects stay under the retained child lock. Exact retirement belongs to its owner. */
 import { same_reference } from '../../child_reference.ts';
 import {
@@ -8,6 +9,7 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
+import { prefix_message_content_text } from '../../../conversation/message_content.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -67,6 +69,11 @@ function answer_application(
         ),
       };
 }
+// Drivers without session instructions receive the notice on the first
+// accepted message. A refused steer must leave it available for retry.
+function with_notice(child: MachineRunningChild, content: ReturnType<typeof native_content>) {
+  return child.notice ? prefix_message_content_text(content, child.notice.text, '\n\n') : content;
+}
 async function invoke(
   dependencies: MachineCommandDependencies,
   child: MachineRunningChild,
@@ -87,7 +94,7 @@ async function invoke(
       try {
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          native_content(args.content),
+          with_notice(child, native_content(args.content)),
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -97,6 +104,7 @@ async function invoke(
             automatic_compaction: args.automatic_compaction,
           },
         );
+        if (result.composed_content_delivered) child.notice?.delivered();
         if (selection_change !== null) {
           child.model = selection_change.model;
           child.reasoning_effort = selection_change.reasoning_effort;
@@ -118,7 +126,7 @@ async function invoke(
       invoking();
       const result = await child.native.steer(
         native_turn(child, command.turn!),
-        native_content(args.content),
+        with_notice(child, native_content(args.content)),
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,
@@ -131,15 +139,24 @@ async function invoke(
           refusal_reason: result.refusal_reason,
           refusal_detail: recorded_failure_detail(result.refusal_detail),
         };
+      if (result instanceof BackendSteerAccepted && result.composed_content_delivered)
+        child.notice?.delivered();
       return {
         kind: result instanceof BackendSteerAccepted ? 'steer_accepted' : 'steer_uncertain',
         composed_content_delivered: result.composed_content_delivered,
       };
     }
-    case 'cancel_running_turn':
+    case 'cancel_running_turn': {
       invoking();
-      await child.native.cancel_running_turn();
-      return {};
+      const stop = await child.native.cancel_running_turn();
+      const result = typeof stop === 'object' ? await stop.completion : stop;
+      if (result === 'unconfirmed' && child.native.process_session_identity)
+        return {
+          cancellation: result,
+          process_session_identity: child.native.process_session_identity,
+        };
+      return typeof result === 'string' ? { cancellation: result } : {};
+    }
     case 'answer_permission_ask':
       check_answer(dependencies, child, args.answer);
       invoking();
@@ -203,8 +220,15 @@ export async function dispatch_command(
   if (command.arguments.kind === 'start') {
     if (dependencies.state.admission_stopped)
       throw new MachineChildAdmissionRefused('executor is quiescing');
-    await dependencies.native_children.start(command.child, command.arguments, invoking);
-    result = {};
+    const child = await dependencies.native_children.start(
+      command.child,
+      command.arguments,
+      invoking,
+    );
+    const identity = child.native.process_session_identity;
+    result = identity ? { process_session_identity: identity } : {};
+    if (child.native.default_model_ids?.length)
+      result.default_model_ids = [...child.native.default_model_ids];
   } else {
     const child = dependencies.native_children.get(command.child.child_id);
     if (child === null) {
@@ -235,6 +259,17 @@ export async function dispatch_command(
           dependencies.native_children.is_retiring(command.child.child_id)
         )
           throw new MachineChildAdmissionRefused('source child identity is retiring');
+        // A refused activation can leave native work without a registered turn.
+        // Allow cleanup of that work. Fence a newer turn with a known identity.
+        if (
+          command.operation === 'cancel_running_turn' &&
+          command.turn !== null &&
+          child.active_turn !== null &&
+          !same_wire(child.active_turn, command.turn, 'TurnToken')
+        )
+          return outcome(command, 'refused', {
+            reason: CommandSettlementReason.cancel_turn_no_longer_active,
+          });
         result = await invoke(dependencies, child, command, invoking);
         break;
       } finally {
@@ -242,5 +277,6 @@ export async function dispatch_command(
       }
     }
   }
+  if (result.cancellation === 'unconfirmed') return outcome(command, 'uncertain', result);
   return outcome(command, result.kind === 'steer_uncertain' ? 'uncertain' : 'succeeded', result);
 }

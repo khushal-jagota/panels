@@ -7,6 +7,7 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
+  import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
@@ -27,6 +28,7 @@
   const managerDefaults = createQuery(() => ({ ...queries.managerLaunchDefaults(), enabled: id === null || id === "manager" }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: id === null }));
   const drivers = createQuery(() => ({ ...queries.drivers(), enabled: id === null }));
+  const dangerousMode = createQuery(() => ({ ...queries.dangerousMode(), enabled: id === null }));
 
   const profiles = {
     manager: {
@@ -45,7 +47,7 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(workers.data?.chief_of_staff);
-  let title = $derived(id === null ? "Agents" : id === "chief-of-staff" ? (chief?.label ?? "Chief of Staff") : profiles[id].name);
+  let title = $derived(id === null ? "Staff" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
   function modelText(value: EmployeeConfigurationSnapshot | undefined): string {
     return value ? launchModelText(value, backends.data ?? [], drivers.data?.drivers) : "";
@@ -56,6 +58,10 @@
       .then((saved) => saved.launch_defaults);
   }
 
+  function saveDangerousMode(enabled: boolean): Promise<unknown> {
+    return mutateJson("/api/dangerous-mode", { method: "PUT", body: { enabled } });
+  }
+
   function saveManagerLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
     return mutateJson<EmployeeConfigurationSnapshot>("/api/managers/launch-defaults", { method: "PUT", body: next });
   }
@@ -63,9 +69,9 @@
 
 {#snippet value(text: string)}<span class="agent-settings-value">{text}</span>{/snippet}
 
-<SettingsPage {title} parent={id === null ? undefined : { label: "Agents", href: settingsHref("agents") }}>
+<SettingsPage {title} parent={id === null ? undefined : { label: "Staff", href: settingsHref("agents") }}>
   {#if id === null}
-    <ResourceState shape="rows" {...resourceStateForQueries(workers, skillsHome)} loadingText="Loading agents…">
+    <ResourceState shape="rows" {...resourceStateForQueries(workers, skillsHome)} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} rowId="agents:chief-of-staff">
@@ -84,15 +90,23 @@
         </SettingsSection>
       {/if}
     </ResourceState>
+    {#if dangerousMode.data}
+      <SettingsSection title="Permissions">
+        <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
+          description="All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
+          checked={dangerousMode.data.enabled} save={saveDangerousMode}
+          failureText="Could not save. Regular Staff did not change Dangerous mode." />
+      </SettingsSection>
+    {/if}
   {:else if id === "chief-of-staff"}
-    <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading agent…">
+    <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} onSave={saveChiefLaunchDefaults} />
         </SettingsSection>
         <SettingsSkillSections skill={chief.skill} rowIdPrefix="agents:chief-of-staff"
-          descriptionAriaLabel="Chief skill description" bodyAriaLabel="Chief skill Markdown body"
-          bodyPlaceholder="Write the complete Chief skill body..."
+          descriptionAriaLabel="The Boss’s skill description" bodyAriaLabel="The Boss’s skill Markdown body"
+          bodyPlaceholder="Write the complete skill body for the Boss..."
           onSave={(field, raw) => saveSkillField(chief.skill.name, field, raw)} />
       {/if}
     </ResourceState>

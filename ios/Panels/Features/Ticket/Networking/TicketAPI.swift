@@ -5,7 +5,7 @@ extension APIClient {
         guard let workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
         let response: TicketWorkerTypes = try await get("/api/worker-types/\(workerType)/manifest")
         guard let manifest = response.workerTypes.first(where: { $0.workerType == workerType }) else {
-            throw APIError(status: 0, message: "This worker type is unavailable.")
+            throw APIError(status: 0, message: "This Worker type is unavailable.")
         }
         return manifest
     }
@@ -16,11 +16,17 @@ extension APIClient {
                                   method: "POST", body: Body(expected_record_sha256: ticket.recordSha256))
     }
 
-    /// A reviewer-only change deliberately omits ceiling, as on the web.
-    func setTicketApprovalLimit(_ id: String, ceiling: String?, holder: Principal) async throws {
-        struct Body: Encodable { let ceiling: String?; let ceiling_holder: Principal }
-        _ = try await ticketWrite("/api/tickets/\(id)", method: "PATCH",
-                                  body: Body(ceiling: ceiling, ceiling_holder: holder))
+    func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?) async throws {
+        guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
+            throw APIError(status: 0, message: "Refresh the Ticket to load its review plan.")
+        }
+        let body = ["stage_reviewers": [stage: reviewer], "expected_stage_reviewers": plan]
+        _ = try await ticketWrite("/api/tickets/\(ticket.id)", method: "PATCH", body: body)
+    }
+
+    func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {
+        let change = ["field_values": [field: value], "replaced_field_values": [field: original]]
+        _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
     func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
@@ -36,6 +42,10 @@ extension APIClient {
         body["employee_launch_model"] = .some(model)
         body["employee_launch_reasoning_effort"] = .some(effort)
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
+    }
+
+    func restartWorker(_ id: String) async throws {
+        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
     }
 
     private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body) async throws -> Data {
@@ -62,5 +72,75 @@ enum TicketResources {
     }
     static func manifest(_ type: String) -> ResourceRegistration<TicketWorkerTypes> {
         ResourceRegistration(key: "/api/worker-types/\(type)/manifest")
+    }
+}
+
+extension APIClient {
+    enum DeletionRead { case initial, changed, check }
+
+    func previewDeletion(_ id: String, reason: DeletionRead = .initial) async -> TicketDeletion {
+        do {
+            let request = try request(url("/api/tickets/\(id)/deletion"))
+            let data = try await deletionResponse(request)
+            let preview = try Self.decoder().decode(TicketDeletionPreview.self, from: data)
+            if reason == .check {
+                return .refused("The Ticket still exists. No second delete request was sent.")
+            }
+            return .confirm(preview, changed: reason == .changed)
+        } catch {
+            if (error as? DeletionFailure)?.missing(id) == true { return .deleted }
+            if reason == .check { return .unknown }
+            if let failure = error as? DeletionFailure { return .refused(failure.message) }
+            if let error = error as? APIError { return .refused(error.message) }
+            if reason == .changed {
+                return .refused("Regular Staff could not check the changed Ticket. No second delete request was sent.")
+            }
+            return .refused("Check your connection and try again. No delete request was sent.")
+        }
+    }
+
+    func deleteTicket(_ id: String, confirmed preview: TicketDeletionPreview) async -> TicketDeletion {
+        struct Receipt: Decodable { let ok: Bool; let ticketId: String }
+        var query = [URLQueryItem(name: "confirmation", value: preview.confirmation)]
+        if preview.stopRequired { query.append(URLQueryItem(name: "force", value: "true")) }
+        do {
+            var request = try request(url("/api/tickets/\(id)", query: query))
+            request.httpMethod = "DELETE"
+            request.timeoutInterval = 60
+            let data = try await deletionResponse(request)
+            let receipt = try Self.decoder().decode(Receipt.self, from: data)
+            if receipt.ok && receipt.ticketId == id { return .deleted }
+        } catch let failure as DeletionFailure {
+            if failure.missing(id) { return .deleted }
+            if failure.code == "already_running" || failure.code == "revision_conflict" {
+                return await previewDeletion(id, reason: .changed)
+            }
+            return .refused(failure.message)
+        } catch let error as APIError where error.isUpdateRequired {
+            return .refused(error.message)
+        } catch {
+            // A lost response can hide a committed deletion. Only read from here.
+        }
+        return await previewDeletion(id, reason: .check)
+    }
+
+    private struct DeletionFailure: Decodable, Error {
+        struct Detail: Decodable { let ticketId: String? }
+        let code: String
+        let message: String
+        let detail: Detail?
+
+        func missing(_ id: String) -> Bool { code == "not_found" && detail?.ticketId == id }
+    }
+
+    private func deletionResponse(_ request: URLRequest) async throws -> Data {
+        struct Envelope: Decodable { let error: DeletionFailure }
+        let (data, response) = try await data(for: request)
+        do { try Self.validate(response, data: data) }
+        catch {
+            if let failure = try? Self.decoder().decode(Envelope.self, from: data) { throw failure.error }
+            throw error
+        }
+        return data
     }
 }

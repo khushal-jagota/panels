@@ -1,3 +1,4 @@
+import type { ExecutorCancellation } from '../cancellations.ts';
 /**
  * Backend children report facts. The core owns delivery and queue semantics.
  *
@@ -7,8 +8,8 @@
  *
  * Event rules every child keeps:
  * 1. Every in-turn event carries its `TurnToken`. Only `VendorSessionCursorRebound`,
- *    `ComposerCatalogReported`, `SystemNoticeReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded` and
- *    `AgentTurnStarted` and `BackendStreamEnded` carry null.
+ *    `ComposerCatalogReported`, `SystemNoticeReported`, `BackgroundTaskStarted`, `BackgroundTaskEnded`,
+ *    `NativeTimersReported`, `AgentTurnStarted` and `BackendStreamEnded` carry null.
  * 2. Every accepted `write_prompt` and agent-started turn produces exactly one `TurnEnded` for its token.
  *    `start_agent_turn` returns a core-owned token, or null when another turn owns the conversation.
  * 3. Live deltas (`AgentMessageDelta`, `ModelThinkingHappened`, `ToolCallProgress`) are never
@@ -56,6 +57,8 @@ export class BackendAdapterError extends Error {}
 export class BackendSpawnFailed extends BackendAdapterError {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
+/** Only a check that ran and rejected continuity raises this error. */
+export class SessionContinuityFailed extends SessionLoadFailed {}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}
@@ -117,18 +120,23 @@ export class BackendPermissionAsk {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices the agent offered that Panels does not show, because the agent did not say
+   * what the tool will touch. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
   }
 }
 export class BackendUserInputRequest {
@@ -334,23 +342,51 @@ export class ComposerCatalogReported {
 }
 export class AgentTurnStarted {
   readonly reason: string;
-  constructor(values: { reason: string }) {
+  /** The backend's own scheduler started this turn. The Ticket turn rule applies to it. */
+  readonly native_timer: boolean;
+  constructor(values: { reason: string; native_timer?: boolean }) {
     this.reason = values.reason;
+    this.native_timer = values.native_timer ?? false;
+  }
+}
+/**
+ * Whether a timer that the agent scheduled with its backend's own tool can still fire in this
+ * child. True after a successful scheduling call, and whenever the backend says so. False only
+ * when the backend says that no timer is left.
+ */
+export class NativeTimersReported {
+  readonly timers_can_fire: boolean;
+  constructor(values: { timers_can_fire: boolean }) {
+    this.timers_can_fire = values.timers_can_fire;
   }
 }
 export class BackgroundTaskStarted {
   readonly task_id: string;
   readonly task_description: string;
-  constructor(values: { task_id: string; task_description: string }) {
+  declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
+  declare readonly tool_call_id?: string;
+  constructor(values: {
+    run_id?: string;
+    parent_task_id?: string;
+    tool_call_id?: string;
+    task_id: string;
+    task_description: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
+    if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
 }
 export class BackgroundTaskEnded {
   readonly task_id: string;
   readonly task_status: string;
-  constructor(values: { task_id: string; task_status: string }) {
+  declare readonly run_id?: string;
+  constructor(values: { run_id?: string; task_id: string; task_status: string }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
     this.task_status = values.task_status;
   }
 }
@@ -381,18 +417,46 @@ export type BackendEventValue =
   | AgentTurnStarted
   | BackgroundTaskStarted
   | BackgroundTaskEnded
+  | NativeTimersReported
   | BackendStreamEnded;
 export interface BackendEventSink {
   /** Retain activation until its token is installed. Child shutdown cancels the receipt wait. */
-  start_agent_turn?(reason: string, signal?: AbortSignal): Promise<TurnToken | null>;
+  start_agent_turn?(
+    reason: string,
+    signal?: AbortSignal,
+    options?: { native_timer: boolean },
+  ): Promise<TurnToken | null>;
+  /**
+   * The core applies the Ticket rule to native timer turns and decodes `NativeTimersReported`.
+   * Without it, a refused timer turn may only mean an older home, so the child lets it run.
+   */
+  admits_native_timers?(): boolean;
   report(turn: TurnToken | null, event: BackendEventValue): Promise<void>;
   record_local_child_supervision?(path: string): Promise<void>;
   record_local_child_custody?(identity: LocalChildIdentity): Promise<void>;
 }
+export type SteerFilePreparation =
+  | { kind: 'ready'; command_id: string }
+  | { kind: 'unavailable' }
+  | { kind: 'refused'; reason: string };
+
+export type CancellationResult = 'published' | 'unconfirmed' | 'publication_failed';
+export interface PendingCancellation {
+  readonly completion: Promise<CancellationResult>;
+}
+/** Machine-local context for a new or resumed session, including unprompted turns. */
+export interface SessionNotice {
+  readonly text: string;
+  delivered(): void;
+}
 export interface BackendChild {
+  /** For a start without a model, the session's choice followed by any equivalent aliases. */
+  readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
   readonly stop_outside_lock: boolean;
+  /** Same value only for the same workspace and session, when process exit ends all turn work. */
+  readonly process_session_identity?: string;
   /** Refuse a CLI below the backend's feature floor before any launch record is written. */
   confirm_cli_compatible?(): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;
@@ -406,9 +470,21 @@ export interface BackendChild {
    * follow write_prompt's contract.
    */
   resume_prompt_admission?(turn: TurnToken): Promise<BackendPromptAccepted>;
+  /** Observe the original machine start if the home restarted before its reply. */
+  observe_session_load?(): Promise<void>;
+  /** Optional, read-only check on the execution machine. Reject if the original account,
+   * workspace, saved session or usable history cannot be verified. Declare
+   * requiresVerifiedResume so the home waits for the result before dispatch. */
+  check_resume?(start: ResolvedConversationStart, cursor: string): Promise<void>;
   start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: {
+      vendor_session_cursor: string | null;
+      notice?: SessionNotice;
+      /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
+      before_thread?: () => Promise<void>;
+      require_session_load?: boolean;
+    },
   ): Promise<void>;
   /** Resolves only after native acceptance, never merely mailbox placement.
    * Proven pre-send failures use PromptWriteRefused. Possible sends retain
@@ -427,12 +503,25 @@ export interface BackendChild {
       automatic_compaction?: boolean;
     },
   ): Promise<BackendPromptAccepted>;
+  supports_steer_file_preparation?(): boolean;
+  prepare_steer_files?(
+    turn: TurnToken,
+    content: MessageContent,
+    existing_command_id?: string,
+  ): Promise<SteerFilePreparation>;
   steer(
     turn_token: TurnToken,
     content: MessageContent,
-    options: { sender_content?: MessageContent | null; sender_label: string },
+    options: {
+      sender_content?: MessageContent | null;
+      sender_label: string;
+      prepared_files_command_id?: string;
+    },
   ): Promise<BackendSteerOutcome>;
-  cancel_running_turn(): Promise<void>;
+  cancel_running_turn(
+    cancellation?: ExecutorCancellation,
+  ): Promise<void | boolean | CancellationResult | PendingCancellation>;
+  observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -443,9 +532,11 @@ export interface BackendChild {
     answers: readonly UserInputAnswer[],
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
-  stop(options?: StopOptions): Promise<void>;
+  stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {
+  /** The child can initialize its transport in a prepared Ticket home while Git runs. */
+  readonly can_overlap_checkout?: boolean;
   (options: {
     resolved_start: ResolvedConversationStart;
     event_sink: BackendEventSink;

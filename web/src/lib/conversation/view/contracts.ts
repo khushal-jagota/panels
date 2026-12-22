@@ -1,11 +1,16 @@
 // Maintained by hand. It mirrors server/conversation/views/contracts.ts.
 import type { ConversationActivity } from "../../../../../server/conversation/activity.ts";
 export const VIEW_PROTOCOL_VERSION = 1;
-export const VIEW_PROJECTION_VERSION = 6;
+export const VIEW_PROJECTION_VERSION = 9;
 
-export type ConversationViewLens = "focus" | "full";
+/** How much of a conversation to read. Team is Focus with the messages between agents and the
+ *  proposals and decisions that this agent made. */
+export type ConversationViewLens = "focus" | "team" | "full";
 
-export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "turn_ended" | "turn_stopped";
+/** Every lens this home reads. A snapshot names them, so a client offers only those. */
+export const CONVERSATION_VIEW_LENSES: readonly ConversationViewLens[] = ["focus", "team", "full"];
+
+export type ViewRowKind = "agent_turn_started" | "background_task_started" | "background_task_ended" | "credential_request" | "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" | "agent_message" | "message_to_agent" | "tool_call" | "permission_ask" | "user_input" | "model_changed" | "token_usage" | "context_compacted" | "safety_check_refused" | "command_reply" | "system_notice" | "ticket_created" | "proposal_filed" | "proposal_decided" | "turn_ended" | "turn_stopped";
 
 export type AskDeadReason = "turn_ended" | "no_ending_recorded";
 
@@ -39,15 +44,26 @@ export type ViewMessagePiece = ViewTextPiece | ViewImagePiece | ViewFilePiece;
 
 export type PromptDeliveryMode = "queue" | "send_now" | "steer";
 
+/** Who sent or receives a message: the owner, the Chief, a Manager or a Ticket. */
+export interface ViewPrincipal {
+  kind: string;
+  id: string;
+}
+
 export interface AgentTurnStartedRowBody {
   kind: "agent_turn_started";
   reason: string;
 }
 
+/** A background task, one row from start to end: its ending settles it. */
 export interface BackgroundTaskStartedRowBody {
   kind: "background_task_started";
   task_id: string;
   task_description: string;
+  /** How it ended, or null while it runs. */
+  task_status: string | null;
+  /** Codex runs a subagent as a background task. */
+  launches_subagent: boolean;
 }
 
 export interface BackgroundTaskEndedRowBody {
@@ -61,8 +77,35 @@ export interface PromptRowBody {
   kind: "prompt";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  /** Null for Panels' own prompts. */
+  sender: ViewPrincipal | null;
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
+  /** Present when the prompt opens or resumes a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
+}
+
+/** A Worker step opener, split: the decisions it carries, then the Worker brief. */
+export interface ViewWorkerStepOpener {
+  decisions: Array<ViewStepDecision>;
+  /** The opener's words after its decisions. Full shows them folded. Openers recorded before
+   *  decisions were recorded keep their whole text here, notes included. */
+  brief: string;
+  /** Pictures and files that belong to no shown decision, such as an old opener's. */
+  brief_attachments: Array<ViewMessagePiece>;
+}
+
+/** A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note. */
+export interface ViewStepDecision {
+  decision: "approve" | "send_back";
+  field_label: string;
+  decided_by: ViewPrincipal;
+  decided_by_label: string;
+  note: string | null;
+  /** The pictures and files sent with the note. */
+  attachments: Array<ViewMessagePiece>;
+  /** Focus shows the owner's decisions that carry a note. Full shows every decision. */
+  in_focus: boolean;
 }
 
 export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt";
@@ -71,20 +114,37 @@ export interface RefusedPromptRowBody {
   kind: "prompt_refused";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  sender: ViewPrincipal | null;
+  /** What the sender chose. Absent on a refusal saved before this was kept. */
+  requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Present when the refused prompt opened a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
 }
 
 export interface UndeliveredPromptRowBody {
   kind: "prompt_uncertain" | "prompt_discarded";
   content: Array<ViewMessagePiece>;
   sender_label: string;
+  sender: ViewPrincipal | null;
+  /** Present when a prompt that may not have arrived opened a Ticket's Worker step. */
+  worker_step?: ViewWorkerStepOpener;
 }
 
 export interface AgentMessageRowBody {
   kind: "agent_message";
   content: Array<ViewMessagePiece>;
   to_owner: boolean;
+}
+
+/** A message this agent sent to another agent with `panels send-message`. */
+export interface MessageToAgentRowBody {
+  kind: "message_to_agent";
+  content: Array<ViewMessagePiece>;
+  recipient: ViewPrincipal;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  delivery_failure: string | null;
 }
 
 export interface ToolCallRowBody {
@@ -96,6 +156,8 @@ export interface ToolCallRowBody {
   started_detail: string | null;
   capped_detail_sequence: number | null;
   status: "running" | "completed" | "failed";
+  /** A subagent launch: its own row, in Full and Focus. */
+  launches_subagent: boolean;
 }
 
 export interface PermissionAskOption {
@@ -115,6 +177,8 @@ export interface PermissionRowBody {
   dead_reason: AskDeadReason | null;
   answered_option_label: string | null;
   answer_fate: "saved" | "applied" | "unconfirmed";
+  /** Dangerous mode gave the answer. No person chose it. */
+  answered_by_dangerous_mode?: boolean;
 }
 
 export interface UserInputOption {
@@ -190,6 +254,25 @@ export interface TicketCreatedRowBody {
   title: string;
 }
 
+/** This agent filed a proposal: "Proposal filed · What Changes" on a Ticket. */
+export interface ProposalFiledRowBody {
+  kind: "proposal_filed";
+  ticket_id: string;
+  /** The Ticket's title when the proposal was filed. */
+  ticket_title: string;
+  field_label: string;
+}
+
+/** This agent approved or sent back a proposal on a Ticket. */
+export interface ProposalDecidedRowBody {
+  kind: "proposal_decided";
+  ticket_id: string;
+  /** The Ticket's title when the decision was made. */
+  ticket_title: string;
+  field_label: string;
+  decision: "approve" | "send_back";
+}
+
 export interface SystemNoticeRowBody {
   kind: "system_notice";
   notice_text: string;
@@ -249,7 +332,7 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
-export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody;
+export type ViewRowBody = AgentTurnStartedRowBody | BackgroundTaskStartedRowBody | BackgroundTaskEndedRowBody | CredentialRequestRowBody | PromptRowBody | RefusedPromptRowBody | UndeliveredPromptRowBody | AgentMessageRowBody | MessageToAgentRowBody | ToolCallRowBody | PermissionRowBody | UserInputRowBody | ModelRowBody | UsageRowBody | TurnEndingRowBody | MarkerRowBody | CommandReplyRowBody | SafetyCheckRefusedRowBody | SystemNoticeRowBody | TicketCreatedRowBody | ProposalFiledRowBody | ProposalDecidedRowBody;
 
 export interface ViewBodyReference {
   body_id: string;
@@ -275,7 +358,15 @@ export interface ViewOrder {
   slot: number;
 }
 
+/** File kind by conversation file path, before the first layout. Null keeps a text link. */
+export type LinkedMedia = Record<string, {
+  kind: "image" | "video";
+  width?: number;
+  height?: number;
+} | null>;
+
 export interface ConversationViewRow {
+  linked_media?: LinkedMedia;
   kind: "row";
   key: string;
   row_kind: ViewRowKind;
@@ -286,6 +377,8 @@ export interface ConversationViewRow {
   created_at: number;
   turn_key: string | null;
   work_group_key: string | null;
+  /** The Subagent row whose card holds this task. */
+  parent_task_key?: string;
   fold_rule: "never" | "earlier_message" | "work";
   body: DeliveredRowBody;
 }
@@ -404,6 +497,13 @@ export interface ViewPlanProgress {
 export interface ViewRestFacts {
   latest_happened: ViewRestEvent | null;
   latest_turn: ConversationViewTurn | null;
+  /** The task's own turn, even if Focus omits its head. Null duration while live. */
+  background_work?: {
+    key: string;
+    started_at_unix_milliseconds: number;
+    duration_seconds: number | null;
+    hidden_in_focus: boolean;
+  };
   latest_tool: ViewRestTool | null;
   permission_title_excerpt: string | null;
   latest_owner_message_sequence: number;
@@ -445,6 +545,8 @@ export interface ConversationViewSnapshot {
   page: ConversationViewPage;
   coverage: ViewCoverage;
   status: ConversationViewStatus;
+  /** The lenses this home reads. An older home omits it and reads Focus and Full. */
+  supported_lenses?: Array<ConversationViewLens>;
 }
 
 export interface ViewRetainedRange {
@@ -474,6 +576,11 @@ export interface ViewTailChanges {
   status: ConversationViewStatus;
 }
 
+/** On one ordered subscription only. The first frame always carries a full status. */
+export type ViewTailDelta = Omit<ViewTailChanges, "status"> & {
+  status_delta: Partial<ConversationViewStatus>;
+};
+
 export interface ViewTailStatus {
   kind: "status";
   conversation_id: string;
@@ -487,7 +594,7 @@ export interface ViewTailReset {
   reason: "gap" | "overflow" | "projection_changed" | "runtime_changed";
 }
 
-export type ConversationViewTail = ViewTailChanges | ViewTailStatus | ViewTailReset;
+export type ConversationViewTail = ViewTailChanges | ViewTailDelta | ViewTailStatus | ViewTailReset;
 
 export interface ViewBodyChunk {
   reference: ViewBodyReference;

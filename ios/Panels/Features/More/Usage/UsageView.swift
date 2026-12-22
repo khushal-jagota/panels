@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 
 struct UsageView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
     @State private var metric = "Limits"
     @State private var days = 1
@@ -43,9 +44,11 @@ struct UsageView: View {
                     }
                 }
             }.listRowBackground(PanelsTheme.raised)
-            if loading { RingSpinner("Reading usage…") }
+            // A first read that fails says why in the spinner's place. A failed refresh of rows
+            // already shown says so below them, so no row moves.
+            if loading { ReadPlaceholder(label: "Reading usage…", error: error) { await refresh() } }
             if metric == "Limits" { limits } else { recorded }
-            if let error { Section { LoadErrorView(message: error) { await refresh() } } }
+            if let error, !loading { Section { LoadErrorView(message: error) { await refresh() } } }
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
         .resourceDemand(accountsResource, active: metric == "Limits")
@@ -53,7 +56,7 @@ struct UsageView: View {
         .panelsRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await refresh() } } label: {
+                Button { Haptics.play(.press); Task { await refresh(announcesResult: true) } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .labelStyle(.titleAndIcon)
                         .symbolEffect(.rotate, isActive: busy)
@@ -63,9 +66,9 @@ struct UsageView: View {
                 .disabled(busy)
             }
         }
-        .onChange(of: metric) { _, _ in Haptics.selection() }
-        .onChange(of: days) { _, _ in Haptics.selection() }
-        .onChange(of: provider) { _, _ in Haptics.selection() }
+        .onChange(of: metric) { _, _ in Haptics.play(.selection) }
+        .onChange(of: days) { _, _ in Haptics.play(.selection) }
+        .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
 
@@ -76,7 +79,7 @@ struct UsageView: View {
                 Section {
                     ForEach(accounts.accounts) { account in
                         UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map { Color(hex: $0) } ?? PanelsTheme.accent,
+                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(PanelsTheme.providerColor) ?? PanelsTheme.accent,
                                            updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
                     if accounts.accounts.isEmpty {
@@ -95,10 +98,10 @@ struct UsageView: View {
         let fine = answered.filter { key in accounts?.accounts.first { $0.accountKey == key }?.failure == nil }
         checkingAccounts = now
         guard !fine.isEmpty else { return }
-        withAnimation { updatedAccounts.formUnion(fine) }
+        withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.formUnion(fine) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1800))
-            withAnimation { updatedAccounts.subtract(fine) }
+            withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.subtract(fine) }
         }
     }
 
@@ -167,10 +170,11 @@ struct UsageView: View {
         let value = period.providers.first { $0.provider == provider }
         return metric == "Cost" ? value?.costUsd : value?.totalTokens
     }
-    @MainActor private func refresh() async {
+    /// Pull to refresh keeps the system's own feedback; the toolbar button plays its outcome.
+    @MainActor private func refresh(announcesResult: Bool = false) async {
         guard !busy else { return }
         refreshing = true
-        Haptics.light()
+        if announcesResult { Haptics.prepare(.success) }
         defer { refreshing = false }
         let client = store.client
         var failures: [String] = []
@@ -195,7 +199,7 @@ struct UsageView: View {
         }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
-        if failures.isEmpty { Haptics.success() } else { Haptics.error() }
+        if announcesResult { Haptics.play(failures.isEmpty ? .success : .error) }
     }
     @MainActor private func load() async {
         if metric == "Limits" { await accountsResource.refresh() }
@@ -207,29 +211,42 @@ struct UsageView: View {
 /// One account of the ledger, as on the web: a header, then each window with its bar, the
 /// percent left and the reset. While its account is checked, the bars are empty and the old
 /// numbers are dimmed. When it answers, each bar appears once at its value.
-private struct UsageLedgerAccount: View {
+struct UsageLedgerAccount: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let account: UsageAccounts.Account
     let backend: String
     let color: Color
     let updated: Bool
     let now: Date
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let titleFont: Font = .body.weight(.semibold)
+    private let rowFont: Font = .subheadline
+    private let noteFont: Font = .footnote
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            HStack(spacing: PanelsTheme.Space.sm) {
-                ConversationBackendMark(backend: account.backendKey)
-                Text(backend).font(.body.weight(.semibold)).lineLimit(1)
-                if let label = account.accountLabel {
-                    Text(label).font(.subheadline).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the name takes its own line, and the email and plan wrap under it.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: PanelsTheme.Space.sm) {
+                        ConversationBackendMark(backend: account.backendKey)
+                        Text(backend).font(titleFont)
+                        Spacer(minLength: PanelsTheme.Space.sm)
+                        accountStatus
+                    }
+                    if let label = account.accountLabel { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint) }
                 }
-                if let plan = account.plan { Text(plan).font(.footnote).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
-                Spacer(minLength: PanelsTheme.Space.sm)
-                if account.checking {
-                    RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
-                } else if let note = UsagePresentation.failureNote(account, now: now) {
-                    Text(note).font(.footnote).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
-                } else if updated {
-                    Text("Updated").font(.footnote).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+            } else {
+                HStack(spacing: PanelsTheme.Space.sm) {
+                    ConversationBackendMark(backend: account.backendKey)
+                    Text(backend).font(titleFont).lineLimit(1)
+                    if let label = account.accountLabel {
+                        Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
+                    Spacer(minLength: PanelsTheme.Space.sm)
+                    accountStatus
                 }
             }
             if account.observedAt == nil && account.checking {
@@ -237,35 +254,54 @@ private struct UsageLedgerAccount: View {
                     RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed).frame(width: 64, height: 10)
                     Spacer()
                     bar(nil)
-                    Text("—").font(.subheadline).foregroundStyle(PanelsTheme.faint).frame(width: 68, alignment: .trailing)
+                    Text("—").font(rowFont).foregroundStyle(PanelsTheme.faint).frame(minWidth: 68, alignment: .trailing)
                 }
             } else if account.observedAt == nil || account.windows.isEmpty {
-                Text("No figures for this account yet.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
+                Text("No figures for this account yet.").font(rowFont).foregroundStyle(PanelsTheme.faint)
             } else {
                 ForEach(account.windows, id: \.id) { window in row(window) }
             }
         }
         .padding(.vertical, PanelsTheme.Space.xs)
-        .animation(.easeOut(duration: 0.35), value: account.checking)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: account.checking)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Checking, a failure note, or Updated, at the header's trailing edge.
+    @ViewBuilder private var accountStatus: some View {
+        if account.checking {
+            RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
+        } else if let note = UsagePresentation.failureNote(account, now: now) {
+            Text(note).font(noteFont).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
+        } else if updated {
+            Text("Updated").font(noteFont).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+        }
     }
 
     private func row(_ window: UsageAccounts.Window) -> some View {
         let left = window.displayedPercentLeft
         let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
-        return HStack(spacing: PanelsTheme.Space.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(window.label).font(.subheadline).foregroundStyle(PanelsTheme.muted).lineLimit(1)
-                if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
-                    Text("resets \(reset)").font(.footnote).foregroundStyle(PanelsTheme.faint).monospacedDigit()
-                }
+        let names = VStack(alignment: .leading, spacing: 2) {
+            Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+            if let reset = UsagePresentation.resetsIn(window.resetsAt, now: now) {
+                Text("resets \(reset)").font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
-            Spacer(minLength: PanelsTheme.Space.sm)
+        }
+        // The figure takes the width its text needs, so a large text size never clips it.
+        let figure = HStack(spacing: PanelsTheme.Space.md) {
             bar(account.checking ? nil : (fraction: Double(left) / 100, spent: spent))
             Text("\(left)% left")
-                .font(.subheadline.weight(.medium)).monospacedDigit()
+                .font(rowFont.weight(.medium)).monospacedDigit()
                 .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
-                .frame(width: 68, alignment: .trailing)
+                .fixedSize().frame(minWidth: 68, alignment: .trailing)
+        }
+        return Group {
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the figure moves under the window's name.
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { names; figure }
+            } else {
+                HStack(spacing: PanelsTheme.Space.md) { names; Spacer(minLength: PanelsTheme.Space.sm); figure }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(window.label), \(left)% left")

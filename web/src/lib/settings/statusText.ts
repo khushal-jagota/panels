@@ -1,6 +1,7 @@
 import type { Machine } from "../machines/contracts";
 import type { BackendSnapshot } from "../conversation/wire";
 import { cardLine } from "../conversation/backendCardLine";
+import { ageText } from "../age";
 
 /** A machine row's status, which search lists as the row's value too. */
 export function machineStatus(machine: Machine): { away: boolean; rest: string; text: string } {
@@ -15,11 +16,13 @@ export function machineStatus(machine: Machine): { away: boolean; rest: string; 
  *  account and when its machine last answered. */
 export function backendStatus(
   snapshot: BackendSnapshot | undefined,
-  check: { refreshing: boolean; refreshError: string | null }
+  check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
-  const parts = [snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
+  const parts = [snapshot?.machine_agent_name
+    ? `${snapshot.machine_agent_name} · ${snapshot.version ?? "Installed"}`
+    : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
   if (check.refreshing) parts.push("Checking…");
-  else if (snapshot?.installed) {
+  else if (snapshot?.installed && (check.checksForUpdates || snapshot.update_advisory)) {
     const advisory = snapshot.update_advisory;
     const latest = check.refreshError ? null : advisory?.latest_version ?? null;
     let status = latest === null ? "Latest version unavailable." : advisory?.update_available ? `${latest} available` : "Up to date";
@@ -28,8 +31,41 @@ export function backendStatus(
     }
     parts.push(status);
   }
-  if (snapshot?.identity?.status === "unauthenticated") parts.push("Signed out");
-  const card = snapshot ? cardLine({ account: snapshot.identity?.status === "authenticated" ? snapshot.identity.account_label : null, readAt: snapshot.read_at }) : "";
+  // Who the backend is signed in as is said once, per machine, in the row's own login line.
+  const card = snapshot ? cardLine({ account: null, readAt: snapshot.read_at }) : "";
   if (card) parts.push(card);
   return parts.join(" · ");
+}
+
+const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
+
+/** A Devices row: its title and the line under it (last use and kind), and the device page's
+ *  Added and Last used. Times are Unix seconds. */
+export function deviceText(
+  device: { kind: keyof typeof KIND_LABELS; name: string | null; added_at: number; last_used_at: number; this_device: boolean },
+  now: Date = new Date()
+): { title: string; kind: string; description: string; added: string; lastUsed: string } {
+  const kind = KIND_LABELS[device.kind];
+  const lastUsed = device.this_device ? "Now, on this device" : ageText(device.last_used_at * 1000, now.getTime());
+  const used = device.this_device ? "This device" : `Last used ${lastUsed}`;
+  return {
+    title: device.name ?? kind,
+    kind,
+    description: `${used} · ${kind}`,
+    added: dayLabel(new Date(device.added_at * 1000), now),
+    lastUsed: lastUsed.charAt(0).toUpperCase() + lastUsed.slice(1),
+  };
+}
+
+/** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
+export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
+  const day = archivedDay(archived_at, now);
+  return done ? `Archived ${day} · ${done} done ${done === 1 ? "Ticket" : "Tickets"}` : `Archived ${day}`;
+}
+export function archivedDay(archived_at: number, now: Date = new Date()): string {
+  return dayLabel(new Date(archived_at * 1000), now);
+}
+
+function dayLabel(date: Date, now: Date): string {
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }

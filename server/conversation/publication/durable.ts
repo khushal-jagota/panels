@@ -22,11 +22,15 @@ const durable_facts_sql = (conversations: string) =>
   'FROM (SELECT c.conversation_id,' +
   '(SELECT MAX(sequence) FROM conversation_events e WHERE ' +
   "e.conversation_id=c.conversation_id AND e.kind='message_to_owner') AS latest_owner_message," +
-  "(SELECT CASE WHEN e.kind='turn_ended' THEN json_extract(e.payload,'$.ending') " +
-  'ELSE NULL END FROM conversation_events e WHERE e.conversation_id=c.conversation_id ' +
-  "AND e.kind IN ('prompt','turn_ended') AND e.sequence>COALESCE(" +
-  '(SELECT through_sequence FROM conversation_error_acknowledgements a WHERE ' +
-  'a.conversation_id=c.conversation_id),0) ORDER BY e.sequence DESC LIMIT 1) AS latest_turn_ending,' +
+  // The last turn failed when no work started after its ending. A walk back over all events reads
+  // every tool event at startup, so each kind asks its index for its own newest event.
+  "(SELECT json_extract(e.payload,'$.ending') FROM conversation_events e " +
+  "WHERE e.conversation_id=c.conversation_id AND e.kind='turn_ended' " +
+  'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
+  "s.conversation_id=c.conversation_id AND s.kind='prompt'),0) " +
+  'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
+  "s.conversation_id=c.conversation_id AND s.kind='agent_turn_started'),0) " +
+  'ORDER BY e.sequence DESC LIMIT 1) AS latest_turn_ending,' +
   'EXISTS(SELECT 1 FROM conversation_background_tasks b ' +
   'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
   'EXISTS(SELECT 1 FROM conversation_lifecycle_facts l WHERE l.conversation_id=c.conversation_id ' +

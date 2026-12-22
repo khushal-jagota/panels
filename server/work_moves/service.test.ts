@@ -1,3 +1,5 @@
+import { registerArea } from '../core/authority/register.ts';
+import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** Gap: work relocation spans cleanup proof, identity, workflow gates and the actual prompt.
  * The existing SQLite fixture and in-memory conversation host prove this without a browser.
  */
@@ -6,6 +8,7 @@ import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import {
   fixture,
+  edit,
   fixture_path,
   create,
   read,
@@ -23,9 +26,11 @@ import {
   agent_resolve,
   manager_resolve,
 } from '../runtime/conversation_start.ts';
-import { seed_machine_lease } from '../machines/testing/lease.ts';
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_manager } from '../managers/data.ts';
+import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
+import { start_ready_command_step } from '../runtime/command_step_start.ts';
 import {
   issue_launch_token,
   authenticate_launch_token,
@@ -59,7 +64,7 @@ function setup() {
       published_revision: 'a'.repeat(40),
     })),
   };
-  return { database, system, registry, now: () => now };
+  return { database, system, registry, now: () => now, principal: OWNER };
 }
 
 test('Ticket move preserves its parked proposal and pause, revokes old authority, and sends the record to a fresh destination conversation', async () => {
@@ -79,7 +84,10 @@ test('Ticket move preserves its parked proposal and pause, revokes old authority
   const token = issue_launch_token(database, old.conversation_id);
   const kill = vi.spyOn(system, 'kill');
   registry.work_move_source.mockImplementation(async () => {
-    expect(kill).toHaveBeenCalledWith(old.conversation_id);
+    expect(kill).toHaveBeenCalledWith(old.conversation_id, {
+      reason: 'work_moved',
+      principal: OWNER,
+    });
     expect(read(database, ticket.id).conversation_id).toBe(old.conversation_id);
     return { published_branch: 'ticket/published-work', published_revision: 'a'.repeat(40) };
   });
@@ -197,6 +205,76 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
 });
 
+// Risk: a command changes the checkout while the move proves what the checkout holds, because the
+// run did not stop or because the step that is due again starts on the old machine.
+test('a move during a command run stops the run before the proof, and no run starts until it ends', async () => {
+  const services = setup();
+  const { database, system, registry } = services;
+  const { id } = create(database);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET workflow_json=(SELECT json_set(workflow_json,'$.stages['||key||'].ownership_mode','command'," +
+        "'$.stages['||key||'].command',json(?)) FROM json_each(workflow_json,'$.stages') WHERE json_extract(value,'$.id')=tickets.stage) WHERE id=?",
+      [
+        JSON.stringify({
+          text: 'npm test',
+          time_limit_seconds: 60,
+          safe_to_rerun: false,
+          secret_names: [],
+        }),
+        id,
+      ],
+    ),
+  );
+  const ticket = read(database, id);
+  const send_command_run = vi.fn(async () => {});
+  const start = () =>
+    start_ready_command_step(id, {
+      connect_database: () => database,
+      conversation_system: system,
+      now: () => now,
+      command_runs: { send_command_run, stop_command_run: async () => {} },
+    });
+  registry.work_move_source.mockImplementation(async () => {
+    expect(await start()).toBe(false);
+    return { published_branch: 'ticket/published-work', published_revision: 'a'.repeat(40) };
+  });
+  const attempt_id = String(ticket.step_attempt!.attempt_id);
+  database.write((tx) =>
+    record_command_run(
+      tx,
+      {
+        attempt_id,
+        ticket_id: ticket.id,
+        command_text: 'npm test',
+        time_limit_seconds: 60,
+        context: {},
+        workspace_repository: null,
+      },
+      HOME_MACHINE_ID,
+      'run-command',
+      1,
+    ),
+  );
+  const move = move_work(services, {
+    owner: { kind: 'ticket', id: ticket.id },
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+  });
+  // The run lost its attempt, which is what the mover stops it for.
+  await vi.waitFor(() =>
+    expect(database.read(unowned_command_runs).map((run) => run.attempt_id)).toEqual([attempt_id]),
+  );
+  expect(registry.work_move_source).not.toHaveBeenCalled();
+  database.write((tx) => tx.run('UPDATE command_runs SET ended_at_ms=2'));
+  expect(await move).toMatchObject({ moved: true, error: null });
+  expect(read(database, ticket.id)).toMatchObject({
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    step_attempt: { state: 'queued' },
+  });
+  expect(send_command_run).not.toHaveBeenCalled();
+  expect(await start()).toBe(true);
+});
+
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
   const services = setup();
   const { database, system, registry } = services;
@@ -236,7 +314,12 @@ test('bulk moves require a completed server move and preserve individual refusal
   const { database, registry } = services;
   const ticket = create(database);
   const done = create(database);
-  database.write((tx) => tx.run("UPDATE tickets SET stage='done' WHERE id=?", [done.id]));
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL WHERE id=?",
+      [done.id],
+    ),
+  );
   const settled = manager(database, 'Settled Manager');
   database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [settled]));
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });
@@ -278,7 +361,7 @@ test('bulk moves require a completed server move and preserve individual refusal
   ).toBe(true);
 });
 
-test('work move routes refuse an agent before any machine request', async () => {
+test('move authority follows a handoff, including work queued before it', async () => {
   const services = setup();
   const config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
@@ -290,27 +373,50 @@ test('work move routes refuse an agent before any machine request', async () => 
     if (error instanceof PlannerError) reply.code(error.statusCode).send(error.toPayload());
     else reply.send(error);
   });
-  let principal = CHIEF;
-  await app.register(routes, {
-    database: services.database,
-    config,
-    clock: buildClock(config),
-    conversationSystem: services.system,
-    identity: () => ({ principal, conversationId: null }),
+  const { database } = services;
+  const first = { kind: 'manager' as const, id: manager(database, 'First') };
+  const next = { kind: 'manager' as const, id: manager(database, 'Next') };
+  const ticket = create(database, { manager_id: first.id, stated_holder: OWNER });
+  let principal: typeof OWNER = next;
+  app.addHook('onRequest', async (request) => {
+    Object.assign(request.raw, {
+      [IN_PROCESS_REQUEST_CONTEXT]: { principal, conversationId: null },
+    });
   });
+  registerArea(
+    app,
+    { prefix: '', routes },
+    {
+      database: services.database,
+      config,
+      clock: buildClock(config),
+      conversationSystem: services.system,
+    },
+  );
   try {
-    const payload = { owner: { kind: 'chief' }, machine_id: ORIGINAL_MAC_MACHINE_ID };
-    expect((await app.inject({ method: 'POST', url: '/work-moves', payload })).statusCode).toBe(
-      400,
-    );
-    expect(
-      (await app.inject({ method: 'POST', url: '/work-moves/operations', payload })).statusCode,
-    ).toBe(400);
-    expect((await app.inject({ method: 'GET', url: '/work-moves/operations' })).statusCode).toBe(
-      400,
-    );
+    const owner = { kind: 'ticket' as const, id: ticket.id };
+    const payload = { owner, machine_id: ORIGINAL_MAC_MACHINE_ID };
+    const move = (url = '/work-moves') => app.inject({ method: 'POST', url, payload });
+    const denied = async () => {
+      for (const path of ['/work-moves', '/work-moves/operations'])
+        expect((await move(path)).json().error.code).toBe('agent_forbidden');
+    };
+    await denied();
+    principal = first;
+    const { create_operation, run_operation } = await import('./operations.ts');
+    const queued = { ...services, principal };
+    const operation = create_operation(queued, payload.machine_id, owner);
+    edit(database, ticket, { manager_id: next.id }, first);
+    await denied();
+    await run_operation(queued, operation);
+    expect((await app.inject('/work-moves/operations')).json().operations).toEqual([]);
     expect(services.registry.work_move_source).not.toHaveBeenCalled();
-    principal = OWNER;
+    principal = next;
+    expect((await app.inject('/work-moves/operations')).json().operations).toHaveLength(1);
+    expect((await move()).json()).toMatchObject({ moved: true, error: null });
+    for (principal of [CHIEF, OWNER]) {
+      expect((await move()).json()).toMatchObject({ moved: false, error: null });
+    }
     expect(
       (
         await app.inject({

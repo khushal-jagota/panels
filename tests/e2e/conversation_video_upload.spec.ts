@@ -4,11 +4,11 @@
  * HTTP tests cannot prove that a browser's media element consumes streamed files.
  * Reuses the signal server and browser context; only the existing backend is fake.
  */
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Response, Route } from '@playwright/test';
-import { expectResponse, REPO_ROOT, WAIT_MS, expect, test, type JsonObject } from './support/fixtures.ts';
-import { createTicketConversation, getJson, openTicketConversation } from './support/conversation.ts';
+import { expectResponse, WAIT_MS, expect, test, type JsonObject } from './support/fixtures.ts';
+import { chooseLens, createTicketConversation, getJson, openTicketConversation } from './support/conversation.ts';
 import { createVideoFixture } from './support/video.ts';
 
 test('test_video_upload_early_send_and_native_range_playback', async ({
@@ -19,7 +19,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   // The test's own temporary folder, as Python's tmp_path.
   const temporary = testInfo.outputPath('tmp');
   const video = createVideoFixture(temporary);
-  const videoName = basename(video);
+  const uploadName = basename(video);
   const server = signalServer;
   const conversationId = 'e2e-video-upload';
   const ticketId = await createTicketConversation(server, {
@@ -32,7 +32,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   await expectResponse(response.ok, true, response);
   const context = await newContext();
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   const browserRanges: Response[] = [];
 
   page.on('response', (response) => {
@@ -42,13 +42,13 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   const heldTransfers: Route[] = [];
   const reservations: Response[] = [];
   page.on('response', (r) => {
-    if (r.request().method() === 'POST' && r.url().endsWith('/video-uploads')) reservations.push(r);
+    if (r.request().method() === 'POST' && r.url().endsWith('/attachment-uploads')) reservations.push(r);
   });
-  await page.route('**/video-uploads/*/bytes', async (route) => {
+  await page.route('**/attachment-uploads/*/bytes', async (route) => {
     heldTransfers.push(route);
   });
   await page.locator('[data-conversation-file-input]').setInputFiles(video);
-  await expect(page.locator('[data-conversation-attachments]')).toContainText(videoName, {
+  await expect(page.locator('[data-conversation-attachments]')).toContainText(uploadName, {
     timeout: WAIT_MS,
   });
   const editor = page.locator('[data-conversation-input]');
@@ -58,7 +58,8 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   await page.locator('[data-conversation-send]').click();
   const pending = page.locator('[data-conversation-content] [data-local-video-send]');
   await expect(pending).toContainText('Show this recording to the agent', { timeout: WAIT_MS });
-  await expect(pending).toContainText('Uploading', { timeout: WAIT_MS });
+  await expect(pending.getByRole('progressbar', { name: /^Uploading / })).toBeVisible({ timeout: WAIT_MS });
+  await expect(pending.locator('[data-conversation-message-status]')).toHaveCount(0);
   await expect(editor).toHaveValue('');
   await expect(editor).toBeEditable();
   // The pending row can paint before the upload request reaches its route.
@@ -70,11 +71,12 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     await page.waitForTimeout(50);
   }
   expect(heldTransfers.length).toBe(1);
-  const evidence = process.env.PANELS_UI_PROOF_DIR ?? join(REPO_ROOT, 'data/verification/video-upload');
+  // Screenshots go beside the test's other output unless a review asks for them elsewhere.
+  const evidence = process.env.PANELS_UI_PROOF_DIR ?? testInfo.outputPath('video-upload');
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: join(evidence, 'video-early-send-pending.png'), fullPage: true });
   const transferResponse = page.waitForResponse(
-    (result) => result.url().includes('/video-uploads/') && result.request().method() === 'PUT',
+    (result) => result.url().includes('/attachment-uploads/') && result.request().method() === 'PUT',
     { timeout: WAIT_MS },
   );
   await heldTransfers.pop()!.continue();
@@ -94,13 +96,9 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
   );
   const href = await player.getAttribute('src');
   expect(href).toBeTruthy();
+  // The browser itself asked for a range and got one. The server's HEAD and Range answers are
+  // proved in server/tests/files_delivery.test.ts, and the stored bytes in video_adoption.test.ts.
   expect(browserRanges.some((response) => response.status() === 206)).toBe(true);
-  const head = await fetch(server.base + href, { method: 'HEAD' });
-  expect(head.status).toBe(200);
-  expect(Number.parseInt(head.headers.get('content-length')!, 10)).toBe(statSync(video).size);
-  const ranged = await fetch(server.base + href, { headers: { Range: 'bytes=0-31' } });
-  expect(ranged.status).toBe(206);
-  expect(Buffer.from(await ranged.arrayBuffer())).toEqual(readFileSync(video).subarray(0, 32));
   await player.evaluate((video: HTMLVideoElement) => {
     video.currentTime = 2;
   });
@@ -119,7 +117,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     .flatMap((prompt) => prompt.content ?? [])
     .filter((piece: JsonObject) => piece.piece === 'file');
   expect(files.length).toBe(1);
-  expect(files[0].file_name).toBe(videoName);
+  expect(files[0].file_name).toBe(uploadName);
   expect(files[0].media_type).toBe('video/mp4');
   await page.screenshot({ path: join(evidence, 'video-playback.png'), fullPage: true });
   console.log(`Video upload browser boundary: ${((performance.now() - started) / 1000).toFixed(2)}s`);

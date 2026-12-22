@@ -1,3 +1,4 @@
+import { linkLabels } from '../../markdownLinks';
 import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RequestSession, type ManualWriteCommand, type RequestReceipt } from '../../pageKit/requestSessions';
 import { motion, useReducedMotion } from 'motion/react';
@@ -8,6 +9,8 @@ import { LineChart } from './line-chart-integrated';
 import { motionTokens } from '../lib/motion-tokens';
 import { SupportingMetric } from './supporting-metric';
 import { Range } from '../ChartView';
+import { calendarDayText } from '../../calendarDay';
+import { usePhoneLayout } from '../phoneLayout';
 import { chartData, chartTone, comparisonText, formatReading, readChartPreference, referenceAt, selectedTarget, readingSuffix } from '../presentation';
 import { ChartInspectionContent } from './chart-inspection-content';
 import { GaugeVisual } from './gauge-visual';
@@ -16,7 +19,6 @@ import './manual-measurements.css';
 
 const blue = 'var(--chart-primary)', green = 'var(--chart-good)', red = 'var(--chart-bad)';
 const formatCompactNumber = (number: number) => new Intl.NumberFormat('en', { notation: 'compact' }).format(number);
-const dateLabel = (date: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 const dayBefore = (date: string, days: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() - days); return value.toISOString().slice(0, 10); };
 
 type InlineControl = { prepare(): Promise<boolean>; focus(): void };
@@ -230,14 +232,14 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
   const targets = dates.map(targetAt);
   const minimum = Math.min(0, ...targets.map(value => value ?? 0), ...readings.filter((item): item is number => item !== undefined));
   const maximum = Math.max(0, ...targets.map(value => value ?? 0), ...readings.map(item => item ?? 0)), span = maximum - minimum || 1;
-  const selected = selectedDate ?? today, title = block.title ?? 'Reading';
+  const selected = selectedDate ?? today, title = linkLabels(block.title ?? 'Reading');
   const numberText = (number: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format(number);
   const suffix = readingSuffix(block);
   const inline = <InlineValue control={control} value={current} state={state} onSave={replacement} cumulative={cumulative} onCancel={async () => {
     if (retryRequest.current) { const next = await refresh(); session.discard(); retryRequest.current = null; setError(''); return next; }
     return stateRef.current;
   }} recovery={recovery} onEdit={() => { if (session.current?.status === 'failed') { session.discard(); retryRequest.current = null; setError(''); } }} pending={pending} blocked={!!retryRequest.current && retryRequest.current.operation === 'increment'}
-    label={cumulative ? title : `${title} for ${selected ? dateLabel(selected) : 'selected date'}`} suffix={reading ? suffix : ''} decimals={block.format?.decimals ?? 0} center={cumulative} focusToken={focusToken} />;
+    label={cumulative ? title : `${title} for ${selected ? calendarDayText(selected) : 'selected date'}`} suffix={reading ? suffix : ''} decimals={block.format?.decimals ?? 0} center={cumulative} focusToken={focusToken} />;
   const adds = <div className="add-buttons">{block.manual!.increments?.map((amount, index) => <button type="button" key={`${index}:${amount}`} disabled={!state} aria-busy={pending || undefined} onClick={() => void increment(amount)}>{amount > 0 ? '+' : ''}{amount}</button>)}</div>;
   const currentTarget = targetAt(cumulative ? state?.latest_observation?.date ?? state?.date : selected);
   const fraction = currentTarget === undefined ? 0 : currentTarget === 0 ? current === 0 ? 1 : 0 : (current ?? 0) / currentTarget;
@@ -250,7 +252,8 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     : current === currentTarget ? 'Target reached' : block.direction === 'atmost' ? comparison : `${numberText(current - currentTarget)} beyond target`;
   const inspectionIndex = inspectedDate === null ? -1 : dates.indexOf(inspectedDate);
   const inspectionValue = readings[inspectionIndex], inspectionTarget = targets[inspectionIndex];
-  // The switch stands in the title row, as on every chart.
+  // The switch stands in the title row, as on every chart, or under the chart on a phone.
+  const rangeBelow = usePhoneLayout();
   const range = block.ranges?.length ? <Range choices={block.ranges.map(item => [item.id, item.label])} value={preferences.range} onChange={range => { void runAction(async () => {
     if (!await control.current?.prepare() || retryRequest.current) return;
     const date = chartData(block, history, range).at(-1)?.key;
@@ -263,14 +266,14 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     preference({ range });
   }); }} /> : null;
   const card = <article className="manual-measurement" data-embedded={foldable || integrated || undefined} data-compact={compact || block.placement === 'supporting' || undefined} data-manual-model={block.manual!.model} aria-busy={pending || undefined}>
-    {foldable ? range && <div className="card-heading">{range}</div> : <div className="card-heading"><h3>{title}</h3>{range}</div>}
+    {foldable ? !rangeBelow && range && <div className="card-heading">{range}</div> : <div className="card-heading"><h3>{title}</h3>{!rangeBelow && range}</div>}
     {cumulative ? <><GaugeVisual className="radial" trackClassName="radial-track" fillClassName="radial-fill" readoutClassName="radial-center"
       svgProps={{ style: { '--radial-tone': toneColor(current, currentTarget) } as React.CSSProperties, role: 'meter', 'aria-label': title, 'aria-valuemin': Math.min(0, current ?? 0), 'aria-valuemax': currentTarget, 'aria-valuenow': current === undefined || currentTarget === undefined ? undefined : Math.min(current, currentTarget), 'aria-valuetext': current === undefined ? 'No reading' : `${current}${currentTarget === undefined ? '' : ` of ${currentTarget}`}${chartTone(block, current, currentTarget) === 'good' ? ', target reached' : ''}` }}
       fillProps={{ pathLength: '1', initial: false, animate: { strokeDasharray: `${Math.max(0, Math.min(1, fraction))} 1`, stroke: toneColor(current, currentTarget), opacity: current === undefined || currentTarget === undefined || fraction <= 0 ? 0 : 1 }, transition: reduce ? { duration: 0 } : motionTokens.spring.smooth }}>
       {inline}{currentTarget !== undefined && <span className="denominator">of {numberText(currentTarget)}</span>}
     </GaugeVisual><div className="radial-footer"><span className="completion" style={{ color: ({ good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--accent-bright)' })[chartTone(block, current, currentTarget)] }} role="status">{completion}</span>{adds}</div></> : <>
       <div className="reading-row">{inline}{!reading && adds}</div>
-      {reading ? <div className="reading-chart"><LineChart data={dates.map((date, index) => ({ key: date, label: dateLabel(date), axisLabel: dateLabel(date), values: { actual: readings[index], target: targets[index] }, comparisons: { actual: readings[index] === undefined || targets[index] === undefined ? null : chartTone(block, readings[index], targets[index]) === 'good' } }))}
+      {reading ? <div className="reading-chart"><LineChart data={dates.map((date, index) => ({ key: date, label: calendarDayText(date), axisLabel: calendarDayText(date), values: { actual: readings[index], target: targets[index] }, comparisons: { actual: readings[index] === undefined || targets[index] === undefined ? null : chartTone(block, readings[index], targets[index]) === 'good' } }))}
         series={[{ key: 'actual', label: block.series?.[0]?.name ?? 'Reading', color: blue, area: true, datedComparisons: true, goodColor: green, badColor: block.below_target_tone === 'attention' ? 'var(--chart-attention)' : red, neutralColor: blue }, ...(targets.every(value => value === undefined) ? [] : [{ key: 'target', label: 'Target', color: 'var(--text-faintest)', dashed: true, area: false }])]}
         label={title} height={196} domain={[minimum, maximum]} formatValue={value => `${value.toFixed(block.format?.decimals ?? 0)}${suffix}`} onSelect={index => void select(dates[index], true)} /></div>
         : <div className="bar-chart" data-maximum={maximum}><div className="bar-grid" aria-hidden="true">
@@ -278,7 +281,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
           {target !== undefined && !block.reference?.length && <span className="target" style={{ bottom: (target - minimum) / span * 100 + '%' }}>{(target - minimum) / span > .08 ? formatCompactNumber(target) : ''}</span>}<span style={{ bottom: -minimum / span * 100 + '%' }}>0</span>
           {minimum < 0 && <span style={{ bottom: 0 }}>{formatCompactNumber(minimum)}</span>}
         </div><div className="bars" style={{ gridTemplateColumns: `repeat(${Math.max(1, dates.length)}, minmax(0, 1fr))` }} role="group" aria-label={`${title} by date`}>
-          {readings.map((value, index) => <button type="button" key={dates[index]} className="bar-pick" aria-pressed={selected === dates[index]} aria-label={`${dateLabel(dates[index])}, ${value == null ? 'no reading' : `${formatReading(block, value)} ${title.toLowerCase()}`}${targets[index] === undefined ? '' : `, target ${formatReading(block, targets[index]!)}`}`} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
+          {readings.map((value, index) => <button type="button" key={dates[index]} className="bar-pick" aria-pressed={selected === dates[index]} aria-label={`${calendarDayText(dates[index])}, ${value == null ? 'no reading' : `${formatReading(block, value)} ${title.toLowerCase()}`}${targets[index] === undefined ? '' : `, target ${formatReading(block, targets[index]!)}`}`} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
             onPointerMove={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
             onPointerDown={event => { pointerOrigin.current = { type: event.pointerType, target: event.currentTarget }; }}
             onPointerLeave={event => { if (event.pointerType === 'mouse') setInspection(current => current?.source === 'mouse' ? null : current); }}
@@ -289,16 +292,17 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
             <span className="bar-space"><motion.span className={'bar ' + (value == null ? 'missing' : '')} initial={false}
               style={minimum < 0 ? { position: 'absolute', bottom: (Math.min(0, value ?? 0) - minimum) / span * 100 + '%' } : undefined}
               animate={{ height: value == null || value === 0 ? 2 : Math.abs(value) / span * 100 + '%', backgroundColor: value == null ? 'var(--text-faintest)' : toneColor(value, targets[index]) }} transition={{ duration: reduce ? 0 : motionTokens.duration.standard }} /></span>
-            <span className="bar-date">{dates[index] === today ? 'Today' : dateLabel(dates[index]).split(' ')[0]}</span>
+            <span className="bar-date">{dates[index] === today ? 'Today' : calendarDayText(dates[index], { day: 'numeric' })}</span>
           </button>)}
         </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection`} aria-hidden="true"
           style={{ left: `${(inspectionIndex + .5) / dates.length * 100}%`, transform: `translateX(-${(inspectionIndex + .5) / dates.length * 100}%)` }}>
-          <ChartInspectionContent label={dateLabel(dates[inspectionIndex])} rows={[
+          <ChartInspectionContent label={calendarDayText(dates[inspectionIndex])} rows={[
             { key: 'actual', label: title, value: inspectionValue === undefined ? 'No reading' : formatReading(block, inspectionValue), color: toneColor(inspectionValue, inspectionTarget) },
             ...(inspectionTarget === undefined ? [] : [{ key: 'target', label: 'Target', value: formatReading(block, inspectionTarget), color: 'var(--text-faintest)', dashed: true }]),
           ]} />
         </div>}</div>}
     </>}
+    {rangeBelow && range && <div className="range-below">{range}</div>}
     {error && retryRequest.current?.operation !== 'replace' && <div className="manual-write-error error" role="alert">{error}<button type="button" disabled={pending} onClick={() => { const retry = retryRequest.current; if (retry && !(isManualWriteConflict(session.current?.error))) void send(retry).catch(() => {}); else void refresh().then(() => { session.discard(); setError(''); }).catch(cause => setError(manualErrorMessage(cause))); }}>Retry</button></div>}
   </article>;
   return <section ref={host} onFocusCapture={() => { focusInside.current = true; }} onBlurCapture={event => { if (event.relatedTarget && !host.current?.contains(event.relatedTarget as Node)) focusInside.current = false; }}>

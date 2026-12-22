@@ -6,13 +6,13 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
-import { backend_card_state, read_card_account } from '../backend_state.ts';
+import { backend_card_state, read_card_account, usage_covers_backend } from '../backend_state.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
-import type {
-  BackendUsageOutcome,
-  BackendUsageWindow,
-  CachedBackendUsage,
-  FailedBackendUsage,
+import {
+  MACHINE_UNAVAILABLE_DETAIL,
+  type BackendUsageWindow,
+  type CachedBackendUsage,
+  type FailedBackendUsage,
 } from './contracts.ts';
 import { remaining_percent } from './logic/windows.ts';
 import { usage_refresh_pair_key, type UsageRefreshView } from './refresh_run.ts';
@@ -62,26 +62,30 @@ interface Building {
   account_label: string | null;
   detail: string | null;
   figures: CachedBackendUsage | null;
-  /** The machines whose current sign-in is this account, with their latest failed refresh. */
-  sign_ins: { pending: boolean; failure: FailedBackendUsage | null }[];
+  checking: boolean;
+  /** One per machine. Null means the machine has no failure for this account. */
+  failures: (FailedBackendUsage | null)[];
 }
 
 /**
- * Every account that has figures, a failed refresh, or a refresh under way. A machine's figures
- * belong to the account they were read for. Its refresh state belongs to the account its card
- * names now.
+ * Figures and failures each belong to the account checked at the time.
+ * Only a refresh in progress follows the machine's current sign-in.
  */
 export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null): UsageAccounts {
   const state = backend_card_state(sql);
   const machines = new Set(list_machines(sql).map((machine) => machine.machine_id));
-  const pairs = sql
-    .all<{ machine_id: string; backend_key: string }>(
-      'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
-    )
-    .filter((pair) => machines.has(pair.machine_id));
-  const seen = new Set(pairs.map((pair) => usage_refresh_pair_key(pair)));
-  for (const pair of run?.members ?? [])
-    if (!seen.has(usage_refresh_pair_key(pair)) && machines.has(pair.machine_id)) pairs.push(pair);
+  const saved = sql.all<{ machine_id: string; backend_key: string }>(
+    'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
+  );
+  const seen = new Set(saved.map((pair) => usage_refresh_pair_key(pair)));
+  const pairs = [
+    ...saved,
+    ...(run?.members ?? []).filter((pair) => !seen.has(usage_refresh_pair_key(pair))),
+  ].filter(
+    (pair) =>
+      machines.has(pair.machine_id) &&
+      usage_covers_backend(sql, pair.machine_id, pair.backend_key as BackendInstanceId),
+  );
   const building = new Map<string, Building>();
   const entry = (backend_key: string, machine_id: string, label: string | null) => {
     const key = account_key(backend_key, machine_id, label);
@@ -93,7 +97,8 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
         account_label: label?.trim() || null,
         detail: null,
         figures: null,
-        sign_ins: [],
+        checking: false,
+        failures: [],
       };
       building.set(key, value);
     }
@@ -108,10 +113,13 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
     const current = entry(
       backend_key,
       machine_id,
-      card?.account_label ?? figures?.account_label ?? null,
+      card?.account_label ?? figures?.account_label ?? failure?.account_label ?? null,
     );
     current.detail ??= card?.account_detail ?? null;
-    current.sign_ins.push({ pending, failure });
+    current.checking ||= pending;
+    const failed_account = failure && entry(backend_key, machine_id, failure.account_label);
+    failed_account?.failures.push(failure);
+    if (failed_account !== current) current.failures.push(null);
     if (figures === null) continue;
     const owner =
       figures.account_label === null
@@ -123,10 +131,10 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
     }
   }
   const accounts = [...building.values()].map((value): UsageAccount => {
-    const failures = value.sign_ins.map((sign_in) => sign_in.failure);
+    const { failures } = value;
     const failed =
       failures.length > 0 && failures.every((failure) => failure !== null)
-        ? (failures as FailedBackendUsage[]).reduce((newest, failure) =>
+        ? failures.reduce((newest, failure) =>
             failure.failed_at > newest.failed_at ? failure : newest,
           )
         : null;
@@ -137,7 +145,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
       plan: plan_of(value.detail),
       observed_at: value.figures?.observed_at ?? null,
       windows: value.figures?.windows ?? [],
-      checking: value.sign_ins.some((sign_in) => sign_in.pending),
+      checking: value.checking,
       failure: failed,
     };
   });
@@ -164,9 +172,11 @@ function account_of_pair(
   backend_key: string,
 ): UsageAccount | null {
   const key = backend_key as BackendInstanceId;
+  const state = backend_card_state(sql);
   const label =
     read_card_account(sql, machine_id, key)?.account_label ??
-    backend_card_state(sql).read_usage(key, machine_id)?.account_label ??
+    state.read_usage(key, machine_id)?.account_label ??
+    state.read_failed_usage(key, machine_id)?.account_label ??
     null;
   const wanted = account_key(backend_key, machine_id, label);
   return accounts.find((account) => account.account_key === wanted) ?? null;
@@ -182,16 +192,18 @@ export function read_machine_usage_account(
   return account_of_pair(sql, read_usage_accounts(sql, run).accounts, machine_id, backend_key);
 }
 
-const FAILURE_WORDS: Record<Exclude<BackendUsageOutcome, 'succeeded'>, string> = {
-  unauthenticated: 'not signed in',
-  failed: 'the provider did not answer',
-  unavailable: 'the machine is unavailable',
-};
+function failure_reason({ outcome, detail }: FailedBackendUsage): string {
+  if (outcome === 'unauthenticated') return 'not signed in';
+  if (outcome === 'failed') return 'the provider did not answer';
+  if (detail === MACHINE_UNAVAILABLE_DETAIL) return 'the machine is unavailable';
+  // The machine answered, and its own sentence says what was missing.
+  return detail?.replace(/\.$/, '') ?? 'no figures were returned';
+}
 export function usage_failure_json(failure: FailedBackendUsage) {
   return {
     outcome: failure.outcome,
     /** A short reason for a line such as `Couldn't refresh · not signed in`. */
-    reason: FAILURE_WORDS[failure.outcome],
+    reason: failure_reason(failure),
     detail: failure.detail,
     failed_at: datetime_json(failure.failed_at),
   };

@@ -6,20 +6,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import {
+  AgentTurnStarted,
   BackgroundTaskStarted,
+  NativeTimersReported,
   AgentMessageCompleted,
   AgentMessageDelta,
   ModelThinkingHappened,
   ToolCallProgress,
   TurnEnded,
   BackendPromptAccepted,
+  BackendSteerAccepted,
   BackendSteerRefused,
 } from '../../../conversation/backends/contracts.ts';
 import { text_message_content } from '../../../conversation/message_content.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope } from '../storage/envelopes.ts';
-import type { QueuedEnvelope } from '../../wire.generated.ts';
+import type { BackendEvent, QueuedEnvelope } from '../../wire.generated.ts';
+import { decode_event_arguments } from '../../backend_events.ts';
 import type { MachineNativeChildrenContract, MachineRunningChild } from './contracts.ts';
+import { MachineCommandService } from './service.ts';
 import { MachineRunnerEvents } from './events.ts';
 import { create_machine_output_publication } from './publication.ts';
 import { MachineSourceWork } from './source_work.ts';
@@ -131,10 +136,13 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     async () => new BackendPromptAccepted({ composed_content_delivered: true }),
   );
   const steer = vi.fn(
-    async () => new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
+    async (): Promise<BackendSteerAccepted | BackendSteerRefused> =>
+      new BackendSteerRefused({ refusal_reason: 'no_running_turn_to_steer_into' }),
   );
+  const fresh_copy_delivered = vi.fn();
   const child = {
     reference,
+    notice: { text: 'Fresh checkout', delivered: fresh_copy_delivered },
     active_turn: null,
     pending_agent_turn: null,
     lock: new FifoLock(),
@@ -161,6 +169,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       publication: create_machine_output_publication(store),
       live: null,
       supports_agent_turns: () => presence.agent_started_turns,
+      supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,
     }).event_sink(reference);
     // An old lease has no opt-in. Skip unsupported work before a durable item or waiter exists.
@@ -184,8 +193,11 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       arguments: { reason: 'Sub-agent finished' },
     });
     // An actual cancel followed by send-now replacement cannot overtake activation.
+    const report_failure = vi.fn();
     const dependencies = {
       incarnation: 'inc',
+      journal: { async finish() {} },
+      report_failure,
       state,
       native_children: { get: () => child, is_retiring: () => false },
     } as unknown as MachineCommandDependencies;
@@ -197,12 +209,12 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       arguments: { kind: 'cancel_running_turn' },
     } as const;
     // A steer for an ended prior turn must refuse without waiting for its replacement.
-    const stale_steer = await dispatch_command(
-      dependencies,
-      {
-        command_id: 'old-steer',
+    const commands = new MachineCommandService(dependencies);
+    const send_steer = (turn_number: number) =>
+      commands.run({
+        command_id: `steer-${turn_number}`,
         child: reference,
-        turn: { conversation_id: 'one', turn_number: 1 },
+        turn: { conversation_id: 'one', turn_number },
         operation: 'steer',
         arguments: {
           kind: 'steer',
@@ -210,15 +222,18 @@ test('agent turn start waits for its durable receipt and installs the allocated 
           sender_content: [{ text: 'Old turn' }],
           sender_label: 'Owner',
         },
-      },
-      new Map(),
-      {} as MachineCommandWork,
-      () => {},
-    );
+      });
+    const stale_steer = await send_steer(1);
     expect(stale_steer.result).toMatchObject({
       kind: 'steer_refused',
       refusal_reason: 'no_running_turn_to_steer_into',
     });
+    expect(steer).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ text: 'Fresh checkout\n\nOld turn' }],
+      expect.objectContaining({ sender_content: [{ text: 'Old turn' }] }),
+    );
+    expect(fresh_copy_delivered).not.toHaveBeenCalled();
     expect(settled).toBe(false);
     const cancellation = dispatch_command(
       dependencies,
@@ -270,8 +285,33 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(await started).toEqual(token);
     await replacement;
+    // The resumed Worker must receive the notice even when the backend skips role text.
+    expect(write_prompt).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ text: 'Fresh checkout\n\nSend now' }],
+      expect.objectContaining({ sender_content: [{ text: 'Send now' }] }),
+    );
+    expect(fresh_copy_delivered).toHaveBeenCalledOnce();
+    expect(cancelled_tokens).toEqual([token]);
+    const stale_cancel = await commands.run({ ...cancel_command, command_id: 'late-cancel' });
+    expect(report_failure).not.toHaveBeenCalled();
+    expect(stale_cancel).toMatchObject({
+      disposition: 'refused',
+      result: { reason: 'cancel_turn_no_longer_active' },
+    });
     expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
+    // The first accepted input can also be a steer into an agent-started turn.
+    const delivered = vi.fn();
+    child.notice = { text: 'New checkout', delivered };
+    steer.mockResolvedValueOnce(new BackendSteerAccepted());
+    expect((await send_steer(3)).result).toMatchObject({ kind: 'steer_accepted' });
+    expect(steer).toHaveBeenLastCalledWith(
+      expect.anything(),
+      [{ text: 'New checkout\n\nOld turn' }],
+      expect.anything(),
+    );
+    expect(delivered).toHaveBeenCalledOnce();
     await sink.report(child.active_turn!, new TurnEnded({ ending: 'completed' }));
     expect(child.active_turn).toBeNull();
     expect(store.pending().map((row) => row_envelope(store.sender_id, row).payload.method)).toEqual(
@@ -291,11 +331,45 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     await sink.report(
       null,
-      new BackgroundTaskStarted({ task_id: 'legacy', task_description: 'Legacy task' }),
+      new BackgroundTaskStarted({
+        task_id: 'archive',
+        task_description: 'Check archive',
+        parent_task_id: 'study',
+        tool_call_id: 'call-1',
+        run_id: 'run-1',
+      }),
     );
+    expect(
+      decode_event_arguments(
+        row_envelope(store.sender_id, store.pending().at(-1)!).payload as BackendEvent,
+      ),
+    ).toMatchObject({ parent_task_id: 'study', tool_call_id: 'call-1', run_id: 'run-1' });
+    // A home that cannot decode timer reports never receives one, and keeps its idle policy.
+    await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+    expect(sink.admits_native_timers!()).toBe(false);
+    presence.accepted(true, true);
+    expect(sink.admits_native_timers!()).toBe(true);
+    await sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
     expect(store.pending().map((row) => row_envelope(store.sender_id, row).payload.method)).toEqual(
-      ['turn_ended', 'agent_message_completed', 'background_task_started'],
+      [
+        'turn_ended',
+        'agent_message_completed',
+        'background_task_started',
+        'native_timers_reported',
+      ],
     );
+    // The timer mark crosses the wire, so home applies the Ticket rule to the machine's timer.
+    const timer_abort = new AbortController();
+    const timer_start = sink.start_agent_turn!('A timer fired', timer_abort.signal, {
+      native_timer: true,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const timer_payload = row_envelope(store.sender_id, store.pending().at(-1)!).payload;
+    expect(decode_event_arguments(timer_payload as BackendEvent)).toEqual(
+      new AgentTurnStarted({ reason: 'A timer fired', native_timer: true }),
+    );
+    timer_abort.abort();
+    expect(await timer_start).toBeNull();
     // A pending network receipt releases source custody when native shutdown aborts it.
     presence.accepted(true);
     const shutdown = new AbortController();

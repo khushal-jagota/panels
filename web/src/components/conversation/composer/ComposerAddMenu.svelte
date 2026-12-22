@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
+  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
 
   let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onCommand }: {
     open?: boolean;
@@ -10,6 +12,7 @@
     /** Where commands exist (a conversation), the menu offers to write one too. */
     onCommand?: () => void;
   } = $props();
+  let point = $state<MenuPoint | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
 </script>
 
@@ -18,20 +21,21 @@
     type="button"
     class="chat-image chat-add-btn"
     bind:this={trigger}
+    {@attach contextMenu(".chat-add", (at) => { if (!disabled) { point = at; open = true; } })}
     data-conversation-add
     aria-haspopup="menu"
     aria-expanded={open}
     aria-label={onCommand ? "Attach a file or add a command" : "Attach a file"}
     title={onCommand ? "Attach a file or add a command" : "Attach a file"}
     disabled={disabled}
-    onclick={() => (open = !open)}
+    onclick={() => { point = null; open = !open; }}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
     </svg>
   </button>
   {#if open}
-    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(trigger, "top-start")}>
+    <div class="chat-add-menu" role="menu" popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-start")} in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}>
       <button
         type="button"
         class="chat-add-item"
@@ -81,11 +85,6 @@
     border: 1px solid var(--cv-surface-edge);
     border-radius: var(--cv-surface-radius);
     box-shadow: var(--cv-shadow-float);
-    animation: chat-pop-in var(--cv-dur-base) var(--cv-ease-out);
-  }
-  @keyframes chat-pop-in {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: none; }
   }
   .chat-add-item {
     display: flex;
@@ -106,7 +105,7 @@
     cursor: pointer;
   }
   .chat-add-item:hover:not(:disabled),
-  .chat-add-item:focus-visible { color: var(--cv-ink); background: #2a2a2a; }
+  .chat-add-item:focus-visible { color: var(--cv-ink); background: var(--cv-control); }
   .chat-add-item:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .chat-add-item:disabled { color: var(--cv-t3); cursor: default; }
   .chat-add-item svg {
@@ -127,5 +126,4 @@
     font-variant-numeric: tabular-nums;
     color: var(--cv-t3);
   }
-  @media (prefers-reduced-motion: reduce) { .chat-add-menu { animation: none; } }
 </style>

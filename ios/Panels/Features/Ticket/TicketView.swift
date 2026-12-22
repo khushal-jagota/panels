@@ -4,6 +4,8 @@ import UIKit
 struct TicketView: View {
     let ticketID: String
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
     private var detail: TicketDetail? { resource.value?.detail }
     private var manifestResource: ResourceHandle<TicketWorkerTypes>? {
@@ -15,12 +17,10 @@ struct TicketView: View {
     @State private var artifacts: ArtifactPage?
     private var error: String? { resource.error ?? manifestResource?.error }
     @State private var artifactError: String?
-    @State private var scopeOpen = false
     @State private var actionsOpen = false
-    @State private var stepsOpen = false
-    @State private var configurationOpen = false
+    @State private var deleted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var decision = TicketDecisionState()
-    @Environment(\.openRoute) private var openRoute
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
     private var presentation: TicketPresentation? {
         guard let detail, let manifest else { return nil }
@@ -37,25 +37,35 @@ struct TicketView: View {
                 if let detail {
                     masthead(detail)
                     if let presentation {
-                        stageCard(presentation)
-                        steps(presentation)
+                        VStack(spacing: 4) {
+                            ForEach(presentation.manifest.fields) { field in
+                                TicketStepRow(field: field, presentation: presentation, decision: decision,
+                                              refresh: { await load(); await store.refresh() })
+                            }
+                        }
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
+                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: detail.pendingProposal?.body)
+                        .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
+                            await load(); await store.refresh()
+                        })
                         artifactRow
+                    } else if error != nil || detail.workerType == nil {
+                        LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
+                    }
+                } else if let row = store.presentation?.ticketsById[ticketID] {
+                    // The row that opened the page already names it; the rest arrives together.
+                    VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+                        mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
                     }
                 }
             }.frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
                 .frame(maxWidth: .infinity)
         }
-        .modifier(DecisionScrollViewport(enabled: detail?.pendingProposal != nil))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let presentation, let proposal = detail?.pendingProposal, proposal.field == presentation.currentField {
-                TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
-            }
-        }
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await loadArtifacts() }
         .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
@@ -68,35 +78,19 @@ struct TicketView: View {
         }
         .navigationDemand("ticket:\(ticketID)", selected: ViewOwner(kind: "ticket", id: ticketID))
         .task(id: "\(store.baseURL)|\(artifacts == nil ? store.connectionSession : 0)") { await loadArtifacts() }
-        .sheet(isPresented: $scopeOpen) {
-            if let presentation {
-                TicketApprovalLimitSheet(presentation: presentation) { ceiling, holder in
-                    try await store.client.setTicketApprovalLimit(ticketID, ceiling: ceiling, holder: holder)
-                    await load(); await store.refresh()
-                }
+        .sheet(isPresented: $actionsOpen, onDismiss: {
+            if deleted {
+                dismiss()
+                Task { await store.refresh() }
             }
-        }
-        .sheet(isPresented: $actionsOpen) {
+        }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, baseURL: store.baseURL,
-                    askForRecap: {
-                        let delivery = try await store.client.requestTicketRecap(ticketID)
-                        if let note = delivery.note { throw APIError(status: 0, message: note) }
-                        await load(); await store.refresh()
-                    },
-                    setBacklog: {
-                        try await store.client.setTicketBacklogged(detail, backlogged: !detail.isBacklogged)
-                        await load(); await store.refresh()
-                    })
+                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
+                    onDeleted: { deleted = true; actionsOpen = false },
+                    refresh: { await load(); await store.refresh() })
             }
         }
-        .sheet(isPresented: $configurationOpen) {
-            if let detail { TicketWorkerSetup(ticket: detail) { await load() } }
-        }
-        .environment(\.openURL, OpenURLAction { url in
-            if let route = TicketArtifactRoute.linkedDestination(url, baseURL: store.baseURL, title: url.lastPathComponent, conversationOwner: .ticket(ticketID)) { textEntry.endEditingBeforeNavigation { openRoute(route) }; return .handled }
-            return .systemAction
-        })
+        .modifier(ProseLinkNavigation(dock: .conversation(.ticket(ticketID))))
     }
 
     private var ticketMenu: some View {
@@ -106,22 +100,18 @@ struct TicketView: View {
 
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Text(detail.managerTitle ?? "Chief of Staff").textSelection(.enabled)
-                .panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                .foregroundStyle(PanelsTheme.Web.tertiary)
-            PanelsSelectableText(detail.title, font: .systemFont(ofSize: titleSize, weight: .semibold),
-                color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("ticket-title")
-            TicketMachineLabel(locale: detail.locale, machineId: detail.machineId, selectable: true)
+            mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
             if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
+            if let reason = detail.workerErrorReason {
+                WorkerErrorCard(ticket: detail, reason: reason).id(reason)
+            }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
-                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.title).multilineTextAlignment(.leading) }
+                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(InlineMarkdown.label(blocker.title)).multilineTextAlignment(.leading) }
                             .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                            .systemCopyText(blocker.title)
+                            .systemCopyText(InlineMarkdown.label(blocker.title))
                     }
                 }
             }
@@ -131,75 +121,30 @@ struct TicketView: View {
         }
     }
 
-    @ViewBuilder private func stageCard(_ presentation: TicketPresentation) -> some View {
-        if let proposal = detail?.pendingProposal, proposal.field == presentation.currentField {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                TicketProposalCard(presentation: presentation, proposal: proposal, decision: decision) { await load(); await store.refresh() }
-                    .id("\(proposal.field):\(proposal.proposalID)")
-                workerSetup(presentation)
-            }
-        } else {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                Text(presentation.terminal ? "Done" : presentation.currentStage?.label ?? presentation.heading)
-                    .panelsScaledFont(size: 15, weight: .semibold)
-                    .foregroundStyle(presentation.ticket.agentState == "errored" ? PanelsTheme.Web.error : PanelsTheme.Web.strong)
-                    .accessibilityAddTraits(.isHeader).textSelection(.enabled)
-                if !presentation.terminal {
-                    Button { scopeOpen = true } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                            Text(presentation.ticket.ceiling == "done" ? "Approved until **\(presentation.ceilingLabel)**" : "Approved until **\(presentation.ceilingLabel)**, then **\(presentation.holderLabel(presentation.ticket.ceilingHolder))** reviews")
-                                .multilineTextAlignment(.leading)
-                            Image(systemName: "chevron.down").font(PanelsTheme.TypeScale.caption)
-                        }.panelsScaledFont(size: PanelsTheme.Web.bodySize)
-                            .foregroundStyle(PanelsTheme.Web.secondary)
-                            .frame(minHeight: 44, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain).accessibilityIdentifier("ticket-approval-limit")
-                        .systemCopyText("Approved until \(presentation.ceilingLabel), then \(presentation.holderLabel(presentation.ticket.ceilingHolder)) reviews")
-                }
-            if !presentation.terminal, presentation.ticket.assigned == true || presentation.currentStage?.ownershipMode == "paired", let field = presentation.currentField,
-               presentation.ticket.pendingProposal?.field != field {
-                TicketExpandableText(text: presentation.ticket.fieldValues[field] ?? "", emptyText: "Not written yet.")
-            }
-            workerSetup(presentation)
-        }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
-        }
-    }
-
-    @ViewBuilder private func workerSetup(_ presentation: TicketPresentation) -> some View {
-        if !presentation.terminal, presentation.ticket.employeeConfigurationEditable {
-            let modelAndEffort = [presentation.ticket.employeeLaunchModel,
-                presentation.ticket.employeeLaunchReasoningEffort?.capitalized].compactMap { $0 }.joined(separator: " ")
-            let configurationText = [store.backendLabel(presentation.ticket.employeeBackend), modelAndEffort]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            Button { configurationOpen = true } label: {
-                Text(configurationText)
-                    .font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
-            }.buttonStyle(.plain)
-                .systemCopyText(configurationText)
-        }
-    }
-
-    private func steps(_ presentation: TicketPresentation) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
-            Button { stepsOpen.toggle() } label: {
-                HStack {
-                    Text("Steps").fontWeight(.semibold)
-                    Spacer()
-                    Text("\(presentation.completedCount) of \(presentation.manifest.fields.count) done").foregroundStyle(PanelsTheme.Web.tertiary)
-                }.panelsScaledFont(size: PanelsTheme.Web.smallSize)
-                    .foregroundStyle(PanelsTheme.Web.secondary).frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel("Steps")
-                .accessibilityValue("\(presentation.manifest.fields.count) steps, \(stepsOpen ? "expanded" : "collapsed")")
-            if stepsOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(presentation.manifest.fields) { field in TicketStepRow(field: field, presentation: presentation) }
+    /// The masthead's first lines, which the opening row already knows.
+    @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
+        // The owner's 20-point avatar leads its name, which opens its page, as on the web.
+        HStack(spacing: 8) {
+            Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
+                HStack(spacing: 6) {
+                    FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
+                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
                 }
             }
-            Rectangle().fill(PanelsTheme.Web.border).frame(height: 1)
+            .buttonStyle(.plain)
+            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .foregroundStyle(PanelsTheme.Web.tertiary)
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
+            .accessibilityIdentifier("ticket-owner")
+            if let label = manifest?.label {
+                Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
+            }
         }
+        PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
+            color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("ticket-title")
+        TicketMachineLabel(locale: locale, machineId: machineId, selectable: true)
     }
 
     @ViewBuilder private var artifactRow: some View {
@@ -226,5 +171,70 @@ struct TicketView: View {
             guard client.baseURL == store.baseURL else { return }
             artifacts = result; artifactError = nil
         } catch { if !Task.isCancelled { artifactError = ServerReadFailure.note(error) } }
+    }
+}
+
+private struct WorkerErrorCard: View {
+    let ticket: TicketDetail
+    let reason: String
+    @Environment(AppStore.self) private var store
+    @State private var expanded = false
+
+    var body: some View {
+        let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
+            machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    Text(words.line).multilineTextAlignment(.leading)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+                }.frame(minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.error)
+                .accessibilityIdentifier("ticket-worker-error")
+            if expanded {
+                Text(words.explanation)
+                if words.uncertain {
+                    Text("Restart and retry sends it again, so the Worker may receive it twice.")
+                }
+                HStack {
+                    Button("Cancel") { expanded = false }
+                    Spacer()
+                    WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry")
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(expanded ? 16 : 0)
+        .background(PanelsTheme.lift.opacity(expanded ? 0.045 : 0), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+    }
+}
+
+struct WorkerRestartButton: View {
+    let ticketID: String
+    let label: String
+    @Environment(AppStore.self) private var store
+    @State private var failure: String?
+    private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
+
+    var body: some View {
+        if resource.value?.detail.workerErrorReason != nil {
+            let busy = store.restartingWorkers.contains(ticketID)
+            Button(busy ? "Restarting…" : label) { Task { await restart() } }
+                .disabled(busy)
+                .accessibilityIdentifier("worker-restart")
+                .alert("Could not restart the Worker", isPresented: Binding(
+                    get: { failure != nil }, set: { if !$0 { failure = nil } }
+                )) { Button("OK") {} } message: { Text(failure ?? "") }
+        }
+    }
+
+    private func restart() async {
+        guard store.restartingWorkers.insert(ticketID).inserted else { return }
+        defer { store.restartingWorkers.remove(ticketID) }
+        do {
+            try await store.client.restartWorker(ticketID)
+            await resource.refresh()
+            await store.refresh()
+        } catch { failure = error.localizedDescription }
     }
 }

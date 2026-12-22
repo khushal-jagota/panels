@@ -6,7 +6,11 @@ import UIKit
 struct ReviewView: View {
     let savedWork: ReviewSavedWork
     let session: ReviewSession
-    var isActive = true
+    let isActive: Bool
+    // A linked Review starts at the summary without resetting the shared pass.
+    @State private var showsSummary: Bool
+    private var shown: ReviewItem? { showsSummary ? nil : session.shown }
+    @State private var actionItem: ReviewItem?
     @State private var appeared = false
     private var active: Bool { isActive && appeared && scenePhase == .active && !store.contentCovered }
     /// How many cards are read before they reach the screen, the shown one included.
@@ -18,11 +22,31 @@ struct ReviewView: View {
     private var server: String { LocalStore.server(store.baseURL) }
     private var snapshotCurrent: Bool { savedWork.key == ReviewSavedWork.Key(server: server, revision: LocalStore.shared.outgoingRevision(server)) }
 
+    init(savedWork: ReviewSavedWork, session: ReviewSession, isActive: Bool = true, startsOnSummary: Bool = false) {
+        self.savedWork = savedWork
+        self.session = session
+        self.isActive = isActive
+        _showsSummary = State(initialValue: startsOnSummary)
+    }
+
     var body: some View {
         ScreenTextEntryScope { textEntry in
             VStack(spacing: 0) {
-                topBar(textEntry)
-                content
+                if shown == nil { topBar(textEntry) }
+                content(textEntry)
+            }
+        }
+        .sheet(item: $actionItem) { item in
+            switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
+            case .ticket(let id):
+                ticketActions(id)
+            case .manager(let id):
+                AgentActionsSheet(target: Principal(kind: "manager", id: id),
+                                  settled: store.presentation?.managersById[id]?.settled ?? false) { await store.refresh() }
+            case .chief:
+                AgentActionsSheet(target: Principal(kind: "chief", id: "chief"), settled: nil) { await store.refresh() }
+            case nil:
+                EmptyView()
             }
         }
         .onAppear { appeared = true }
@@ -38,57 +62,130 @@ struct ReviewView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(_ textEntry: ScreenTextEntryContext) -> some View {
         if savedWork.key?.server != server { Color.clear }
-        else if let item = session.shown {
-            ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight)
+        else if let item = shown {
+            ReviewCardScreen(item: item, presentation: session.exits, session: session, savedWork: savedWork, isActive: active, cardHeight: $cardHeight) { skip, locked in topBar(textEntry, skip: skip, locked: locked) }
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
-            ReviewSummaryView(summary: session.summary, workingCount: session.runningWorkerCount, isActive: active,
+            ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
                               unavailable: session.unavailable) { pass in
-                Haptics.selection()
+                Haptics.play(.selection)
                 session.startPass(pass)
+                showsSummary = false
             }
         } else {
             ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
         }
     }
 
+    // A message or ask need not have read the Ticket. Get its current record for Backlog.
+    private func ticketActions(_ id: String) -> some View {
+        let resource = store.resources.handle(TicketResources.detail(id))
+        let detail = resource.value?.detail
+        return Group {
+            if let detail {
+                let terminal = detail.workflow?.stages.first { $0.id == detail.stage }?.isTerminal
+                    ?? store.presentation?.ticketsById[id]?.terminal ?? false
+                TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
+                    onDeleted: {
+                        actionItem = nil
+                        Task { await store.reviewQueueResource.refresh() }
+                    },
+                    refresh: { await store.reviewQueueResource.refresh() })
+            } else {
+                Color.clear
+            }
+        }
+        .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
+        .resourceDemand(resource)
+        .presentationDetents([.medium])
+    }
+
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
     /// on the summary, Chief.
-    @ViewBuilder private func topBar(_ textEntry: ScreenTextEntryContext) -> some View {
-        // On a narrow phone the full pass title beside "Open conversation" does not fit on
-        // one line; the bar then shows "Skipped (n)", and VoiceOver keeps the full title.
+    @ViewBuilder private func topBar(_ textEntry: ScreenTextEntryContext, skip: (() -> Void)? = nil, locked: Bool = false) -> some View {
+        // Shorten both labels on narrow phones. VoiceOver keeps the full titles.
         ViewThatFits(in: .horizontal) {
-            topBarRow(textEntry, short: false)
-            topBarRow(textEntry, short: true)
+            topBarRow(textEntry, short: false, skip: skip, locked: locked)
+            topBarRow(textEntry, short: true, skip: skip, locked: locked)
+            if let skip {
+                compactBar(textEntry, skip: skip, locked: locked, foldOpen: false)
+                compactBar(textEntry, skip: skip, locked: locked, foldOpen: true)
+            }
         }
         .padding(.leading, 72).padding(.trailing, 14)
         .frame(minHeight: 52)
     }
-    @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool) -> some View {
+    @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
+            if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
+                Text(InlineMarkdown.label(row.managerTitle ?? "The Boss")).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
+            }
             Spacer(minLength: 0)
             if let other = passAction {
-                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.selection(); session.startPass(other.pass) }
+                barButton(short ? other.shortTitle : other.title) { textEntry.endEditing(); Haptics.play(.selection); session.startPass(other.pass) }
                     .accessibilityLabel(other.title)
                     .accessibilityIdentifier("review.otherPass")
             }
             if let route = barRoute {
-                barButton(route.title) { textEntry.endEditingBeforeNavigation { openRoute(route.route) } }
-                    .accessibilityIdentifier(route.identifier)
+                barButton(short && shown != nil ? "Open" : route.title) {
+                    textEntry.endEditingBeforeNavigation { openRoute(route.route) }
+                }
+                .accessibilityLabel(route.title)
+                .accessibilityIdentifier(route.identifier)
+            }
+            if let skip { skipButton(textEntry, skip: skip, locked: locked) }
+            if savedWork.key?.server == server, let item = shown {
+                Button {
+                    textEntry.endEditing()
+                    actionItem = item
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .foregroundStyle(PanelsTheme.Web.text)
+                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Ticket actions")
+                .accessibilityIdentifier("review.actions")
             }
         }
     }
+    private func skipButton(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool) -> some View {
+        barButton("Skip") { entry.endEditing(); Haptics.play(.tap); skip() }
+            .accessibilityIdentifier("review.skip").disabled(locked)
+    }
+
+    private func compactBar(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool, foldOpen: Bool) -> some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if !foldOpen, let route = barRoute {
+                barButton("Open") { entry.endEditingBeforeNavigation { openRoute(route.route) } }
+                    .accessibilityIdentifier(route.identifier).accessibilityLabel(route.title)
+            }
+            skipButton(entry, skip: skip, locked: locked)
+            Menu {
+                if let other = passAction {
+                    Button(other.title) { entry.endEditing(); session.startPass(other.pass) }
+                        .accessibilityIdentifier("review.otherPass")
+                }
+                if foldOpen, let route = barRoute {
+                    Button(route.title) { entry.endEditingBeforeNavigation { openRoute(route.route) } }
+                        .accessibilityIdentifier(route.identifier)
+                }
+                Button("Ticket actions") { entry.endEditing(); actionItem = shown }
+            } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+            .accessibilityLabel("Ticket actions").accessibilityIdentifier("review.actions")
+        }
+    }
+
     /// "Review skipped (n)" in the new pass, "Review new" in the skipped pass.
     private var passAction: (pass: ReviewPass, title: String, shortTitle: String)? {
-        guard savedWork.key?.server == server, session.shown != nil else { return nil }
+        guard savedWork.key?.server == server, shown != nil else { return nil }
         return session.summary.otherPass(from: session.pass)
     }
     private var barRoute: (title: String, route: AppRoute, identifier: String)? {
         guard savedWork.key?.server == server else { return nil }
-        guard let item = session.shown else {
-            return (session.loaded || session.unavailable) ? ("Open Chief", .chief, "review.openChief") : nil
+        guard let item = shown else {
+            return (session.loaded || session.unavailable) ? ("Open the Boss", .chief, "review.openChief") : nil
         }
         if let ticket = item.owningTicketID { return ("Open ticket", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }
@@ -140,28 +237,34 @@ struct ReviewView: View {
 
 /// One card: its title and recap, its kind's content and controls, the swipe that skips
 /// it, its entrance and its exit.
-private struct ReviewCardScreen: View {
+private struct ReviewCardScreen<Bar: View>: View {
     let item: ReviewItem
     let presentation: Int
     let session: ReviewSession
     let savedWork: ReviewSavedWork
     let isActive: Bool
     @Binding var cardHeight: CGFloat
+    let topBar: ((() -> Void)?, Bool) -> Bar
+    @State private var busyAction: String?
     @Environment(AppStore.self) private var store
     @State private var motion = ReviewCardMotion()
 
     var body: some View {
+        let proposal = item.reviewItemType == "proposal"
+        topBar(proposal ? { skip(nil) } : nil, busyAction != nil || motion.leaving || (proposal && session.decisions.decision(for: item).busy))
         switch item.reviewItemType {
         case "message":
             ReviewMessageCard(item: item, isActive: isActive, decision: session.messageDecisions.decision(for: item, savedWork: savedWork),
-                              refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: resolve)
+                              refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip,
+                              onResolve: { through, afterExit in resolve(afterExit, replyThrough: through) })
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
-                          motion: motion, onSkip: skip, onResolve: resolve)
+                          refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
-                               cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } }, onResolve: resolve)
+                               cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
+                               onResolve: { resolve($0) }, busyAction: $busyAction)
         }
     }
 
@@ -175,10 +278,10 @@ private struct ReviewCardScreen: View {
     }
 
     /// Handled here: the card leaves at once, and the next one follows its exit.
-    private func resolve(_ afterExit: (() -> Void)?) {
+    private func resolve(_ afterExit: (() -> Void)?, replyThrough: Int? = nil) {
         // A card already leaving by Skip finishes that exit instead.
         guard session.presents(item, at: presentation), !motion.leaving else { afterExit?(); return }
-        session.resolve(item)
+        session.resolve(item, replyThrough: replyThrough)
         motion.leave(swipeWidth: nil) {
             afterExit?()
             guard session.presents(item, at: presentation) else { return }
@@ -200,13 +303,11 @@ private struct ReviewCardScreen: View {
 
     func leave(swipeWidth: CGFloat?, then action: @escaping () -> Void) {
         guard !leaving else { return }
-        let duration = swipeWidth == nil || reduceMotion ? ReviewStyle.fadeOut : ReviewStyle.swipeOut
-        withAnimation(.easeOut(duration: duration)) {
+        let animation = reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
             leaving = true
             if let swipeWidth, !reduceMotion { drag = -swipeWidth }
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(duration))
+        } completion: {
             action()
         }
     }
@@ -217,6 +318,7 @@ private struct ReviewCardScreen: View {
 struct ReviewCardFrame<Content: View, Dock: View>: View {
     let title: String
     let recap: String?
+    var inline = false
     let motion: ReviewCardMotion
     /// True while an action is under way, so the swipe waits.
     let locked: Bool
@@ -228,6 +330,9 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    // A long proposal at accessibility sizes can leave the decision several screens away.
+    private var pinned: Bool { inline && typeSize.isAccessibilitySize }
     @State private var selectingText = false
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 23
     @ScaledMetric private var recapSize: CGFloat = 14
@@ -236,20 +341,30 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PanelsSelectableText(title, font: .systemFont(ofSize: titleSize, weight: .semibold),
+                    PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
                         color: UIColor(PanelsTheme.Web.strong), tracking: -0.37)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         .modifier(DecisionForegroundFade())
-                    if let recap, !recap.isEmpty {
-                        PanelsSelectableText((try? AttributedString(markdown: recap, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(recap),
+                    if inline, let recap, !recap.isEmpty {
+                        TicketRecapText(text: recap).padding(.top, 8)
+                    } else if let recap, !recap.isEmpty {
+                        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                             font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
-                            .accessibilityLabel("Recap").accessibilityValue(recap)
+                            .accessibilityLabel("Recap").accessibilityValue(InlineMarkdown.label(recap))
                             .modifier(DecisionForegroundFade())
                     }
-                    content.padding(.top, 18)
+                    if inline {
+                        VStack(alignment: .leading, spacing: 14) {
+                            content.modifier(DecisionForegroundFade())
+                            if !pinned { dock }
+                        }
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                            .padding(.top, 18)
+                    } else { content.padding(.top, 18) }
                 }
                 .environment(\.panelsTextSelectionChanged, { selected in
                     selectingText = selected
@@ -262,9 +377,10 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 24)
                     .onChanged { value in
                         guard !locked, !selectingText, !motion.leaving, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                        if motion.drag == 0 { Haptics.prepare(.snap) }
                         motion.drag = min(0, value.translation.width)
                         let crossed = -motion.drag > geometry.size.width * ReviewStyle.swipeFraction
-                        if crossed && !motion.crossedThreshold { Haptics.light() }
+                        if crossed && !motion.crossedThreshold { Haptics.play(.snap) }
                         motion.crossedThreshold = crossed
                     }
                     .onEnded { value in
@@ -272,7 +388,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         if -motion.drag > geometry.size.width * ReviewStyle.swipeFraction, abs(value.translation.width) > abs(value.translation.height) * 1.5 {
                             textEntry?.endEditing()
                             onSkip(geometry.size.width)
-                        } else { withAnimation(.smooth(duration: ReviewStyle.enter, extraBounce: 0)) { motion.drag = 0 } }
+                        } else { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
             }
@@ -280,13 +396,19 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(motion.leaving)
-            .modifier(DecisionScrollViewport())
-            .safeAreaInset(edge: .bottom, spacing: 0) { dock.opacity(motion.leaving ? 0 : 1).allowsHitTesting(!motion.leaving) }
+            .clipped()
+            .modifier(DecisionScrollViewport(enabled: !inline || pinned))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Group {
+                    if pinned { ReviewDock { dock } }
+                    else if !inline { dock }
+                }.opacity(motion.leaving ? 0 : 1).allowsHitTesting(!motion.leaving)
+            }
             .panelsRefreshable { [store, refresh] in await store.refresh(); await refresh?() }
         }
         .onAppear {
             motion.reduceMotion = reduceMotion
-            withAnimation(.timingCurve(0.2, 0.7, 0.3, 1, duration: reduceMotion ? ReviewStyle.fadeOut : ReviewStyle.fadeIn)) { motion.visible = true }
+            withAnimation(reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation) { motion.visible = true }
         }
     }
 }

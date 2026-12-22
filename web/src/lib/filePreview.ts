@@ -1,13 +1,19 @@
+import { conversationFileAddress } from "../../../server/conversation/logic/file_address";
 import {
   conversationFileMediaType,
   isSafeConversationFileName
 } from "./conversation/pendingFiles";
+import type { AppPreview } from "./appPreview";
+import { byteSizeText } from "./byteSize";
+import { isTicketId } from "./ticketId";
+
+export type ViewerTarget = ManagedFileTarget | AppPreview;
 
 export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "manager-file"; managerId: string; path: string; htmlSearch?: string; htmlHash?: string }
   | { kind: "chief-file"; path: string; htmlSearch?: string; htmlHash?: string }
-  | { kind: "conversation-file"; href: string; fileName: string }
+  | { kind: "conversation-file"; href: string; fileName?: string; mediaKind?: "image" | "video" | null }
   | { kind: "external-link"; href: string; label?: string };
 
 /** A file Panels itself serves and can name in an address. */
@@ -80,7 +86,6 @@ const CONVERSATION_KIND_BY_EXTENSION = new Map<string, FilePreviewKind>([
   ["jsonl", "text"]
 ]);
 const KINDS_RENDERED_FROM_URL = new Set<FilePreviewKind>(["image", "video", "audio"]);
-const TICKET_ID_RE = /^t_[a-z0-9]+$/;
 const RESIDUAL_UNSAFE_RE = /%(?:25|2e|2f|5c)/i;
 const MAX_MARKDOWN_EMBED_DEPTH = 2;
 
@@ -104,6 +109,9 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
     if (!conversationFileTarget(target.href, target.fileName)) {
       throw new Error("unsafe conversation file target");
     }
+    if (target.fileName === undefined) {
+      return { kind: target.mediaKind ?? "download", target, href: target.href, label: "Conversation file" };
+    }
     return {
       kind: CONVERSATION_KIND_BY_EXTENSION.get(extensionFor(target.fileName))
         || conversationMediaKind(target.fileName),
@@ -123,7 +131,7 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
     throw new Error("unsafe Manager file target");
   }
   if (target.kind === "chief-file" && !chiefFileTarget(target.path)) {
-    throw new Error("unsafe Chief file target");
+    throw new Error("Unsafe file target for The Boss");
   }
   return {
     kind: KIND_BY_EXTENSION.get(extensionFor(target.path)) || "download",
@@ -146,30 +154,21 @@ export function boundedConversationTextPreview(text: string): string {
   const visible = new TextDecoder().decode(
     encoded.subarray(0, MAX_CONVERSATION_TEXT_PREVIEW_BYTES)
   );
-  return `${visible}\n\n[Preview truncated after 256 KiB. Download the file to read the rest.]`;
+  return `${visible}\n\n[Preview truncated after ${byteSizeText(MAX_CONVERSATION_TEXT_PREVIEW_BYTES)}. Download the file to read the rest.]`;
 }
 
 /** A durable Conversation file URL or the exact data URL of an outgoing file. */
 export function conversationFileTarget(
   href: string,
-  fileName: string
+  fileName?: string
 ): Extract<FilePreviewTarget, { kind: "conversation-file" }> | null {
-  if (!isSafeConversationFileName(fileName)) return null;
+  if (fileName !== undefined && !isSafeConversationFileName(fileName)) return null;
   const dataMatch = /^data:([^;,]+);base64,[a-z0-9+/]*={0,2}$/i.exec(href);
   if (dataMatch !== null) {
-    if (conversationFileMediaType(fileName) !== dataMatch[1]?.toLowerCase()) return null;
+    if (!fileName || conversationFileMediaType(fileName) !== dataMatch[1]?.toLowerCase()) return null;
     return { kind: "conversation-file", href, fileName };
   }
-  if (!isSameOriginHref(href)) return null;
-  const path = rawPathnameFromHref(href);
-  if (!path.startsWith("/api/conversation/conversations/")) return null;
-  const parts = path.slice("/api/conversation/conversations/".length).split("/");
-  if (parts.length !== 3 || parts[1] !== "files") return null;
-  try {
-    if (!decodeURIComponent(parts[0] ?? "") || !decodeURIComponent(parts[2] ?? "")) return null;
-  } catch {
-    return null;
-  }
+  if (!conversationFileAddress(rawPathnameFromHref(href)) || !isSameOriginHref(href)) return null;
   return { kind: "conversation-file", href, fileName };
 }
 
@@ -190,27 +189,22 @@ export function markdownExpansionFor(
 /** Relative links in a Markdown file belong to that file's folder, not the app route. */
 export function resolveMarkdownHref(href: string, baseHref?: string): string {
   if (!baseHref || /^(?:[/#]|[a-z][a-z0-9+.-]*:)/i.test(href)) return href;
-  const origin = typeof window === "undefined" ? "http://planner.local" : window.location.origin;
   try {
-    return new URL(href, new URL(baseHref, origin)).href;
+    return new URL(href, new URL(baseHref, appAddress())).href;
   } catch {
     return href;
   }
 }
 
 export function targetFromHref(href: string, label = ""): FilePreviewTarget {
-  const ticketTarget = ticketFileTargetFromHref(href);
-  if (ticketTarget) return htmlLocation(ticketTarget, href);
-  const managerTarget = managerFileTargetFromHref(href);
-  if (managerTarget) return htmlLocation(managerTarget, href);
-  const chiefTarget = chiefFileTargetFromHref(href);
-  if (chiefTarget) return htmlLocation(chiefTarget, href);
-  return { kind: "external-link", href, label: label || href };
+  const managed = managedFileFromHref(href);
+  if (managed) return htmlLocation(managed, href);
+  return conversationFileTarget(href) ?? { kind: "external-link", href, label: label || href };
 }
 
 function htmlLocation(target: ManagedFileTarget, href: string): ManagedFileTarget {
   if (!/\.html?$/i.test(target.path)) return target;
-  const url = new URL(href, typeof window === "undefined" ? "http://planner.local" : window.location.origin);
+  const url = new URL(href, appAddress());
   return { ...target, ...(url.search ? {htmlSearch: url.search} : {}), ...(url.hash ? {htmlHash: url.hash} : {}) };
 }
 
@@ -218,7 +212,7 @@ export function ticketFileTarget(
   ticketId: string,
   path: string
 ): Extract<FilePreviewTarget, { kind: "ticket-file" }> | null {
-  if (!TICKET_ID_RE.test(ticketId) || !safeManagedPath(path)) return null;
+  if (!isTicketId(ticketId) || !safeManagedPath(path)) return null;
   return { kind: "ticket-file", ticketId, path };
 }
 
@@ -226,7 +220,7 @@ export function managerFileTarget(
   managerId: string,
   path: string
 ): Extract<FilePreviewTarget, { kind: "manager-file" }> | null {
-  if (!/^si_[a-z0-9]+$/.test(managerId) || !safeManagedPath(path)) return null;
+  if (!/^(?:si|m)_[a-z0-9]+$/.test(managerId) || !safeManagedPath(path)) return null;
   return { kind: "manager-file", managerId, path };
 }
 
@@ -243,7 +237,8 @@ export function chiefFileTarget(
  * and the Workspace address of a Ticket with an artifact open. One vocabulary, written
  * and read by one pair of functions, so no address can name a file its own way.
  */
-export function previewQuery(target: ManagedFileTarget): string {
+export function previewQuery(target: ViewerTarget): string {
+  if (target.kind === "app-preview") return `source=app&url=${encodeURIComponent(target.href)}`;
   const suffix = (target.htmlSearch ? `&htmlSearch=${encodeURIComponent(target.htmlSearch)}` : "") +
     (target.htmlHash ? `&htmlHash=${encodeURIComponent(target.htmlHash)}` : "");
   if (target.kind === "chief-file") {
@@ -289,7 +284,7 @@ function baseTargetFromPreviewQuery(params: URLSearchParams): ManagedFileTarget 
   return null;
 }
 
-export function previewHashHref(target: ManagedFileTarget): string {
+export function previewHashHref(target: ViewerTarget): string {
   return `#/preview?${previewQuery(target)}`;
 }
 
@@ -328,53 +323,36 @@ export function managerFileHref(
   return `/files/managers/${encodeURIComponent(target.managerId)}/${path}`;
 }
 
-function ticketFileTargetFromHref(href: string): ManagedFileTarget | null {
-  const parts = managedHrefParts(href, "/files/tickets/");
-  if (!parts) return null;
-  return ticketFileTarget(parts.entityId, parts.path);
-}
-
-function managerFileTargetFromHref(href: string): ManagedFileTarget | null {
-  const parts = managedHrefParts(href, "/files/managers/") ?? managedHrefParts(href, "/files/sprint-items/");
-  if (!parts) return null;
-  return managerFileTarget(parts.entityId, parts.path);
-}
-
-function chiefFileTargetFromHref(href: string): ManagedFileTarget | null {
-  const prefix = "/files/chief/";
-  const pathname = rawPathnameFromHref(href);
-  if (!isSameOriginHref(href) || !pathname.startsWith(prefix)) return null;
-  try {
-    return chiefFileTarget(decodeURIComponent(pathname.slice(prefix.length)));
-  } catch {
-    return null;
-  }
+function appAddress(): string {
+  return typeof window === "undefined" ? "http://planner.local" : window.location.href;
 }
 
 function isSameOriginHref(href: string): boolean {
-  const localOrigin = typeof window === "undefined" ? "http://planner.local" : window.location.origin;
   try {
-    return new URL(href, localOrigin).origin === localOrigin;
+    // Desktop uses panels://app. Custom schemes can share the opaque origin "null".
+    const local = new URL(appAddress());
+    const url = new URL(href, local);
+    return url.protocol === local.protocol && url.host === local.host;
   } catch {
     return false;
   }
 }
 
-function managedHrefParts(href: string, prefix: string): { entityId: string; path: string } | null {
-  if (!isSameOriginHref(href)) return null;
-  const pathname = rawPathnameFromHref(href);
-  if (!pathname.startsWith(prefix)) return null;
-  const rest = pathname.slice(prefix.length);
-  const slash = rest.indexOf("/");
-  if (slash <= 0 || slash === rest.length - 1) return null;
+/** Read the original segments before URL normalization can erase an unsafe path. */
+function managedFileFromHref(href: string): ManagedFileTarget | null {
+  const path = rawPathnameFromHref(href);
+  if (!path.startsWith("/files/") || !isSameOriginHref(href)) return null;
+  const [, , folder, ...parts] = path.split("/");
   try {
-    return {
-      entityId: decodeURIComponent(rest.slice(0, slash)),
-      path: decodeURIComponent(rest.slice(slash + 1))
-    };
+    if (folder === "chief") return chiefFileTarget(decodeURIComponent(parts.join("/")));
+    const owner = decodeURIComponent(parts.shift() ?? "");
+    const file = decodeURIComponent(parts.join("/"));
+    if (folder === "tickets") return ticketFileTarget(owner, file);
+    if (folder === "managers" || folder === "sprint-items") return managerFileTarget(owner, file);
   } catch {
     return null;
   }
+  return null;
 }
 
 function safeManagedPath(path: string): boolean {

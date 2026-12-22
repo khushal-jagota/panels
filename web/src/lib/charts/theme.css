@@ -10,7 +10,7 @@
   --font-body:var(--font-ui); --font-display:var(--font-ui); --tracking-body:0; --tracking-display:-.02em;
   --text-xs:var(--type-small); --text-sm:var(--type-row); --text-3xl:var(--page-reading); --shadow-floating:var(--shadow-float); --leading-body:1.5;
   --duration-instant:calc(var(--motion-slow) / 2); --duration-fast:calc(var(--motion-slow) * 2 / 3); --duration-standard:var(--motion-slow);
-  --ease-standard:cubic-bezier(.22,1,.36,1); --ease-in-out:cubic-bezier(.65,0,.35,1); --ease-spring:var(--motion-ease);
+  --ease-standard:var(--timing-ease); --ease-in-out:var(--timing-ease); --ease-spring:var(--motion-ease);
 }
 @scope (.chart-host) {
   * { box-sizing:border-box; }
@@ -22,10 +22,16 @@
   .metric-top { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; min-height:40px; }
   .metric-top h2 { flex:1 1 170px; }
   /* One period switch everywhere: the shared segmented control (app.css, .segmented), at the
-     right of the title row. Where the title leaves no room, it wraps under the title. */
+     right of the title row. Where the title leaves no room, it wraps under the title. In the
+     phone layout it sits under the chart instead (.range-below). */
   .ranges { display:flex; }
   /* A folded supporting chart's title row is its button: the switch heads its open body. */
   .support-ranges { justify-content:flex-end; min-height:0; margin-bottom:var(--space-4); }
+  /* On a phone the switch sits under the chart, across its full width, in reach of the thumb. */
+  .range-below { margin-top:var(--space-4); }
+  .range-below .ranges { width:100%; }
+  .range-below .ranges button { flex:1; }
+  .range-below + .caption { margin-top:var(--space-3); }
   /* A snapshot's key: above the plot, a swatch per series and its name in the legend tone. */
   .metric-card .snapshot-legend, .support-disclosure .snapshot-legend { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); list-style:none; margin:var(--space-2) 0 var(--space-3); padding:0; color:var(--chart-legend); font-size:var(--type-small); }
   .metric-card .snapshot-legend li, .support-disclosure .snapshot-legend li { display:inline-flex; align-items:center; gap:var(--space-2); margin:0; padding:0; min-width:0; overflow-wrap:anywhere; }
@@ -55,6 +61,7 @@
   .compact .metric-value { height:28px; }
   .compact .comparison { font-size:var(--type-small); }
   .compact .missing-value { font-size:var(--type-page-title); }
+  .caption a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
   .compact .caption { font-size:var(--type-small); }
   /* A chart the page already framed: the page owns the card, the chart owns its content. */
   .integrated-card { border:0; background:transparent; border-radius:0; padding:0; }
@@ -71,7 +78,10 @@
   .integrated-card .completion-headline { margin:0; min-height:var(--space-6); }
   .integrated-card .completion-context { margin-top:var(--space-2); }
   .bar-plot { position:relative; }
-  .chart-empty-note { margin:0; color:var(--chart-muted); }
+  /* A bar column's popup, in the line chart's popup style, as wide as what it holds. */
+  .bar-tip { position:absolute; z-index:1; display:grid; gap:4px; width:max-content; max-width:min(220px, 100%); padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:var(--shadow-floating); pointer-events:none; }
+  /* A plot with no readings keeps its size and says so in its middle. */
+  .chart-plot-message { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--tone-tertiary); font-size:var(--type-row); pointer-events:none; }
   .chart-empty-value { color:var(--chart-muted); text-align:center; padding:32px 0; }
   .partial-reading { color:var(--chart-muted); }
   .gauge-card { min-height:300px; }

@@ -1,4 +1,5 @@
 /** The driver list the apps draw from: each driver's label, icon, colour and update flag. */
+import { has_update_recipe } from '../../conversation/snapshot/logic/install.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type {
@@ -42,15 +43,15 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
   return {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
+    ...(driver.client.machine_named ? { machine_named: true } : {}),
     icon: {
       url: `/api/drivers/${encodeURIComponent(driver.driver_kind)}/icon?v=${icon.version}`,
       media_type: icon.media_type,
       monochrome: driver.client.icon.monochrome,
     },
     accent_color: driver.client.accent_color,
-    // The update advisory's own precondition.
-    checks_for_updates:
-      recipe.registry_package_name !== null || recipe.native_update_command !== null,
+    checks_for_updates: driver.client.machine_named === true || has_update_recipe(recipe),
+    ...(driver.manifest.sign_out ? { signs_out: true } : {}),
   };
 }
 export function drivers_json(drivers: readonly CardDriver[]): DriversResponse {

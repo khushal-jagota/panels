@@ -33,7 +33,7 @@ export function browserConversationControls(
               await core.start_conversation(
                 new ConversationStartRequest({
                   conversation_id,
-                  model: 'gpt-6.1-sol',
+                  model: 'sample-primary',
                   role_materials:
                     ticket_id === undefined
                       ? null
@@ -52,7 +52,7 @@ export function browserConversationControls(
                 apply(tx, 'conversation_started', ticket_id, {
                   conversation_id,
                   backend: 'codex',
-                  model: 'gpt-6.1-sol',
+                  model: 'sample-primary',
                   reasoning_effort: null,
                   now: context.clock.nowUnix(),
                 }),

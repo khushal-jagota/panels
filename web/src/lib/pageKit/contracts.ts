@@ -471,6 +471,11 @@ export interface CategoryChartProjection {
   ranges: Array<CategoryChartRange>;
   dataset_results: Array<DatasetResult>;
   measure_values: Array<MeasureValue>;
+  /**
+   * Present on a chart whose dataset is split by a dimension named `project` or `project_id`.
+   * Press a part to see its project name.
+   */
+  split_by_project?: true;
 }
 
 export interface DatasetResult {

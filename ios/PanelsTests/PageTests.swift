@@ -38,17 +38,9 @@ import UIKit
             }
         }
     }
-    func testCounterPlacesSurviveNewFractionDigitsAndGrouping() throws {
+    func testManualReadingKeepsItsFractionDigitsAndGrouping() throws {
         let block = try json(#"{"format":{"prefix":"Q4 ","suffix":" hours2"}}"#)
-        let before = PageChartPresentation.counterParts(block, value: 999)
-        let after = PageChartPresentation.counterParts(PageChartPresentation.manualDisplayBlock(block, value: 1000.25), value: 1000.25)
-        XCTAssertEqual(before.first { $0.id == "i0" }?.digit, 9)
-        XCTAssertEqual(after.first { $0.id == "i0" }?.digit, 0)
-        XCTAssertEqual(after.first { $0.id == "f0" }?.digit, 2)
-        XCTAssertEqual(after.first { $0.id == "f1" }?.digit, 5)
-        XCTAssertNil(after.first { $0.id == "prefix" }?.digit)
-        XCTAssertNil(after.first { $0.id == "suffix" }?.digit)
-        XCTAssertEqual(after.map(\.text).joined(), "Q4 1,000.25 hours2")
+        XCTAssertEqual(PageChartPresentation.format(PageChartPresentation.manualDisplayBlock(block, value: 1000.25), 1000.25), "Q4 1,000.25 hours2")
     }
     func testServerCalendarAndRecursiveChecklistProjectionKeepTheSavedDocument() throws {
         let original = try page()
@@ -87,6 +79,17 @@ import UIKit
         XCTAssertEqual(PageChartPresentation.headline(expectation, data: all, projection: projection).value, 6)
         XCTAssertEqual(PageChartPresentation.data(expectation, values: [], range: "week", projection: projection).count, 1)
         XCTAssertEqual(PageChartPresentation.tone(expectation, headline: .init(value: 20, target: 10)), "neutral")
+    }
+    /// A chart split by project takes the shared series colours by order, as web does: grouped bars by
+    /// their place, series by theirs. Nothing reads a project colour, which the server no longer sends.
+    func testChartsSplitByProjectTakeSeriesColoursInOrder() throws {
+        let block = try json(#"{"type":"chart","id":"p","kind":"bar","placement":"primary","binding":{"kind":"dataset","dataset_id":"d"},"aggregate":"sum"}"#)
+        let point = { (key: String) in #"{"key":"\#(key)","label":"\#(key)","date":null,"actual":{"status":"value","value":1}}"# }
+        let grouped = try json(#"{"kind":"category","split_by_project":true,"ranges":[{"id":"all","axis":"category","series":[{"key":"actual","label":"Hours","points":[\#(point("legacy")),\#(point("grove")),\#(point("meadow"))]}],"point_summaries":[]}]}"#)
+        XCTAssertEqual(PageChartPresentation.data(block, values: [], range: "all", projection: grouped).map(\.seriesSlot), [0, 1, 2])
+        XCTAssertEqual(PageChartPresentation.data(block, values: [], range: "all", projection: grouped.setting("split_by_project", .bool(false))).map(\.seriesSlot), [nil, nil, nil])
+        let lines = try json(#"{"kind":"category","split_by_project":true,"ranges":[{"id":"all","axis":"date","series":[{"key":"a","label":"Grove","points":[]},{"key":"b","label":"Meadow","points":[]}],"point_summaries":[]}]}"#)
+        XCTAssertTrue(PageChartPresentation.selectedSeries(block, range: "all", projection: lines).allSatisfy { $0["color"].isNull })
     }
     func testCategoryHeadlinesUseBackendSummaryAndPartialEvidenceIndependentlyFromColour() throws {
         let block = try json(#"{"type":"chart","id":"a","kind":"bar","placement":"primary","binding":{"kind":"dataset","dataset_id":"d"},"aggregate":"sum","unit":"%","format":{"decimals":1},"difference_unit":"pp"}"#)
@@ -198,6 +201,13 @@ import UIKit
         let week = PageChartPresentation.barGaps(width: width, count: 7)
         XCTAssertEqual(week.bars, 8)
         XCTAssertEqual(week.series, 2)
+    }
+    /// A held column's popup lists only shown parts with a reading other than 0, in order.
+    func testHeldColumnPopupLeavesOutZeroMissingAndHiddenParts() {
+        let keys = ["atlas", "beacon", "cobalt", "dune", "target"]
+        let values = ["atlas": 3.0, "beacon": 0, "dune": -2, "target": 5]
+        XCTAssertEqual(PageChartPresentation.inspectionKeys(keys, values: values, hidden: []), ["atlas", "dune", "target"])
+        XCTAssertEqual(PageChartPresentation.inspectionKeys(keys, values: values, hidden: ["dune"]), ["atlas", "target"])
     }
     func testUncertainManualWriteRetriesExactIdentityAndDoesNotRegressState() async throws {
         PageProtocol.state.reset(try page())
@@ -312,6 +322,19 @@ import UIKit
     }
 
     #if os(iOS)
+    func testChartRetargetsFromVisibleValueAndKeepsRepeatedDeadline() {
+        var value = PageMotionValue(0)
+        value.animate(to: 1, at: 0)
+        let halfway = value.value(at: 0.125)
+        XCTAssertEqual(halfway, 0.68464, accuracy: 0.001)
+        value.animate(to: 0, at: 0.125)
+        XCTAssertEqual(value.value(at: 0.125), halfway)
+        XCTAssertLessThan(value.value(at: 0.13), halfway)
+        value.animate(to: 0, at: 0.25)
+        XCTAssertTrue(value.settle(at: 0.375))
+        XCTAssertEqual(value.value(at: 0.375), 0)
+    }
+
     /// The prior header-only scroller excluded body width and height. One native
     /// host proves row containment without a server or another screen journey.
     func testTableScrollContainsWideRowsAndEveryRowHeight() async throws {

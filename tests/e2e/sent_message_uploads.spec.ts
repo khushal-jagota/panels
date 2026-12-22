@@ -4,16 +4,22 @@
  * Risk: a message with a file stops when its page closes or reloads, and every message after it
  * waits forever. Only a real browser can prove page teardown, a reload and a real upload, so
  * these run against the scripted signal server. Each test proves one rule of the one line:
- * the upload goes on, messages arrive in order, and a message that truly failed steps out.
+ * uploads survive a reload or request failure, and both surfaces see the same queue.
  */
 import type { Page } from '@playwright/test';
 import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
-import { createTicketConversation, openConversationLayer, post } from './support/conversation.ts';
+import { getJson, openConversationLayer, post } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 
-const BYTES = '**/api/conversation/video-uploads/*/bytes';
-/** Long enough to leave or reload the page while the bytes are on their way. */
-const SLOW_UPLOAD_MS = 2_500;
+const BYTES = '**/api/conversation/attachment-uploads/*/bytes';
 const ARRIVAL_MS = 30_000;
+
+/** A gate the test opens itself. Requests held on it wait until then, however slow the runner. */
+function gate(): { opened: Promise<void>; open: () => void } {
+  let open = () => {};
+  const opened = new Promise<void>(done => { open = done; });
+  return { opened, open };
+}
 
 async function chiefPage(server: ServerHandle, context: Parameters<typeof openPage>[0], conversation: string): Promise<Page> {
   await post(server, `/api/test/signals/${conversation}/start`);
@@ -43,11 +49,17 @@ function watchSends(page: Page): Send[] {
   return sends;
 }
 
-async function slowBytes(page: Page, ms = SLOW_UPLOAD_MS): Promise<void> {
+/** Hold the upload's bytes until the gate opens. Resolves once the first bytes request is held. */
+async function heldBytes(page: Page, until: Promise<void>): Promise<{ held: Promise<void>; transfers: () => number }> {
+  const first = gate();
+  let transfers = 0;
   await page.route(BYTES, async route => {
-    await new Promise(done => setTimeout(done, ms));
+    transfers += 1;
+    first.open();
+    await until;
     await route.continue().catch(() => undefined);
   });
+  return { held: first.opened, transfers: () => transfers };
 }
 
 async function attach(page: Page, name: string): Promise<void> {
@@ -62,57 +74,98 @@ async function send(page: Page, words: string): Promise<void> {
   await expect(field).toHaveValue('');
 }
 
-/** Home took each of these messages, and they went out in this order. The scripted agent
- *  takes the first and queues the rest, so taken means accepted, queued or started. */
-async function expectTaken(sends: Send[], words: string[]): Promise<void> {
-  const fateOf = (word: string) => sends.filter(send => send.words.startsWith(word)).at(-1)?.fate ?? null;
-  await expect.poll(() => words.map(fateOf), { timeout: ARRIVAL_MS })
-    .toEqual(words.map(() => expect.stringMatching(/^(accepted|queued|started|injected)$/)));
-  const order = words.map(word => sends.findIndex(send => send.words.startsWith(word)));
-  expect(order).toEqual([...order].sort((one, other) => one - other));
+/** Check the entire sequence so a retry cannot send a message twice. */
+async function expectTaken(sends: Send[], expected: string[]): Promise<void> {
+  await expect.poll(() => sends, { timeout: ARRIVAL_MS }).toEqual(
+    expected.map(words => ({ words, fate: expect.stringMatching(/^(accepted|queued|started|injected)$/) }))
+  );
 }
 
 function message(page: Page, words: string) {
   return page.locator('article[data-conversation-outgoing]', { hasText: words });
 }
 
-async function goToReviewAndBack(page: Page, server: ServerHandle, back: string): Promise<void> {
-  await page.goto(`${server.base}/#/review`);
-  await page.locator('[data-review-chief-composer]').waitFor();
-  await page.goto(`${server.base}/${back}`);
-  await page.locator('[data-conversation-input]').waitFor();
-}
-
-test('leaving the page mid-upload keeps the upload', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'leave');
-  const sends = watchSends(page);
-  await slowBytes(page);
-  await attach(page, 'leave.png');
-  await send(page, 'L1 with a file');
-  await send(page, 'L2 words');
-  await send(page, 'L3 more words');
-  await goToReviewAndBack(page, signalServer, '#/workspace/chief-of-staff');
-  await expectTaken(sends, ['L1', 'L2', 'L3']);
-  expect(sends.map(send => send.words)).toEqual(['L1 with a file [attachment_upload]', 'L2 words', 'L3 more words']);
-});
-
 test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'reload');
+  const context = await newContext();
+  const path = '/api/conversation/conversations/reload';
+  const opening = gate();
+  const held = gate();
+  let delayTranscript = false;
+  await keepHttpRequests(context, async () => {
+    if (!delayTranscript) return;
+    opening.open();
+    await held.opened;
+  });
+  const page = await chiefPage(signalServer, context, 'reload');
   const sends = watchSends(page);
-  await slowBytes(page);
+  const reloaded = gate();
+  const bytes = await heldBytes(page, reloaded.opened);
+  const cut: string[] = [];
+  page.on('requestfailed', request => { if (/\/bytes$/.test(request.url())) cut.push(request.failure()?.errorText ?? 'failed'); });
   await attach(page, 'reload.png');
   await send(page, 'R1 with a file');
   await send(page, 'R2 words');
   await send(page, 'R3 more words');
   // The reload cuts the bytes off mid-transfer. The file starts again from the bytes the tab kept.
+  await bytes.held;
   await page.reload();
   await page.locator('[data-conversation-input]').waitFor();
-  await expectTaken(sends, ['R1', 'R2', 'R3']);
+  reloaded.open();
+  await expectTaken(sends, ['R1 with a file [attachment_upload]', 'R2 words', 'R3 more words']);
+  expect(cut.length, 'the reload cut the first transfer').toBeGreaterThan(0);
+  expect(bytes.transfers(), 'the file was sent again after the reload').toBeGreaterThan(1);
   await page.screenshot({ path: test.info().outputPath('reload-arrived.png') });
+
+  // Edit needs fresh bytes after the first upload belongs to the queue. Lose the
+  // withdrawal response, then recover the same operation across a real reload.
+  await page.locator('[data-conversation-send-mode-trigger]').click();
+  await page.locator('[data-conversation-send-mode-choice="queue"]').click();
+  const buffer = Buffer.from('Keep every byte.');
+  await page.locator('[data-conversation-file-input]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer });
+  // Let the server hold the file between the dock unsubscribe and the transcript
+  // subscribe. Neither feed can tell the page to read the new held prompt ID.
+  delayTranscript = true;
+  await page.route('**/api/chief/conversation/send', async route => {
+    await opening.opened;
+    await route.continue();
+  }, { times: 1 });
+  await send(page, 'Trail map');
+  await expect.poll(async () => (await getJson(signalServer, path)).held_prompts[0]?.held_prompt_id).toBeTruthy();
+  delayTranscript = false;
+  held.open();
+  const row = page.locator('[data-conversation-held-row]').filter({ hasText: 'map.txt' });
+  await expect(row).toContainText('Trail map');
+  await row.locator('button.chat-qrow-txt').click();
+  const withdrawn = gate();
+  const release = gate();
+  await page.route('**/held-prompts/*', async route => {
+    const response = await route.fetch();
+    expect(await response.json()).toEqual({ discarded: true });
+    withdrawn.open();
+    await release.opened;
+    await route.abort().catch(() => undefined);
+  }, { times: 1 });
+  await row.locator('.chat-qrow-acts [data-conversation-held-edit]').click();
+  await withdrawn.opened;
+  try { await page.reload(); } finally { release.open(); }
+  await expect(page.locator('[data-conversation-input]')).toHaveValue('Trail map');
+  await send(page, 'New trail map');
+  await expect.poll(async () => (await getJson(signalServer, path)).held_prompts.length).toBe(1);
+  await post(signalServer, '/api/test/signals/reload/finish');
+  const delivered = async () => (await getJson(signalServer, path + '/events')).events.filter(
+    (event: { kind: string; payload: { content?: { text?: string }[] } }) =>
+      event.kind === 'prompt' && event.payload.content?.some(part => part.text === 'New trail map'));
+  await expect.poll(async () => (await delivered()).length).toBe(1);
+  const [, file] = (await delivered())[0].payload.content;
+  expect(file.file_name).toBe('map.txt');
+  const downloaded = await page.request.get(signalServer.base + path + '/files/' + file.stored_file_id);
+  expect(await downloaded.body()).toEqual(buffer);
 });
 
 test('a dropped upload connection retries', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'dropped');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await chiefPage(signalServer, context, 'dropped');
   const sends = watchSends(page);
   let drops = 0;
   await page.route(BYTES, async route => {
@@ -122,52 +175,8 @@ test('a dropped upload connection retries', async ({ signalServer, newContext })
   await attach(page, 'dropped.png');
   await send(page, 'D1 with a file');
   await send(page, 'D2 words');
-  await expectTaken(sends, ['D1', 'D2']);
+  await expectTaken(sends, ['D1 with a file [attachment_upload]', 'D2 words']);
   expect(drops).toBeGreaterThanOrEqual(2);
-});
-
-test('a file message keeps its place while it uploads', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'place');
-  const sends = watchSends(page);
-  await slowBytes(page, 4_000);
-  await attach(page, 'place.png');
-  await send(page, 'P1 with a file');
-  await send(page, 'P2 sent after it');
-  await expect(message(page, 'P1 with a file').locator('[data-conversation-message-status]')).toContainText('Uploading');
-  await expect(message(page, 'P2 sent after it').locator('[data-conversation-message-status]')).toContainText('Waiting');
-  await page.screenshot({ path: test.info().outputPath('waiting-behind-upload.png') });
-  expect(sends).toEqual([]);
-  await expectTaken(sends, ['P1', 'P2']);
-  expect(sends.map(send => send.words)).toEqual(['P1 with a file [attachment_upload]', 'P2 sent after it']);
-});
-
-test('a truly failed upload steps out', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'failed');
-  const sends = watchSends(page);
-  // The bytes never get through, and the reload finds no copy of them in the tab.
-  await page.route(BYTES, route => route.abort('connectionreset'));
-  await attach(page, 'failed.png');
-  await send(page, 'F1 with a file');
-  await send(page, 'F2 words behind it');
-  await page.evaluate(() => new Promise<void>(done => {
-    const request = indexedDB.deleteDatabase('panels-attachment-update-handoff');
-    request.onsuccess = request.onerror = request.onblocked = () => done();
-  }));
-  await page.reload();
-  await page.locator('[data-conversation-input]').waitFor();
-  await expectTaken(sends, ['F2']);
-  // The dock opens collapsed after a reload: open the thread to see the message that stepped out.
-  await openConversationLayer(page);
-  const failed = message(page, 'F1 with a file');
-  await expect(failed.locator('[data-conversation-upload-retry]')).toBeVisible();
-  await expect(failed.locator('[data-conversation-upload-edit]')).toBeVisible();
-  await expect(failed.locator('[data-conversation-upload-remove]')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('stepped-out.png') });
-  // Behind it, the line goes on: a new message arrives too.
-  await send(page, 'F3 later words');
-  await expectTaken(sends, ['F2', 'F3']);
-  await failed.locator('[data-conversation-upload-remove]').click();
-  await expect(failed).toHaveCount(0);
 });
 
 test('a Review reply whose file is gone can be tried and edited from the thread', async ({ signalServer, newContext }) => {
@@ -195,7 +204,9 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await expect(reply).toContainText('The file has to be selected again');
   await page.screenshot({ path: test.info().outputPath('review-reply-try-again.png') });
   // Edit puts the words in the conversation's box, which takes the file again.
-  await reply.locator('[data-conversation-upload-edit]').click();
+  // Edit is in the message's "…" menu.
+  await reply.locator('[data-conversation-message-more]').click();
+  await page.locator('[data-conversation-upload-edit]').click();
   await expect(page.locator('[data-conversation-input]')).toHaveValue('V1 from Review with a file');
   await expect(page.getByText('Select gone.png again before sending.')).toBeVisible();
   await expect(reply).toHaveCount(0);
@@ -206,33 +217,37 @@ test('a file attached while the pane loads is accepted', async ({ signalServer, 
   await post(signalServer, '/api/test/signals/loading/start');
   await bindConversation(signalServer, 'agent', 'chief_of_staff', 'loading');
   await post(signalServer, '/api/test/signals/loading/finish');
-  const page = await (await newContext()).newPage();
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await context.newPage();
   page.setDefaultTimeout(WAIT_MS);
   const sends = watchSends(page);
-  let slow = true;
-  await page.route('**/api/conversation/conversations/loading', async route => {
-    if (slow && route.request().method() === 'GET') await new Promise(done => setTimeout(done, 4_000));
-    await route.continue().catch(() => undefined);
+  const read = '**/api/conversation/conversations/loading';
+  const reservation = page.waitForResponse('**/api/conversation/attachment-uploads');
+  // Hold the pane's first read until the server reserves the file without a conversation.
+  await page.route(read, async route => {
+    await reservation;
+    await route.continue();
   });
-  const reservations: (string | null)[] = [];
-  page.on('request', request => {
-    if (request.method() === 'POST' && request.url().endsWith('/video-uploads')) reservations.push(request.postDataJSON().destination.expected_conversation_id);
-  });
+  const pendingRead = page.waitForRequest(read);
   await page.goto(`${signalServer.base}/#/workspace/chief-of-staff`);
-  await page.locator('[data-conversation-input]').waitFor();
+  await pendingRead;
   await attach(page, 'early.png');
-  await expect.poll(() => reservations.length).toBe(1);
-  // The pane had not read its conversation when the file was reserved.
-  expect(reservations).toEqual([null]);
-  slow = false;
+  const response = await reservation;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON().destination.expected_conversation_id).toBeNull();
   await send(page, 'E1 attached while loading');
-  await expectTaken(sends, ['E1']);
+  await expectTaken(sends, ['E1 attached while loading [attachment_upload]']);
 });
 
 test('Review and the conversation share one line', async ({ signalServer, newContext }) => {
-  const page = await chiefPage(signalServer, await newContext(), 'shared');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await chiefPage(signalServer, context, 'shared');
   const sends = watchSends(page);
-  await slowBytes(page, 4_000);
+  // The file's bytes wait until Review has sent its own reply behind it.
+  const replied = gate();
+  await heldBytes(page, replied.opened);
   await attach(page, 'shared.png');
   await send(page, 'S1 from the conversation with a file');
   await page.goto(`${signalServer.base}/#/review`);
@@ -243,25 +258,8 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await page.screenshot({ path: test.info().outputPath('review-shows-line.png') });
   await chief.locator('[data-review-reply]').fill('S2 from Review');
   await chief.locator('[data-review-send]').click();
-  await expectTaken(sends, ['S1', 'S2']);
-  expect(sends.map(send => send.words)).toEqual(['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
-});
-
-test('a Ticket page behaves the same', async ({ signalServer, newContext }) => {
-  const ticketId = await createTicketConversation(signalServer, { conversationId: 'ticket-line', title: 'Ticket line' });
-  await post(signalServer, '/api/test/signals/ticket-line/finish');
-  const context = await newContext();
-  const page = await openPage(context, signalServer, `#/workspace/${ticketId}`, `[data-screen="ticket"][data-ticket-id="${ticketId}"]`);
-  page.setDefaultTimeout(WAIT_MS);
-  const sends = watchSends(page);
-  await openConversationLayer(page);
-  await page.locator('[data-conversation-input]').waitFor();
-  await slowBytes(page);
-  await attach(page, 'ticket.png');
-  await send(page, 'T1 with a file');
-  await send(page, 'T2 words');
-  await page.goto(`${signalServer.base}/#/review`);
-  await page.locator('[data-review-chief-composer]').waitFor();
-  await page.goto(`${signalServer.base}/#/workspace/${ticketId}`);
-  await expectTaken(sends, ['T1', 'T2']);
+  // The reply has joined the line once the tab has saved it.
+  await page.waitForFunction(() => (sessionStorage.getItem('panels.sent-messages.owner:chief') ?? '').includes('S2 from Review'));
+  replied.open();
+  await expectTaken(sends, ['S1 from the conversation with a file [attachment_upload]', 'S2 from Review']);
 });

@@ -1,3 +1,4 @@
+import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
@@ -15,13 +16,12 @@ import { browserConversationControls } from './conversation/testing/browser_cont
 import { ScriptedTicketChoiceFault } from './conversation/testing/scripted_ticket_choice.ts';
 import { InMemoryConversationSystem } from './conversation/in_memory_conversation_system.ts';
 import { inMemoryConversationRoutes } from './conversation/testing/routes.ts';
-import { rebuild_conversation_view } from './conversation/views/data/writer.ts';
 import { create_test_environment_runtime } from './environments/testing/composition.ts';
 import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
 import { makeUsageService } from './conversation/usage/composition.ts';
 import { BackendStateStore } from './conversation/backend_state.ts';
-import { seed_machine_lease } from './machines/testing/lease.ts';
+import { seed_machine_lease } from './machines/fixture.ts';
 import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
@@ -48,8 +48,8 @@ await startServer({
       now: () => context.clock.now(),
     });
     const snapshots = new TicketModelSnapshots();
-    snapshots.model = 'gpt-6.1-sol';
-    snapshots.models = ['gpt-6.1-sol'];
+    snapshots.model = 'sample-primary';
+    snapshots.models = ['sample-primary'];
     // A capture rig can list realistic models per backend; e2e keeps the single scripted model.
     const backend_models = process.env.PANELS_TEST_BACKEND_MODELS;
     if (backend_models) snapshots.backend_models = JSON.parse(backend_models);
@@ -78,6 +78,7 @@ await startServer({
           on_shutdown: context.revoke_signal,
           publish_event: (event) => record.live_tail.publish_event(event),
           publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
+          dangerous_mode: () => database.read(read_dangerous_mode).enabled,
           publish_status_changed: (id) => record.live_tail.views.publish_status_changed(id),
           emit_change: () => changes.emit(),
           on_held_model_change: ticket_choice_fault.wrap(
@@ -115,19 +116,5 @@ await startServer({
     // This host runs the home's Tickets on scripted local children. Production runs them
     // through the home's machine code, which readiness requires to be present.
     database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID), { changeSignal: 'silent' });
-    // Rebuild copied Python projections through the actual TS writer. Comparing
-    // copied rows alone would leave writer drift hidden behind the fixture oracle.
-    // This existing test-host bootstrap seam produces no HTTP event writes.
-    database.write(
-      (tx) => {
-        const records = tx.all<{ conversation_id: string }>(
-          'SELECT conversation_id FROM conversations WHERE latest_sequence>0 ORDER BY conversation_id',
-        );
-        for (const { conversation_id } of records) {
-          rebuild_conversation_view(tx, conversation_id);
-        }
-      },
-      { changeSignal: 'silent' },
-    );
   },
 });

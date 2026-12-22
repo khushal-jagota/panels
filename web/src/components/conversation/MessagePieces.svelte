@@ -162,12 +162,12 @@
 
 <style>
   /* The person's words, and only their words, in the thread's one bubble: no edge, radius 18,
-     padding 12 16, in the ink. */
+     padding 12 16, in the body tone. */
   .c2-bubble {
     min-width: 0;
     max-width: 100%;
     background: var(--cv-bubble);
-    color: var(--cv-ink);
+    color: var(--cv-t2);
     border-radius: 18px;
     padding: 12px 16px;
     font-family: var(--cv-font);
@@ -178,7 +178,7 @@
   .c2-bubble :global(.markdown) { color: inherit; }
   /* A message that is not delivered keeps its bubble and wears a 1px failure outline, drawn
      inside the edge so the bubble does not move. */
-  .c2-bubble.is-failed { outline: 1px solid rgb(255 143 133 / 55%); outline-offset: -1px; }
+  .c2-bubble.is-failed { outline: 1px solid color-mix(in srgb, var(--cv-failure-ink) 55%, transparent); outline-offset: -1px; }
   /* With attachments, the bubble holds them above its words: padding 8 around the attachments,
      12 16 around the words (8 + 4 8). Inside, the attachments' corners follow the bubble's
      (18 - 8 = 10). */

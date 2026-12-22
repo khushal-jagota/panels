@@ -10,8 +10,11 @@
  * Waits are on the browser's own counters (`window.__plannerDebug`) plus the resulting
  * DOM, never on a sleep.
  */
+import { update_card } from '../../server/environments/updates/logic/card.ts';
+import type { MachineUpdateState, UpdateCardFacts } from '../../server/environments/updates/view_contracts.d.ts';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { WAIT_MS, api, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
+import { WAIT_MS, api, captureSuccess, cli, expect, openPage, test, type ServerHandle } from './support/fixtures.ts';
 
 const RECAP_SEED = 'Recap as it stood before anyone started typing.';
 const FIRST_HALF = ' Composed the first half,';
@@ -149,10 +152,9 @@ test('test_composing_survives_a_change_to_the_same_ticket', async ({ server, new
   await assertSameDocument(page);
 });
 
-// Distinct risk: the page's one socket decides "Can't reach Panels". Only a real socket, held open by a
-// real server and cut by the browser's own route, shows the card at once and shows the screen
-// follow the server again after the page reopens the socket.
-test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_again', async ({ server, newContext }) => {
+// The timer test covers short drops. Only a real reconnect proves that the open
+// Ticket clears the warning and receives later changes without a reload.
+test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again', async ({ server, newContext }) => {
   const ticketId = (
     await cli(server, ['ticket', 'create', '--input-json', '-'], {
       stdin: JSON.stringify({
@@ -166,9 +168,12 @@ test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_a
   ).id as string;
   const context = await newContext();
   const sockets: WebSocketRoute[] = [];
-  await context.routeWebSocket(/\/api\/live$/, (socket) => {
-    socket.connectToServer();
+  const reconnect = Promise.withResolvers<void>();
+  await context.routeWebSocket(/\/api\/live$/, async (socket) => {
     sockets.push(socket);
+    // The automatic retry normally succeeds before the five-second warning.
+    if (sockets.length > 1) await reconnect.promise;
+    socket.connectToServer();
   });
   const page = await openPage(
     context,
@@ -177,16 +182,89 @@ test('test_a_dropped_live_socket_shows_the_card_at_once_and_the_screen_follows_a
     `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`,
   );
   expect(sockets).toHaveLength(1);
-  // The shell draws the card in two places. Either one shows the state.
-  const card = page.locator('.status-card[data-connection-status]').first();
-  await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
-  await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: 2_000 });
-  await expect(card).toContainText("Can't reach Panels");
-  // The card is the one signal: the navigation line does not report the same drop.
-  await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
-  // The page opens a new socket on its own, and the card goes.
-  await expect(card).not.toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
+  await markPage(page);
+  const card = page.locator('.status-card[data-connection-status]:visible').first();
+  try {
+    await sockets[0]!.close({ code: 1012, reason: 'cut by the test' });
+    await expect(card).toHaveAttribute('data-status-state', 'unreachable', { timeout: WAIT_MS });
+    await expect(card).toContainText("Can't reach Regular Staff");
+    await expect(page.locator('[data-navigation-health]')).toHaveCount(0);
+    await captureSuccess(page, 'live-socket-unreachable.png');
+  } finally {
+    reconnect.resolve();
+  }
+  await expect(card).toContainText("Back again", { timeout: WAIT_MS });
+  await expect(card).toBeHidden({ timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
   await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Socket drop after' });
   await page.locator('.ticket-title', { hasText: 'Socket drop after' }).waitFor({ state: 'visible', timeout: WAIT_MS });
+  await assertSameDocument(page);
+  await captureSuccess(page, 'live-socket-recovered.png');
+  await test.step('the recovered sidebar takes over a late machine after reload', () => checkMachineRetry(page));
 });
+
+// Use the same live connection and sidebar. Only the update responses are fictional.
+async function checkMachineRetry(page: Page): Promise<void> {
+  // Later status polls otherwise travel over the socket and bypass the HTTP fixture.
+  await keepHttpRequests(page.context());
+  const sha = await page.locator('meta[name="panels-app-sha"]').getAttribute('content') || '2'.repeat(40);
+  const desk: MachineUpdateState = {
+    machine_id: 'desk', name: 'Desk', platform: 'linux', present: false, state: 'waiting',
+    attempt_id: 'install', request_id: 'first', changed: true, build_id: 'old', target_build_id: 'new',
+    can_retry: false, detail: null,
+  };
+  const older = { ...desk, machine_id: 'other', name: 'Other', attempt_id: 'earlier' };
+  let installing = true;
+  await page.route('**/api/updates', async route => {
+    const facts: UpdateCardFacts = {
+      state: installing ? 'updating' : 'up_to_date', app_sha: sha, available: null, allowed_actions: [],
+      attempt: {
+        attempt_id: 'install', from_sha: '1'.repeat(40), to_sha: sha, state: installing ? 'installing' : 'done',
+        detail: null, deadline_at: null, interruption: null,
+      },
+      detail: null, interruption: { stops_agents: false, agents: [], machine_ids: [] },
+      machines: [desk, older], available_machines: [], client_versions: [], writes_admitted: !installing,
+    };
+    await route.fulfill({ json: { ...facts, deadline_at: null, write_pause_reason: installing ? 'update' : null,
+      card: update_card(facts) } });
+  });
+  await page.reload();
+  const cover = page.locator('[data-update-cover][open]');
+  await expect(cover).toHaveAttribute('data-update-phase', 'updating', { timeout: WAIT_MS });
+
+  // A short false success can disappear before the retry button is visible.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-update-phase="done"], [data-status-state="done"]'))
+        document.documentElement.dataset.sawSuccess = 'yes';
+    }).observe(document, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ['data-update-phase', 'data-status-state'] });
+  });
+  installing = false;
+  await page.reload();
+  await page.locator('[data-update-attempt="install"]').first().waitFor({ state: 'attached' });
+  await expect(cover).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(page.locator('html')).not.toHaveAttribute('data-saw-success', 'yes');
+
+  desk.state = 'failed';
+  desk.present = desk.can_retry = true;
+  const retry = page.locator('[data-status-action="retry_machines"]:visible').first();
+  await expect(retry).toHaveAccessibleName("Desk didn't update", { timeout: WAIT_MS });
+  await captureSuccess(page, 'machine-retry.png');
+  const retryPath = '**/api/updates/attempts/install/machines/desk/retry';
+  await page.route(retryPath, async route => {
+    desk.state = 'updating';
+    desk.can_retry = false;
+    desk.request_id = 'second';
+    await route.fulfill({ json: { machine: desk } });
+  });
+  const [request] = await Promise.all([page.waitForRequest(retryPath), retry.click()]);
+  expect(request.method()).toBe('POST');
+  await expect(retry).toBeHidden({ timeout: WAIT_MS });
+  await expect(page.locator('html')).not.toHaveAttribute('data-saw-success', 'yes');
+  desk.state = 'current';
+  desk.changed = false;
+  desk.build_id = desk.target_build_id;
+  await expect(page.locator('[data-status-state="done"]:visible').first().locator(".title")).toHaveText('Updated', { timeout: WAIT_MS });
+  await captureSuccess(page, 'machine-updated.png');
+}

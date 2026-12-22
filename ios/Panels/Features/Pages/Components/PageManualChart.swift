@@ -12,7 +12,7 @@ private struct PageManualCounter: View {
     }
     var body: some View {
         if let literal = PageChartPresentation.manualLiteral(displayBlock, value: value) {
-            Text(literal).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
+            Text(InlineMarkdown.label(literal)).textSelection(.enabled).font(.system(size: size, weight: .medium)).monospacedDigit()
         } else { PageCounter(block: PageChartPresentation.manualDisplayBlock(displayBlock, value: value), value: value, size: size) }
     }
 }
@@ -44,7 +44,6 @@ struct PageManualChart: View {
     var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active: String?
-    @State private var bodyVisible = false
     private var editor: PageManualEditor { session.manual(block) }
     private var preference: PageChartPreference { session.preference(block.id) }
     private var supporting: Bool { block["placement"].text == "supporting" }
@@ -71,57 +70,56 @@ struct PageManualChart: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 0) {
             if supporting {
                 Button {
-                    withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.disclosure) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
+                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsTheme.PageKit.standard, value: preference.expanded) }
+                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: preference.expanded) }
                         PageManualCounter(block: block, value: current, size: 28, unit: true).allowsHitTesting(false)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, current)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
             } else { title }
-            if !supporting || preference.expanded {
-                VStack(alignment: .leading, spacing: 16) {
-                    if editor.cumulative {
-                        PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
-                        HStack(spacing: 12) {
-                            Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
-                            Spacer(minLength: 0)
-                            increments
-                        }.frame(minHeight: 40)
-                    } else {
-                        HStack(alignment: .center, spacing: 8) {
-                            if preview { PageManualCounter(block: block, value: current, size: 40) }
-                            else { PageManualValue(editor: editor, block: block) }
-                            Spacer(minLength: 8)
-                            if block["manual"]["model"].text == "daily_quota" { increments }
-                        }.frame(minHeight: 48).padding(.bottom, 8)
-                        let pick: ((String) -> Void)? = preview ? nil : { date in Task { await editor.refresh(date: date) } }
-                        if block["manual"]["model"].text == "daily_quota" {
-                            PageManualBars(block: block, data: data, today: editor.state?.currentDate, selected: editor.state?.date, active: $active, select: pick)
-                        } else {
-                            PagePlot(block: block.setting("kind", .string("line")), data: data, series: [], range: preference.range, active: $active, manual: true, select: pick)
-                        }
-                    }
-                    if !block["ranges"].array.isEmpty {
-                        PageRangeSwitch(choices: block["ranges"].array.map { ($0.id, $0["label"].text) }, selection: Binding(get: { preference.range }, set: { range in
-                            var next = preference; next.range = range; session.remember(block.id, next)
-                            if !editor.cumulative, let date = PageChartPresentation.data(block, values: history, range: range).last?.id { Task { await editor.refresh(date: date) } }
-                        }))
-                    }
-                }.opacity(!supporting || bodyVisible || reduceMotion ? 1 : 0).transition(supporting && !reduceMotion ? .pageDisclosure : .opacity)
+            if supporting {
+                PageFold(open: preference.expanded) { manualBody }
+            } else {
+                manualBody.padding(.top, 20)
             }
-            PageManualFailure(editor: editor)
+            PageManualFailure(editor: editor).padding(.top, editor.error == nil ? 0 : 20)
         }.modifier(PageChartContainer(framed: !integrated || supporting))
-            .task(id: preference.expanded) {
-                let open = preference.expanded
-                if open { try? await Task.sleep(for: .seconds(reduceMotion ? 0 : PanelsTheme.PageKit.delay)) }
-                guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(open ? PanelsTheme.PageKit.standardDuration : PanelsTheme.PageKit.instantDuration)) { bodyVisible = open }
-            }
             .task(id: session.readings?.revision) { await editor.refresh() }
+    }
+    private var manualBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if editor.cumulative {
+                PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
+                HStack(spacing: 12) {
+                    Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
+                    Spacer(minLength: 0)
+                    increments
+                }.frame(minHeight: 40)
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    if preview { PageManualCounter(block: block, value: current, size: 40) }
+                    else { PageManualValue(editor: editor, block: block) }
+                    Spacer(minLength: 8)
+                    if block["manual"]["model"].text == "daily_quota" { increments }
+                }.frame(minHeight: 48).padding(.bottom, 8)
+                let pick: ((String) -> Void)? = preview ? nil : { date in Task { await editor.refresh(date: date) } }
+                if block["manual"]["model"].text == "daily_quota" {
+                    PageManualBars(block: block, data: data, today: editor.state?.currentDate, selected: editor.state?.date, active: $active, select: pick)
+                } else {
+                    PagePlot(block: block.setting("kind", .string("line")), data: data, series: [], range: preference.range, active: $active, manual: true, select: pick)
+                }
+            }
+            if !block["ranges"].array.isEmpty {
+                PageRangeSwitch(choices: block["ranges"].array.map { ($0.id, $0["label"].text) }, selection: Binding(get: { preference.range }, set: { range in
+                    var next = preference; next.range = range; session.remember(block.id, next)
+                    if !editor.cumulative, let date = PageChartPresentation.data(block, values: history, range: range).last?.id { Task { await editor.refresh(date: date) } }
+                }))
+            }
+        }
     }
     /// The web's completion line under a cumulative gauge.
     private var completion: String {
@@ -131,7 +129,7 @@ struct PageManualChart: View {
         return PageChartPresentation.number(current - target, decimals: 20, trim: true) + " beyond target"
     }
     @ViewBuilder private var title: some View {
-        let label = Text(block["title"].string ?? "Reading").panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var increments: some View {
@@ -140,6 +138,7 @@ struct PageManualChart: View {
                 ForEach(Array(block["manual"]["increments"].array.enumerated()), id: \.offset) { index, entry in
                     if let delta = entry.number {
                         Button((delta > 0 ? "+" : "") + PageChartPresentation.number(delta, decimals: 6, trim: true)) {
+                            Haptics.play(.tap)
                             Task { await editor.write(delta: delta); await session.refresh() }
                         }.buttonStyle(PageAddButtonStyle(primary: index == 0)).disabled(editor.state == nil)
                     }
@@ -169,21 +168,33 @@ private struct PageAddButtonStyle: ButtonStyle {
 struct PageManualFailure: View {
     let editor: PageManualEditor
     var body: some View {
-        if let error = editor.error {
+        Group {
+            if let error = editor.error {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
                     HStack {
-                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { Task { await editor.retry() } } }
+                        if editor.pending != nil, !editor.conflicted { Button("Retry save") { retry() } }
                         else if editor.pending == nil { Button("Retry") { Task { await editor.refresh() } } }
                         Button("Discard edit") { Task { await editor.discard() } }
                     }.disabled(editor.busy)
                 }.font(.footnote)
             }
+        }
+        // A reading the owner wrote failed to save; a failed read stays silent.
+        .onChange(of: editor.error) { _, error in if error != nil, editor.pending != nil { Haptics.play(.error) } }
+    }
+    /// A retry that fails for the same reason leaves the reason unchanged, so it plays here.
+    private func retry() {
+        let shown = editor.error
+        Task {
+            await editor.retry()
+            if editor.error == nil { Haptics.play(.success) } else if editor.error == shown { Haptics.play(.error) }
+        }
     }
 }
 
 /// The web's manual daily bars (manual-measurements.tsx): bars against a scale from
-/// zero to the largest reading or target, each changing height and colour over 0.24 s.
+/// zero to the largest reading or target, with height and colour on the move timing.
 struct PageManualBars: View {
     let block: PageJSON
     let data: [PageChartDatum]
@@ -257,7 +268,7 @@ struct PageManualBars: View {
             for (_, value, label, dashed) in lines {
                 let at = y(value, plot: plot) + 8
                 context.stroke(Path { $0.move(to: .init(x: 0, y: at)); $0.addLine(to: .init(x: width, y: at)) }, with: .color(dashed ? PanelsTheme.faint : PanelsTheme.border), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
-                context.draw(Text(label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
+                context.draw(Text(InlineMarkdown.label(label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
             }
         }.frame(height: plot + 16).offset(y: -8).allowsHitTesting(false)
             .overlay(alignment: .trailing) { Color.clear.frame(width: 32).contentShape(Rectangle()).systemCopyText(lines.map { $0.2 }.filter { !$0.isEmpty }.joined(separator: "\n")) }
@@ -283,8 +294,8 @@ struct PageManualBars: View {
                     .opacity(1)
                     .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(PanelsTheme.text, lineWidth: 2).padding(-4) } }
                     .offset(y: -(min(0, value ?? 0) - minimum) / span * plot)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration), value: value)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.easeInOut(PanelsTheme.PageKit.standardDuration), value: span)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: value)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: span)
                 }.frame(height: plot).padding(.horizontal, 4)
                 Text(datum.id == today ? "Today" : PagePresentation.date(datum.id).split(separator: " ").last.map(String.init) ?? datum.label)
                     .font(.system(size: 11)).foregroundStyle(picked ? PanelsTheme.strong : PanelsTheme.faint).frame(height: 24)
@@ -303,13 +314,13 @@ struct PageManualBars: View {
         .padding(.vertical, 10).padding(.horizontal, 12)
         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.border))
-        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
+        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
     private func row(_ label: String, _ value: String, _ color: Color, dashed: Bool) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 2.5).opacity(dashed ? 0.8 : 1)
-            Text(label).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
+            Text(InlineMarkdown.label(label)).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
             Spacer(minLength: 8)
             Text(value).textSelection(.enabled).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit()
         }.font(.system(size: 13))
@@ -317,7 +328,7 @@ struct PageManualBars: View {
 }
 
 /// The web's cumulative ring (GaugeVisual, `.radial`): the fill runs along the dial on
-/// the smooth spring, changing colour with it, around the inline value.
+/// the move timing, changing colour with it, around the inline value.
 private struct PageManualGauge: View {
     let block: PageJSON
     let editor: PageManualEditor
@@ -337,8 +348,8 @@ private struct PageManualGauge: View {
                 PageGaugeArcShape().trim(from: 0, to: max(0, min(1, fraction)))
                     .stroke(PageManualBars.toneColor(block, current, target), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                     .opacity(current == nil || target == nil || fraction <= 0 ? 0 : 1)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: fraction)
-                    .animation(reduceMotion ? nil : PanelsTheme.PageKit.smooth, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: fraction)
+                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
                 VStack(spacing: 4) {
                     Group {
                         if preview { PageManualCounter(block: block, value: current, size: 40) }

@@ -70,13 +70,6 @@ function record_rows(sql: ReadSql, id: string) {
       'conversation_lifecycle_facts',
       'kind,turn_number,operation,provider_identity,status,identity',
     ),
-    views: {
-      state: rows('conversation_view_state', 'conversation_id'),
-      rows: rows('conversation_view_rows', 'sequence'),
-      turns: rows('conversation_view_turns', 'source_sequence,turn_key'),
-      groups: rows('conversation_view_groups', 'source_sequence,group_key'),
-      lookups: rows('conversation_view_lookups', 'lookup_kind,source_sequence,lookup_id'),
-    },
   };
 }
 
@@ -191,19 +184,26 @@ export function scriptedConversationControls(
             return { ok: true };
           },
         );
-        app.post<{ Body: { only_if_running?: boolean } | null }>(
-          '/signals/:conversation_id/finish',
-          async (request) => {
-            const id = identity(request);
-            if (request.body?.only_if_running === true && !(await core.is_running(id)))
-              return { ok: true };
-            const child = registry.child(id);
-            await child.finish();
-            await child.flush_events();
-            await settle();
+        app.post<{
+          Body: {
+            only_if_running?: boolean;
+            ending?: 'completed' | 'failed';
+            error_summary?: string | null;
+          } | null;
+        }>('/signals/:conversation_id/finish', async (request) => {
+          const id = identity(request);
+          if (request.body?.only_if_running === true && !(await core.is_running(id)))
             return { ok: true };
-          },
-        );
+          const child = registry.child(id);
+          // A failed ending with the agent's words, as a signed-out agent's turn ends.
+          await child.finish({
+            ending: request.body?.ending,
+            error_summary: request.body?.error_summary,
+          });
+          await child.flush_events();
+          await settle();
+          return { ok: true };
+        });
         app.post('/signals/:conversation_id/questions', async (request) => {
           await registry.child(identity(request)).request_questions();
           await settle();

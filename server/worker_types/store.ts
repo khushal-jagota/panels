@@ -13,7 +13,8 @@ import type {
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
 import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
-import { validate_workflow, validate_completion_stage } from '../tickets/logic/rules/workflow.ts';
+import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
+import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
@@ -69,7 +70,7 @@ function command_declaration(raw: unknown, stage_id: unknown): CommandStageDecla
 function stage(raw: unknown): StageDefinition {
   const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
-    record(raw) ? { instructions: '', ...raw } : raw,
+    record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
     [
       'id',
       'label',
@@ -77,6 +78,7 @@ function stage(raw: unknown): StageDefinition {
       'is_terminal',
       'ownership_mode',
       'instructions',
+      'review_questions',
       ...(command_stage ? ['command'] : []),
     ],
     'stage',
@@ -86,9 +88,17 @@ function stage(raw: unknown): StageDefinition {
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
+  const questions = review_questions(payload.review_questions);
+  if (questions.length) require_review_stage(payload.is_terminal);
   const ownership = payload.ownership_mode;
-  if (ownership !== null && ownership !== 'agent' && ownership !== 'paired' && !command_stage)
-    return fail('stage ownership_mode must be agent, paired, command, or null', {
+  if (
+    ownership !== null &&
+    ownership !== 'worker' &&
+    ownership !== 'user' &&
+    ownership !== 'paired' &&
+    !command_stage
+  )
+    return fail('stage ownership_mode must be worker, user, paired, command, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {
@@ -99,6 +109,7 @@ function stage(raw: unknown): StageDefinition {
     ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
     ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
+    ...(questions.length ? { review_questions: questions } : {}),
   };
 }
 function field(raw: unknown): FieldDefinition {
@@ -123,7 +134,7 @@ function profile(raw: unknown): WorkerProfile {
       : text(p.default_reasoning_effort, 'reasoning effort');
   return {
     specialist_skill: text(p.specialist_skill, 'specialist skill'),
-    default_model: text(p.default_model, 'default model'),
+    default_model: p.default_model === '' ? '' : text(p.default_model, 'default model'),
     default_reasoning_effort: reasoning,
     toolset_profile: text(p.toolset_profile, 'toolset profile'),
     default_backend: text(p.default_backend, 'default backend'),
@@ -142,6 +153,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
       ...(s.command ? { command: s.command } : {}),
+      review_questions: s.review_questions,
     })),
     fields: definition.fields.map((f) => ({ id: f.id, label: f.label })),
     profile: {
@@ -190,13 +202,17 @@ export function read_definitions(sql: ReadSql): WorkerTypeDefinition[] {
     )
     .map((row) => definition_from_json(row.definition_json));
 }
-export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+export function find_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition | null {
   const row = sql.get<{ definition_json: string }>(
     'SELECT definition_json FROM worker_types WHERE worker_type = ?',
     [worker_type],
   );
-  if (!row) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
-  return definition_from_json(row.definition_json);
+  return row ? definition_from_json(row.definition_json) : null;
+}
+export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDefinition {
+  const definition = find_definition(sql, worker_type);
+  if (!definition) throw new PlannerError('not_found', 'unknown worker type', { worker_type });
+  return definition;
 }
 export function write_definition(
   tx: TransactionSql,
@@ -205,13 +221,13 @@ export function write_definition(
 ): void {
   validate_definition(
     definition,
+    'new',
     new Set(
       tx
         .all<{ skill_name: string }>('SELECT skill_name FROM managed_skills ORDER BY skill_name')
         .map((r) => r.skill_name),
     ),
   );
-  validate_completion_stage(definition);
   const position = tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM worker_types',
   )!.next;
@@ -285,9 +301,8 @@ function workflow_from_dict(
     fields: p.fields.map(field),
     specialist_skill,
   };
-  validate_workflow(result);
+  validate_workflow(result, saved ? 'saved' : 'new');
   if (!saved) {
-    validate_completion_stage(result);
     const manifest = workflow_manifest(result, worker_type, profile);
     if (record(raw))
       for (const key of derived) {

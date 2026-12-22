@@ -19,15 +19,29 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
            let preview = URLComponents(string: fragment), preview.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "preview" {
             let query = preview.queryItems ?? []
             func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+            guard let path = value("path"), isSafePath(path) else { return nil }
             let source = value("source")
-            let kind: ArtifactOwner.Kind = source == "ticket" ? .ticket : .manager
-            let ownerKey = source == "ticket" ? "ticket" : source == "sprint-item" ? "item" : "manager"
-            guard ["ticket", "manager", "sprint-item"].contains(source ?? ""),
-                  let id = value(ownerKey), isSafePath(id), !id.contains("/"),
-                  let path = value("path"), isSafePath(path) else { return nil }
+            if source == "chief" {
+                return Self(owner: .chief, path: path, title: title ?? (path as NSString).lastPathComponent)
+            }
+            let kind: ArtifactOwner.Kind
+            let ownerKey: String
+            switch source {
+            case "ticket": (kind, ownerKey) = (.ticket, "ticket")
+            case "manager": (kind, ownerKey) = (.manager, "manager")
+            // Saved preview links from earlier releases still open the Manager's file.
+            case "sprint-item": (kind, ownerKey) = (.manager, "item")
+            default: return nil
+            }
+            guard let id = value(ownerKey), isSafePath(id), !id.contains("/") else { return nil }
             return Self(owner: .init(kind: kind, id: id), path: path, title: title ?? (path as NSString).lastPathComponent)
         }
         let parts = url.path.split(separator: "/", omittingEmptySubsequences: false)
+        if url.path.hasPrefix("/files/chief/") {
+            let path = parts.dropFirst(3).joined(separator: "/")
+            guard isSafePath(path) else { return nil }
+            return Self(owner: .chief, path: path, title: title ?? url.lastPathComponent)
+        }
         guard parts.count >= 5, parts[1] == "files",
               let kind = ["tickets": ArtifactOwner.Kind.ticket, "managers": .manager, "sprint-items": .manager][String(parts[2])] else { return nil }
         let id = String(parts[3])
@@ -47,9 +61,9 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
     func previewURL(baseURL: URL) -> URL {
         var preview = URLComponents()
         preview.path = "/preview"
-        preview.queryItems = [URLQueryItem(name: "source", value: owner.kind.rawValue),
-                              URLQueryItem(name: owner.kind.rawValue, value: owner.id),
-                              URLQueryItem(name: "path", value: path)]
+        var items = [URLQueryItem(name: "source", value: owner.kind.rawValue)]
+        if owner != .chief { items.append(URLQueryItem(name: owner.kind.rawValue, value: owner.id)) }
+        preview.queryItems = items + [URLQueryItem(name: "path", value: path)]
         var result = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         result.percentEncodedFragment = preview.string
         return result.url!

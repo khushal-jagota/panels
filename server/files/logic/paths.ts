@@ -84,10 +84,7 @@ export function server_files_folder(data_folder: string): string {
 }
 /** The served root of one owner kind, from the server's data folder. */
 export function served_files_root(data_folder: string, kind: OwnerKind): string {
-  return join(
-    server_files_folder(data_folder),
-    { ticket: 'tickets', manager: 'sprint-items' }[kind],
-  );
+  return join(server_files_folder(data_folder), { ticket: 'tickets', manager: 'managers' }[kind]);
 }
 export function filesRoot(db: string, kind: OwnerKind): string {
   return served_files_root(dirname(db), kind);
@@ -114,7 +111,14 @@ export function resolveChiefFile(db: string, path: string): string {
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }
-export function resolveFile(db: string, kind: OwnerKind, owner: string, path: string): string {
+/** `folder` keeps the real file inside one folder of its owner, so no link leads out of it. */
+export function resolveFile(
+  db: string,
+  kind: OwnerKind,
+  owner: string,
+  path: string,
+  folder = '',
+): string {
   safeId(owner);
   safeRelative(path);
   const rootPath = filesRoot(db, kind);
@@ -127,7 +131,7 @@ export function resolveFile(db: string, kind: OwnerKind, owner: string, path: st
   const ownerRoot = realpathSync(ownerPath);
   const target = realpathSync(join(ownerRoot, path));
   inside(root, ownerRoot);
-  inside(ownerRoot, target);
+  inside(join(ownerRoot, folder), target);
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }

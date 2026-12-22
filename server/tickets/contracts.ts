@@ -4,7 +4,6 @@ import type { LaunchConfiguration } from '../drivers/core/launch_configuration.t
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
-export const NO_FURTHER = 'none';
 export class StoredTicketIntegrityError extends PlannerError {
   constructor(ticket_id: string, reason: string) {
     super('validation', 'Ticket integrity failure', { ticket_id, reason });
@@ -12,10 +11,14 @@ export class StoredTicketIntegrityError extends PlannerError {
 }
 export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
+/** Keys are the unfinished, nonterminal stages in the saved workflow. */
+export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
+  expected_stage_reviewers?: StageReviewers;
   decision: 'approve' | 'send_back';
   field: string;
   proposal_id: ProposalId;
+  kickoff_title?: string;
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
@@ -28,13 +31,12 @@ export interface DecisionTransition {
   ceiling_holder: DecisionHolder;
   ticket_status: TicketStatus;
   proposal_id: number;
-  /** Where the approval's note went, when it went beyond the next opener. */
-  note_delivery?: string;
 }
 export interface DecisionReceipt {
   operation_id: string;
   ticket_id: string;
   decision: DecisionCommand['decision'];
+  message?: string;
   field: string;
   proposal_id: ProposalId;
   outcome: 'applied' | 'refused';
@@ -125,6 +127,7 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   recap: string;
   recap_updated_at: number | null;
   recap_stage_changed: boolean;
+  stage_reviewers: StageReviewers;
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
@@ -142,6 +145,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   proposal_id: number;
 }
 export interface TicketEdit {
+  stage_reviewers?: StageReviewers;
+  expected_stage_reviewers?: StageReviewers;
   title?: string;
   deadline?: string | null;
   starting_branch?: string | null;
@@ -155,6 +160,13 @@ export interface TicketEdit {
   ceiling?: string;
   ceiling_holder?: Principal;
 }
+export interface TicketDeletionPreview {
+  title: string;
+  manager_id: string | null;
+  blocks: { id: string; title: string }[];
+  stop_required: boolean;
+  confirmation: string;
+}
 export interface TicketDeletion {
   ticket_id: string;
   title: string;
@@ -164,6 +176,8 @@ export interface TicketDeletion {
 export interface TicketListFilters {
   manager: Principal | null;
   scope: TicketListScope;
+  machine_id: string | null;
+  unblocked: boolean;
   needs: readonly TicketNeed[];
   stages: readonly string[];
   excluded_stages: readonly string[];

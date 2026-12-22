@@ -26,7 +26,7 @@ export class BackendUsageService {
       return {
         backend_key,
         outcome: 'unavailable',
-        detail: `${title} does not expose usage to Panels.`,
+        detail: `${title} does not expose usage to Regular Staff.`,
         observed_at: null,
         windows: [],
       };
@@ -37,7 +37,7 @@ export class BackendUsageService {
         return {
           backend_key,
           outcome: 'unavailable',
-          detail: `${title} does not expose usage to Panels.`,
+          detail: `${title} does not expose usage to Regular Staff.`,
           observed_at: null,
           windows: [],
         };

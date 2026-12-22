@@ -3,6 +3,134 @@ import XCTest
 @testable import Panels
 
 @MainActor final class ReviewMessageTests: XCTestCase {
+    /// A warm card must save before its refresh returns, and the newer run must
+    /// survive its exit even before the outbox gets a delivery result.
+    func testFirstTapSavesDisplayedReplyWhileRefreshAndDeliveryWait() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        let server = LocalStore.server(api.baseURL)
+        let store = AppStore(baseURL: api.baseURL)
+        let savedWork = ReviewSavedWork()
+        let session = ReviewSession()
+        var shown = item()
+        shown.latestOwnerMessageSequence = 66
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, freshSession: nil)
+        session.startPass(.new)
+        let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
+        await decision.load(item: shown, api: api)
+        XCTAssertEqual(decision.through, 66)
+        decision.present(through: decision.through)
+        decision.composer.draft = "First tap"
+
+        let heldRead = ReviewRequestGate("refresh")
+        let heldSend = ReviewRequestGate("delivery")
+        stub.hold(read: heldRead, send: heldSend)
+        defer { heldRead.release.signal(); heldSend.release.signal() }
+        let refresh = Task { await decision.load(item: shown, api: api, shownAt: .now) }
+        await fulfillment(of: [heldRead.started], timeout: 3)
+        let firstTapSaved = expectation(description: "the first tap saves before the fetch returns")
+        let firstTap = Task {
+            let saved = await decision.send()?.value ?? false
+            firstTapSaved.fulfill()
+            return saved
+        }
+        await fulfillment(of: [firstTapSaved], timeout: 3)
+        let saved = await firstTap.value
+        XCTAssertTrue(saved)
+        let repeated = await decision.send()?.value ?? false
+        XCTAssertFalse(repeated)
+        let work = Outbox.shared.entries(server, conversationID: "c")
+        XCTAssertEqual(work.count, 1)
+        XCTAssertEqual(work.first?.message?.ownerReadThroughSequence, 66)
+        XCTAssertEqual(decision.through, 66)
+        await fulfillment(of: [heldSend.started], timeout: 3)
+
+        let bound = try XCTUnwrap(decision.acceptedReplyThrough)
+        session.resolve(shown, replyThrough: bound)
+        var newer = shown
+        newer.latestOwnerMessageSequence = 67
+        XCTAssertEqual(newer.id, shown.id)
+        stub.newMessage = true
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, freshSession: nil)
+        XCTAssertEqual(session.cards, [newer])
+        heldRead.release.signal()
+        await refresh.value
+        XCTAssertEqual(decision.through, 67)
+        XCTAssertEqual(decision.acceptedReplyThrough, 66)
+        decision.clearAcceptedDraft()
+        session.finishExit(shown)
+        XCTAssertEqual(session.shown, newer)
+        let reopened = session.messageDecisions.decision(for: newer, savedWork: savedWork)
+        await reopened.load(item: newer, api: api, shownAt: .now)
+        XCTAssertEqual(reopened.through, 67)
+        XCTAssertFalse(reopened.accepted)
+        XCTAssertEqual(reopened.composer.draft, "")
+        heldSend.release.signal()
+        try await waitForReply(decision, state: .sent, api: api)
+        XCTAssertEqual(stub.bodies.filter { $0["sender_message_id"] != nil }.count, 1)
+    }
+
+    /// An artifact can reply to a loaded run even if the card never showed it.
+    /// Zero must survive into the request and keep its refusal eligible for Review.
+    func testArtifactReplyUsesLastPresentationOrZeroAndKeepsRefusal() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        let server = LocalStore.server(api.baseURL)
+        let shown = ReviewMessageDecision()
+        var card = item()
+        card.latestOwnerMessageSequence = 66
+        await shown.load(item: card, api: api)
+        shown.present(through: 66)
+        stub.newMessage = true
+        card.latestOwnerMessageSequence = 67
+        await shown.load(item: card, api: api, shownAt: .now)
+        XCTAssertEqual(shown.through, 67)
+        shown.composer.draft = "Reply from the artifact of a shown card"
+        let shownSaved = await shown.send()?.value ?? false
+        XCTAssertTrue(shownSaved)
+        XCTAssertEqual(shown.acceptedReplyThrough, 66)
+        try await waitForReply(shown, state: .sent, api: api)
+        shown.composer.draft = "Next reply"
+        shown.clearAcceptedDraft()
+        XCTAssertEqual(shown.composer.draft, "Next reply", "A late card exit must preserve the next draft")
+
+        let unseen = ReviewMessageDecision()
+        await unseen.load(item: card, api: api)
+        XCTAssertFalse(unseen.accepted, "A reply through 66 cannot close a card through 67")
+        XCTAssertNil(unseen.presentedThrough)
+        XCTAssertEqual(unseen.composer.draft, "Next reply")
+        stub.refuse = true
+        unseen.composer.draft = "Reply from an artifact"
+        let saved = await unseen.send()?.value ?? false
+        XCTAssertTrue(saved)
+        XCTAssertEqual(unseen.acceptedReplyThrough, 0)
+        try await waitForReply(unseen, state: .failed, api: api)
+        let decisions = Outbox.shared.reviewSummaries(server)
+        XCTAssertEqual(stub.bodies.compactMap { $0["owner_read_through_sequence"] as? Int }, [66, 0])
+        XCTAssertEqual(ReviewSavedWork.cards([card], decisions: decisions), [card])
+        XCTAssertEqual(ReviewSavedWork.refusals(decisions, live: [card], title: { _ in nil }).map(\.item), [card])
+        unseen.clearAcceptedDraft()
+        let restored = ReviewMessageDecision()
+        await restored.load(item: card, api: api)
+        XCTAssertEqual(restored.attempt?.state, .failed)
+        XCTAssertEqual(restored.composer.draft, "Reply from an artifact")
+        restored.composer.draft = ""
+        let reopened = ReviewMessageDecision()
+        await reopened.load(item: card, api: api)
+        XCTAssertTrue(reopened.composer.draft.isEmpty, "A removed draft does not come back on reopen")
+        reopened.composer.draft = "Corrected reply"
+        reopened.present(through: 67)
+        stub.refuse = false
+        let retried = await reopened.send()?.value ?? false
+        XCTAssertTrue(retried)
+        try await waitForReply(reopened, state: .sent, api: api)
+        XCTAssertEqual(stub.bodies.compactMap { $0["owner_read_through_sequence"] as? Int }, [66, 0, 0])
+    }
+
     func testRetainedMessagePresentationReadsOnlyTheSelectedSnapshot() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -87,6 +215,7 @@ import XCTest
         defer { clean(api) }
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
         decision.composer.draft = "Keep this reply"
         #if SWIFT_PACKAGE
         let fixture = Bundle.module.url(forResource: "photo", withExtension: "heic", subdirectory: "Fixtures")
@@ -95,10 +224,9 @@ import XCTest
         #endif
         let heic = try Data(contentsOf: XCTUnwrap(fixture)).base64EncodedString()
         decision.composer.attachments = [.init(piece: "image", data: heic, mediaType: "image/heic", fileName: "note.heic")]
-        let saved = await decision.send()
+        let saved = await decision.send()?.value ?? false
         XCTAssertTrue(saved, "The reply counts at once")
-        await Outbox.shared.drain(api: api)
-        decision.refreshAttempt()
+        try await waitForReply(decision, state: .failed, api: api)
         XCTAssertEqual(decision.attempt?.state, .failed)
         XCTAssertTrue(decision.attempt?.note.lowercased().contains("photo") == true)
         XCTAssertEqual(decision.attempt?.message?.content.last?.mediaType, "image/jpeg")
@@ -118,9 +246,9 @@ import XCTest
         ReviewMessageProtocol.state.refuse = false
         ReviewMessageProtocol.state.postStatus = 200
         ReviewMessageProtocol.state.newMessage = true
-        _ = await restored.send()
-        await Outbox.shared.drain(api: api)
-        restored.refreshAttempt()
+        let savedRetry = await restored.send()?.value ?? false
+        XCTAssertTrue(savedRetry)
+        try await waitForReply(restored, state: .sent, api: api)
         let retry = try XCTUnwrap(restored.attempt)
         XCTAssertNotEqual(retry.id, originalID)
         XCTAssertEqual(retry.message?.ownerReadThroughSequence, 66)
@@ -128,7 +256,6 @@ import XCTest
         XCTAssertEqual(retry.message?.content.last?.fileName, "corrected.txt")
         XCTAssertTrue(restored.accepted)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["owner_read_through_sequence"] as? Int, 66)
-        await Outbox.shared.drain(api: api)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }.count, 2)
     }
     func testLostReplyResendsWithItsOwnIdentityAndBoundary() async throws {
@@ -138,8 +265,9 @@ import XCTest
         defer { clean(api) }
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
         decision.composer.draft = "Queued once"
-        _ = await decision.send()
+        _ = await decision.send()?.value ?? false
         await Outbox.shared.drain(api: api)
         decision.refreshAttempt()
         XCTAssertEqual(decision.attempt?.state, .waiting, "A lost response is not shown")
@@ -164,27 +292,156 @@ import XCTest
         defer { clean(api) }
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
         decision.composer.draft = "Maybe it landed"
         ReviewMessageProtocol.state.garble = true
-        _ = await decision.send()
-        await Outbox.shared.drain(api: api)
-        decision.refreshAttempt()
+        _ = await decision.send()?.value ?? false
+        try await waitForReply(decision, state: .failed, api: api)
         let original = try XCTUnwrap(decision.attempt)
         XCTAssertEqual(original.state, .failed)
         XCTAssertEqual(try LocalStore.shared.outgoing.summary(server: LocalStore.server(api.baseURL), id: original.id)?.gaveUp, true)
         ReviewMessageProtocol.state.garble = false
         decision.composer.draft = "Edited after it gave up"
-        let retried = await decision.send()
+        let retried = await decision.send()?.value ?? false
         XCTAssertTrue(retried)
-        await Outbox.shared.drain(api: api)
-        decision.refreshAttempt()
+        try await waitForReply(decision, state: .sent, api: api)
         XCTAssertEqual(decision.attempt?.id, original.id)
+        decision.clearAcceptedDraft()
+        XCTAssertEqual(decision.composer.draft, "Edited after it gave up")
         XCTAssertEqual(decision.attempt?.state, .sent)
         let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original.id, original.id])
         XCTAssertEqual((posts.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Maybe it landed")
         XCTAssertEqual(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").count, 1)
     }
+    func testUncertainPermissionRetryKeepsItsOriginalScopeAndOperation() async throws {
+        let api = makeAPI()
+        let server = LocalStore.server(api.baseURL)
+        let storage = try LocalStore.shared.outgoing
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.offline = true
+        defer { clean(api) }
+        let once = ReviewAskState.PermissionOption(optionId: "once", label: "Allow once", optionKind: "allow_once")
+        let always = ReviewAskState.PermissionOption(optionId: "always", label: "Always allow", optionKind: "allow_always")
+        var item = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        item.pendingAsk = .init(isRunning: true, pendingPermissionAsk: .init(askId: "a", title: "Write?", detail: nil,
+                                                                          options: [once, always]), pendingUserInput: nil)
+        let answer = AskAnswer(conversationID: "c", request: .permission(askID: "a", optionID: "once"),
+                               questions: [.init(id: "a", prompt: "Write?", answers: ["once"], labels: ["Allow once"])])
+        try storage.enqueue(.init(id: "original", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
+        try storage.beginAttempt(server: server, id: "original")
+        _ = try storage.countUnsettledAttempt(server: server, id: "original", bound: 1, note: "No reply")
+        let decision = ReviewAskDecision()
+        await decision.load(item: item, api: api, viewFreshAt: .now)
+        XCTAssertTrue(decision.deliveryUncertain)
+        XCTAssertTrue(decision.retryTitle.contains("Allow once"))
+        XCTAssertFalse(decision.answerPermission(always, askID: "a", api: api))
+        ReviewMessageProtocol.state.offline = false
+        await decision.retry(api: api)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {
+            await Outbox.shared.drain(api: api)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(ReviewMessageProtocol.state.bodies.first?["operation_id"] as? String, "original")
+        XCTAssertEqual(ReviewMessageProtocol.state.bodies.first?["option_id"] as? String, "once")
+    }
+
+    func testPermissionChoicesKeepTheOfferedScopesAndDenials() {
+        let once = ReviewAskState.PermissionOption(optionId: "once", label: "Allow once", optionKind: "allow_once")
+        let lasting = ReviewAskState.PermissionOption(optionId: "lasting", label: "Always allow", optionKind: "allow_always")
+        let deny = ReviewAskState.PermissionOption(optionId: "deny", label: "Deny", optionKind: "reject_once")
+        func order(_ offered: [ReviewAskState.PermissionOption]) -> [ReviewAskState.PermissionOption] {
+            ReviewAskState.Permission(askId: "1:permission:sample", title: "Save?", detail: nil, options: offered).orderedOptions
+        }
+        XCTAssertEqual(order([deny, lasting, once]), [once, lasting, deny])
+        XCTAssertEqual(order([deny, lasting]), [lasting, deny])
+        XCTAssertEqual(order([deny]), [deny])
+        XCTAssertTrue(order([]).isEmpty)
+    }
+
+    func testChatAnswersOnlyTheMatchingLiveQuestion() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.ask = true
+        defer { clean(api) }
+        let decision = ReviewAskDecision()
+        func load(_ kind: String, _ request: String) async {
+            await decision.loadChat(.init(kind: kind, requestId: request, rowKey: "row", sourceSequence: 4),
+                                    id: "c", owner: .chief, api: api)
+        }
+        await load("permission", "request-1")
+        XCTAssertFalse(decision.available)
+        await load("user_input", "request-0")
+        XCTAssertFalse(decision.available)
+        await load("user_input", "request-1")
+        let question = try XCTUnwrap(decision.userInput?.questions.first)
+        XCTAssertTrue(decision.editors.isEmpty)
+        decision.toggle("Green", in: question)
+        XCTAssertFalse(decision.complete)
+        decision.toggle("Blue", in: question)
+        decision.toggle("Red", in: question)
+        XCTAssertEqual(decision.answers(for: question), ["Red"])
+        let expired = await decision.sendAnswer(api: api, current: { false })
+        XCTAssertFalse(expired)
+        XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
+    }
+
+    private static let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    func testEachQuestionKeepsItsOwnWordsChoicesAndFiles() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.offline = true
+        defer { clean(api) }
+        let style = ReviewAskState.Question(questionId: "pageStyle", header: nil, question: "Style?",
+            options: [.init(label: "Light", description: nil)], multiSelect: false, allowOther: true)
+        let colours = ReviewAskState.Question(questionId: "colours", header: nil, question: "Colours?",
+            options: [.init(label: "Blue", description: nil)], multiSelect: true, allowOther: true)
+        let file = ReviewAskState.Question(questionId: "file", header: nil, question: "Sample?",
+            options: [], multiSelect: false, allowOther: true)
+        var ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        ask.pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil,
+                               pendingUserInput: .init(requestId: "palette", questions: [style, colours, file]))
+        let decision = ReviewAskDecision()
+        await decision.load(item: ask, api: api, viewFreshAt: .now)
+        decision.toggle("Light", in: style)
+        decision.editors["pageStyle"]?.draft = " Dark "
+        decision.wordsChanged(in: style)
+        XCTAssertEqual(decision.selected["pageStyle"], [])
+        decision.toggle("Blue", in: colours)
+        decision.editors["colours"]?.draft = "Ochre"
+        decision.wordsChanged(in: colours)
+        XCTAssertFalse(decision.complete)
+        // The answer route takes four fields on a picture, so a photo's size stays on the phone.
+        decision.editors["file"]?.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt"),
+                                                 .init(piece: "image", data: Self.pixel, mediaType: "image/png", fileName: "photo.png")]
+        XCTAssertTrue(decision.complete)
+        let reopened = ReviewAskDecision()
+        await reopened.load(item: ask, api: api, viewFreshAt: .now)
+        XCTAssertEqual(reopened.answers(for: colours), ["Blue", "Ochre"])
+        XCTAssertTrue(reopened.complete)
+        let sent = await reopened.sendAnswer(api: api)
+        XCTAssertTrue(sent)
+        let duplicate = await decision.sendAnswer(api: api)
+        XCTAssertFalse(duplicate)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {
+            await Outbox.shared.drain(api: api)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let body = try XCTUnwrap(ReviewMessageProtocol.state.bodies.first)
+        let answers = try XCTUnwrap(body["answers"] as? [String: [String: Any]])
+        XCTAssertEqual(body["request_id"] as? String, "palette")
+        XCTAssertEqual(answers["pageStyle"]?["answers"] as? [String], ["Dark"])
+        XCTAssertEqual(answers["colours"]?["answers"] as? [String], ["Blue", "Ochre"])
+        XCTAssertNil(answers["colours"]?["attachments"])
+        XCTAssertEqual(answers["file"]?["answers"] as? [String], [])
+        let files = try XCTUnwrap(answers["file"]?["attachments"] as? [[String: String]])
+        XCTAssertEqual(files, [["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "sample.txt"],
+                               ["piece": "image", "data": Self.pixel, "media_type": "image/png", "file_name": "photo.png"]])
+        XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
+    }
+
     /// Risk: offline, a card whose detail this run never read shows a spinner forever, so
     /// Mark read and an ask answer cannot be saved. The phone's saved copy of the last read
     /// stands in; the actions are saved and land when the server answers.
@@ -210,7 +467,8 @@ import XCTest
         XCTAssertTrue(answer.available)
         let question = try XCTUnwrap(answer.userInput?.questions.first)
         answer.toggle("Blue", in: question)
-        XCTAssertTrue(answer.sendAnswer(item: ask, api: api))
+        let sentAnswer = await answer.sendAnswer(api: api)
+        XCTAssertTrue(sentAnswer)
         ReviewMessageProtocol.state.offline = false
         // Saving each one woke the outbox; wait for both to land.
         let deadline = ContinuousClock.now + .seconds(5)
@@ -249,7 +507,10 @@ import XCTest
         let answer = ReviewAskDecision()
         await answer.load(item: ask, api: api, viewFreshAt: Date())
         XCTAssertTrue(answer.available)
-        XCTAssertTrue(answer.answerPermission(try XCTUnwrap(answer.approveOption), item: ask, api: api))
+        let unoffered = ReviewAskState.PermissionOption(optionId: "always", label: "Always allow", optionKind: "allow_always")
+        XCTAssertFalse(answer.answerPermission(try XCTUnwrap(answer.permission?.options.first), askID: "another", api: api))
+        XCTAssertFalse(answer.answerPermission(unoffered, askID: "ask-1", api: api))
+        XCTAssertTrue(answer.answerPermission(try XCTUnwrap(answer.permission?.options.first), askID: "ask-1", api: api))
         ReviewMessageProtocol.state.offline = false
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.count < 2, ContinuousClock.now < deadline {
@@ -327,8 +588,8 @@ import XCTest
         // A tap past the hour on a card still showing the view's ask puts it back to waiting.
         let shown = ReviewAskDecision()
         await shown.load(item: item, api: api, viewFreshAt: now, now: now)
-        let allow = try XCTUnwrap(shown.approveOption)
-        XCTAssertFalse(shown.answerPermission(allow, item: item, api: api, now: now.addingTimeInterval(2 * 60 * 60)))
+        let allow = try XCTUnwrap(shown.permission?.options.first)
+        XCTAssertFalse(shown.answerPermission(allow, askID: "ask-window", api: api, now: now.addingTimeInterval(2 * 60 * 60)))
         XCTAssertNil(shown.permission)
         XCTAssertFalse(shown.loaded)
         XCTAssertTrue(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").isEmpty, "Nothing was saved to send")
@@ -356,7 +617,7 @@ import XCTest
         XCTAssertTrue(decision.historical)
         XCTAssertEqual(decision.composer.conversationID, "c")
         decision.composer.draft = "Keep historical draft"
-        let sent = await decision.send()
+        let sent = await decision.send()?.value ?? false
         XCTAssertFalse(sent)
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
 
@@ -372,10 +633,12 @@ import XCTest
         #endif
         active.composer.attachments = [.init(piece: "image", data: try Data(contentsOf: XCTUnwrap(fixture)).base64EncodedString(),
             mediaType: "image/heic", fileName: "Restored.heic")]
-        let pending = Task { await active.send() }
+        let pending = try XCTUnwrap(active.send())
         await fulfillment(of: [probe.started], timeout: 3)
         defer { probe.release() }
         XCTAssertTrue(active.busy)
+        XCTAssertTrue(active.composer.sending)
+        XCTAssertNil(active.send(), "The first tap owns the shared action during preparation")
         active.updateAddressCurrent(false)
         probe.release()
         let acceptedAfterAddressChange = await pending.value
@@ -404,7 +667,7 @@ import XCTest
         XCTAssertEqual(decision.composer.conversationID, "c")
         XCTAssertEqual(decision.composer.draft, "Keep this old-conversation draft")
         XCTAssertEqual(decision.composer.attachments.first?.fileName, "note.txt")
-        let sent = await decision.send()
+        let sent = await decision.send()?.value ?? false
         XCTAssertFalse(sent)
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
         let marked = await decision.markRead()
@@ -416,6 +679,18 @@ import XCTest
     private func makeAPI() -> APIClient {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [ReviewMessageProtocol.self]
         return APIClient(baseURL: URL(string: "https://review-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: config))
+    }
+    /// An explicit drain can return while the wake from enqueue already owns delivery.
+    private func waitForReply(_ decision: ReviewMessageDecision, state: PendingWork.State, api: APIClient,
+                              file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            decision.refreshAttempt()
+            if decision.attempt?.state == state { return }
+            await Outbox.shared.drain(api: api)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(decision.attempt?.state, state, file: file, line: line)
     }
     private func clean(_ api: APIClient) {
         // Unique server partitions isolate durable drafts and the shared outbox in these tests.
@@ -439,6 +714,24 @@ private final class ReviewMessageState: @unchecked Sendable {
     private var _garble = false
     private var _offline = false
     private var _ask = false
+    private var heldRead: ReviewRequestGate?
+    private var heldSend: ReviewRequestGate?
+    func hold(read: ReviewRequestGate, send: ReviewRequestGate) {
+        lock.withLock { heldRead = read; heldSend = send }
+    }
+    func takeGate(for request: URLRequest) -> ReviewRequestGate? {
+        lock.withLock {
+            if request.url?.path.hasSuffix("/events") == true {
+                defer { heldRead = nil }
+                return heldRead
+            }
+            if request.url?.path.hasSuffix("/send") == true {
+                defer { heldSend = nil }
+                return heldSend
+            }
+            return nil
+        }
+    }
     /// The next message gets an unreadable reply, which gives up at once.
     var garble: Bool { get { lock.withLock { _garble } } set { lock.withLock { _garble = newValue } } }
     /// Reads fail as they do without a network; writes still land when it returns.
@@ -452,7 +745,7 @@ private final class ReviewMessageState: @unchecked Sendable {
     var eventReads: Int { lock.withLock { _eventReads } }
     var refuse: Bool { get { lock.withLock { _refuse } } set { lock.withLock { _refuse = newValue } } }
     var newMessage: Bool { get { lock.withLock { _newMessage } } set { lock.withLock { _newMessage = newValue } } }
-    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _offline = false; _ask = false } }
+    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _offline = false; _ask = false; heldRead = nil; heldSend = nil } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
             let path = request.url!.path
@@ -484,15 +777,30 @@ private final class ReviewMessageState: @unchecked Sendable {
                     "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
                     "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": false]]]])
             }
-            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "content": [["piece": "text", "text": "Queued once"]]] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
+            return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "text": "Queued once"] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
         }
     }
 }
+private final class ReviewRequestGate: Sendable {
+    let started: XCTestExpectation
+    let release = DispatchSemaphore(value: 0)
+    init(_ name: String) { started = XCTestExpectation(description: "held \(name) started") }
+}
+
 private final class ReviewMessageProtocol: URLProtocol, @unchecked Sendable {
     static let state = ReviewMessageState()
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("review-") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if let gate = Self.state.takeGate(for: request) {
+            gate.started.fulfill()
+            DispatchQueue.global().async {
+                _ = gate.release.wait(timeout: .now() + 10)
+                self.respond()
+            }
+        } else { respond() }
+    }
+    private func respond() {
         do {
             let data = try Self.state.response(request)
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.state.status(request), httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)

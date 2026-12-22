@@ -13,7 +13,7 @@ function bucket(overrides: Partial<UsageBucket> = {}): UsageBucket {
   return {
     day: "2026-08-07" as UsageDay,
     provider: "claude",
-    model: "claude-fable-5",
+    model: "sample-a",
     totals: {
       uncachedInputTokens: 100,
       cachedInputTokens: 1000,
@@ -72,7 +72,7 @@ describe("calculateUsageTotals", () => {
   it("derives token totals, provider shares, models, and cost quality", () => {
     const totals = calculateUsageTotals(summary([
       bucket({ costUsd: 75 }),
-      bucket({ provider: "codex", model: "gpt-5.6-sol", costUsd: 25, unpricedRecords: 5,
+      bucket({ provider: "codex", model: "sample-b", costUsd: 25, unpricedRecords: 5,
         totals: { uncachedInputTokens: 100, cachedInputTokens: 1000, cacheCreationTokens: 10,
           outputTokens: 50, reasoningTokens: 20 } }),
     ], [
@@ -87,7 +87,7 @@ describe("calculateUsageTotals", () => {
     expect(totals.providers[0]?.provider).toBe("claude");
     expect(totals.providers[0]?.costShare).toBeCloseTo(0.75, 5);
     expect(totals.providers[0]?.tokenShare).toBeCloseTo(0.5, 5);
-    expect(totals.models.map(model => model.model)).toEqual(["claude-fable-5", "gpt-5.6-sol"]);
+    expect(totals.models.map(model => model.model)).toEqual(["sample-a", "sample-b"]);
     expect(totals.costQuality.unpricedShare).toBeCloseTo(0.5, 5);
     expect(totals.costQuality.cacheSavingsUsd).toBe(4);
   });

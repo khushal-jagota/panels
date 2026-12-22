@@ -26,8 +26,9 @@ Both owners use the host's shared stop deadline and expose their actual loop set
 `MachineOutboxSender` uses the existing store for ordered batches and durable receipts.
 It listens for committed appends before its first scan and remains idle without a scan timer.
 Four active senders rotate conversations after each batch. Each conversation owns its capped retry delay.
-An item gets seven minutes from its first attempt: five minutes for a server pause and two minutes for reconnection and its response. Items carry no files, so no file transfer uses that time. The first-attempt timestamp survives restart.
-Definite HTTP refusals settle the item locally. At expiry, the sender retains the failed content and advances to later items.
+The front item of a conversation gets seven minutes of contact with the home from its first attempt. `MachinePresence.contact_ms` counts contact: the time between two accepted leases at most 25 seconds apart. An absence or a sleep adds nothing. A home that is closed for an update still accepts leases but refuses every items request with HTTP 503 `retry_later`, so the time up to that answer adds nothing either. The used time survives restart, except the part since the last failed attempt.
+After a failed attempt the front item goes alone until it succeeds, so a bad item cannot use the time of good ones.
+No HTTP status settles an item at once: the home answers for a deleted conversation with a refusal receipt. When the time is used, the sender reports the item once with `sender_refusal`, and the home records the gap in the conversation. If the home already held the item, its first receipt settles it. The sender retains the failed content and advances to later items, also when the report fails.
 A local failure receipt uses `result.local_delivery_failure`, `result.delivery_outcome`, and a zero VPS timestamp.
 An unconfirmed outcome means that the VPS can already hold the effect. It does not prove remote refusal or safe repetition.
 Confirmed notifications run after the local receipt commits. Logs include the real reason, HTTP status/code, sequence, attempt, and retry delay.
@@ -40,6 +41,8 @@ Known limit: the inherited directory walk lacks a retry owner if an intermediate
 An owner's item, or a restart, requests a pass. One pass runs for an owner, and at most one waits.
 A pass compares the folder with the versions the home confirmed. It sends each new or changed file once and removes each file the folder no longer has.
 It removes nothing when a folder is absent or unreadable. Symlinks and all other folders of the owner stay local.
+Ticket passes share two upload slots on the machine. Tickets with queued files take turns as slots open.
+Each pass completes its removals before its uploads and waits for every upload before the next pass. This keeps changes to the same path in order, even when a file and a folder trade places.
 The file worker hashes each file. A failed file is logged and the other files still go. The owner's next pass retries it after a capped delay. A file the home refuses, or one that cannot be read, waits until it changes.
 
 The shared machine host keeps its server address, identity, and highest accepted move number in

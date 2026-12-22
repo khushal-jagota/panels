@@ -1,8 +1,68 @@
 import XCTest
+import SwiftUI
 @testable import Panels
 
 final class ArtifactLogicTests: XCTestCase {
     private let base = URL(string: "https://panels.example")!
+
+    func testInlineFileLinkResolvesAgainstHomeBeforeDeliveryToTheViewer() throws {
+        let path = "/files/managers/m_demo/artifacts/setup.html"
+        let value = InlineMarkdown.render("See [Setup and devices](\(path)).", baseURL: base)
+        XCTAssertEqual(String(value.characters), "See Setup and devices.")
+        for run in value.runs {
+            XCTAssertEqual(run.swiftUI.underlineStyle, run.link == nil ? nil : .single)
+        }
+        let url = try XCTUnwrap(value.runs.compactMap(\.link).first)
+        XCTAssertEqual(url.absoluteString, base.absoluteString + path)
+        let dock = ArtifactDock.reviewProposal(itemID: "proposal")
+        XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: dock),
+                       .artifact(owner: .init(kind: .manager, id: "m_demo"), path: "artifacts/setup.html",
+                                 title: "setup.html", dock: dock))
+    }
+
+    func testBriefPreviewKeepsOnlyTheLabelOfALinkWithParentheses() {
+        let preview = ConversationItemPresentation.oneLine("Read [the **plan**](/files/a_(1).md)\nnext.")
+        XCTAssertEqual(preview, "Read the plan next.")
+    }
+
+    func testProseRoutesLegacyAndCanonicalManagerLinksWithEitherID() throws {
+        for id in ["si_saved", "m_replacement"] {
+            for address in ["#/workspace/item/\(id)", "/#/workspace/manager/\(id)",
+                            "\(base)/#/workspace/item/\(id)", "\(base)/#/workspace/manager/\(id)"] {
+                let url = try XCTUnwrap(URL(string: address))
+                XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: .conversation(.ticket("t_source"))), .orchestrator(id), address)
+            }
+        }
+    }
+
+    func testProseRoutesTicketChiefAndReviewLinks() throws {
+        let links: [(String, AppRoute)] = [
+            ("/#/workspace/t_linked", .ticket("t_linked")),
+            ("\(base)/#/workspace/chief-of-staff", .chief),
+            ("#/agents/chief-of-staff", .chief),
+            ("/#/review", .review),
+            ("\(base)/#/review?ticket=t_linked", .ticket("t_linked")),
+        ]
+        for (address, expected) in links {
+            let url = try XCTUnwrap(URL(string: address))
+            XCTAssertEqual(AppRoute.proseLink(url, baseURL: base, dock: .conversation(.chief)), expected, address)
+        }
+    }
+
+    func testProseKeepsArtifactOwnerAndDockAndHandsOtherLinksToTheSystem() throws {
+        let owner = ConversationOwner.manager("m_source")
+        let artifact = try XCTUnwrap(URL(string: "/files/tickets/t_other/artifacts/proof.html"))
+        XCTAssertEqual(AppRoute.proseLink(artifact, baseURL: base, dock: .conversation(owner)),
+                       .artifact(owner: .init(kind: .ticket, id: "t_other"), path: "artifacts/proof.html",
+                                 title: "proof.html", dock: .conversation(owner)))
+
+        for address in ["https://other.example/#/workspace/item/si_saved",
+                        "https://other.example/files/tickets/t_other/artifacts/proof.html",
+                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings"] {
+            let external = try XCTUnwrap(URL(string: address))
+            XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
+        }
+    }
 
     func testCatalogLinkKeepsActualOwnerAndEncodesFileNamesOnce() throws {
         let entry = ArtifactEntry(key: "linked", path: "artifacts/Plan #1.html", label: "Plan", kind: "html", href: "/files/managers/si_other/artifacts/Plan%20%231.html", directory: nil, childCount: 0)
@@ -23,6 +83,34 @@ final class ArtifactLogicTests: XCTestCase {
     /// The viewer keeps Panels pages and hands every other link on, and a Markdown link to a
     /// Panels screen opens in the app. `#/workspace/…` resolves against the artifact's own
     /// address, where it read as the artifact itself and the tap did nothing.
+    func testChiefLinksKeepTheirEntirePathWithoutAnOwnerID() throws {
+        let url = base.appendingPathComponent("files/chief/taste/raw/Sun rise.jpg")
+        let target = try XCTUnwrap(ArtifactTarget.from(url, baseURL: base))
+        XCTAssertEqual(target.path, "taste/raw/Sun rise.jpg")
+        XCTAssertEqual(try APIClient(baseURL: base).artifactURL(target), url)
+        let copied = target.previewURL(baseURL: base)
+        XCTAssertFalse(copied.absoluteString.contains("&chief="))
+        XCTAssertEqual(ArtifactTarget.from(copied, baseURL: base), target)
+        XCTAssertNil(ArtifactTarget.from(URL(string: "#/preview?source=chief&path=..%2Fprivate", relativeTo: base)!, baseURL: base))
+    }
+
+    func testStoredLinksUseTheRowTypeAndShapeWithoutTrustingTheLabel() throws {
+        let root = "/api/conversation/conversations/studio/files/"
+        let source = "[A](\(root)f_photo?q=1#here) [B](\(root)f_movie) [fake.jpg](\(root)f_doc) [X](https://outside.example\(root)f_photo) [Y](\(root)a%2Fb)"
+        let files = ArtifactMarkdownDocument(source: source, baseURL: base).files
+        XCTAssertEqual(files.map(\.file), ["f_photo", "f_movie", "f_doc"])
+        guard files.count == 3 else { return }
+        let json = """
+        {"kind":"row","key":"message","linked_media":{"\(root)f_photo":{"kind":"image","width":720,"height":480},"\(root)f_movie":{"kind":"video"},"\(root)f_doc":null}}
+        """
+        let row = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
+        let pieces = files.map { $0.piece(row.linkedMedia?[$0.id] ?? nil) }
+        XCTAssertEqual(pieces[0]?.mediaBoxHeight(width: 300), 200)
+        XCTAssertEqual(pieces[1]?.isVideo, true)
+        XCTAssertTrue(row.linkedMedia?.keys.contains(files[2].id) == true)
+        XCTAssertNil(pieces[2])
+    }
+
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
         for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
@@ -58,6 +146,18 @@ final class ArtifactLogicTests: XCTestCase {
             XCTAssertThrowsError(try APIClient(baseURL: base).artifactURL(target), path)
         }
         XCTAssertTrue(ArtifactTarget.isSafePath("artifacts/a file #1.md"))
+    }
+
+    /// A table column must never be narrower than its longest word, or a word breaks between its
+    /// letters. Long text gives up its width first, and a table too wide for its space keeps its
+    /// minimums and scrolls.
+    func testMarkdownTableColumnsKeepTheirLongestWordAndShareTheRest() {
+        let minimum: [Double] = [50, 60, 80], natural: [Double] = [50, 60, 800]
+        XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 1000), natural)
+        let squeezed = MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 390)
+        XCTAssertEqual(squeezed[0], 50); XCTAssertEqual(squeezed[1], 60)
+        XCTAssertEqual(squeezed.reduce(0, +), 390, accuracy: 0.001)
+        XCTAssertEqual(MarkdownTableColumns.widths(minimum: minimum, natural: natural, available: 100), minimum)
     }
 
     func testMarkdownKeepsCodeLiteralAndDoesNotLoseUnclosedFence() {

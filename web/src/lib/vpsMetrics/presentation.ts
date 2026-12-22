@@ -1,15 +1,14 @@
 import type { Instrument, LatestResponse, Measurement, ProcessRecord, Reading, Sample, ServiceRecord, WorkloadRow } from './contracts';
 import { metricsConfig } from './config';
+import { ageText } from '../age';
+import { byteSizeText } from '../byteSize';
 const thresholds = metricsConfig.thresholds;
 export function reading(metrics: Record<string, Measurement>, key: string): Reading {
   const m = metrics[key];
   return m ? { value: Number.isFinite(m.value) ? m.value : null, unit: m.unit, reason: m.reason } : { value: null, unit: '', reason: 'Unavailable' };
 }
 export function formatBytes(value: number | null): string {
-  if (value === null) return 'Unavailable';
-  const magnitude = Math.abs(value);
-  const [divisor, suffix] = magnitude >= 1e12 ? [1e12, 'TB'] : magnitude >= 1e9 ? [1e9, 'GB'] : magnitude >= 1e6 ? [1e6, 'MB'] : magnitude >= 1e3 ? [1e3, 'KB'] : [1, 'B'];
-  return `${(value / divisor).toFixed(divisor === 1 ? 0 : 1)} ${suffix}`;
+  return value === null ? 'Unavailable' : byteSizeText(value);
 }
 export const formatRate = (value: number | null): string => value === null ? 'Unavailable' : `${formatBytes(value)}/s`;
 export const formatPercent = (value: number | null, digits = 1): string => value === null ? 'Unavailable' : `${value.toFixed(digits)}%`;
@@ -28,7 +27,7 @@ export function freshness(latest: LatestResponse | null, now: number, failed: bo
   const timestamp = latest?.collection.last_sample_at;
   const age = timestamp == null ? null : Math.max(0, now - timestamp);
   const stale = failed || age === null || age > (latest?.collection.cadence_seconds ?? 2) * metricsConfig.staleCadences || latest?.collection.availability === 'unavailable';
-  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)}s` : age < 3600 ? `${Math.floor(age / 60)}m` : `${Math.floor(age / 3600)}h`} ago · No feed` };
+  return { stale, age, label: !stale ? 'Now' : age === null ? 'No feed' : `${age < 60 ? `${Math.floor(age)} s ago` : ageText(timestamp! * 1000, now * 1000)} · No feed` };
 }
 export function instruments(sample: Sample): Instrument[] {
   const get = (key: string) => reading(sample.metrics, key);
@@ -38,8 +37,8 @@ export function instruments(sample: Sample): Instrument[] {
   const panels = sample.services.find(s => s.identity === 'panels-live' || s.name === 'panels-live');
   const panelsCpu = panels ? cpuShare(reading(panels.metrics, 'cpu_percent'), sample.core_count) : null;
     const result: Instrument[] = [
-    { id: 'cpu', title: 'CPU', ceiling: 100, primary: { ...cpu, unit: '%' }, secondary: null, waiting: cpuWait, details: [`of ${sample.core_count > 0 ? sample.core_count : 'unavailable'} cores`, ...(panelsCpu ? [`Panels ${formatPercent(panelsCpu.value)}`] : [])], severity: (cpuWait.value ?? -Infinity) > thresholds.cpuWaiting ? 'wrong' : (cpu.value ?? -Infinity) > thresholds.cpuBusy ? 'raised' : 'normal', pill: null },
-    { id: 'memory', title: 'Memory', ceiling: total.value, primary: memory, secondary: null, waiting: get('pressure.memory.some.avg10'), details: [`of ${formatBytes(total.value)}`, `${formatBytes(free.value)} free`, get('swap_total_bytes').value === 0 ? 'no swap' : `${formatBytes(get('swap_total_bytes').value)} swap`, ...(panels ? [`Panels ${formatBytes(reading(panels.metrics, 'memory_bytes').value)}`] : [])], severity: free.value !== null && free.value < thresholds.memoryWrong ? 'wrong' : free.value !== null && free.value < thresholds.memoryRaised ? 'raised' : 'normal', pill: null },
+    { id: 'cpu', title: 'CPU', ceiling: 100, primary: { ...cpu, unit: '%' }, secondary: null, waiting: cpuWait, details: [`of ${sample.core_count > 0 ? sample.core_count : 'unavailable'} cores`, ...(panelsCpu ? [`Regular Staff ${formatPercent(panelsCpu.value)}`] : [])], severity: (cpuWait.value ?? -Infinity) > thresholds.cpuWaiting ? 'wrong' : (cpu.value ?? -Infinity) > thresholds.cpuBusy ? 'raised' : 'normal', pill: null },
+    { id: 'memory', title: 'Memory', ceiling: total.value, primary: memory, secondary: null, waiting: get('pressure.memory.some.avg10'), details: [`of ${formatBytes(total.value)}`, `${formatBytes(free.value)} free`, get('swap_total_bytes').value === 0 ? 'no swap' : `${formatBytes(get('swap_total_bytes').value)} swap`, ...(panels ? [`Regular Staff ${formatBytes(reading(panels.metrics, 'memory_bytes').value)}`] : [])], severity: free.value !== null && free.value < thresholds.memoryWrong ? 'wrong' : free.value !== null && free.value < thresholds.memoryRaised ? 'raised' : 'normal', pill: null },
     { id: 'load', title: 'Load', primary: load, secondary: null, details: [`${get('load_5').value?.toFixed(2) ?? '—'} at 5 min · ${get('load_15').value?.toFixed(2) ?? '—'} at 15 min`, `${sample.core_count > 0 ? sample.core_count : '—'} cores`], severity: sample.core_count > 0 && load.value !== null && load.value > sample.core_count * thresholds.loadWrong ? 'wrong' : sample.core_count > 0 && load.value !== null && load.value > sample.core_count ? 'raised' : 'normal', pill: null },
     { id: 'disk', title: 'Disk', ceiling: 100, primary: diskFullness(get('filesystem.total_bytes'), get('filesystem.available_bytes')), secondary: null, details: [`${formatBytes(get('filesystem.available_bytes').value)} free of ${formatBytes(get('filesystem.total_bytes').value)}`], severity: 'normal', pill: null },
     { id: 'io', title: 'Disk I/O', primary: get('disk.write_bytes_per_second'), secondary: get('disk.read_bytes_per_second'), waiting: ioWait, details: [], severity: (ioWait.value ?? -Infinity) > thresholds.ioWrong ? 'wrong' : (ioWait.value ?? -Infinity) > thresholds.ioRaised ? 'raised' : 'normal', pill: null },

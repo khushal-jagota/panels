@@ -13,9 +13,19 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let employeeConfigurationEditable: Bool
     let stage: String
     let ticketStatus: String
+    struct DecisionFeedback: Codable, Sendable {
+        let status: String
+        let decision: String?
+        let fieldLabel: String?
+        let decidedBy: Principal?
+        let decidedByLabel: String?
+    }
+    var unresolvedDecisionFeedback: [DecisionFeedback]? = nil
+    var workerErrorReason: String? = nil
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
+    var stageReviewers: [String: Principal?]? = nil
     let ceiling: String
     let ceilingHolder: Principal
     let manager: Principal
@@ -30,6 +40,9 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let fieldValues: [String: String]
     let fieldSummaries: [String: FieldSummary]?
     let fieldApprovals: [String: FieldApproval]
+    struct ReviewChoice: Codable, Sendable { let stage: String; let approve: Bool; let scope: Bool }
+    var reviewChoices: [ReviewChoice]? = nil
+    var approvalLabels: [String: String]? = nil
     let pendingProposal: TicketProposal?
     let agentState: String?
     let conversationSignal: ConversationSignal?
@@ -42,15 +55,57 @@ struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
-struct TicketProposal: Codable, Sendable {
+struct TicketProposal: Codable, Sendable, Hashable {
+    /// A reviewer handoff changes only the decision number, never the text under review.
+    func sameContent(as other: Self) -> Bool {
+        field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body
+    }
+
     let field: String; let body: String; let proposedBy: String; let createdAt: Double; let proposalID: Int
-    /// The snake-case strategies read and write `proposalID` as `proposal_id`.
-    private enum CodingKeys: String, CodingKey { case field, body, proposedBy, createdAt, proposalID = "proposalId" }
+    let usesProposalRevision: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case field, body, proposedBy, createdAt, revision
+        case proposalID = "proposalId"
+    }
+
+    init(field: String, body: String, proposedBy: String, createdAt: Double, proposalID: Int, usesProposalRevision: Bool = false) {
+        self.field = field; self.body = body; self.proposedBy = proposedBy; self.createdAt = createdAt
+        self.proposalID = proposalID; self.usesProposalRevision = usesProposalRevision
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        field = try values.decode(String.self, forKey: .field)
+        body = try values.decode(String.self, forKey: .body)
+        proposedBy = try values.decode(String.self, forKey: .proposedBy)
+        createdAt = try values.decode(Double.self, forKey: .createdAt)
+        let id = try values.decodeIfPresent(Int.self, forKey: .proposalID)
+        usesProposalRevision = id == nil
+        proposalID = try id ?? values.decode(Int.self, forKey: .revision)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(field, forKey: .field)
+        try values.encode(body, forKey: .body)
+        try values.encode(proposedBy, forKey: .proposedBy)
+        try values.encode(createdAt, forKey: .createdAt)
+        try values.encode(proposalID, forKey: usesProposalRevision ? .revision : .proposalID)
+    }
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
+
+    func pickerChoices(lockedTo key: String? = nil) -> [TicketBackend] {
+        backends.filter { card in
+            (key == nil || card.id == key) && card.installed
+                && card.identity?.status != "unauthenticated"
+                && card.availableModels.contains(where: \.enabled)
+        }
+    }
 }
 struct TicketBackend: Decodable, Identifiable, Sendable {
     struct Model: Decodable, Identifiable, Sendable {
@@ -65,6 +120,8 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         var id: String { modelId }
     }
     let backendKey: String
+    struct Identity: Decodable, Sendable { let status: String }
+    let identity: Identity?
     let installed: Bool
     let availableModels: [Model]
     let reasoningEffortOptions: [String]

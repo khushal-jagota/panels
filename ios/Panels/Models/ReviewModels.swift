@@ -134,7 +134,7 @@ struct ReviewQueueCounts: Codable, Equatable, Sendable {
     }
 }
 
-struct ReviewQueueProposal: Codable, Equatable, Sendable {
+struct ReviewQueueProposal: Decodable, Equatable, Sendable {
     let ticketId: String
     let field: String
     let title: String
@@ -151,8 +151,23 @@ struct ReviewQueueProposal: Codable, Equatable, Sendable {
         case waitingSince = "waiting_since"
         case proposalField = "proposal_field"
         case proposalID = "proposal_id"
+        case proposalRevision = "proposal_revision"
         case identity, skipped
         case skipMark = "skip_mark"
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ticketId = try values.decode(String.self, forKey: .ticketId)
+        field = try values.decode(String.self, forKey: .field)
+        title = try values.decode(String.self, forKey: .title)
+        waitingSince = try values.decode(Double.self, forKey: .waitingSince)
+        proposalField = try values.decode(String.self, forKey: .proposalField)
+        proposalID = try values.decodeIfPresent(Int.self, forKey: .proposalID)
+            ?? values.decode(Int.self, forKey: .proposalRevision)
+        identity = try values.decode(String.self, forKey: .identity)
+        skipped = try values.decode(Bool.self, forKey: .skipped)
+        skipMark = try values.decode(ReviewSkipWireMarks.self, forKey: .skipMark)
     }
 }
 
@@ -301,14 +316,12 @@ enum ReviewQueueEntry: Decodable, Equatable, Sendable {
 struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let available: Bool
     let installationId: String?
-    let runningWorkerCount: Int?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case runningWorkerCount = "running_worker_count"
         case counts, entries
     }
 
@@ -342,7 +355,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
                 if let ask = conversation.ask { items.append(Self.askItem(ask)) }
             }
         }
-        return ReviewResponse(items: items, runningWorkerCount: runningWorkerCount ?? 0,
+        return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
                               installationId: installationId, current: current,
                               entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
@@ -382,7 +395,6 @@ enum ReviewResources {
 struct ReviewResponse: Equatable, Sendable {
     /// One card per purpose, in server order.
     let items: [ReviewItem]
-    let runningWorkerCount: Int
     /// Ticket IDs that also hold an unread message or an ask, so deciding their proposal alone
     /// does not clear the Ticket entry from the Review badge.
     var ticketsWithMessagesOrAsk: Set<String> = []
@@ -435,6 +447,10 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
 
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
+    func unreadRunIsCovered(through: Int) -> Bool {
+        guard let latestOwnerMessageSequence else { return false }
+        return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
+    }
     var isAsk: Bool { reviewItemType == "ask" }
     /// An ask whose record holds no time waits last, under this time. Every such ask in a
     /// conversation shares one identity, so a new one cannot be told from an answered one.
@@ -490,6 +506,11 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        var orderedOptions: [PermissionOption] {
+            let once = options.filter { $0.optionKind == "allow_once" }
+            let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }
+            return once + other + options.filter { $0.optionKind.hasPrefix("reject") }
+        }
     }
     struct Option: Codable, Equatable, Sendable { let label: String; let description: String? }
     struct Question: Codable, Equatable, Sendable {
@@ -500,7 +521,7 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let multiSelect: Bool
         let allowOther: Bool
         /// The owner may answer in words.
-        var takesWords: Bool { allowOther || options.isEmpty }
+        var takesWords: Bool { allowOther }
     }
     struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
     let isRunning: Bool

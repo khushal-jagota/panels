@@ -92,7 +92,14 @@ test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to
 
 test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   const configured = '/synthetic/configured-claude';
-  const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured });
+  const launch = claude_launch({
+    CLAUDE_CONFIG_DIR: configured,
+    ANTHROPIC_API_KEY: 'selected',
+    OPENAI_API_KEY: 'other',
+  });
+  expect(launch.environment.get('ANTHROPIC_API_KEY')).toBe('selected');
+  expect(launch.environment.has('OPENAI_API_KEY')).toBe(false);
+  expect(launch.environment.has('CODEX_HOME')).toBe(false);
   expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
   expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
@@ -107,7 +114,11 @@ test('the shared Linux executor host still names the resolved Claude folder', ()
 test('a backend this build has no driver for is refused, not launched as another', () => {
   const host = mac_host({});
   const kinds = host.drivers.map((driver) => driver.driver_kind);
-  expect(kinds).toEqual(BUILT_IN_DRIVERS.map((driver) => driver.driver_kind));
+  expect(kinds).toEqual(
+    BUILT_IN_DRIVERS.filter((driver) => !driver.client.machine_named).map(
+      (driver) => driver.driver_kind,
+    ),
+  );
   expect(kinds).not.toContain('hermes');
   const start = { backend_key: 'hermes' } as ResolvedConversationStart;
   expect(() => host.factory(start)).toThrow(BackendSpawnFailed);
@@ -120,6 +131,7 @@ test('a backend this build has no driver for is refused, not launched as another
 // or fails to wire catalog probes and shutdown through ExecutorCatalogCustody.
 test('Antigravity runs on Mac and Linux executor hosts without leaking host Google credentials', async () => {
   antigravity_flavors.length = 0;
+  let executable = '/synthetic/bin/agy';
   const host = create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
@@ -132,7 +144,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       GEMINI_API_KEY: 'secret-gemini-key',
       GOOGLE_APPLICATION_CREDENTIALS: '/synthetic/adc.json',
     },
-    executable_path: (name) => (name === 'agy' ? '/synthetic/bin/agy' : null),
+    executable_path: (name) => (name === 'agy' ? executable : null),
   });
   expect(host.native_skill_home('antigravity')).toEqual({
     path: join(home, '.gemini'),
@@ -141,7 +153,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   const start = new ResolvedConversationStart({
     conversation_id: 'conv-1',
     backend_key: parse_backend_instance_id('antigravity'),
-    model: 'gemini-4-hydrogen',
+    model: 'sample-choice',
     reasoning_effort: 'high',
     role_materials: new ConversationRoleMaterials({
       role_text: '',
@@ -189,21 +201,50 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       stop_options: () => stop_options,
     };
     const source = antigravity.executor.catalog(antigravity.host, custody);
-    const card = await source.status.probe({
-      environment: {
-        executable_path: () => '/synthetic/bin/agy',
-        real_path: (p) => p,
-        user_local_npm_prefix: () => '/synthetic/npm',
-        prefix_is_owned_and_writable: () => false,
-        latest_released_version: async () => null,
-        run: async () => ({ exit_code: 0, standard_output: '1.5.10', standard_error: '' }),
-      },
-      model_version: () => [],
-      discover_update_advisory: false,
-      refresh: true,
-      now: new Date(),
+    const probe = () =>
+      source.status.probe({
+        environment: {
+          executable_path: host.executable_path,
+          real_path: (p) => p,
+          user_local_npm_prefix: () => '/synthetic/npm',
+          prefix_is_owned_and_writable: () => false,
+          latest_released_version: async () => null,
+          run: async () => ({ exit_code: 0, standard_output: '1.5.10', standard_error: '' }),
+        },
+        discover_update_advisory: false,
+        refresh: true,
+        now: new Date(),
+      });
+    // ACP auth_required on this executor is authoritative. A successful read in
+    // the same session restores the picker even if a different login cannot read credentials.
+    const card = await probe();
+    expect(card.available_models).toEqual([]);
+    read.mockResolvedValue({
+      signed_in: true,
+      initial: [
+        {
+          id: 'choice',
+          name: 'Model',
+          category: 'model',
+          type: 'select',
+          currentValue: 'next',
+          options: [{ value: 'next', name: 'New choice' }],
+        },
+      ],
+      after_selecting: new Map(),
     });
+    // An update can replace the selected binary while the catalog stays open.
+    executable = '/synthetic/new/agy';
+    host.factory(start);
+    expect(antigravity_flavors[1]!.options.executable).toBe(executable);
+    expect(options.executable).toBe('/synthetic/bin/agy');
+    const ready = await probe();
+    expect(ready.identity?.status).toBe('authenticated');
+    expect(ready.available_models).toMatchObject([
+      { model_id: 'next', display_name: 'New choice' },
+    ]);
     expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
+    expect(read).toHaveBeenLastCalledWith(executable, signal);
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);

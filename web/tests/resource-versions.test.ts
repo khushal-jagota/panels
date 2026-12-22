@@ -11,7 +11,7 @@ function client() {
   const result = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(result); return result;
 }
-afterEach(() => { clients.forEach(item => item.clear()); clients.length = 0; vi.unstubAllGlobals(); });
+afterEach(() => { clients.forEach(item => item.clear()); clients.length = 0; vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function response(body: unknown) { return new Response(JSON.stringify(body)); }
 function deferred<T>() {
@@ -48,6 +48,31 @@ describe('resource version reconciliation', () => {
     calls.length = 0; epoch = 'two'; await coordinator.refresh();
     expect(calls.filter(call => call.startsWith('/api/resource-body'))).toHaveLength(2);
     unsubscribes.forEach(stop => stop()); coordinator.stop();
+  });
+
+  // Risk: a read that failed while the connection was down kept its error after the return,
+  // because the revision had not changed. Lost connection Ticket, fault 3.
+  it('reads a body again after its last read failed, even when the revision is unchanged', async () => {
+    const qc = client();
+    let reachable = true;
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://panels'); calls.push(url.pathname);
+      if (!reachable) throw new TypeError('Failed to fetch');
+      if (url.pathname === '/api/resource-versions') return response({ epoch: 'one', resources: [{ key: '/api/a', revision: '1' }] });
+      return response({ epoch: 'one', key: '/api/a', revision: '1', body: { value: '1' } });
+    }));
+    const observer = new QueryObserver(qc, resourceQuery(['a'], '/api/a', true));
+    const stop = observer.subscribe(() => {});
+    await observer.refetch();
+    reachable = false; await observer.refetch();
+    expect(observer.getCurrentResult().isError).toBe(true);
+    reachable = true; calls.length = 0;
+    const coordinator = createResourceCoordinator(qc);
+    await coordinator.refresh();
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(false));
+    expect(calls).toEqual(['/api/resource-versions', '/api/resource-body']);
+    stop(); coordinator.stop();
   });
 
   it('leaves a recorded usage scan alone while legacy queries still follow changes', async () => {
@@ -186,6 +211,8 @@ describe('resource version reconciliation', () => {
   // Risk: a read that a round left in flight is read once more when it lands. If that
   // follow-up could start a round, three bodies with no revision would read without end.
   it('reads each body at most once more after a round found it in flight', async () => {
+    // A loop of reads fails here rather than running on.
+    vi.useFakeTimers({ loopLimit: 100 });
     const qc = client(); let reads = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       reads++;
@@ -194,15 +221,19 @@ describe('resource version reconciliation', () => {
     }));
     const observers = [1, 2, 3].map(n => new QueryObserver(qc, resourceQuery(['legacy', n], `/api/legacy/${n}`)));
     const stops = observers.map(observer => observer.subscribe(() => {}));
-    await Promise.all(observers.map(observer => observer.refetch()));
+    const first = Promise.all(observers.map(observer => observer.refetch()));
+    await vi.runAllTimersAsync(); await first;
     const coordinator = createResourceCoordinator(qc);
     void coordinator.refresh();
-    await vi.waitFor(() => expect(reads).toBe(6));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(6);
     // A second round arrives while all three reads are in flight.
     const second = coordinator.refresh();
-    await second;
+    await vi.runAllTimersAsync(); await second;
     expect(reads).toBe(9);
-    await new Promise(done => setTimeout(done, 150));
+    // Every timer a further read could wait on has run: there is none, and no tenth read.
+    await vi.runAllTimersAsync();
+    expect(vi.getTimerCount()).toBe(0);
     expect(reads).toBe(9);
     stops.forEach(stop => stop()); coordinator.stop();
   });

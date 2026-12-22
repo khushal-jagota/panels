@@ -2,7 +2,8 @@
  * A command can print a credential value that it read, and its output becomes a proposal body.
  * Machine code keeps each value that it passed to a run, in memory only, and replaces it with
  * `[redacted:NAME]` in the run's output and log before either is written. Only exact bytes match:
- * a value that the command encodes, such as in base64, is not found.
+ * a value that the command encodes, such as in base64, is not found. The shell's `$(…)` removes
+ * the newlines at the end of a value, so the value without them matches too.
  */
 
 interface Secret {
@@ -20,9 +21,11 @@ interface Masked {
 export class RunSecrets {
   private values: Secret[] = [];
   add(name: string, value: string): void {
-    const bytes = Buffer.from(value);
-    if (bytes.length === 0 || this.values.some((known) => known.bytes.equals(bytes))) return;
-    this.values = [...this.values, { name, bytes }];
+    for (const text of [value, value.replace(/[\r\n]+$/, '')]) {
+      const bytes = Buffer.from(text);
+      if (bytes.length === 0 || this.values.some((known) => known.bytes.equals(bytes))) continue;
+      this.values = [...this.values, { name, bytes }];
+    }
   }
   /** The longest value, in bytes. */
   longest(): number {

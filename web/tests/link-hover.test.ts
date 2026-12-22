@@ -7,7 +7,7 @@ import { describeLink, getsLinkHover, titleInHtmlHead } from "../src/lib/linkHov
 
 const page = { origin: "https://panels.test" };
 const names = {
-  ticket: (id: string) => (id === "t_abc123" ? "Links hide what they open" : null),
+  ticket: (id: string) => (id === "t_abc12345" ? "Links hide what they open" : null),
   manager: (id: string) => (id === "si_one" ? "Artifact viewer" : null)
 };
 const say = (href: string, desktop = false) => {
@@ -18,16 +18,17 @@ const say = (href: string, desktop = false) => {
 describe("describeLink", () => {
   it("names a Panels file by its kind and its owner, from a raw link or a preview link", () => {
     const expected = { what: "findings.html", detail: "HTML page in Ticket “Links hide what they open”", where: null, address: null };
-    expect(say("/files/tickets/t_abc123/artifacts/findings.html")).toEqual(expected);
-    expect(say("/#/preview?source=ticket&ticket=t_abc123&path=artifacts%2Ffindings.html")).toEqual(expected);
+    expect(say("/files/tickets/t_abc12345/artifacts/findings.html")).toEqual(expected);
+    expect(say("/#/preview?source=ticket&ticket=t_abc12345&path=artifacts%2Ffindings.html")).toEqual(expected);
     expect(say("/files/managers/si_one/plan.md")?.detail).toBe("Markdown document in Manager “Artifact viewer”");
     // A file the viewer cannot show leaves it.
-    expect(say("/files/tickets/t_abc123/artifacts/data.zip")?.where).toBe("Opens the file in your browser");
+    expect(say("/files/tickets/t_abc12345/artifacts/data.zip")?.where).toBe("Opens the file in the browser");
   });
 
   it("names a Panels screen, and falls back to the id it does not know", () => {
-    expect(say("/#/workspace/t_abc123")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
+    expect(say("/#/workspace/t_abc12345")).toEqual({ what: "Links hide what they open", detail: "Ticket", where: null, address: null });
     expect(say("/#/workspace/manager/si_one")?.what).toBe("Artifact viewer");
+    // A Workspace address opens any id, also one that is no Ticket id today.
     expect(say("/#/workspace/t_zzz999")?.what).toBe("t_zzz999");
     expect(say("/#/review")?.what).toBe("Review");
   });
@@ -36,12 +37,12 @@ describe("describeLink", () => {
     expect(say("https://www.github.com/khushal/panels/pull/1")).toEqual({
       what: "github.com", detail: "Outside page", where: "Opens in a new tab", address: "https://www.github.com/khushal/panels/pull/1"
     });
-    expect(say("https://github.com/", true)?.where).toBe("Opens in your browser");
+    expect(say("https://github.com/", true)?.where).toBe("Opens in the browser");
   });
 
   it("says an app link opens its app, an email link opens mail, and a script says nothing", () => {
     expect(say("slack://channel?id=C1")).toMatchObject({ what: "slack link", where: "Opens its app" });
-    expect(say("mailto:someone@example.com")).toMatchObject({ what: "someone@example.com", where: "Opens your email app" });
+    expect(say("mailto:someone@example.com")).toMatchObject({ what: "someone@example.com", where: "Opens the email app" });
     expect(say("javascript:void(0)")).toBeNull();
   });
 });

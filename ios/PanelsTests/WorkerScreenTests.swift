@@ -2,6 +2,19 @@ import XCTest
 @testable import Panels
 
 final class WorkerScreenTests: XCTestCase {
+    func testWorkerErrorNamesTheDeciderAndWarnsOnlyForUncertainDelivery() throws {
+        let feedback = try APIClient.decoder().decode([TicketDetail.DecisionFeedback].self, from: Data(#"""
+        [{"status":"refused","decision":"approve","field_label":"Brief","decided_by":{"kind":"chief","id":"chief"},"decided_by_label":"Chief"}]
+        """#.utf8))
+        let stopped = WorkerErrorPresentation(reason: "could not start (backend_did_not_start)", feedback: feedback, machine: "Home")
+        XCTAssertEqual(stopped.line, "The Worker could not start.")
+        XCTAssertEqual(stopped.explanation, "Home did not start the Worker. The Boss's approval of Brief did not reach it.")
+        XCTAssertFalse(stopped.uncertain)
+        let lost = WorkerErrorPresentation(reason: "delivery uncertain", feedback: feedback, machine: "Home")
+        XCTAssertEqual(lost.line, "The Boss's approval of Brief may not have reached the Worker.")
+        XCTAssertTrue(lost.uncertain)
+    }
+
     private func worker(_ changes: [String: Any] = [:]) throws -> ManagerTicket {
 #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "manager", withExtension: "json", subdirectory: "Fixtures"))
@@ -29,16 +42,37 @@ final class WorkerScreenTests: XCTestCase {
         }
     }
 
-    func testOnlyGroupsThatNeedTheOwnerStartOpen() {
-        XCTAssertEqual(WorkerGroup.allCases.filter(\.initiallyExpanded), [.approval, .answer, .yours])
-    }
-
     // A Ticket parked for an agent while its turn still runs: the iPhone used to say Agent owned
     // while the sidebar said Awaiting an agent's approval. It now shows the server's group.
     func testAgentProposalDuringATurnReadsAsAwaitingTheAgent() throws {
         let parked = try worker(["group": "status_awaiting_approval", "ticket_status": "awaiting_approval", "agent_state": "working",
                                  "awaiting_agent_approval": true])
         XCTAssertEqual(WorkerGroup.classify(parked), .agentApproval)
+    }
+
+    func testRowMarkResolvesCompetingSignalsWithoutChangingTheGroup() throws {
+        var row = try worker(["group": "assigned", "locale": "vps", "awaiting_approval": true,
+                              "conversation_signal": ["working": true, "message_for_owner": true]])
+        func mark() -> TicketRowMark? { TicketRowMark.visible(for: row, health: nil) }
+        XCTAssertEqual(mark(), .message)
+        row.conversationSignal = ConversationSignal(activity: .working, messageForOwner: false)
+        XCTAssertEqual(mark(), .review)
+        row.awaitingApproval = false
+        XCTAssertEqual(mark(), .paired)
+        row.group = "status_awaiting_approval"
+        row.awaitingAgentApproval = true
+        XCTAssertEqual(mark(), .working)
+        row.locale = "external"
+        XCTAssertNil(mark())
+        row.conversationSignal = nil
+        XCTAssertEqual(mark(), .agentReview)
+        row.awaitingAgentApproval = false
+        row.agentState = "setting_up"
+        XCTAssertNil(mark())
+        row.locale = "vps"
+        XCTAssertEqual(mark(), .settingUp)
+        row.stage = "done"
+        XCTAssertNil(mark())
     }
 
     func testWorkerOrderUsesActivityBeforeTitleAndPreservesSignal() throws {

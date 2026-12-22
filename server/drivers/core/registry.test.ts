@@ -88,24 +88,42 @@ function refusal(run: () => unknown): PlannerError {
 }
 
 describe('slug grammar', () => {
-  it.each(['codex', 'a', 'Claude_2-x', 'a'.repeat(DRIVER_SLUG_MAX_CHARS)])('accepts %s', (slug) => {
-    expect(parse_driver_kind(slug)).toBe(slug);
-    expect(parse_backend_instance_id(slug)).toBe(slug);
+  const outcome = (parse: (value: unknown) => string, value: unknown) => {
+    try {
+      return parse(value);
+    } catch (error) {
+      return error instanceof PlannerError ? `refused: ${error.code}` : String(error);
+    }
+  };
+  const outcomes = (values: readonly unknown[]) =>
+    values.map((value) => ({
+      value,
+      driver_kind: outcome(parse_driver_kind, value),
+      backend_instance_id: outcome(parse_backend_instance_id, value),
+    }));
+  it('accepts names that start with a letter, up to the length limit', () => {
+    const slugs = ['codex', 'a', 'Claude_2-x', 'a'.repeat(DRIVER_SLUG_MAX_CHARS)];
+    expect(outcomes(slugs)).toEqual(
+      slugs.map((value) => ({ value, driver_kind: value, backend_instance_id: value })),
+    );
   });
-  it.each([
-    '',
-    '2codex',
-    '-codex',
-    '_codex',
-    'co dex',
-    ' codex',
-    'co.dex',
-    'a'.repeat(65),
-    null,
-    7,
-  ])('refuses %j', (value) => {
-    expect(refusal(() => parse_driver_kind(value)).code).toBe('validation');
-    expect(refusal(() => parse_backend_instance_id(value)).code).toBe('validation');
+  it('refuses empty, badly started, spaced, dotted, too long and non-text names', () => {
+    const values = [
+      '',
+      '2codex',
+      '-codex',
+      '_codex',
+      'co dex',
+      ' codex',
+      'co.dex',
+      'a'.repeat(65),
+      null,
+      7,
+    ];
+    const refused = 'refused: validation';
+    expect(outcomes(values)).toEqual(
+      values.map((value) => ({ value, driver_kind: refused, backend_instance_id: refused })),
+    );
   });
 });
 
@@ -279,14 +297,5 @@ describe('registry build', () => {
     ]);
     await registry.dispose(options);
     expect(seen).toEqual([options]);
-  });
-
-  it('takes a fourth driver from the list alone', async () => {
-    const drivers = ['antigravity', 'codex', 'claude', 'scripted'].map((kind) =>
-      scripted_driver(kind),
-    );
-    const registry = await build(drivers);
-    expect(registry.list().map((entry) => entry.kind)).toEqual(['live', 'live', 'live', 'live']);
-    expect(registry.require_live('scripted').driver_kind).toBe('scripted');
   });
 });

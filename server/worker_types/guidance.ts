@@ -1,17 +1,42 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
 import type {
+  StageDefinition,
+  StageOwnershipMode,
   WorkflowDefinition,
-  WorkerTypeDefinition,
   GuidanceConversionReport,
   GuidanceFragment,
 } from './contracts.ts';
+export function stage_owner_label(mode: StageOwnershipMode | null): string {
+  // Workers need the saved value because the display name also names a distinct mode.
+  if (mode === 'worker') return 'worker (display name Staff owned)';
+  if (mode === 'user') return 'user (display name Paired)';
+  if (mode === 'paired') return 'paired (saved mode)';
+  return mode ?? 'terminal';
+}
+/** Only these parts go to the Worker through the guide, specialist skill and Ticket reads. */
+export function worker_stage({
+  id,
+  label,
+  gating_field,
+  is_terminal,
+  ownership_mode,
+  instructions,
+  command,
+}: StageDefinition): Pick<
+  StageDefinition,
+  'id' | 'label' | 'gating_field' | 'is_terminal' | 'ownership_mode' | 'instructions' | 'command'
+> {
+  const stage = { id, label, gating_field, is_terminal, ownership_mode, instructions };
+  return command === undefined ? stage : { ...stage, command };
+}
+
 export function render_workflow_guide(definition: WorkflowDefinition): string {
   const sections = [`# ${definition.label}`];
   if (definition.guidance) sections.push(definition.guidance);
-  for (const stage of definition.stages) {
+  for (const stage of definition.stages.map(worker_stage)) {
     sections.push(
-      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage.ownership_mode || 'terminal'}. Result: \`${stage.gating_field || 'none'}\`.`,
+      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
     );
     if (stage.command)
       sections.push(
@@ -22,7 +47,7 @@ export function render_workflow_guide(definition: WorkflowDefinition): string {
   return sections.join('\n\n') + '\n';
 }
 export function guidance_conversion_report(
-  definition: WorkerTypeDefinition,
+  definition: WorkflowDefinition,
   source: string,
 ): GuidanceConversionReport {
   const [, body] = frontmatter_bounds(source);
@@ -107,10 +132,10 @@ export function guidance_conversion_report(
     preserved_body_bytes: Buffer.byteLength(body),
   };
 }
-export function convert_existing_skill(
-  definition: WorkerTypeDefinition,
+export function convert_existing_skill<T extends WorkflowDefinition>(
+  definition: T,
   source: string,
-): WorkerTypeDefinition {
+): T {
   if (definition.guidance || definition.stages.some((s) => s.instructions)) return definition;
   const text = new Map<string, string>();
   for (const fragment of guidance_conversion_report(definition, source).fragments)
@@ -123,4 +148,32 @@ export function convert_existing_skill(
       instructions: text.get(stage.id) ?? '',
     })),
   };
+}
+
+// A specialist can be the source of the saved instructions or a later, different version.
+// Keep its complete text. Only omit a second copy if every saved stage matches exactly.
+export function render_worker_guide(workflow: WorkflowDefinition, specialist: string): string {
+  const guide = render_workflow_guide(workflow);
+  let saved = guide;
+  if (specialist) {
+    const [, body] = frontmatter_bounds(specialist);
+    const structure = {
+      ...workflow,
+      guidance: '',
+      stages: workflow.stages.map((stage) => ({ ...stage, instructions: '' })),
+    };
+    const converted = convert_existing_skill(structure, specialist);
+    if (
+      body === guide ||
+      (converted.guidance === workflow.guidance &&
+        converted.stages.every(
+          (stage, i) => stage.instructions === workflow.stages[i].instructions,
+        ))
+    ) {
+      saved =
+        'The specialist text above supplies the saved instructions.\n' +
+        render_workflow_guide(structure);
+    }
+  }
+  return specialist + '\n\n[Ticket workflow guidance]\n' + saved + '\n[/Ticket workflow guidance]';
 }

@@ -53,6 +53,8 @@ export async function run(
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);
       case 'attention':
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
+      case 'schedule':
+        return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')
@@ -61,10 +63,20 @@ export async function run(
         return await (
           await import('../environments/vps_metrics/cli.ts')
         ).run_connection_command(invocation);
+      case 'conversation':
+        if (parsed.command.path[1] === 'cancellations')
+          return await (
+            await import('../conversation/cancellations_cli.ts')
+          ).run_cancellations(invocation);
+        return await (
+          await import('../conversation/search/cli.ts')
+        ).run_conversation_search(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'ready-command':
         return await (await import('../ready_commands/cli.ts')).run_ready_command(invocation);
+      case 'file':
+        return await (await import('../files/cli/index.ts')).run_file_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

@@ -1,4 +1,5 @@
 /** Questions about live conversation state, and workspace activity. */
+import { is_task_notice } from '../logic/held_line.ts';
 import { state_holds_work_in_flight } from './state.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import { backend_supports_active_steering, HeldPrompt } from '../contracts.ts';
@@ -65,13 +66,15 @@ export async function held_prompts(
   const state = host.conversation_state(conversation_id);
   if (!state) return [];
   return state.lock.run(() =>
-    state.held_prompts.map(
-      (message) =>
-        new HeldPrompt({
-          ...message,
-          sent_at_unix_milliseconds: message.snapshot_sent_at_unix_milliseconds,
-        }),
-    ),
+    state.held_prompts
+      .filter((message) => !is_task_notice(message))
+      .map(
+        (message) =>
+          new HeldPrompt({
+            ...message,
+            sent_at_unix_milliseconds: message.snapshot_sent_at_unix_milliseconds,
+          }),
+      ),
   );
 }
 

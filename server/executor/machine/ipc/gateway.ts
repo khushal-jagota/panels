@@ -129,7 +129,7 @@ export class AgentGateway {
       // Older Worker CLIs still send this. The Chief now publishes previews through the home.
       if (request.operation === 'preview')
         throw new ExecutorValidationError(
-          'This machine no longer publishes previews for Workers; ask the Chief to publish it',
+          'This machine no longer publishes previews for Workers. Ask The Boss to publish it',
         );
       // A running command has its own identity. It may read its declared credentials, and
       // nothing else.
@@ -204,6 +204,25 @@ export class AgentGateway {
       const incoming = decode_value(request.payload, 'IpcWritePayload');
       const submission = safe_component(request.request_id);
       if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
+      if (incoming.operation === 'simulator.clone' || incoming.operation === 'simulator.handoff') {
+        const { simulators, runner } = this.options;
+        const ticket = child_ticket_id(child.owner);
+        const workspace = child.workspace;
+        if (!simulators || !ticket || !workspace)
+          throw permission('Only a Mac Ticket Worker can manage a simulator.');
+        // Keep the child busy through registration, even if the CLI disconnects.
+        const result = await runner.source_work(child.reference, async () => {
+          try {
+            if (incoming.operation === 'simulator.handoff')
+              return { udid: await simulators.handoff(ticket, incoming.arguments.udid) };
+            return { udid: await simulators.create(ticket, workspace, incoming.arguments.source) };
+          } catch (error) {
+            return new ExecutorValidationError(failure_detail(error));
+          }
+        });
+        if (result instanceof Error) throw result;
+        return { request_id: request.request_id, result, error: null };
+      }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
         if (

@@ -1,10 +1,10 @@
 <script lang="ts">
   /** What a message offers when the reader points at it: when it was said, and a copy of
-   *  its words. Its 24 px row always stands 4 px under the message, the way chat apps put
-   *  it. The transcript keeps a turn's gap (32) after every message, so the row has its room
-   *  and never covers what follows (ProjectedTranscript's rhythm). The pointer shows it from
+   *  its words. Focus keeps the actions beside the bubble. Team and Full keep
+   *  them in the gap under the message. The pointer shows them from
    *  the message or from the row's own area; keyboard focus on the copy button shows it too. */
   import { messageCopyText, messageTimeLabel } from "../../lib/conversation/transcript";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { content, createdAt = null }: {
     content: readonly { piece: string; text?: string }[];
     /** Unix seconds, as the record keeps them. Null for a message not yet recorded. */
@@ -22,7 +22,7 @@
       copied = "failed";
     }
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; copied = "idle"; }, 1600);
+    timer = setTimeout(() => { timer = null; copied = "idle"; }, COPIED_MARK_MS);
   }
   $effect(() => () => { if (timer !== null) clearTimeout(timer); });
 
@@ -72,7 +72,7 @@
 
 {#if time || copyText}
   <div class="message-actions" class:is-shown={pointed} class:is-tapped={tapped} data-message-actions bind:this={actions}>
-    {#if time}<time class="message-time" datetime={time.iso} title={time.full}>{time.short}</time>{/if}
+    {#if time}<time class="message-time" datetime={time.iso} title={time.full}><span class="message-day">{time.short.slice(0, -time.clock.length)}</span>{time.clock}</time>{/if}
     {#if copyText}
       {@const label = copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy"}
       <button type="button" class="message-action" data-message-copy title={copied === "idle" ? "Copy this message" : label} aria-label={copied === "idle" ? "Copy this message" : label} onclick={() => void copy()}>

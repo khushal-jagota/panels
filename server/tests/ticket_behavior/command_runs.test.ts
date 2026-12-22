@@ -87,6 +87,7 @@ function result(ticket_id: string, attempt_id: string): CommandRunEnded {
     exit_status: 0,
     output: 'All checks pass.\n',
     output_too_large: false,
+    log_tail: null,
     checkout_changed: false,
     run_record: `command-runs/${attempt_id}`,
     detail: null,
@@ -125,12 +126,36 @@ function deliver(machine: ReturnType<HomeExecutorRegistry['get']>, ended: Comman
   );
 }
 
-test('a run reaches its machine once, and its result reaches the receiver once', async () => {
-  const { registry, machine, ticket, received } = await home(true);
+test('a run reaches its machine once, cannot read a key there, and its result reaches the receiver once', async () => {
+  const { database, registry, machine, ticket, received } = await home(true);
   await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_run'));
   await expect(
     registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_run')),
   ).rejects.toMatchObject({ code: 'already_running' });
+
+  // Risk: a saved key leaves the home. Today only a command on the home's own machine may read
+  // one, so a run on any other machine is refused at the home with the reason, whatever it asks.
+  const read = { attempt_id: 'a_run', ticket_id: ticket.id, name: 'reviewer_api', field: null };
+  const name = database.read(
+    (sql) =>
+      sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
+        ORIGINAL_MAC_MACHINE_ID,
+      ])!.name,
+  );
+  await expect(
+    machine.command_run_credential(identity, read, `${fixture_path(database)}.key`),
+  ).rejects.toMatchObject({
+    code: 'agent_forbidden',
+    message: `Credentials stay on the home. This Ticket runs on "${name}", so its commands cannot read "reviewer_api".`,
+  });
+  await expect(
+    machine.command_run_credential(
+      identity,
+      { ...read, attempt_id: 'a_stranger' },
+      `${fixture_path(database)}.key`,
+    ),
+  ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
+
   const commands = await take(machine);
   expect(commands).toHaveLength(1);
   expect(commands[0]!.command_run_request).toEqual(run_request(ticket.id, 'a_run'));
@@ -155,7 +180,7 @@ test('a run reaches its machine once, and its result reaches the receiver once',
   expect(await take(machine, commands[0]!.command_sequence)).toEqual([]);
 });
 
-test('a stop before the machine takes the run ends it as stopped, and a later stop reaches the machine', async () => {
+test('the home ends a run stopped before its machine took it, and a run that no machine process will report', async () => {
   const { registry, machine, ticket, received } = await home(true);
   registry.bind_command_run_receiver((_tx, ended) => received.push(ended));
   await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_early'));
@@ -174,11 +199,37 @@ test('a stop before the machine takes the run ends it as stopped, and a later st
     attempt_id: 'a_taken',
     ticket_id: ticket.id,
   });
-  const after = taken.commands[0]!.command_sequence;
-  expect(await take(machine, after)).toMatchObject([
-    { command_run_stop_request: { attempt_id: 'a_taken', ticket_id: ticket.id } },
-  ]);
+  const [stop, ...rest] = await take(machine, taken.commands[0]!.command_sequence);
+  expect(stop).toMatchObject({
+    command_run_stop_request: { attempt_id: 'a_taken', ticket_id: ticket.id },
+  });
+  expect(rest).toEqual([]);
   expect(received).toHaveLength(1);
+  await deliver(machine, { ...result(ticket.id, 'a_taken'), ending: 'stopped', exit_status: null });
+  expect(received).toHaveLength(2);
+
+  // Risk: a new machine process that never journaled a run, or whose code cannot read one, would
+  // leave the run with no result for good. The home ends such runs itself.
+  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_lost'));
+  expect(
+    (await take(machine, stop!.command_sequence)).map(
+      (command) => command.command_run_request?.attempt_id,
+    ),
+  ).toEqual(['a_lost']);
+  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_waiting'));
+
+  // The process that took "a_lost" died before its journal held it. Its successor runs code from
+  // before command runs, so it cannot take "a_waiting" either.
+  // A replacement drains the agent runs of the old process. This case has none to drain.
+  machine!.runs.conversations = {} as never;
+  const successor = { ...identity, executor_incarnation: '33333333-3333-4333-8333-333333333333' };
+  await lease(machine!, successor, false);
+  const { commands } = await machine!.mailbox.poll(successor, 0, 0);
+  expect(commands.filter((command) => command.command_run_request != null)).toEqual([]);
+  expect(received.slice(2).map((ended) => [ended.attempt_id, ended.ending])).toEqual([
+    ['a_waiting', 'not_started'],
+    ['a_lost', 'interrupted'],
+  ]);
 });
 
 // Manager check: machine code from before command runs keeps its agent work.
@@ -212,56 +263,4 @@ test('a machine on previous code refuses only command runs and still gets agent 
   expect(commands).toHaveLength(1);
   expect(commands[0]!.child_command?.operation).toBe('start');
   expect(commands[0]!.command_run_request ?? null).toBeNull();
-});
-
-// Risk: a new machine process that never journaled a run, or whose code cannot read one, would
-// leave the run with no result for good. The home ends such runs itself.
-test('a run that no machine process will report ends at the home as interrupted', async () => {
-  const { registry, machine, ticket, received } = await home(true);
-  registry.bind_command_run_receiver((_tx, ended) => received.push(ended));
-  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_lost'));
-  expect((await take(machine)).map((command) => command.command_run_request?.attempt_id)).toEqual([
-    'a_lost',
-  ]);
-  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_waiting'));
-
-  // The process that took "a_lost" died before its journal held it. Its successor runs code from
-  // before command runs, so it cannot take "a_waiting" either.
-  // A replacement drains the agent runs of the old process. This case has none to drain.
-  machine!.runs.conversations = {} as never;
-  const successor = { ...identity, executor_incarnation: '33333333-3333-4333-8333-333333333333' };
-  await lease(machine!, successor, false);
-  const { commands } = await machine!.mailbox.poll(successor, 0, 0);
-  expect(commands.filter((command) => command.command_run_request != null)).toEqual([]);
-  expect(received.map((ended) => [ended.attempt_id, ended.ending])).toEqual([
-    ['a_waiting', 'interrupted'],
-    ['a_lost', 'interrupted'],
-  ]);
-});
-
-// Risk: a saved key leaves the home. Today only a command on the home's own machine may read
-// one, so a run on any other machine is refused at the home with the reason, whatever it asks.
-test('a run on another machine cannot read a key, because keys stay on the home', async () => {
-  const { database, registry, machine, ticket } = await home(true);
-  await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_run'));
-  const read = { attempt_id: 'a_run', ticket_id: ticket.id, name: 'reviewer_api', field: null };
-  const name = database.read(
-    (sql) =>
-      sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
-        ORIGINAL_MAC_MACHINE_ID,
-      ])!.name,
-  );
-  await expect(
-    machine.command_run_credential(identity, read, `${fixture_path(database)}.key`),
-  ).rejects.toMatchObject({
-    code: 'agent_forbidden',
-    message: `Credentials stay on the home. This Ticket runs on "${name}", so its commands cannot read "reviewer_api".`,
-  });
-  await expect(
-    machine.command_run_credential(
-      identity,
-      { ...read, attempt_id: 'a_stranger' },
-      `${fixture_path(database)}.key`,
-    ),
-  ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
 });

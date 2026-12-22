@@ -589,7 +589,11 @@ export interface ProjectionOptions {
   last_date?: string | null;
   /** Build only these ranges. Absent: every range this chart has. */
   ranges?: ReadonlySet<ChartRangeId>;
+  /** Every project by id, for a chart split by project. */
+  projects?: ReadonlyMap<string, { name: string }>;
 }
+/** A dataset dimension that names projects: its codes are project ids. */
+const PROJECT_DIMENSIONS = new Set(['project', 'project_id']);
 export function dataset_chart_projection(
   input: ChartInput,
   reading: DatasetReading,
@@ -639,6 +643,10 @@ export function dataset_chart_projection(
     ratio = !('field' in metric),
     scale = 'field' in metric ? 1 : (metric.scale ?? 1);
   const grouped = chart.kind === 'bar' && !chart.stacked,
+    // A part split by project takes its project's name, matched by exact id only:
+    // a series of stacked bars or lines, or one bar of grouped bars.
+    split_by_project = PROJECT_DIMENSIONS.has(binding.group_by),
+    project_of = (code: string) => (split_by_project ? options.projects?.get(code) : undefined),
     latest = binding.aggregation === 'latest',
     reported = (day: string) => results.has(day);
   const ranges: CategoryChartRange[] = [];
@@ -799,7 +807,12 @@ export function dataset_chart_projection(
         const actual = totals.get(code);
         if (actual == null) continue;
         const point_key = key('category', code);
-        points.push({ key: point_key, label: labels.get(code) ?? code, date: null, actual });
+        points.push({
+          key: point_key,
+          label: project_of(code)?.name ?? labels.get(code) ?? code,
+          date: null,
+          actual,
+        });
         inspections.push({ key: point_key, summary: summary(chart, actual, summary_date) });
       }
       series.push({ key: 'actual', label: chart.title ?? definition.name, points, summary: total });
@@ -810,7 +823,7 @@ export function dataset_chart_projection(
       for (const code of codes)
         series.push({
           key: key('category', code),
-          label: labels.get(code) ?? code,
+          label: project_of(code)?.name ?? labels.get(code) ?? code,
           points: bars.map((bar) => ({
             key: bar.date,
             label: bar.date,
@@ -854,6 +867,7 @@ export function dataset_chart_projection(
       .filter(([day]) => lower <= day && day <= upper)
       .map(([, result]) => result),
     measure_values: [],
+    ...(split_by_project ? { split_by_project: true as const } : {}),
   };
 }
 function scalar_value(

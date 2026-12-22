@@ -103,6 +103,7 @@ export class MachineUpdateController {
   private current_report: string | null = null;
   private gate_pending: boolean;
   private supervisor_kept = false;
+  private on_selected?: () => void;
   private prefetch: { sha: string; replaced: AbortController; task: Promise<unknown> } | undefined;
   private downloading: { request_id: string; replaced: AbortController } | undefined;
   private readonly options: MachineUpdateControllerOptions;
@@ -115,9 +116,10 @@ export class MachineUpdateController {
   private get signal(): AbortSignal {
     return this.cancellation.signal;
   }
-  start(): void {
+  start(on_selected?: () => void): void {
     this.signal.throwIfAborted();
     if (this.loop !== undefined) return;
+    this.on_selected = on_selected;
     this.loop = this.run();
     void this.loop.catch((error) => this.fault(error));
     void this.close_handover_once_kept();
@@ -461,7 +463,7 @@ export class MachineUpdateController {
         );
         const detail =
           receipt?.signing_requirement_changed === true
-            ? 'The Mac app’s signing identity changed. macOS may ask you to allow Files and Folders access for Panels again when a Worker uses a protected folder.'
+            ? 'The Mac app’s signing identity changed. macOS may ask you to allow Files and Folders access for Regular Staff again when a Worker uses a protected folder.'
             : null;
         if (await this.report(session, target, 'current', detail)) {
           this.current_report = target.request_id;
@@ -516,7 +518,7 @@ export class MachineUpdateController {
           session,
           target,
           'waiting',
-          'The download was interrupted. Panels will retry.',
+          'The download was interrupted. Regular Staff will retry.',
         );
         return;
       }
@@ -578,9 +580,13 @@ export class MachineUpdateController {
       confirmed !== null &&
       selected?.request_id === confirmed &&
       selected.application_revision === this.options.presence.identity.application_revision &&
-      (await this.options.files.read_runtime_record(join(this.root, 'pending.json'))) === null
-    )
+      (await this.options.files.read_runtime_record(join(this.root, 'pending.json'))) === null &&
+      !this.supervisor_kept
+    ) {
       this.supervisor_kept = true;
+      // Ask for the authoritative target again. Never infer success from a local file.
+      this.on_selected?.();
+    }
     return this.supervisor_kept;
   }
   close_handover_once_kept(): Promise<void> {

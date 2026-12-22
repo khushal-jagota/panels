@@ -7,12 +7,10 @@ import {
   gating_field,
   stage_ownership_mode,
 } from '../tickets/logic/rules/stages.ts';
-import { read_machine } from '../machines/data.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
-import { turn_is_stopping } from '../needs/data.ts';
-export const LAST_TURN_STOPPING = 'the last turn is still being stopped';
+import { command_run_is_live } from '../command_runs/home.ts';
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,
@@ -34,20 +32,18 @@ export function worker_step_blocker(
     return `the Ticket is at ${ticket.ticket_status}, so no worker step is due`;
   }
   if (ticket.step_attempt?.state === 'waiting')
-    return 'the paired Stage opener already ran for this Stage entry';
+    return 'the Paired stage opener already ran for this Stage entry';
   if (ticket.step_attempt?.state !== 'queued') return 'no Step Attempt is queued';
   if (gating_field(options.worker_type_definition, ticket.stage) === null) {
     return `the Stage ${ticket.stage} has no field for a worker to fill`;
   }
-  // A command stage needs no model or backend: machine code runs it. One run per attempt: a run
-  // waits until the stopped run reports. An agent stage does not wait for a stopped turn: the
+  // The checkout holds one step at a time. A step does not wait for the Worker's own turn: the
   // conversation holds its opener until that turn ends.
-  if (stage_ownership_mode(ticket.stage, options) === 'command') {
-    if (turn_is_stopping(sql, ticket.id)) return LAST_TURN_STOPPING;
-    return locale_configuration.machine_runs_commands(sql, ticket.machine_id)
-      ? null
-      : `the machine ${read_machine(sql, ticket.machine_id).name} needs an update before it runs commands`;
-  }
+  if (command_run_is_live(sql, ticket.id, ticket.machine_id))
+    return 'the last command is still being stopped';
+  // A command stage needs no model or backend: machine code runs it.
+  if (stage_ownership_mode(ticket.stage, options) === 'command')
+    return locale_configuration.command_run_blocker(sql, ticket.machine_id);
   const model = ticket.employee_launch_model;
   const backend = ticket.employee_backend;
   if (model === null) return 'the Ticket has no saved model';

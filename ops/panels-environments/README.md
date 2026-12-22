@@ -3,7 +3,7 @@
 These files belong to the existing publisher deployment and recovery runner.
 For a fresh home, use the [installer and its generated services](../mac-home/installation.md).
 
-The VPS has one Panels identity: the existing UID-1000 `vps` user. Source lives at
+The VPS has one Regular Staff identity: the existing UID-1000 `vps` user. Source lives at
 `~/projects/Panels/Panels`; the deployed app and live state live at
 `~/Deployments/Panels/current`. Do not create `panels-live`, `panels-worker`, or
 `panels-deploy` accounts and do not install these units as system services.
@@ -42,7 +42,7 @@ Worker checks use temporary databases and scratch servers, never the live databa
 live service, so a stuck server can still raise an alarm. Each run opens the live
 database read-only, alarms once on each stall the server's checker has recorded and on
 a checker heartbeat older than 90 seconds, pushes to the owner's subscribed browsers and
-devices unless the Panels "Stalled work" notification is switched off, and messages the
+devices unless the Regular Staff "Stalled work" notification is switched off, and messages the
 Chief through the live server (best effort, 10 seconds). Its record of what it has
 already alarmed on is `data/stall-watchdog/stall-watchdog-state.json`. Native push needs
 the same `PLAN_APNS_*` inputs as the live service, added to this unit's environment.
@@ -69,7 +69,7 @@ labels `production` and `panels-deploy`; GitHub adds `self-hosted` and `linux`. 
 unit requires that configured runner and runs its `run.sh`; the deploy workflow
 requests exactly those four labels.
 
-Panels now installs its own updates. The runner remains for one release only: the
+Regular Staff now installs its own updates. The runner remains for one release only: the
 installed 5622d2a81 server installs the first self-installing release through the
 workflow's bridge `adopt` job (see `docs/deployment.md`). The next release deletes that
 job; then stop and disable `panels-deployment-runner.service` and unregister the runner.
@@ -221,7 +221,7 @@ dispatcher_lock_path: dispatcher.lock
 
 For a settings file above `data/`, set `server_root: data`. The database must sit directly inside the root. An absolute `PLAN_DB_PATH` overrides that root with its parent unless `PLAN_SERVER_ROOT` also specifies one. Provider logins belong to each machine and never join this folder.
 
-Settings → Machines → "Move the server here" does a move as one action: it copies this inventory, writes the settings again on the new machine, and checks it ([Moving the server](../../docs/executor.md#moving-the-server)). To give a move a package for a revision that has no release, put the sealed server archive as `panels-app.tar.gz` with its `receipt.json` (`manifest`, `archive_sha256`, `archive_size`) in `data/server-move/packages/<linux|darwin>-<revision>/`. The rest of this section is for a check or a copy by hand.
+Settings → Machines → "Move the server here" does a move as one action: it copies this inventory, writes the settings again on the new machine, and checks it ([Moving the server](../../docs/executor.md#moving-the-server)). To give a move a package for a revision that has no release, put the sealed server archive as `panels-app.tar.gz` with its `receipt.json` (`manifest`, `archive_sha256`, `archive_size`) in `data/server-move/packages/<linux|darwin>-<revision>/`. If that package is damaged and the revision has no release, the move fails and names the damage. The rest of this section is for a check or a copy by hand.
 
 Stop the server and checkpoint its database before a full-state checksum. Use the inventory and verifier in `server/environments/server_state/` with the configured database, credential key, and push/update paths. Retain the resulting relative path-to-SHA256 map with the move evidence. The verifier compares every included path and digest, so missing, changed, and extra state files fail the check. It refuses links, special files, uncheckpointed database changes, and configured secrets outside the state inventory.
 

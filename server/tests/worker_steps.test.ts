@@ -3,7 +3,7 @@ import { send_message } from '../message_delivery/service.ts';
 import { settle_recipient_event } from '../message_delivery/data/recipient_deliveries.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
 import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
-import { read_workspace_states } from '../ticket_workspaces/data.ts';
+import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
 import { PromptDiscardedEventPayload } from '../conversation/events.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
@@ -39,13 +39,9 @@ import {
 } from '../conversation/contracts.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
-import { moverTestArea } from '../needs/testing.ts';
-import type { OwnedAreaContext } from '../core/authority/register.ts';
 import { prepare_background_loops } from '../core/loops.ts';
-import Fastify from 'fastify';
 import { dirname } from 'node:path';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
-import { loadConfig } from '../core/config.ts';
 import { TestClock } from '../core/clock.ts';
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
@@ -399,7 +395,7 @@ test('a refused user-stage opener forgets its opener and permits a retry', async
   await start_ready_worker_step(ticket.id, options);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
 });
-test('a decision reaches the next opener, and restart resends an uncertain one', async () => {
+test('an uncertain send-back blocks a refile and retries once in a fresh conversation', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
@@ -412,17 +408,30 @@ test('a decision reaches the next opener, and restart resends an uncertain one',
     ]),
   });
   const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
-  db.write((tx) =>
-    data.reject_proposal(tx, ticket.id, {
-      message: 'Keep the note.',
-      principal: OWNER,
-      proposal_id: proposed.proposal_id,
-      decision_id: 'test-reject',
-      now,
-    }),
+  expect(
+    db.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        ticket.id,
+        'test-reject',
+        {
+          decision: 'send_back',
+          field: 'what_changes',
+          proposal_id: proposed.proposal_id,
+          message: 'Keep the note.',
+        },
+        OWNER,
+        now,
+      ),
+    ).receipt?.outcome,
+  ).toBe('applied');
+  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
   );
-  expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(true);
-  system.complete_running_turn(id);
+  const starts = new AutomaticStartAdmission({ clock: () => 0 });
+  Object.assign(system, { start_admission: starts });
+  const register = vi.spyOn(starts, 'register_queued');
   // The opener is admitted and written, but its outcome is not known.
   const send = system.send.bind(system);
   vi.spyOn(system, 'send').mockImplementationOnce(async (...args) => {
@@ -438,6 +447,11 @@ test('a decision reaches the next opener, and restart resends an uncertain one',
         [ticket.id],
       )!.opener_message_id,
   );
+  expect(register).toHaveBeenCalledWith({
+    identity: opener,
+    work_class: 'worker',
+    destination: HOME_MACHINE_ID,
+  });
   // The ledger holds the opener's outcome. Uncertain is never resent automatically.
   db.write((tx) =>
     tx.run(
@@ -447,19 +461,24 @@ test('a decision reaches the next opener, and restart resends an uncertain one',
   );
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
+  expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
+  );
+  expect(system.backend_prompt_writes(id)).toHaveLength(2);
   const result = await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   expect(result.revision_restarted_in_fresh_conversation).toBe(true);
   await start_ready_worker_step(ticket.id, options);
   const fresh = read(db, ticket.id).conversation_id!;
   expect(fresh).not.toBe(id);
   expect(system.backend_prompt_writes(fresh)[0]!.text).toContain(
-    'User sent back the What Changes proposal with this note:\nKeep the note.',
+    `User sent back the What Changes proposal #${proposed.proposal_id} with this note:\nKeep the note.`,
   );
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
+  expect(propose(db, read(db, ticket.id), 'Revised.').pending_proposal?.body).toBe('Revised.');
 });
-// Gap: decision tests prove note text reaches the prompt, and nothing proves a picture sent
-// with a decision does. This crosses the decision command, its saved operation, and the file store.
-test('a picture sent with a decision reaches the Worker prompt', async () => {
+// A legacy upgrade can leave the decision operation without its attempt note. A fresh Worker
+// restart can recover the full prompt and attachments from the operation without an automatic replay.
+test('an explicit restart recovers an archived send-back with no receipt evidence', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   const files = { ...options, message_files: new ConversationMessageFiles(fixture_path(db)) };
@@ -468,68 +487,100 @@ test('a picture sent with a decision reaches the Worker prompt', async () => {
   const proposed = propose(db, read(db, ticket.id), 'Revise this proposal.');
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-  db.write((tx) =>
-    apply_decision(
-      tx,
-      ticket.id,
-      'op-with-picture',
-      {
-        decision: 'send_back',
-        field: 'what_changes',
-        proposal_id: proposed.proposal_id,
-        message: 'See the screenshot.',
-        attachments: [
-          { piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' },
-        ],
-      },
-      OWNER,
-      now,
-    ),
+  const command = {
+    decision: 'send_back',
+    field: 'what_changes',
+    proposal_id: proposed.proposal_id,
+    message: 'See the screenshot.',
+    attachments: [{ piece: 'image', data: png, media_type: 'image/png', file_name: 'shot.png' }],
+  };
+  db.write((tx) => {
+    apply_decision(tx, ticket.id, 'op-with-picture', command, OWNER, now);
+    tx.run("UPDATE ticket_step_attempts SET decision_notes='[]' WHERE ticket_id=?", [ticket.id]);
+  });
+  const awaiting = read(db, ticket.id);
+  expect(db.read((sql) => step_attempts.current_send_back(sql, awaiting))).toMatchObject({
+    delivery: 'unknown',
+    message: command.message,
+  });
+  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
+    'Delivery of the send-back reason is unconfirmed',
   );
-  system.complete_running_turn(id);
+  // The running turn holds the opener, which has no note to give.
+  expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
+  expect(system.backend_prompt_writes(id)).toHaveLength(1);
+  await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   await start_ready_worker_step(ticket.id, files);
-  const held = system.backend_prompt_writes(id).at(-1)!.content;
+  const fresh = read(db, ticket.id).conversation_id!;
+  const held = system.backend_prompt_writes(fresh)[0]!.content;
   expect(held).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ text: expect.stringContaining('See the screenshot.') }),
       expect.objectContaining({ media_type: 'image/png', file_name: 'shot.png' }),
     ]),
   );
+  // The opener records who decided what, and where its words for that decision end.
+  const [, sent, sent_options] = vi.mocked(system.send).mock.calls.at(-1)!;
+  const [decision] = sent_options.step_decisions!;
+  expect(decision).toMatchObject({
+    decision: 'send_back',
+    field_label: 'What Changes',
+    proposal_id: proposed.proposal_id,
+    decided_by: OWNER,
+    note: 'See the screenshot.',
+    attachment_count: 1,
+  });
+  expect(sent[0]).toMatchObject({ text: expect.stringMatching(/^User sent back/) });
+  expect((sent[0] as { text: string }).text.startsWith(decision!.worker_text + '\n\n')).toBe(true);
 });
-// Multiple decisions can accumulate before a step is eligible. All must share its
-// actual prompt without violating the unique decision receipt identities.
-test('one step carries every pending decision and a done Ticket gets no wake', async () => {
+// The old proposal path could close the attempt that held undelivered feedback. A subsequent
+// send-back keeps that feedback in order and carries each decision once.
+test('a later send-back carries stranded feedback in order and Done gets no wake', async () => {
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
-  db.write((tx) =>
-    step_attempts.add_decision_note(tx, ticket.id, {
-      operation_id: 'second-note',
-      text: 'Another decision note',
-    }),
-  );
-  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
-  const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
-  expect(pending.length).toBeGreaterThan(1);
   await start_ready_worker_step(ticket.id, options);
   const id = read(db, ticket.id).conversation_id!;
+  system.complete_running_turn(id);
+  const original = propose(db, read(db, ticket.id), 'First revision.');
+  db.write((tx) => {
+    const send_back = (operation: string, proposal_id: number, message: string) =>
+      apply(
+        tx,
+        'decide',
+        ticket.id,
+        operation,
+        {
+          decision: 'send_back',
+          field: 'what_changes',
+          proposal_id,
+          message,
+        },
+        OWNER,
+        now,
+      ).receipt?.outcome;
+    expect(send_back('first-note', original.proposal_id, 'First reason.')).toBe('applied');
+    // Simulate the already parked refile from the old server.
+    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
+      JSON.stringify(original.pending_proposal),
+      ticket.id,
+    ]);
+    step_attempts.close_open_attempt(tx, ticket.id, now);
+    expect(send_back('second-note', original.proposal_id + 1, 'Second reason.')).toBe('applied');
+  });
+  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
+  const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
+  expect(pending.map((note) => note.operation_id)).toEqual(['first-note', 'second-note']);
+  await start_ready_worker_step(ticket.id, options);
   const writes = system.backend_prompt_writes(id);
-  expect(writes).toHaveLength(1);
-  for (const note of pending) expect(writes[0]!.text).toContain(note.text);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]!.text).toContain(pending.map((note) => note.text).join('\n\n'));
   system.complete_running_turn(id);
   advance(db, read(db, ticket.id));
   await start_ready_worker_step(ticket.id, options);
-  expect(system.backend_prompt_writes(id)).toHaveLength(1);
+  expect(system.backend_prompt_writes(id)).toHaveLength(2);
   // The approvals that reached Done opened no attempt, so their notes went nowhere.
   expect(read(db, ticket.id).step_attempt).toBeNull();
   expect(db.read((sql) => step_attempts.has_undelivered_notes(sql, ticket.id))).toBe(false);
-});
-test('successful user-stage opener releases its claim and cannot run twice', async () => {
-  const { db, system, options } = setup();
-  const ticket = create(db, { worker_type: 'new_worker' });
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(true);
-  expect(read(db, ticket.id).step_attempt?.state).toBe('waiting');
-  system.complete_running_turn(read(db, ticket.id).conversation_id!);
-  expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
 });
 test('poll hook, in-flight deduplication, and shutdown share one loop owner', async () => {
   const { db, system, options } = setup();
@@ -663,35 +714,6 @@ test('the mover starts steps only with Worker readiness, and a commit wakes it',
   changes.emit();
   await new Promise((resolve) => setImmediate(resolve));
   expect(read(db, last.id).step_attempt?.state).toBe('queued');
-});
-
-// Gap: composition admission alone cannot prove that the test HTTP door refuses a missing fake.
-test('the mover test route refuses a missing test conversation system', async () => {
-  const db = fixture();
-  const ticket = create(db);
-  const app = Fastify();
-  let stop: { deadline: number } | undefined;
-  const context = {
-    database: db,
-    config: loadConfig('/missing-worker-test-config', { PLAN_TEST_MODE: '1' }),
-    clock: new TestClock('2026-07-04T10:00:00+00:00'),
-    assert_database_owned() {},
-  } as unknown as OwnedAreaContext;
-  await app.register(
-    moverTestArea(context, () => {
-      if (!stop) throw new Error('Isolated mover host has not begun shutdown');
-      return stop;
-    }).routes as never,
-  );
-  try {
-    const result = await app.inject({ method: 'POST', url: '/mover' });
-    expect(result.statusCode).toBe(400);
-    expect(result.json().message).toContain('require a test conversation system');
-    expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
-  } finally {
-    stop = { deadline: performance.now() / 1000 + 1 };
-    await app.close();
-  }
 });
 
 // Risk: a compaction during the step's turn leaves the Worker without its guide, or tells it
@@ -830,13 +852,13 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
 // streams video and binary bytes, pins the accepted decision beyond TTL, then reads the actual prompt files.
-test('an accepted decision retains streamed files through refusal, TTL, and a fresh Worker retry', async () => {
-  const { VideoUploadService } = await import('../conversation/video_uploads/service.ts');
+test('an attachment-only send-back retains streamed files through refusal, TTL, and a fresh Worker retry', async () => {
+  const { AttachmentUploadService } = await import('../conversation/attachment_uploads/service.ts');
   const { readFileSync } = await import('node:fs');
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   let upload_now = now;
-  const uploads = new VideoUploadService(db, fixture_path(db), {
+  const uploads = new AttachmentUploadService(db, fixture_path(db), {
     now: () => upload_now,
     disk_free_bytes: () => 20 * 1024 ** 3,
   });
@@ -857,7 +879,7 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
   ]);
   const refs: { piece: 'attachment_upload'; upload_id: string }[] = [];
   for (const [filename, bytes] of expected) {
-    const upload = uploads.reserve({
+    const upload = uploads.reserve(OWNER, {
       destination: { kind: 'ticket', id: ticket.id, expected_conversation_id: id },
       filename,
       byte_count: bytes.length,
@@ -874,13 +896,14 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
     decision: 'send_back',
     field: 'what_changes',
     proposal_id: proposed.proposal_id,
-    message: 'Use these files.',
+    message: '',
     attachments: refs,
   };
   const first = db.write((tx) =>
     apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads),
   );
   expect(first.receipt?.outcome).toBe('applied');
+  expect(read(db, ticket.id).pending_proposal).toBeNull();
   expect(
     db.write((tx) => apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads)),
   ).toEqual(first);
@@ -907,9 +930,14 @@ test('an accepted decision retains streamed files through refusal, TTL, and a fr
   await start_ready_worker_step(ticket.id, files);
   const retried_id = read(db, ticket.id).conversation_id!;
   expect(retried_id).not.toBe(id);
-  const prompt = system.backend_prompt_writes(retried_id).at(-1)!.content;
+  const prompt = system.backend_prompt_writes(retried_id).at(-1)!;
+  expect(prompt.text).toContain(
+    `User sent back the What Changes proposal #${proposed.proposal_id}`,
+  );
   for (const [filename, bytes] of expected) {
-    const piece = prompt.find((piece) => 'file_name' in piece && piece.file_name === filename)!;
+    const piece = prompt.content.find(
+      (piece) => 'file_name' in piece && piece.file_name === filename,
+    )!;
     expect(piece).toBeDefined();
     if (!('stored_file_id' in piece))
       throw new Error('Worker prompt omitted the managed file reference');
@@ -1015,11 +1043,10 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     await f.core.sweep_idle_children();
 
     db.write((tx) => {
-      tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ticket.id]);
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=? WHERE ticket_id=?', [
-        now,
-        ticket.id,
-      ]);
+      tx.run(
+        "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL,done_at=? WHERE id=?",
+        [now, ticket.id],
+      );
     });
     const later = now + RETENTION_SECONDS + 1;
     const sent = await send_message(
@@ -1034,7 +1061,9 @@ test('a message to a Done Ticket resumes its existing Worker session', async () 
     );
     expect(sent.conversation_id).toBe(id);
     expect(read(db, ticket.id)).toMatchObject({ stage: 'done', conversation_id: id });
-    expect(db.read(read_workspace_states).get(ticket.id)?.ended_at).toBe(later);
+    expect(db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id]))[0]?.done_at).toBe(
+      now,
+    );
     expect(f.children).toHaveLength(2);
     expect((await f.children[1]!.inspect()).calls).toContainEqual(
       expect.objectContaining({

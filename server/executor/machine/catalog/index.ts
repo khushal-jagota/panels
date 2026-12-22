@@ -1,3 +1,5 @@
+import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
+import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { snapshot_for_wire } from '../../backend_snapshot.ts';
 /** Own optional reads, canonical worker custody, and actual source cleanup. */
@@ -50,7 +52,9 @@ class Result implements CanonicalCatalogResult {
   private closed = false;
   private closing: Promise<void> | undefined;
   cleanup_failed = false;
-  constructor(service: MachineCatalog, descriptor: CatalogResultDescriptor) {
+  readonly failure_reason?: string;
+  constructor(service: MachineCatalog, descriptor: CatalogResultDescriptor, reason?: string) {
+    this.failure_reason = reason;
     this.service = service;
     this.descriptor = descriptor;
   }
@@ -127,8 +131,11 @@ class Result implements CanonicalCatalogResult {
     return this.closing;
   }
 }
+/** The catalog keeps the original provider error private for cleanup retries. */
+export class ModelProbeUnavailable extends Error {}
 function optional_failure(error: unknown): boolean {
   return (
+    error instanceof ModelProbeUnavailable ||
     error instanceof TypeError ||
     error instanceof ExecutorValidationError ||
     (error instanceof Error &&
@@ -165,7 +172,7 @@ export class MachineCatalog {
     this.dependencies = dependencies;
     void this.actual.catch(() => {});
   }
-  /** Sources invoke this before optional-read fallback can hide native cleanup failure. */
+  /** A fault in shared catalog resources closes every read. Probe failures stay local. */
   resource_failure(error: unknown): ServerLifecycleError {
     remember_model_catalog_failure(this.failures, error);
     if (!this.failure) {
@@ -184,6 +191,9 @@ export class MachineCatalog {
       }
     }
     return this.failure;
+  }
+  launched(backend: string) {
+    if (!this.closed) this.dependencies.launched?.(backend);
   }
   read_result(command_id: string, request: ModelListRequest): Promise<CanonicalCatalogResult> {
     if (this.closed)
@@ -221,7 +231,11 @@ export class MachineCatalog {
         snapshot: null,
         backend_result,
       });
-      const result = new Result(this, descriptor);
+      const result = new Result(
+        this,
+        descriptor,
+        backend_result.error ? 'Backend refused the request' : undefined,
+      );
       this.results.add(result);
       return result;
     });
@@ -301,6 +315,10 @@ export class MachineCatalog {
   ): Promise<CanonicalCatalogResult> {
     if (this.closed) throw this.failure ?? new ServerLifecycleError('Mac catalog is stopped.');
     let snapshot: BackendSnapshot | null = null;
+    let reason: string | undefined;
+    // An app waits for this card. A read that the limit cuts off gives no card, so the home keeps
+    // its last good one and marks it. Updates and sign-in read the card without this limit.
+    const time_ended = AbortSignal.timeout(APP_CARD_READ_LIMIT_SECONDS * 1000);
     try {
       signal.throwIfAborted();
       if (!this.dependencies.backend_ids.includes(request.backend_key))
@@ -310,12 +328,16 @@ export class MachineCatalog {
           parse_backend_instance_id(request.backend_key),
           {
             refresh: request.refresh,
-            signal,
+            signal: AbortSignal.any([signal, time_ended]),
           },
         );
     } catch (error) {
       if (this.failure) throw this.failure;
+      const cut_off = time_ended.aborted && !signal.aborted;
+      if (cut_off) reason = 'The agent did not answer in time';
+      else if (!signal.aborted) reason = failure_reason(error);
       if (!(
+        cut_off ||
         optional_failure(error) ||
         (signal.aborted && error === signal.reason && is_shutdown_business_cancellation(error))
       ))
@@ -327,7 +349,7 @@ export class MachineCatalog {
       command_id,
       snapshot: snapshot === null ? null : snapshot_for_wire(snapshot),
     });
-    const result = new Result(this, descriptor);
+    const result = new Result(this, descriptor, reason);
     this.results.add(result);
     return result;
   }

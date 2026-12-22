@@ -17,7 +17,19 @@ targets:
   Panels:
     type: application
     platform: iOS
-    sources: [Panels, LiveActivity, MessageSending]
+    sources:
+      - Panels
+      - LiveActivity
+      - MessageSending
+      # The Felt 2 avatar artwork, read from the web app's copy so both apps use one.
+      - path: ../web/src/lib/avatars/felt
+        type: folder
+        buildPhase: resources
+        group: Artwork
+      - path: ../web/src/lib/storybook
+        type: folder
+        buildPhase: resources
+        group: Artwork
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare
@@ -40,10 +52,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Panels
+        INFOPLIST_KEY_CFBundleDisplayName: Regular Staff
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Record audio with a video, record a revision, or speak a message when you tap the microphone.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn your speech into an editable message.
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         TARGETED_DEVICE_FAMILY: '1,2'
       configs:
@@ -54,7 +65,7 @@ targets:
   PanelsLiveActivity:
     type: app-extension
     platform: iOS
-    sources: [PanelsLiveActivity, LiveActivity]
+    sources: [PanelsLiveActivity, LiveActivity, Panels/Core/Theme/PanelsTiming.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity
@@ -64,7 +75,6 @@ targets:
         CURRENT_PROJECT_VERSION: 21
         INFOPLIST_FILE: PanelsLiveActivity/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         TARGETED_DEVICE_FAMILY: '1'
         SKIP_INSTALL: YES
       configs:
@@ -73,7 +83,14 @@ targets:
   PanelsShare:
     type: app-extension
     platform: iOS
-    sources: [PanelsShare, MessageSending]
+    sources:
+      - PanelsShare
+      - MessageSending
+      - Panels/Features/Avatars/AvatarCatalog.swift
+      - Panels/Features/Avatars/FeltPainter.swift
+      - Panels/Core/Theme/AvatarPalette.swift
+      - Panels/Core/Theme/Appearance.swift
+      - Panels/Core/Theme/SVGPath.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share
@@ -84,7 +101,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
         INFOPLIST_FILE: PanelsShare/Info.plist
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
       configs:
@@ -93,13 +109,15 @@ targets:
   PanelsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [PanelsTests]
+    sources: [PanelsTests, PanelsShare/ShareClient.swift, PanelsShare/ShareItems.swift]
     dependencies:
       - target: Panels
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # The share extension sources use app types when built into this test bundle.
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -testable-import-module -Xfrontend Panels
   PanelsNotificationUITests:
     type: bundle.ui-testing
     platform: iOS

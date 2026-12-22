@@ -1,22 +1,15 @@
+import type { SidebarCard } from "../../sidebarCards";
 import { UPDATE_CONFIRMATION_MS } from "../config";
+import type { DesktopUpdateResult } from "../../../../../desktop/src/updates/contracts";
 import type { ConnectionStatus } from "../../liveSocket";
-import type { UpdateStatus } from "../contracts";
+import type { MachineUpdateState, UpdateStatus } from "../contracts";
 import { update_copy } from "../../../../../server/environments/updates/logic/card";
 
 /** What the one update card shows. `null` is no card. */
 export type UpdateCardState =
   | "check_unavailable" | "mac_available" | "available" | "refresh_needed"
   | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
-export type UpdatePresentation = { state: UpdateCardState | null; dimmed: boolean };
-
-/** What the card's action button does. */
-export type UpdateCardAction = "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
-export type UpdateCard = {
-  word: string;
-  tone: "changing" | "settled" | "wrong" | "done";
-  action?: { label: string; does: UpdateCardAction };
-  detail?: string;
-};
+export type UpdatePresentation = { state: UpdateCardState | null };
 
 export type UpdatePresentationInput = {
   status: UpdateStatus | undefined;
@@ -32,17 +25,38 @@ export type UpdatePresentationInput = {
 export type UpdateSuccess = UpdatePresentationInput["success"];
 export const updateWords = (status: UpdateStatus | undefined) => status?.card?.experience?.copy ?? update_copy;
 
-/** An observed machine transition starts the clock. A later visit uses the original receipt. */
+function machineReady(machine: MachineUpdateState): boolean {
+  // For older releases without a build ID, the server checks the reported revision.
+  return machine.state === "current" && !machine.changed &&
+    (machine.target_build_id === null || machine.build_id === machine.target_build_id);
+}
+
+/** Retained targets from other attempts have their own progress and retry. */
+export function updateReady(status: UpdateStatus, attemptId: string | null): boolean {
+  const attempt = status.attempt;
+  return attempt?.state === "done" && attempt.attempt_id === attemptId &&
+    !!status.app_sha && attempt.to_sha === status.app_sha &&
+    status.state !== "updating" && status.writes_admitted &&
+    status.machines.every(machine => machine.attempt_id !== attemptId || machineReady(machine));
+}
+
+/** A native run finishes after its server receipt. Other clients follow machine progress. */
 export function updateSuccess(
   status: UpdateStatus | undefined, previous: UpdateSuccess, observedAttempt: string | null, now: number, covered = false,
+  desktop: DesktopUpdateResult | null = null,
 ): UpdateSuccess {
   const attempt = status?.attempt;
   if (!status) return previous;
   if (!status.app_sha || attempt?.state !== "done" || attempt.to_sha !== status.app_sha) return null;
   const attemptId = attempt.attempt_id;
-  if ((covered && observedAttempt === attemptId) || status.machines.some(machine => machine.state !== "current"))
+  const native = desktop?.attemptId === attemptId ? desktop : null;
+  if (native?.completedAt === null) return null;
+  if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status, attemptId))
     return { attemptId, currentAt: null };
-  if (previous?.attemptId === attemptId) return { attemptId, currentAt: previous.currentAt ?? now };
+  // Once the cover clears, keep that later start across reads and reloads.
+  if (previous?.attemptId === attemptId)
+    return { attemptId, currentAt: Math.max(previous.currentAt ?? now, native?.completedAt ?? 0) };
+  if (native) return { attemptId, currentAt: native.completedAt };
   const completed = Date.parse(attempt.completed_at ?? "");
   if (observedAttempt === attemptId) return { attemptId, currentAt: now };
   return Number.isFinite(completed) ? { attemptId, currentAt: completed } : null;
@@ -54,57 +68,66 @@ export function updateConfirmationUntil(success: UpdateSuccess): number | null {
 
 /** The server owns update facts. Only the connection and this page's version overlay them. */
 export function updatePresentation({ status, connection, pageIsBehind, covered, macAvailable, success, now }: UpdatePresentationInput): UpdatePresentation {
-  if (covered) return { state: null, dimmed: false };
-  if (connection === "offline") return { state: "offline", dimmed: true };
-  if (connection === "unreachable") return { state: "unreachable", dimmed: true };
-  if (pageIsBehind) return { state: "refresh_needed", dimmed: false };
-  if (status?.state === "available" || status?.state === "failed") return { state: status.state, dimmed: false };
-  if (macAvailable) return { state: "mac_available", dimmed: false };
-  if (machineFailureCard(status)) return { state: "machine_failed", dimmed: false };
+  if (covered) return { state: null };
+  if (connection === "offline") return { state: "offline" };
+  if (connection === "unreachable") return { state: "unreachable" };
+  if (pageIsBehind) return { state: "refresh_needed" };
+  if (status?.state === "failed") return { state: "failed" };
+  if (machineFailureCard(status)) return { state: "machine_failed" };
+  if (status?.state === "available") return { state: "available" };
+  if (macAvailable) return { state: "mac_available" };
   const until = updateConfirmationUntil(success);
-  if (success && (until === null || now < until)) return { state: "done", dimmed: false };
-  return { state: status?.state === "check_unavailable" ? status.state : null, dimmed: false };
+  if (until !== null && now < until && status && success && updateReady(status, success.attemptId)) return { state: "done" };
+  return { state: status?.state === "check_unavailable" ? status.state : null };
 }
 
-export function machineFailureCard(status: UpdateStatus | undefined): UpdateCard | null {
+function machineFailureCard(status: UpdateStatus | undefined) {
   const experience = status?.card?.experience;
-  const failed = status?.card?.experience?.machine_failure;
-  if (failed) return {
-    word: failed.title, tone: "wrong",
-    action: failed.can_retry ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
-  };
-  if (experience) return null;
+  if (experience) return experience.machine_failure;
   // Older cards have machine rows with their own retry permission.
   const rows = status?.card?.machines.filter(machine => machine.state === "failed" || machine.state === "unavailable") ?? [];
   if (!rows.length) return null;
   return {
-    word: `${rows.length === 1 ? rows[0].name : `${rows.length} machines`} didn't update`, tone: "wrong",
-    action: rows.some(machine => machine.can_retry) ? { label: updateWords(status).failed.retry, does: "retry_machines" } : undefined,
+    title: `${rows.length === 1 ? rows[0].name : `${rows.length} machines`} didn't update`,
+    can_retry: rows.some(machine => machine.can_retry),
   };
 }
 
-export function updateCard(state: UpdateCardState, status: UpdateStatus | undefined): UpdateCard {
-  switch (state) {
+/** The offer contains a SHA. Only the Mac supplies a version to name after installation. */
+export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined,
+  version?: string | null, busy = false): SidebarCard {
+  if ((id === "available" || id === "failed" || id === "check_unavailable") && !status?.card)
+    return updateCard("refresh_needed", status);
+  const phase = busy ? "running" : "rest";
+  const offer = { id, kind: "version", size: "medium", picture: "update", phase, running: "Updating…" } as const;
+  const problem = { id, kind: "problem", size: "large", phase } as const;
+  switch (id) {
     case "mac_available":
-      return { word: "Update available", tone: "settled", action: { label: "Update", does: "install" } };
+    case "available":
+      return { ...offer, title: "Update Regular Staff", line: "Ready now. About a minute.",
+        action: "Update", statusAction: id === "mac_available" || status?.card?.action ? "install" : undefined };
     case "refresh_needed":
-      return { word: "Refresh to load this version", tone: "settled", action: { label: "Refresh", does: "refresh" } };
+      return { ...offer, title: "Refresh Regular Staff", line: "A new version is ready.",
+        action: "Refresh", statusAction: "refresh", running: "Refreshing…" };
     case "unreachable":
-      return { word: "Can't reach Panels", tone: "wrong", detail: "Trying again every few seconds", action: { label: "Try now", does: "reconnect" } };
     case "offline":
-      return { word: "This device is offline", tone: "wrong", detail: "Panels reconnects when the network is back", action: { label: "Try now", does: "reconnect" } };
+      return { ...problem, picture: "cant-reach", title: id === "offline" ? "This device is offline" : "Can't reach Regular Staff",
+        line: "Work waits until it's back.", action: "Try now", statusAction: "reconnect", running: "Trying…",
+        done: { title: "Back again", line: "Everything is up to date.", picture: "back-again" } };
     case "done":
-      return { word: updateWords(status).current, tone: "done" };
+      return { ...offer, title: "Updated", phase: "done",
+        done: { title: "Updated", line: version ? `Now on ${version}.` : undefined } };
     case "machine_failed":
-      return machineFailureCard(status) ?? { word: "", tone: "wrong" };
+    case "failed": {
+      const machine = id === "machine_failed" ? machineFailureCard(status) : null;
+      const failure = updateWords(status).failed;
+      const retry = machine ? machine.can_retry : status?.card?.action?.does === "retry";
+      return { ...problem, picture: "cant-reach", title: machine?.title ?? failure.card, running: "Updating…",
+        action: retry ? failure.retry : undefined, statusAction: retry ? machine ? "retry_machines" : "retry" : undefined };
+    }
+    case "check_unavailable":
+      return { id, kind: "notice", size: "slim", title: "Can't check for updates" };
   }
-  const card = status?.card;
-  if (!card) return updateCard("refresh_needed", status);
-  return {
-    word: card.title, tone: card.tone,
-    detail: state === "check_unavailable" ? card.detail ?? undefined : undefined,
-    action: card.action ?? undefined,
-  };
 }
 
 /**
@@ -115,5 +138,6 @@ export function updateCard(state: UpdateCardState, status: UpdateStatus | undefi
 export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean, paused: boolean): boolean {
   if (!status || pressed || paused || status.state === "updating") return true;
   if (status.attempt && ["preparing", "installing"].includes(status.attempt.state)) return true;
-  return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating");
+  return status.machines.some(machine => machine.state === "waiting" || machine.state === "updating" ||
+    (machine.attempt_id === status.attempt?.attempt_id && machine.state === "current" && !machineReady(machine)));
 }

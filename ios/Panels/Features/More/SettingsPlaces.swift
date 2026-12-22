@@ -13,7 +13,7 @@ struct SettingsPlaces: View {
                      : store.connection, style: .footnote, color: Color(uiColor: .secondaryLabel))
             } label: {
                 Label {
-                    MoreSelectableText("Panels server")
+                    MoreSelectableText("Regular Staff server")
                 } icon: {
                     Image(systemName: "server.rack")
                 }

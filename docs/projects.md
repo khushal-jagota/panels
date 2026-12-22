@@ -1,10 +1,10 @@
 # Projects
 
-A Project is a named catalog entry that classifies work and points at a folder. Projects exist so Tickets, Managers, and measures can say what they belong to, and so agents start work in the right place. The catalog is data: adding a Project needs no code change. A new install starts with an empty catalog, and the owner adds the first Project.
+A Project is a named catalog entry that classifies work and points at a folder. Projects exist so Tickets, Managers, and measures can say what they belong to, and so agents start work in the right place. A new install starts with an empty catalog, and the owner adds the first Project.
 
 ## What it is made of
 
-A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Headroom stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
+A stable id, a display name, a summary, an optional folder on disk, and an optional Git repository URL and default branch. The summary is context for people and agents: what the Project is and which paths matter. Regular Staff stores the folder but does not create it or manage its contents. The catalog has no delete and no archive. It grows by create and changes by edit.
 
 ## How work is classified
 
@@ -12,16 +12,22 @@ Managers and standalone Tickets each store a Project. A standalone Ticket made w
 
 ## What the folder and repository do
 
-When a Project has a Git repository URL, every machine prepares new Ticket checkouts by cloning that URL. A Ticket can name a starting branch. Otherwise Panels uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
+When the owner adds or changes a repository URL, the home executor can begin filling a missing Git mirror before any Ticket starts. It attempts one local file or plain HTTPS repository at a time. HTTPS preparation can contact the server early and skips Git credential helpers. SSH and joined machines wait for a Ticket.
+
+Each new Ticket refreshes the repository and gets an independent checkout even if the early fetch failed or never ran. A Ticket can name a starting branch. Otherwise Regular Staff uses the Project default branch, or the remote HEAD if none is set. The starting branch is also the default pull request target unless the Ticket explicitly names another target. A change does not switch an existing checkout. A Project without a repository URL gets a plain Ticket workspace folder. Neither the home nor remote machines inspect local folders to discover a repository.
+
+When a checkout is gone, the machine uses the branch and commit from [cleanup](environments.md#ticket-scratch) or a new machine move. Otherwise it looks for the Ticket branch on origin. If that branch disappeared, it can still recover the commit from a previous move. Older linked checkouts use their original local repository while it exists.
+
+With no branch or saved commit to recover, the machine creates a fresh copy from the Ticket starting branch or Project default. The Worker receives a notice to check the work against the artifacts, even if the agent starts the first turn. The chat and any retained artifacts stay in place.
 
 The optional folder on disk is a stored note. No system reads it. The summary does not enter a prompt by itself. An agent that wants it reads the Project.
 
 ## Where it shows up
 
-Project selectors on Ticket and Manager editing. `panels project` and `/api/projects` read and write the same catalog.
+Ticket and Manager editors use the Project catalog. Charts split by `project` or `project_id` match exact ids to Project names. Other codes keep their dataset label or code. Each chart uses the shared series palette in order. A press names the parts. `panels project` and `/api/projects` read and write the same catalog.
 
 ## Code
 
 `server/projects/`. Workspace preparation is in `server/ticket_workspaces/filesystem/preparation.ts`, and conversation start is in `server/runtime/conversation_start.ts`.
 
-_Last verified: 2026-11-22._
+_Last verified: 2026-12-18._

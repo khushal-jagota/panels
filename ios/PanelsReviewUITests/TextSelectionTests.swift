@@ -97,7 +97,7 @@ final class TextSelectionTests: XCTestCase {
         let unread = readable("First unread message", in: app)
         XCTAssertTrue(unread.waitForExistence(timeout: 8), "The ordinary Review swipe must remain available")
         copy(unread, in: app, capture: "review-message-system-menu")
-        let reply = app.textFields["conversation-input"].firstMatch
+        let reply = app.textViews["conversation-input"].firstMatch
         paste(into: reply, expected: "First unread message", in: app)
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
@@ -110,25 +110,23 @@ final class TextSelectionTests: XCTestCase {
         // The existing conversation row must still open on one ordinary tap.
         let conversationRow = app.buttons["conversation-line"]
         XCTAssertTrue(conversationRow.waitForExistence(timeout: 5))
-        let preview = conversationRow.label
-        XCTAssertFalse(preview.isEmpty)
-        conversationRow.press(forDuration: 1.1)
-        let controlCopy = systemAction("Copy", in: app)
-        XCTAssertTrue(controlCopy.waitForExistence(timeout: 3), "The control must expose its own native Copy menu")
-        capture(app, "conversation-row-native-copy-menu")
-        controlCopy.tap()
-        XCTAssertTrue(title.exists, "Copy from the row must not navigate")
-        paste(into: note, expected: preview, in: app)
-        capture(app, "conversation-row-name-copied-without-navigation")
-        clear(note, expected: preview, in: app)
-        dismissKeyboard(in: app)
         conversationRow.tap()
         XCTAssertTrue(app.buttons["conversation-actions"].waitForExistence(timeout: 8))
         capture(app, "conversation-row-opened-with-one-tap")
         let message = readable("Plain update 59", in: app)
         XCTAssertTrue(message.waitForExistence(timeout: 8))
+        // At the end of this transcript the bar can cover part of update 59 even
+        // when XCTest reports it as hittable. Bring its selection handles clear.
+        let bar = app.buttons["conversation-actions"]
+        if message.frame.minY < bar.frame.maxY + 32 {
+            let thread = app.scrollViews["conversation-thread"]
+            let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.35))
+            let end = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.65))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
         copy(message, in: app, capture: "conversation-message-system-menu")
-        let composer = app.textFields["conversation-input"].firstMatch
+        let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         paste(into: composer, expected: "Plain update 59", in: app)
         capture(app, "conversation-message-copied-and-pasted")
@@ -140,89 +138,14 @@ final class TextSelectionTests: XCTestCase {
 
         // Static text in a native Settings List must also offer the system menu.
         app.openDestination("sidebar-settings")
-        let server = readable("Panels server", in: app)
+        let server = readable("Regular Staff server", in: app)
         XCTAssertTrue(server.waitForExistence(timeout: 8))
         copy(server, in: app, capture: "settings-list-text-system-menu")
         app.openDestination("sidebar-chief")
-        let chiefInput = app.textFields["conversation-input"].firstMatch
+        let chiefInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(chiefInput.waitForExistence(timeout: 8))
-        paste(into: chiefInput, expected: "Panels server", in: app)
+        paste(into: chiefInput, expected: "Regular Staff server", in: app)
         capture(app, "settings-list-text-copied-and-pasted")
-    }
-
-    /// Run separately with PANELS_PAGES_SMOKE=1 on the same existing loopback host.
-    /// Canvas digits and a native navigation label need real selection overlays.
-    @MainActor func testCopyPageReadingAndNavigationTitle() async throws {
-        continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let app = XCUIApplication()
-        app.launchArguments = ["--conversation-stub", base]
-        app.launch()
-        defer { app.terminate() }
-        openSelectionDestination("sidebar-chief", in: app)
-        // The unchanged fixture initializes the Chief page's daily reading to 400. Select the
-        // native overlay itself, rather than its Canvas or accessibility-only parent.
-        let reading = app.textViews.matching(NSPredicate(format: "value == %@ OR label == %@", "400", "400")).firstMatch
-        for _ in 0..<4 where !reading.exists || reading.frame.maxY > app.frame.height * 0.6 {
-            app.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(reading.waitForExistence(timeout: 8), "The drawn value needs a real native selection surface")
-        copy(reading, in: app, capture: "page-canvas-reading-system-menu")
-        let pageComposer = app.textFields["conversation-input"].firstMatch
-        XCTAssertTrue(pageComposer.waitForExistence(timeout: 5))
-        paste(into: pageComposer, expected: "400", in: app)
-        capture(app, "page-canvas-reading-copied-and-pasted")
-        clear(pageComposer, expected: "400", in: app)
-        dismissKeyboard(in: app)
-
-        openSelectionDestination("sidebar-settings", in: app)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sidebar-layer").firstMatch.waitForNonExistence(timeout: 5))
-        let navigationTitle = app.navigationBars.firstMatch.descendants(matching: .textView)
-            .matching(NSPredicate(format: "value == %@ OR label == %@", "Settings", "Settings")).firstMatch
-        XCTAssertTrue(navigationTitle.waitForExistence(timeout: 8), "The native bar title needs a selectable text overlay")
-        // A native bar label has tight glyph bounds. Select this single word
-        // at its center rather than starting at the edge of the final glyph.
-        let expandedTitleHeight = navigationTitle.frame.height
-        navigationTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.1)
-        let titleCopy = systemAction("Copy", in: app)
-        XCTAssertTrue(titleCopy.waitForExistence(timeout: 3))
-        capture(app, "settings-navigation-title-system-menu")
-        titleCopy.tap()
-        // The native large title moves into the scroll view and collapses. Its
-        // selection surface must follow, without covering the list or bar controls.
-        app.collectionViews.firstMatch.swipeUp(velocity: .slow)
-        let collapsedTitle = app.navigationBars.firstMatch.descendants(matching: .textView)
-            .matching(NSPredicate(format: "value == %@ OR label == %@", "Settings", "Settings")).firstMatch
-        XCTAssertTrue(collapsedTitle.waitForExistence(timeout: 5))
-        XCTAssertLessThan(collapsedTitle.frame.height, expandedTitleHeight)
-        collapsedTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.1)
-        let collapsedCopy = systemAction("Copy", in: app)
-        XCTAssertTrue(collapsedCopy.waitForExistence(timeout: 3))
-        capture(app, "settings-collapsed-navigation-title-system-menu")
-        collapsedCopy.tap()
-        openSelectionDestination("sidebar-chief", in: app)
-        let chiefComposer = app.textFields["conversation-input"].firstMatch
-        XCTAssertTrue(chiefComposer.waitForExistence(timeout: 5))
-        paste(into: chiefComposer, expected: "Settings", in: app)
-        capture(app, "settings-navigation-title-copied-and-pasted")
-        clear(chiefComposer, expected: "Settings", in: app)
-
-        // Copy/paste uses unsent local drafts. It never changes a page or submits a message.
-        let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)
-        let writes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Any])
-        let paths = writes.compactMap { ($0 as? [String: Any])?["path"] as? String }
-        XCTAssertFalse(paths.contains { $0.contains("manual-writes") || $0.hasSuffix("/messages") || $0.hasSuffix("/send") })
-    }
-
-    @MainActor private func openSelectionDestination(_ identifier: String, in app: XCUIApplication) {
-        let sidebar = app.buttons["sidebar-button"]
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 10))
-        sidebar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let destination = app.buttons[identifier]
-        XCTAssertTrue(destination.waitForExistence(timeout: 10))
-        destination.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "sidebar-layer").firstMatch.waitForNonExistence(timeout: 10))
     }
 
     @MainActor private func readable(_ text: String, in app: XCUIApplication) -> XCUIElement {

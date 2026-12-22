@@ -11,7 +11,6 @@ import { LinuxWorkerProcesses } from './linux/worker_processes.ts';
 import { DarwinWorkerProcesses } from './darwin/worker_processes.ts';
 import type { DarwinWorkerKernel } from './darwin/worker_processes.ts';
 import { WorkerCgroups } from './linux/worker_cgroups.ts';
-import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { linux_worker_process_support } from '../lifecycle/linux_process.ts';
 import {
   darwin_worker_process_info,
@@ -61,6 +60,13 @@ test('Linux proc identities retain exact birth ticks and unreadable entries neve
   writeFileSync(join(path, '42/stat'), proc_stat());
   const native = new LinuxWorkerProcesses({ proc_root: path, clock: () => 0 });
   expect((await native.snapshot(1)).get(42)).toEqual(process_info);
+  // A launch reads just the requested PID. Discovery must still reject an incomplete table.
+  mkdirSync(join(path, '43'));
+  writeFileSync(join(path, '43/stat'), 'unreadable');
+  expect(await native.read_process(42, 1)).toEqual(process_info);
+  expect(await native.read_process(44, 1)).toBeNull();
+  await expect(native.read_process(42, 0)).rejects.toThrow('deadline');
+  await expect(native.snapshot(1)).rejects.toThrow('unreadable');
   expect(await native.is_absent(process_info, 1)).toBe(false);
   writeFileSync(join(path, '42/stat'), proc_stat('9007199254740994'));
   expect(await native.is_absent(process_info, 1)).toBe(true);
@@ -116,12 +122,12 @@ test('Linux process check finishes its /proc reads before a busy main thread can
   const path = root();
   mkdirSync(join(path, '42'));
   writeFileSync(join(path, '42/stat'), proc_stat());
-  const native = new LinuxWorkerProcesses({ proc_root: path });
-  const deadline = monotonic_seconds() + 2;
+  let now = 1000;
+  const native = new LinuxWorkerProcesses({ proc_root: path, clock: () => now });
+  const deadline = now + 2;
   const snapshot = native.snapshot(deadline);
   const is_absent = native.is_absent(process_info, deadline);
-  const end = Date.now() + 2500; // the main thread is blocked past the 2-second deadline
-  while (Date.now() < end);
+  now += 2.5; // the main thread stays busy past the 2-second deadline before it awaits
   expect((await snapshot).get(42)).toEqual(process_info);
   expect(await is_absent).toBe(false);
 });

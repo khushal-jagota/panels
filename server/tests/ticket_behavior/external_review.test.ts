@@ -19,7 +19,7 @@ const stage = (id: string, label: string, gating_field: string | null) => ({
   label,
   gating_field,
   is_terminal: gating_field === null,
-  ownership_mode: gating_field === null ? null : 'agent',
+  ownership_mode: gating_field === null ? null : 'worker',
   instructions: '',
 });
 /** Brief, then the Worker's work, then the external review. */
@@ -142,12 +142,41 @@ async function at_review(world: World) {
   return { ticket, manager, agent, worker };
 }
 
-test('the review is the proposal, the agent runs read-only, and a send back note is its focus', async () => {
+test('an agent that cannot review fails the stage, a read-only review is the proposal, and a send back note is its focus', async () => {
   const world = await open_world();
-  const { ticket, manager, agent } = await at_review(world);
+  const { ticket, manager, agent, worker } = await at_review(world);
   const folder = checkout();
 
-  const first = await review(world, 0, agent, folder);
+  // The Worker runs on Codex, and Codex still reviews: a fresh context is a second read. The
+  // reviewer reaches the agent, and its own sandbox refuses writes.
+  const failed = await review(world, 0, worker, folder, {
+    environment: { STAND_IN_FAIL: '1' },
+  });
+  expect(failed.args).toEqual(
+    expect.arrayContaining([
+      'exec',
+      '--sandbox',
+      'read-only',
+      '--ignore-user-config',
+      '--ignore-rules',
+    ]),
+  );
+  expect(failed.exit_code).toBe(1);
+  expect(failed.stdout).toBe('');
+  expect(failed.stderr).toContain('codex exited with status 3.\nnot logged in');
+
+  world.end_command(ticket, { exit_status: failed.exit_code, output: failed.stdout });
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'errored',
+    pending_proposal: null,
+  });
+  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
+
+  expect((await world.owner.restart_worker(ticket)).status).toBe(200);
+  await world.settle();
+  expect(world.command_runs).toHaveLength(2);
+  const first = await review(world, 1, agent, folder);
   expect(first.exit_code).toBe(0);
   expect(first.args).toEqual(
     expect.arrayContaining([
@@ -179,41 +208,9 @@ test('the review is the proposal, the agent runs read-only, and a send back note
     (await world.manager(manager).send_back(ticket, 'Check the negative numbers.')).status,
   ).toBe(200);
   await world.settle();
-  expect(world.command_runs).toHaveLength(2);
-  const second = await review(world, 1, agent, folder);
+  expect(world.command_runs).toHaveLength(3);
+  const second = await review(world, 2, agent, folder);
   expect(second.exit_code).toBe(0);
   expect(second.prompt).toContain('## The human asked you to focus on this');
   expect(second.prompt).toContain('> Check the negative numbers.');
-});
-
-test("an agent that cannot review fails the stage, and the Worker's own agent may review", async () => {
-  const world = await open_world();
-  const { ticket, manager, worker } = await at_review(world);
-  const folder = checkout();
-
-  // The Worker runs on Codex, and Codex still reviews: a fresh context is a second read. The
-  // reviewer reaches the agent, and its own sandbox refuses writes.
-  const failed = await review(world, 0, worker, folder, {
-    environment: { STAND_IN_FAIL: '1' },
-  });
-  expect(failed.args).toEqual(
-    expect.arrayContaining([
-      'exec',
-      '--sandbox',
-      'read-only',
-      '--ignore-user-config',
-      '--ignore-rules',
-    ]),
-  );
-  expect(failed.exit_code).toBe(1);
-  expect(failed.stdout).toBe('');
-  expect(failed.stderr).toContain('codex exited with status 3.\nnot logged in');
-
-  world.end_command(ticket, { exit_status: failed.exit_code, output: failed.stdout });
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({
-    ticket_status: 'errored',
-    pending_proposal: null,
-  });
-  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
 });

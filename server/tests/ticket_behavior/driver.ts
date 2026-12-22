@@ -31,14 +31,17 @@ import {
 import { WAITS } from '../../stalls/registry.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
-import { BackendPromptRejected } from '../../conversation/backends/contracts.ts';
+import { BackendPromptRejected, ContextCompacted } from '../../conversation/backends/contracts.ts';
+import type { BackendChild } from '../../conversation/backends/contracts.ts';
+import { run as run_cli } from '../../cli/main.ts';
+import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
-import { seed_machine_lease } from '../../machines/testing/lease.ts';
+import { seed_machine_lease } from '../../machines/fixture.ts';
 import { manager_agent_key } from '../../managers/data.ts';
 import { createReadAccess, type ReadAccess } from '../../core/database/index.ts';
 import type { TestClock } from '../../core/clock.ts';
@@ -116,18 +119,19 @@ export interface Actor {
     ticket: string,
     options?: { ceiling?: string; holder?: Holder; note?: string },
   ): Promise<Response>;
-  send_back(ticket: string, note: string): Promise<Response>;
+  send_back(ticket: string, note: string | null, attachments?: SentPiece[]): Promise<Response>;
   edit(ticket: string, body: Body): Promise<Response>;
   move(ticket: string, to: Supervisor): Promise<Response>;
   block(ticket: string, blocker: string): Promise<Response>;
   unblock(ticket: string, blocker: string): Promise<Response>;
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
+  preview_delete(ticket: string): Promise<Response>;
+  /** `panels ticket delete`. */
+  delete(ticket: string, confirmation?: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
   reset_conversation(ticket: string): Promise<Response>;
-  /** `panels ticket delete`. */
-  delete(ticket: string): Promise<Response>;
   message(to: { ticket: string } | Supervisor, text: string): Promise<Response>;
   /** The CLI's `send-message`: home answers `accepted` once it holds the message, as it does for
    * an agent's machine, and delivery goes on after the answer. */
@@ -140,6 +144,7 @@ export interface CreateOptions {
   ceiling?: string;
   holder?: Holder;
   worker_type?: string;
+  stage_review_questions?: Record<string, string[]>;
   blocked_by?: string[];
   title?: string;
   /** A custom workflow, as `panels ticket create` takes it. */
@@ -190,6 +195,8 @@ export interface World {
   settle(options?: { busy_supervisors?: boolean }): Promise<void>;
   advance(seconds: number): void;
   ticket(id: string): Promise<any>;
+  /** Text the owner sees in the Ticket conversation. */
+  owner_messages(ticket: string): Promise<string[]>;
   /** The revision an open browser reads for the Ticket's workspace. */
   workspace_revision(ticket: string): Promise<string>;
   review(): Promise<any>;
@@ -201,10 +208,15 @@ export interface World {
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
-  /** The messages that the Ticket's conversation holds behind its turn, as the owner sees them. */
-  held_prompts(ticket: string): Promise<number>;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
+  compact(ticket: string): Promise<void>;
+  hold_next_steer(ticket: string): Promise<{
+    entered(): Promise<void>;
+    prompt_content(): Promise<unknown>;
+    release(): Promise<void>;
+  }>;
+  show_send_back(ticket: string): Promise<any>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;
   machine_offline(): void;
@@ -357,7 +369,7 @@ async function compose(
       worker_type_registry: configured_worker_type_registry(),
       now: () => context.clock.nowUnix(),
       message_files: new ConversationMessageFiles(context.config.db_path),
-      upload_service: new VideoUploadService(context.database, context.config.db_path),
+      upload_service: new AttachmentUploadService(context.database, context.config.db_path),
       command_runs,
     },
   });
@@ -568,7 +580,7 @@ export async function open_world(): Promise<World> {
               }),
         });
       },
-      async send_back(ticket, note) {
+      async send_back(ticket, note, attachments) {
         // The CLI's `ticket send-back`.
         const detail = await read_ticket(ticket);
         const proposal = detail.pending_proposal;
@@ -578,6 +590,7 @@ export async function open_world(): Promise<World> {
           field: proposal.field,
           proposal_id: proposal.proposal_id,
           message: note,
+          ...(attachments === undefined ? {} : { attachments }),
         });
       },
       edit: (ticket, body) => as('PATCH', `/tickets/${ticket}`, body),
@@ -586,9 +599,15 @@ export async function open_world(): Promise<World> {
       unblock: (ticket, blocker) => as('DELETE', `/collections/blockers/${ticket}/${blocker}`),
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
+      preview_delete: (ticket) => as('GET', `/tickets/${ticket}/deletion`),
+      delete: (ticket, confirmation) =>
+        as(
+          'DELETE',
+          `/tickets/${ticket}` +
+            (confirmation === undefined ? '' : `?confirmation=${confirmation}`),
+        ),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
-      delete: (ticket) => as('DELETE', `/tickets/${ticket}`),
       message(to, text) {
         // Without a message_id the route answers after delivery, with its fate.
         return as('POST', '/messages/send', { target: target_body(to), message: text });
@@ -689,6 +708,7 @@ export async function open_world(): Promise<World> {
             exit_status: 0,
             output: 'All checks pass.\n',
             output_too_large: false,
+            log_tail: null,
             checkout_changed: false,
             run_record: `command-runs/${request.attempt_id}`,
             detail: null,
@@ -705,7 +725,7 @@ export async function open_world(): Promise<World> {
         create_credential_in_transaction(
           tx,
           { reference: { scheme: 'local', name }, auth_kind: secret.kind, secret },
-          { principal: OWNER, now: current.context.clock.nowUnix(), key_path: credential_key },
+          { now: current.context.clock.nowUnix(), key_path: credential_key },
         ),
       );
     },
@@ -759,6 +779,7 @@ export async function open_world(): Promise<World> {
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
             ...(options.workflow ? { workflow: options.workflow } : {}),
+            stage_review_questions: options.stage_review_questions,
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),
@@ -780,6 +801,16 @@ export async function open_world(): Promise<World> {
       clock.set(now);
     },
     ticket: read_ticket,
+    async owner_messages(ticket) {
+      const conversation_id = ticket_conversation(ticket);
+      if (conversation_id === null) throw new Error('Ticket has no conversation');
+      const { events } = ok(
+        await call('GET', `/conversation/conversations/${conversation_id}/events`, undefined, null),
+      );
+      return (events as { kind: string; payload: { text: string } }[])
+        .filter((event) => event.kind === 'message_to_owner')
+        .map((event) => event.payload.text);
+    },
     async workspace_revision(ticket) {
       const key = `/api/tickets/${ticket}/workspace`;
       const keys = encodeURIComponent(JSON.stringify([key]));
@@ -807,13 +838,39 @@ export async function open_world(): Promise<World> {
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
-    async held_prompts(ticket) {
-      const conversation_id = ticket_conversation(ticket);
-      return conversation_id === null
-        ? 0
-        : (await current.context.conversationSystem!.held_prompts(conversation_id)).length;
-    },
     conversation_running: running,
+    async compact(ticket) {
+      await current.registry.child(ticket_conversation(ticket)!).emit(new ContextCompacted());
+    },
+    async hold_next_steer(ticket) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      // The scripted child records native input pieces. Enable the file-ready seam used by
+      // capable backends so this case crosses the server's real attachment path before the steer.
+      const backend: BackendChild = child;
+      backend.supports_steer_file_preparation = () => true;
+      backend.prepare_steer_files = async () => ({ kind: 'ready', command_id: 'fixture-files' });
+      const name = 'send-back-receipt';
+      await child.configure('steer', { barrier: name });
+      return {
+        entered: () => child.wait_for_barrier(name),
+        async prompt_content() {
+          return (await child.inspect()).calls.findLast((call) => call.command === 'steer')
+            ?.arguments.sender_content;
+        },
+        release: () => child.release(name),
+      };
+    },
+    async show_send_back(ticket) {
+      const credential = token(ticket_conversation(ticket), 'the Worker').slice('Bearer '.length);
+      const result = await run_cli(['ticket', 'show', '--send-back', '--json'], {
+        PLAN_SERVER_URL: current.server.address,
+        PLAN_ACTOR: 'worker',
+        PLAN_TICKET_ID: ticket,
+        PLAN_LAUNCH_TOKEN: credential,
+      });
+      expect(result.exit_code, result.stderr).toBe(0);
+      return JSON.parse(result.stdout).parts.send_back.value;
+    },
     async restart(options = {}) {
       await stop(current);
       if (options.deploy)
@@ -822,11 +879,17 @@ export async function open_world(): Promise<World> {
     },
     machine_offline() {
       current.context.database.write((tx) =>
-        tx.run('DELETE FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]),
+        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=0 WHERE machine_id=?', [
+          HOME_MACHINE_ID,
+        ]),
       );
     },
     machine_online() {
-      current.context.database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID));
+      current.context.database.write((tx) =>
+        tx.run('UPDATE machine_presence SET going_to_sleep_at_ms=NULL WHERE machine_id=?', [
+          HOME_MACHINE_ID,
+        ]),
+      );
     },
     stop_steering() {
       steering = false;

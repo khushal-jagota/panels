@@ -1,4 +1,4 @@
-import type { DesktopUpdateView } from './updates/contracts';
+import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
  * The bridge: every call a page in the app can make to the native side.
@@ -21,8 +21,10 @@ export type ServerAddressResult =
 export interface DesktopClientIdentity {
   kind: 'desktop';
   device_id: string;
+  name: string;
   version: string;
   bridge_version: number;
+  failure_records_version: 1;
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
@@ -35,8 +37,14 @@ export interface LiveConnection {
 export interface PanelsBridge {
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
+  /** The shell supports a fresh Mac release check when Update opens. */
+  supportsDesktopUpdate(): Promise<boolean>;
+  /** Read-only outcome for the workspace after the native page closes. */
+  desktopUpdateResult(): Promise<DesktopUpdateResult | null>;
+  /** Bundled update page only: a picture of the screen behind it, and the Mac app's version. */
+  desktopUpdatePage(): Promise<{ backdrop: string | null; version: string }>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
-  desktopUpdate(action: 'open' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
+  desktopUpdate(action: 'open' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */
   retryScreens(): Promise<boolean>;
   /** Setup only: the default local address. Does not connect. */
@@ -50,6 +58,13 @@ export interface PanelsBridge {
    * The page opens its own WebSocket with them: a socket cannot pass through the `panels://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
+  /** Subscribe to native resume events and return a function that removes the listener. */
+  onResume?(listener: (resumedAt: number) => void): () => void;
+  /**
+   * The home refused this Mac as removed. The native side asks the home again and, if it says so,
+   * erases the app and returns to setup. Answers whether it erased.
+   */
+  checkDeviceRemoved(): Promise<boolean>;
   /** Check that a Panels server answers at the address, store it, and open the screens. Address page only. */
   useServerAddress(address: string): Promise<ServerAddressResult>;
 }
@@ -62,6 +77,9 @@ export interface DesktopWindowState {
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
 export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+
+/** The channel that carries the native resume time to the workspace. */
+export const RESUME_CHANNEL = 'panels:resume';
 
 /** Each call travels on the channel `panels:<method name>`. */
 export function bridgeChannel(method: keyof PanelsBridge): string {

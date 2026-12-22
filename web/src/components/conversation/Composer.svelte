@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hold, isMoving, move } from "../../lib/motion/engine";
   /** The composer: the one box a person writes in, everywhere in Panels.
    *
    * A conversation, a Review reply, the Chief box on the empty Review page, a proposal note
@@ -19,8 +20,9 @@
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
-  import type { PendingVideo } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
   import { formatVoiceTime, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
+  import { isDesktopWindow } from "../../lib/stage/frame.svelte";
 
   type Attributes = Record<string, string | boolean | undefined>;
   type Send = {
@@ -88,14 +90,14 @@
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     attachments: readonly ComposerAttachment[];
-    attachmentProgress: (video: PendingVideo) => string;
+    attachmentProgress: (upload: PendingAttachment) => string;
     /** Files are refused for now, while the words stay usable. */
     attachmentsDisabled?: boolean;
     /** This place takes no files at all, so the + is not drawn. */
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
-    onRetryAttachment: (video: PendingVideo) => void;
+    onRetryAttachment: (upload: PendingAttachment) => void;
     /** Voice: the microphone, and while a take runs, its line, Cancel and Stop. */
     voice?: {
       state: VoiceCaptureState;
@@ -186,8 +188,10 @@
    *  it. A press outside an open one only closes it: its click would otherwise land on what the
    *  menu was floating over, so that one click is held back. The press is noted before the
    *  menu's own outside-press handler closes it (window capture runs first), and every press or
-   *  key starts the note again. The catalog is left out: it follows the draft as it is typed. */
-  const DISMISSIBLE_POPOVERS = ".listbox-picker-panel, .chat-add-menu";
+   *  key starts the note again. The catalog is left out: it follows the draft as it is typed.
+   *  A menu that is leaving is already closed: Svelte makes it inert for its way out, and a press
+   *  then is meant for what it uncovers. */
+  const DISMISSIBLE_POPOVERS = ".listbox-picker-panel:not([inert]), .chat-add-menu:not([inert])";
   let swallowNextClick = false;
   function notePressOutsideAPopover(event: PointerEvent): void {
     swallowNextClick = false;
@@ -286,11 +290,9 @@
   /** The box morphs between its shapes (one line, two rows, an ask) rather than jumping: its
    *  height, the words and every control are read before the change and eased from there to
    *  where they land, over one duration. */
-  const MORPH_MS = 220;
-  const MORPH_EASING = "cubic-bezier(.2,.7,.3,1)";
+  let movingShape = "";
   let morphFrom: number | null = null;
   let moversFrom = new Map<Element, DOMRect>();
-  let morphAnimations: Animation[] = [];
   function movers(frame: HTMLElement): HTMLElement[] {
     const foot = frame.querySelector<HTMLElement>(":scope > .chat-foot");
     return [input, ...Array.from(foot?.children ?? [])].filter(
@@ -318,39 +320,28 @@
       const rects = moversFrom;
       morphFrom = null;
       moversFrom = new Map();
-      for (const animation of morphAnimations) animation.cancel();
-      morphAnimations = [];
       resizeWritingArea();
       if (frame === null || from === null || !frame.isConnected) return;
       if (asking && !animateAsk) return;
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-      const to = frame.getBoundingClientRect().height;
-      // The box's own animation starts first, so each landing place is read with the box at
-      // its starting height.
+      // The box and everything in it move on the move timing, from where each one is now,
+      // so a change halfway turns around.
       frame.style.overflow = "clip";
-      const grow = Math.abs(to - from) < 1 ? null
-        : frame.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: MORPH_MS, easing: MORPH_EASING });
-      const slides = movers(frame).flatMap((element) => {
+      for (const element of [frame, ...movers(frame)]) hold(element);
+      const to = frame.getBoundingClientRect().height;
+      const plays = [move(frame, { height: to }, "move", { from: { height: from } }).finished];
+      for (const element of movers(frame)) {
         const before = rects.get(element);
-        if (before === undefined) return [];
+        if (before === undefined) continue;
         const after = element.getBoundingClientRect();
-        const dx = before.left - after.left;
-        const dy = before.top - after.top;
-        return Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 ? [] : [element.animate(
-          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-          { duration: MORPH_MS, easing: MORPH_EASING }
-        )];
-      });
-      const running = grow === null ? slides : [grow, ...slides];
-      morphAnimations = running;
-      const release = (): void => {
-        if (morphAnimations !== running) return;
-        frame.style.removeProperty("overflow");
-        morphAnimations = [];
-      };
-      if (running.length === 0) release();
-      else void Promise.all(running.map((animation) => animation.finished)).then(release, release);
-      if (askArrived && animateAsk) frame.querySelector<HTMLElement>(".chat-ask")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+        const x = before.left - after.left;
+        const y = before.top - after.top;
+        if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
+      }
+      const shape = askKey + String(compact) + String(asking);
+      movingShape = shape;
+      void Promise.all(plays).then(() => { if (movingShape === shape) frame.style.removeProperty("overflow"); });
+      if (askArrived && animateAsk) { const ask = frame.querySelector<HTMLElement>(".chat-ask"); if (ask) move(ask, { opacity: 1 }, "state", { from: { opacity: 0 } }); }
     });
   });
 
@@ -390,7 +381,6 @@
   });
 
   onMount(() => () => {
-    for (const animation of morphAnimations) animation.cancel();
     textareaMeasurement?.dispose();
     textareaMeasurement = null;
   });
@@ -452,7 +442,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} videoProgress={attachmentProgress}
+  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}
@@ -587,8 +577,18 @@
     <span>Drop to attach</span>
   </div>
 </div>
+{#if voice?.state.phase === "idle" && voice.state.startError}
+  <div class="chat-receipt" role="alert">
+    {#if voice.state.startError === "denied" && isDesktopWindow()}
+      Microphone access is off. Enable Regular Staff in System Settings → Privacy &amp; Security → Microphone.
+    {:else}
+      The microphone could not start. Check the audio input and try again.
+    {/if}
+  </div>
+{/if}
 
 <style>
+  .chat-receipt { margin-top: var(--cv-s2); }
   .chat-ta:disabled { opacity: .6; }
   .sending-attachments { opacity: .6; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
@@ -612,8 +612,8 @@
   }
   :global(:is(.c2-composer, .chat-box) .cv-btn--small) { height: 28px; padding: 0 10px; }
   /* The conversation's one primary style (app.css, .cv-button--primary). */
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: #f2f2f2; color: #121212; }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: #ffffff; }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-send-fill); color: var(--cv-send-ink); }
+  :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--cv-send-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--ghost) { background: transparent; color: var(--cv-t2); }
@@ -673,7 +673,7 @@
   .chat-voice-failed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cv-danger); }
   /* Transcribing is the one moving word: a slow light passing along it. */
   .chat-voice-shimmer {
-    background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, #fafafa 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
+    background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, var(--cv-shimmer-peak) 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
     background-size: 200% 100%;
     -webkit-background-clip: text;
             background-clip: text;
@@ -713,7 +713,7 @@
   }
 
   /* --- one line, two rows, an ask: the box's three shapes ------------------------------------ */
-  /* At rest the composer is one line, 52 tall (9 + 32 + 9 inside its 1px edge): add, the
+  /* At rest the composer is one line, 42 tall (4 + 32 + 4 inside its 1px edge): add, the
      draft, the run chips, the microphone and send/stop on a single row inside the one frame.
      Its foot gives its controls to that row (display: contents), so nothing is drawn twice and
      nothing is re-made between shapes. Grown to two rows, or wearing the keyboard's focus, the
@@ -723,9 +723,9 @@
     flex-wrap: wrap;
     align-items: center;
     column-gap: var(--cv-s1);
-    min-height: 52px;
+    min-height: var(--cv-composer-rest-height);
     box-sizing: border-box;
-    padding: 9px;
+    padding: var(--cv-s1);
   }
   .chat-box.keyboard-focus, .chat-box:not(.is-compact) { border-color: var(--cv-control-edge); outline: none; }
   .chat-box.is-compact > .chat-ta { flex: 1 1 0; order: 1; min-width: 0; padding-inline: var(--cv-s1) var(--cv-s2); }
@@ -744,6 +744,7 @@
      last row: the draft, microphone and the ask's send. Add follows the same attachment
      capability as drop and paste. Model and mode controls stay hidden under asks. */
   .chat-box.has-ask, .chat-box.has-ask.is-compact { padding: var(--cv-s1) var(--cv-s2) var(--cv-s2); }
+  .chat-box.has-ask > .chat-foot { margin-top: var(--cv-s2); }
   .chat-ask:not(.animate-ask) :global(.cv-ask) { animation: none; }
   /* The ask fills a row only in the compact, wrapping layout. In the grown column its
      natural height leaves room for attachments, the measured draft and the send row. */
@@ -753,10 +754,12 @@
      or attachment tiles to fit beside a tall question. */
   .chat-box:not(.is-compact) > :is(.chat-ta, .chat-foot),
   .chat-box:not(.is-compact) > :global(.chat-attachments) { flex-shrink: 0; }
+  /* Grown, the attachment tiles stand on the draft's 17px start edge (1 + 4 + 12). */
+  .chat-box:not(.is-compact, .has-ask) > :global(.chat-attachments) { padding-inline-start: var(--cv-s3); }
   .chat-box > .chat-ask :global(.cv-ask-body) { padding: var(--cv-s4) var(--cv-s2) 0; }
   .chat-box > .chat-ask :global(.cv-ask-footer) { padding: var(--cv-s3) var(--cv-s2) 0; }
   .chat-box.has-ask > .chat-foot :global([data-conversation-model-picker]) { display: none; }
-  /* The ask's own-answer line is one well (#141414, radius 20, at least 40 high) that reads as
+  /* The ask's own-answer line is one well (--cv-ask-well, radius 20, at least 40 high) that reads as
      an input: the draft, the microphone and the round send share its fill, joined edge to
      edge, each drawing its share of the well's 1px edge and the last piece closing it. The send
      slot gives its pieces to the line (display: contents) so they sit inside the well; the
@@ -773,21 +776,21 @@
     margin-inline-start: var(--cv-s2);
     padding-inline: var(--cv-s3) var(--cv-s2);
     border-radius: 20px 0 0 20px;
-    background: #141414;
-    box-shadow: inset 1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset 1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
+  .chat-box.has-ask.is-compact:not(:has(.chat-voice-mic, .chat-ask-send)) > .chat-ta { border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic) {
     align-self: stretch;
     width: 32px;
     height: auto;
     min-height: 40px;
     border-radius: 0;
-    background: #141414;
-    box-shadow: inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
-  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333; }
-  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: #141414; color: var(--cv-t1); }
+  .chat-box.has-ask.is-compact:not(:has(.chat-ask-send)) > .chat-foot :global(.chat-submit > .chat-voice-mic) { width: 40px; padding-inline-end: var(--cv-s1); border-radius: 0 20px 20px 0; box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge); }
+  .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-voice-mic:hover:not(:disabled)) { background: var(--cv-ask-well); color: var(--cv-t1); }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send),
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > .chat-ask-send:hover:not(:disabled)) {
     align-self: stretch;
@@ -797,11 +800,11 @@
     margin: 0 var(--cv-s2) 0 0;
     padding: 0 var(--cv-s1) 0 0;
     border-radius: 0 20px 20px 0;
-    background: #141414;
-    box-shadow: inset -1px 0 0 #333, inset 0 1px 0 #333, inset 0 -1px 0 #333;
+    background: var(--cv-ask-well);
+    box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
   /* Grown to two rows, the draft itself is the well and the send stands on its own. */
-  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: #141414; box-shadow: inset 0 0 0 1px #333; }
+  .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: var(--cv-ask-well); box-shadow: inset 0 0 0 1px var(--cv-ask-edge); }
   .chat-box.has-ask:not(.is-compact) :global(.chat-ask-send) { background: none; }
   /* The ask's send round: the composer's send, with nothing to send a quiet control fill. */
   :global(.chat-ask-send-round) {
@@ -811,11 +814,11 @@
     height: 32px;
     border-radius: 50%;
     background: var(--cv-control);
-    color: #9a9a9a;
+    color: var(--composer-quiet-tone);
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global(.chat-ask-send.on .chat-ask-send-round) { background: #f2f2f2; color: #121212; }
-  :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: #ffffff; }
+  :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--cv-send-fill); color: var(--cv-send-ink); }
+  :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* --- popovers -------------------------------------------------------------------------------- */

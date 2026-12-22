@@ -1,7 +1,9 @@
+import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { expect, test, vi } from 'vitest';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
+import { decode_notification } from './protocol.ts';
 import { ASK_WITHDRAWAL_TIMEOUT_SECONDS } from './adapter_configuration.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
 import {
@@ -23,7 +25,14 @@ import { Deferred } from '../../../core/deferred.ts';
 async function setup(
   message_files = {} as ConversationMessageFiles,
   start_agent_turn?: B.BackendEventSink['start_agent_turn'],
-  started: { reasoning_effort?: string | null; vendor_session_cursor?: string | null } = {},
+  started: {
+    model?: string;
+    reasoning_effort?: string | null;
+    vendor_session_cursor?: string | null;
+    worker?: boolean;
+    notice?: B.SessionNotice;
+    before_thread?: (methods: string[]) => Promise<void>;
+  } = {},
 ) {
   let handler!: CodexServerMessageHandler;
   let next = 0;
@@ -41,7 +50,7 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        return { thread: { id: 'thread', ephemeral: false } };
+        return { thread: { id: 'thread', ephemeral: false }, model: 'server-choice' };
       }
       if (method === 'skills/list') return { data: [] };
       if (method === 'plugin/installed') return { marketplaces: [] };
@@ -69,11 +78,19 @@ async function setup(
   const start = new ResolvedConversationStart({
     conversation_id: 'conversation',
     backend_key: parse_backend_instance_id('codex'),
-    model: 'test-model',
+    model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
     workspace_folder: '/tmp',
     access: ConversationAccess.full,
-    role_materials: null,
+    role_materials: started.worker
+      ? {
+          role_text: 'Worker',
+          identity_environment_variables: [
+            ['PLAN_ACTOR', 'worker'],
+            ['PLAN_TICKET_ID', 'synthetic'],
+          ],
+        }
+      : null,
   });
   const child = new CodexAppServerBackendChild({
     child_processes: new ChildProcesses(),
@@ -86,7 +103,13 @@ async function setup(
       return client;
     },
   });
-  await child.start(start, { vendor_session_cursor: started.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: started.vendor_session_cursor ?? null,
+    notice: started.notice,
+    ...(started.before_thread
+      ? { before_thread: () => started.before_thread!(calls.map(([method]) => method)) }
+      : {}),
+  });
   const token = { conversation_id: 'conversation', turn_number: 1 };
   const prompt = () =>
     child.write_prompt(token, text_message_content('hello'), {
@@ -99,6 +122,45 @@ async function setup(
   return { child, client, handler, report, calls, token, prompt, reply, pending };
 }
 
+// The actual app-server payload must keep file paths and native image inputs in both modes.
+test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', async (shape) => {
+  const input = await attachment_inputs('conversation', shape);
+  const state = await setup(input.files);
+  try {
+    const options = { sender_label: 'Owner', sender_content: input.content };
+    const writing = state.child.write_prompt(state.token, input.content, {
+      ...options,
+      mode: PromptDeliveryMode.steer,
+      selection_change: null,
+    });
+    await vi.waitFor(() => expect(state.pending.has(1)).toBe(true));
+    state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+    await writing;
+    const request = vi.spyOn(state.client, 'request').mockResolvedValueOnce({ turnId: 'native' });
+    await expect(state.child.steer(state.token, input.content, options)).resolves.toBeInstanceOf(
+      B.BackendSteerAccepted,
+    );
+    const pieces = [
+      { type: 'text', text: expect.stringContaining(input.text) },
+      ...(input.file_path
+        ? [{ type: 'text', text: expect.stringContaining(input.file_path) }]
+        : []),
+      ...(input.image_path ? [{ type: 'localImage', path: input.image_path }] : []),
+    ];
+    expect(state.calls.find(([method]) => method === 'turn/start')?.[1]).toMatchObject({
+      input: pieces,
+    });
+    expect(request).toHaveBeenCalledWith(
+      'turn/steer',
+      expect.objectContaining({ expectedTurnId: 'native', input: pieces }),
+      expect.anything(),
+    );
+  } finally {
+    await state.child.stop();
+    await input.close();
+  }
+});
+
 // Risk: a thread starts on Codex's default effort, which Codex pins, so the chosen effort only
 // reaches the model as a later "Juice" note (the "Why Codex Workers report juice 2" diagnosis).
 // Also prove that thread start/resume and ordinary turns keep the same configured permissions.
@@ -109,13 +171,18 @@ test.each([
   '%s starts with its chosen reasoning effort, and none when none is chosen',
   async (_name, cursor, method) => {
     for (const reasoning_effort of ['low', null]) {
+      const use_default = !cursor && reasoning_effort === null;
       const state = await setup(undefined, undefined, {
+        model: use_default ? '' : 'test-model',
         reasoning_effort,
         vendor_session_cursor: cursor,
       });
       const [, params] = state.calls.find(([called]) => called === method)!;
+      if (use_default) {
+        expect(params).not.toHaveProperty('model');
+        expect(state.child.default_model_ids).toEqual(['server-choice']);
+      } else expect(params).toHaveProperty('model', 'test-model');
       expect(params).toMatchObject({
-        model: 'test-model',
         approvalPolicy: 'never',
         approvalsReviewer: 'user',
         sandbox: 'danger-full-access',
@@ -124,6 +191,11 @@ test.each([
       await Promise.resolve();
       state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
       await writing;
+      if (use_default)
+        expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toHaveProperty(
+          'model',
+          'server-choice',
+        );
       expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toMatchObject({
         approvalPolicy: 'never',
         approvalsReviewer: 'user',
@@ -149,7 +221,7 @@ test('an effort change needs a fresh Codex child, and a model change does not', 
     }).type;
   expect(plan({ model: 'terra', reasoning_effort: 'high' })).toBe('restart_session');
   expect(plan({ model: 'terra', reasoning_effort: null })).toBe('restart_session');
-  expect(plan({ model: 'sol', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
+  expect(plan({ model: 'sample-live', reasoning_effort: 'medium' })).toBe('apply_on_next_turn');
 });
 
 // Existing post-request failure coverage does not distinguish local input failure from a send.
@@ -671,7 +743,17 @@ test('tracks code-mode activity without a collaboration tool item', async () => 
 test('admits a native root turn and records its output and ending under its core token', async () => {
   const token = { conversation_id: 'conversation', turn_number: 2 };
   const admit = vi.fn(async () => token);
-  const state = await setup(undefined, admit);
+  // Initialization can overlap Git. No thread or catalog request may cross the admission gate.
+  const gate = vi.fn(async (methods: string[]) => {
+    expect(methods).toEqual(['initialize']);
+  });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  const state = await setup(undefined, admit, { before_thread: gate, notice });
+  expect(gate).toHaveBeenCalledOnce();
+  expect(state.calls.find(([method]) => method === 'thread/start')?.[1]).toMatchObject({
+    developerInstructions: notice.text,
+  });
+  expect(notice.delivered).toHaveBeenCalledOnce();
   try {
     await state.handler.on_notification('turn/started', {
       threadId: 'thread',
@@ -719,30 +801,52 @@ test('cancels a pending native admission before stopping the client', async () =
   expect(state.report.mock.calls.some(([, event]) => event instanceof B.TurnEnded)).toBe(false);
 });
 
-// Risk: foreground commands cause wake prompts, or a command outlives its parent unnoticed.
-// Existing coverage proves agents, not commandExecution items that remain inProgress.
-test('reports only commands that outlive their parent and consumes their late terminal item', async () => {
-  const state = await setup();
+// A terminal can survive its turn. The stop must target its process, even with a second
+// command still producing output and a late completion after the termination receipt.
+test('times out only the idle Worker terminal after its turn and consumes late completion once', async () => {
+  const admission = new Deferred<B.TurnToken>();
+  const state = await setup(undefined, () => admission.promise, { worker: true });
+  const hours = 60 * 60 * 1000;
   try {
     const writing = state.prompt();
     await Promise.resolve();
     state.reply(1, { turn: { id: 'root-turn', status: 'inProgress' } });
     await writing;
-    const command = (id: string, status: string) => ({
-      threadId: 'thread',
-      turnId: 'root-turn',
-      item: {
-        type: 'commandExecution',
-        id,
-        command: 'sleep 25',
-        cwd: '/workspace',
-        status,
-        aggregatedOutput: null,
-      },
+    vi.useFakeTimers();
+    const turn = { threadId: 'thread', turnId: 'root-turn' };
+    const command = (id: string, status = 'inProgress') => {
+      const method = status === 'inProgress' ? 'item/started' : 'item/completed';
+      return state.handler.on_notification(
+        method,
+        decode_notification(method, {
+          ...turn,
+          item: {
+            type: 'commandExecution',
+            id,
+            processId: 'native-' + id,
+            command: 'run ' + id,
+            cwd: '/workspace',
+            status,
+            aggregatedOutput: null,
+          },
+        })!,
+      );
+    };
+    const request = state.client.request;
+    vi.spyOn(state.client, 'request').mockImplementation(async (method, params, options) => {
+      if (method !== 'thread/backgroundTerminals/terminate')
+        return request(method, params, options);
+      state.calls.push([method, params]);
+      const id = params?.processId === 'native-idle' ? 'idle' : 'failed';
+      // Real Codex sends the terminal event before its reply, even for an intentional stop.
+      await command(id, 'failed');
+      return { terminated: id === 'idle' };
     });
-    await state.handler.on_notification('item/started', command('foreground', 'inProgress'));
-    await state.handler.on_notification('item/completed', command('foreground', 'completed'));
-    await state.handler.on_notification('item/started', command('background', 'inProgress'));
+    await command('foreground');
+    await command('foreground', 'completed');
+    await command('idle');
+    await command('active');
+    await vi.advanceTimersByTimeAsync(6 * hours);
     expect(
       state.report.mock.calls.some(([, event]) => event instanceof B.BackgroundTaskStarted),
     ).toBe(false);
@@ -755,22 +859,53 @@ test('reports only commands that outlive their parent and consumes their late te
     ).toEqual([
       [
         null,
-        new B.BackgroundTaskStarted({
-          task_id: 'command:background',
-          task_description: 'sleep 25',
-        }),
+        new B.BackgroundTaskStarted({ task_id: 'command:idle', task_description: 'run idle' }),
+      ],
+      [
+        null,
+        new B.BackgroundTaskStarted({ task_id: 'command:active', task_description: 'run active' }),
       ],
     ]);
-    await state.handler.on_notification('item/completed', command('background', 'completed'));
+    await vi.advanceTimersByTimeAsync(5 * hours);
+    const next = {
+      threadId: 'thread',
+      turn: { id: 'next-turn', status: 'inProgress', error: null },
+    };
+    const starting = state.handler.on_notification('turn/started', next);
+    await vi.advanceTimersByTimeAsync(2 * hours);
+    admission.resolve({ conversation_id: 'conversation', turn_number: 2 });
+    await starting;
+    await vi.advanceTimersByTimeAsync(7 * hours);
+    await state.handler.on_notification('turn/completed', {
+      ...next,
+      turn: { ...next.turn, status: 'completed' },
+    });
+    await command('failed');
+    await vi.advanceTimersByTimeAsync(5 * hours);
+    await state.handler.on_notification('item/commandExecution/outputDelta', {
+      ...turn,
+      itemId: 'active',
+      delta: 'next',
+    });
+    const stops = () =>
+      state.calls.filter(([method]) => method === 'thread/backgroundTerminals/terminate');
+    expect(stops()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(hours);
+    expect(stops()).toEqual([
+      ['thread/backgroundTerminals/terminate', { threadId: 'thread', processId: 'native-idle' }],
+      ['thread/backgroundTerminals/terminate', { threadId: 'thread', processId: 'native-failed' }],
+    ]);
+    await command('idle', 'failed');
+    await command('active', 'completed');
     expect(
       state.report.mock.calls.filter(([, event]) => event instanceof B.BackgroundTaskEnded),
     ).toEqual([
-      [
-        null,
-        new B.BackgroundTaskEnded({ task_id: 'command:background', task_status: 'completed' }),
-      ],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:idle', task_status: 'timed_out' })],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:failed', task_status: 'failed' })],
+      [null, new B.BackgroundTaskEnded({ task_id: 'command:active', task_status: 'completed' })],
     ]);
   } finally {
+    vi.useRealTimers();
     await state.child.stop();
   }
 });

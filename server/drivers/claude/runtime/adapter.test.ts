@@ -1,3 +1,5 @@
+import { setup } from '../../../tests/conversation_core_fixture.ts';
+import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
 import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
@@ -10,7 +12,10 @@ import { expect, it, vi } from 'vitest';
 import { ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import {
   AgentMessageCompleted,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   BackendStreamEnded,
+  BackendSteerAccepted,
   BackendSpawnFailed,
   BackendInitializationTimeout,
   NeedsRebind,
@@ -20,13 +25,17 @@ import {
   TurnEnded,
   SystemNoticeReported,
   ToolCallStarted,
+  NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
-import { text_message_content } from '../../../conversation/message_content.ts';
+import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../../testing/uncontained_supervision.ts';
-import { CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS } from './configuration.ts';
+import {
+  CLAUDE_BACKGROUND_HISTORY_LIMIT,
+  CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
+} from './configuration.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -46,6 +55,9 @@ it('clears a failed reader and disconnects once across repeated stop calls', asy
     user_message_is_settled: () => true,
     wait_for_user_message_settlement: async () => {},
     interrupt_and_cancel_queued: async () => [new Set(), new Set()],
+    interrupt_running_command: async () => {},
+    stop_task: async () => {},
+    task_output_bytes: async () => 0,
     apply_reasoning_effort: async () => {},
     disconnect,
     settled: () => native_settled.promise,
@@ -53,7 +65,7 @@ it('clears a failed reader and disconnects once across repeated stop calls', asy
   const start = new ResolvedConversationStart({
     conversation_id: 'failed-reader',
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: 'sample-small',
     reasoning_effort: 'low',
     role_materials: null,
     workspace_folder: '/synthetic/workspace',
@@ -120,7 +132,7 @@ it('classifies only the native SDK initialization-timeout discriminator before r
   const start = new ResolvedConversationStart({
     conversation_id: 'initialize-retry',
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: 'sample-small',
     reasoning_effort: null,
     role_materials: null,
     workspace_folder: '/synthetic/workspace',
@@ -151,6 +163,9 @@ it('classifies only the native SDK initialization-timeout discriminator before r
         user_message_is_settled: () => true,
         wait_for_user_message_settlement: unexpected,
         interrupt_and_cancel_queued: unexpected,
+        interrupt_running_command: unexpected,
+        stop_task: unexpected,
+        task_output_bytes: unexpected,
         apply_reasoning_effort: unexpected,
         disconnect,
         settled: async () => {},
@@ -189,11 +204,15 @@ it('classifies only the native SDK initialization-timeout discriminator before r
 async function live_child(
   conversation_id: string,
   options: {
+    model?: string;
     vendor_session_cursor?: string | null;
     client?: Partial<ClaudeSdkClient>;
+    notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
+    admits_native_timers?: boolean;
+    worker?: boolean;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -224,6 +243,9 @@ async function live_child(
     user_message_is_settled: () => true,
     wait_for_user_message_settlement: async () => {},
     interrupt_and_cancel_queued: async () => [new Set(), new Set()],
+    interrupt_running_command: async () => {},
+    stop_task: async () => {},
+    task_output_bytes: async () => 0,
     apply_reasoning_effort: async () => {},
     disconnect: async () => {},
     ...options.client,
@@ -231,9 +253,17 @@ async function live_child(
   const start = new ResolvedConversationStart({
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
-    model: 'haiku',
+    model: options.model ?? 'sample-small',
     reasoning_effort: 'low',
-    role_materials: null,
+    role_materials: options.worker
+      ? {
+          role_text: 'Worker',
+          identity_environment_variables: [
+            ['PLAN_ACTOR', 'worker'],
+            ['PLAN_TICKET_ID', 'synthetic'],
+          ],
+        }
+      : null,
     workspace_folder: '/synthetic/workspace',
     workspace_path_policy: 'absolute',
     access: 'full',
@@ -256,6 +286,7 @@ async function live_child(
     },
     event_sink: {
       start_agent_turn: options.start_agent_turn,
+      admits_native_timers: () => options.admits_native_timers ?? false,
       report: async (turn, event) => {
         reported.push(event);
         await options.report?.(turn, event);
@@ -272,18 +303,23 @@ async function live_child(
       path_of: () => '/synthetic/unused',
     },
   });
-  await child.start(start, { vendor_session_cursor: options.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: options.vendor_session_cursor ?? null,
+    notice: options.notice,
+  });
   const content = text_message_content('hello');
   const prompt = (turn_number: number, reasoning_effort_change: string | null) =>
     child.write_prompt({ conversation_id, turn_number }, content, {
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      selection_change: { model: 'haiku', reasoning_effort: reasoning_effort_change },
+      selection_change: { model: 'sample-small', reasoning_effort: reasoning_effort_change },
     });
   return {
     child,
+    sdk_options,
     can_use_tool: sdk_options.canUseTool!,
+    hooks: sdk_options.hooks!,
     content,
     prompt,
     deliver,
@@ -297,9 +333,20 @@ async function live_child(
 // prompt) runs a turn on a model or effort the session never took.
 it('applies a live effort change and refuses a change only a fresh child can carry', async () => {
   const apply_reasoning_effort = vi.fn(async (_level: string) => {});
-  const { child, content, prompt } = await live_child('live-effort', {
-    client: { apply_reasoning_effort },
+  const { child, content, prompt, sdk_options } = await live_child('live-effort', {
+    model: '',
+    client: {
+      apply_reasoning_effort,
+      get_server_info: async () => ({
+        models: [
+          { value: 'default', resolvedModel: 'sample-small' },
+          { value: 'short', resolvedModel: 'sample-small' },
+        ],
+      }),
+    },
   });
+  expect(sdk_options).not.toHaveProperty('model');
+  expect(child.default_model_ids).toEqual(['sample-small', 'short']);
   await prompt(1, 'high');
   expect(apply_reasoning_effort).toHaveBeenCalledExactlyOnceWith('high');
   await prompt(2, 'high');
@@ -310,7 +357,7 @@ it('applies a live effort change and refuses a change only a fresh child can car
       sender_label: 'Owner',
       sender_content: content,
       mode: 'send_now',
-      selection_change: { model: 'opus', reasoning_effort: 'high' },
+      selection_change: { model: 'sample-large', reasoning_effort: 'high' },
     }),
   ).rejects.toBeInstanceOf(NeedsRebind);
   expect(apply_reasoning_effort).toHaveBeenCalledTimes(1);
@@ -377,10 +424,12 @@ it('ends the turn broken after a cancel that Claude never settles, ignoring its 
 async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
+  worker = false,
 ) {
   const prompt_uuids: string[] = [];
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
+    worker,
     client: {
       ...client,
       watch_user_message: (uuid) => void prompt_uuids.push(uuid),
@@ -407,6 +456,116 @@ async function child_with_named_results(
   };
   return { ...live, prompt_uuids, result };
 }
+
+// The old mapper test could not see a new turn or a stop that Claude accepted without
+// removing the task. Exercise both through the existing SDK client and native snapshots.
+it('restarts shell clocks after a Worker turn and retries only a shell Claude still lists', async () => {
+  const hour = 60 * 60 * 1000;
+  const idle = { task_id: 'idle', description: 'Quiet', task_type: 'local_bash' };
+  const active = { task_id: 'active', description: 'Busy', task_type: 'local_bash' };
+  const agent = { task_id: 'agent', description: 'Other', task_type: 'local_agent' };
+  const stop_task = vi.fn(async () => {});
+  let size = 0;
+  const task_output_bytes = async (id: string) => {
+    if (id === 'idle' && size > 0) throw new Error('Output unavailable');
+    return id === 'active' ? size : 0;
+  };
+  const state = await child_with_named_results(
+    'shell-timeout',
+    { stop_task, task_output_bytes },
+    true,
+  );
+  const emit = (message: ClaudeSdkMessage) => state.deliver({ value: message, done: false });
+  const snapshot = (tasks: unknown[]) =>
+    emit({ type: 'system', subtype: 'background_tasks_changed', tasks });
+  const ends = () => state.reported.filter((event) => event instanceof BackgroundTaskEnded);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try {
+    emit({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 'not-live',
+      description: 'Untracked',
+      uuid: 'notice',
+      session_id: null,
+    });
+    // A shell's launch can name its parent before the list. A second
+    // shell can carry that link only in the list, ahead of the Agent start.
+    emit({
+      ...idle,
+      type: 'system',
+      subtype: 'task_started',
+      parent_task_id: 'agent',
+      uuid: 'shell',
+      session_id: null,
+    });
+    snapshot([idle, active, agent]);
+    snapshot([idle, { ...active, parent_task_id: 'agent' }, agent]);
+    emit({
+      ...agent,
+      type: 'system',
+      subtype: 'task_started',
+      is_backgrounded: true,
+      uuid: 'agent-start',
+      session_id: null,
+    });
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
+      new BackgroundTaskStarted({
+        task_id: 'idle',
+        task_description: 'Quiet',
+        parent_task_id: 'agent',
+      }),
+      new BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
+      new BackgroundTaskStarted({
+        task_id: 'active',
+        task_description: 'Busy',
+        parent_task_id: 'agent',
+      }),
+      new BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
+    ]);
+    await state.prompt(1, 'low');
+    await vi.advanceTimersByTimeAsync(7 * hour);
+    expect(stop_task).not.toHaveBeenCalled();
+    state.result('end', [state.prompt_uuids[0]!]);
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(stop_task).not.toHaveBeenCalled();
+    size = 100;
+    snapshot([idle, active, agent]);
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(stop_task).toHaveBeenCalledExactlyOnceWith('idle');
+    expect(ends()).toEqual([]);
+    snapshot([idle, active, agent]);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    expect(stop_task.mock.calls).toEqual([['idle'], ['idle']]);
+    emit({ type: 'system', subtype: 'task_updated', task_id: 'idle', patch: { status: 'killed' } });
+    snapshot([active, agent]);
+
+    // The second shell eventually goes quiet too. Its accepted stop belongs to the old clock.
+    await vi.advanceTimersByTimeAsync(5 * hour);
+    expect(stop_task.mock.calls).toEqual([['idle'], ['idle'], ['active']]);
+    await state.prompt(2, 'low');
+    state.result('next-end', [state.prompt_uuids[1]!]);
+    await vi.advanceTimersByTimeAsync(hour);
+    emit({
+      type: 'system',
+      subtype: 'task_updated',
+      task_id: 'active',
+      patch: { status: 'killed' },
+    });
+    snapshot([{ ...agent, ambient: true }]);
+    await vi.advanceTimersByTimeAsync(hour);
+    expect(stop_task).toHaveBeenCalledTimes(3);
+    expect(ends()).toEqual([
+      new BackgroundTaskEnded({ task_id: 'idle', task_status: 'timed_out' }),
+      new BackgroundTaskEnded({ task_id: 'active', task_status: 'killed' }),
+      new BackgroundTaskEnded({ task_id: 'agent', task_status: 'ambient' }),
+    ]);
+  } finally {
+    vi.useRealTimers();
+    await state.child.stop();
+  }
+});
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
 // with an empty result after the Panels prompt is queued. That result ended the Panels turn,
@@ -435,7 +594,11 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
     uuid: 'answer',
     session_id: null,
     parent_tool_use_id: null,
-    message: { role: 'assistant', model: 'haiku', content: [{ type: 'text', text: 'Done.' }] },
+    message: {
+      role: 'assistant',
+      model: 'sample-small',
+      content: [{ type: 'text', text: 'Done.' }],
+    },
   });
   result('prompt-result', [prompt_uuid!], { usage: { input_tokens: 7, output_tokens: 3 } });
   await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
@@ -504,7 +667,7 @@ it.each([null, 'existing-session'])(
     const start = new ResolvedConversationStart({
       conversation_id: 'permission-mode',
       backend_key: parse_backend_instance_id('claude'),
-      model: 'haiku',
+      model: 'sample-small',
       reasoning_effort: null,
       role_materials: null,
       workspace_folder: '/synthetic/workspace',
@@ -577,11 +740,128 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
   );
   try {
     await prompt(1, 'low');
-    for (const frame of frames) deliver({ value: frame, done: false });
+    const list = frames.find((f) => f.subtype === 'background_tasks_changed')!;
+    const start = frames.find((f) => f.subtype === 'task_started')!;
+    const done = frames.findLast((f) => f.subtype === 'task_notification')!;
+    const emit = (value: ClaudeSdkMessage) => deliver({ value, done: false });
+    // Fill both bounded histories during the prompt. After the reply ends,
+    // a replay of the first list and notice must not start another turn.
+    const fill = CLAUDE_BACKGROUND_HISTORY_LIMIT + 1;
+    const membership = (task_id: string) => ({
+      ...list,
+      uuid: 'list-' + task_id,
+      tasks: [{ ...start, task_id, tool_use_id: undefined }],
+    });
+    for (let i = 0; i < fill; i++) {
+      const task_id = 'archive-' + i;
+      emit({ ...start, task_id, tool_use_id: task_id });
+      emit(membership(task_id));
+      emit({ ...done, task_id, tool_use_id: task_id });
+    }
+    // Withhold the final list. The notification alone must end the run and wake the reply.
+    for (const frame of frames)
+      if (frame === list || frame.subtype !== 'background_tasks_changed') emit(frame);
     await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
+    const tasks = () =>
+      reported
+        .filter((e) => e instanceof BackgroundTaskStarted || e instanceof BackgroundTaskEnded)
+        .slice(2 * fill);
+    emit(membership('archive-0'));
+    emit({ ...done, task_id: 'archive-0', tool_use_id: 'archive-0' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(start_agent_turn).toHaveBeenCalledOnce();
+    expect(tasks()).toEqual([
+      new BackgroundTaskStarted({
+        task_id: String(start.task_id),
+        task_description: String(start.description),
+        run_id: String(start.run_id),
+        tool_call_id: String(start.tool_use_id),
+      }),
+      new BackgroundTaskEnded({
+        task_id: String(start.task_id),
+        run_id: String(start.run_id),
+        task_status: 'completed',
+      }),
+    ]);
+    // Reuse the task and description. No list ever includes the second run.
+    emit({ ...list, uuid: 'late' });
+    emit(done);
+    await prompt(3, 'low');
+    const empty = { ...list, uuid: 'previous-removal', tasks: [] };
+    emit({ ...start, run_id: 'r2', tool_use_id: 'second' });
+    emit(empty);
+    emit({ ...list, uuid: 'older-run' });
+    emit(done);
+    emit({ ...done, run_id: 'r2', tool_use_id: 'second', status: 'failed' });
+    // The third run moves to the background. A replay of an old empty list
+    // must not settle it after the first real list contains it.
+    emit({ ...start, run_id: 'r3', tool_use_id: 'third', is_backgrounded: false });
+    emit({ ...start, subtype: 'task_updated', run_id: 'r3', patch: { is_backgrounded: true } });
+    emit({
+      ...list,
+      uuid: 'third-list',
+      tasks: [{ ...start, run_id: 'r3', tool_use_id: undefined }],
+    });
+    emit(empty);
+    // An older entry for r2 cannot close r3 or mask the removal of another task.
+    const other = { ...start, task_id: 'other', run_id: 'only', tool_use_id: 'other-tool' };
+    emit(other);
+    emit({ ...list, uuid: 'both', tasks: [{ ...start, run_id: 'r3' }, other] });
+    emit({ ...list, uuid: 'stale-entry', tasks: [{ ...start, run_id: 'r2' }] });
+    emit({ ...done, run_id: 'r3', tool_use_id: 'third', status: 'stopped' });
+    // The result can precede both the start and the first list. A duplicate
+    // must not finish the run twice, or reopen it when the list catches up.
+    const early = { ...done, run_id: 'r4', tool_use_id: 'fourth', status: 'failed' };
+    emit(early);
+    emit(early);
+    emit({ ...start, run_id: 'r4', tool_use_id: 'fourth' });
+    emit(early);
+    emit({ ...list, uuid: 'after-early', tasks: [{ ...start, run_id: 'r4' }] });
+    // A provisional list must not consume the link from a later start.
+    emit({ ...done, run_id: 'r5', tool_use_id: undefined });
+    emit({
+      ...list,
+      uuid: 'before-link',
+      tasks: [{ ...start, run_id: 'r5', tool_use_id: undefined }],
+    });
+    emit({ ...empty, uuid: 'removed-after-notice' });
+    emit({ ...start, run_id: 'r5', tool_use_id: 'fifth' });
+    // Both membership changes can precede the start. With no notification
+    // or later list, the earlier removal must still settle this exact run.
+    const late = { ...start, run_id: 'r6', tool_use_id: 'sixth' };
+    emit({ ...list, uuid: 'first-seen', tasks: [{ ...late, tool_use_id: undefined }] });
+    emit({ ...empty, uuid: 'already-gone' });
+    emit(late);
+    // A fresh list can restore membership before the start arrives. The
+    // earlier omission must not end the run ahead of its actual notice.
+    const relisted = { ...start, run_id: 'r7', tool_use_id: 'seventh' };
+    const seventh = { ...list, tasks: [{ ...relisted, tool_use_id: undefined }] };
+    emit({ ...seventh, uuid: 'listed' });
+    emit({ ...empty, uuid: 'omitted' });
+    emit({ ...seventh, uuid: 'relisted' });
+    emit(relisted);
+    emit({ ...done, run_id: 'r7', tool_use_id: 'seventh' });
+    await vi.waitFor(() => expect(tasks()).toHaveLength(16));
+    expect(tasks().slice(2)).toMatchObject([
+      { run_id: 'r2', tool_call_id: 'second' },
+      { run_id: 'r2', task_status: 'failed' },
+      { run_id: 'r3', tool_call_id: 'third' },
+      { task_id: 'other', tool_call_id: 'other-tool' },
+      { task_id: 'other', task_status: 'unreported' },
+      { run_id: 'r3', task_status: 'stopped' },
+      { run_id: 'r4', tool_call_id: 'fourth' },
+      { run_id: 'r4', task_status: 'failed' },
+      { run_id: 'r5', tool_call_id: 'fifth' },
+      { run_id: 'r5', task_status: 'completed' },
+      { run_id: 'r6', tool_call_id: 'sixth' },
+      { run_id: 'r6', task_status: 'unreported' },
+      { run_id: 'r7', tool_call_id: 'seventh' },
+      { run_id: 'r7', task_status: 'completed' },
+    ]);
     expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
       'Background task "Background sleep and report" completed',
       expect.any(AbortSignal),
+      { native_timer: false },
     );
     expect(turn_endings.map((event) => event.ending)).toEqual(['completed', 'completed']);
     const after_first_end = reported.slice(reported.indexOf(turn_endings[0]!) + 1);
@@ -595,6 +875,67 @@ it('replays a recorded background hand-back as a new turn with tools, text, and 
   }
 });
 
+// Capture the SDK's input, including the bytes encoded for its native image block.
+it.each(attachment_cases)('Claude sends %s in both a new turn and a steer', async (shape) => {
+  const conversation_id = 'attachment-input';
+  const input = await attachment_inputs(conversation_id, shape);
+  const content: unknown[] = [];
+  const state = await live_child(conversation_id, {
+    message_files: input.files,
+    client: {
+      async query(prompt) {
+        if (typeof prompt === 'string') content.push([{ type: 'text', text: prompt }]);
+        else for await (const user of prompt) content.push(user.message.content);
+      },
+    },
+  });
+  const turn = { conversation_id, turn_number: 1 };
+  const options = { sender_label: 'Owner', sender_content: input.content };
+  try {
+    const images = [];
+    if (input.image_path) {
+      // Distinct pictures expose a repeated path or a path paired with the wrong bytes.
+      const second = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      );
+      const kept = await input.files.keep(conversation_id, second, { media_type: 'image/png' });
+      input.content.push(
+        new MessageImage({ stored_file_id: kept.stored_file_id, media_type: 'image/png' }),
+      );
+      images.push(
+        { path: input.image_path, bytes: input.image },
+        { path: kept.absolute_path, bytes: second },
+      );
+    }
+    await state.child.write_prompt(turn, input.content, {
+      ...options,
+      mode: 'steer',
+      selection_change: null,
+    });
+    await expect(state.child.steer(turn, input.content, options)).resolves.toBeInstanceOf(
+      BackendSteerAccepted,
+    );
+    const pieces = [
+      { type: 'text', text: expect.stringContaining(input.text) },
+      ...(input.file_path
+        ? [{ type: 'text', text: expect.stringContaining(input.file_path) }]
+        : []),
+      ...images.flatMap(({ path, bytes }, index) => [
+        { type: 'text', text: expect.stringContaining(`image ${index + 1}: ${path}`) },
+        {
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/png', data: bytes.toString('base64') },
+        },
+      ]),
+    ];
+    expect(content).toEqual([pieces, pieces]);
+  } finally {
+    await state.child.stop();
+    await input.close();
+  }
+});
+
 // Gap: AskUserQuestion answer callbacks never carried a managed file reference to readable bytes.
 it('Claude receives a readable managed image reference with its structured answer', async () => {
   const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
@@ -602,7 +943,6 @@ it('Claude receives a readable managed image reference with its structured answe
   const { join } = await import('node:path');
   const { ConversationMessageFiles } =
     await import('../../../conversation/record/message_files.ts');
-  const { MessageImage } = await import('../../../conversation/message_content.ts');
   const { UserInputAnswer } = await import('../../../conversation/events.ts');
   const { UserInputRequested } = await import('../../../conversation/backends/contracts.ts');
   const root = mkdtempSync(join(tmpdir(), 'claude-answer-'));
@@ -673,12 +1013,20 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   >();
   const start_agent_turn = vi.fn(() => gate.promise);
   const interrupt = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
+  const checkout = { text: 'Fresh checkout', delivered: vi.fn() };
   const state = await live_child('pending-cancel', {
     start_agent_turn,
+    notice: checkout,
     client: { interrupt_and_cancel_queued: interrupt },
   });
+  expect(state.sdk_options.systemPrompt).toMatchObject({ append: checkout.text });
+  expect(checkout.delivered).toHaveBeenCalledOnce();
   try {
     state.deliver({ value: snapshot, done: false });
+    state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
     state.deliver({ value: notice, done: false });
     await vi.waitFor(() => expect(start_agent_turn).toHaveBeenCalledOnce());
     let cancelled = false;
@@ -723,6 +1071,10 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
       done: false,
     });
     state.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
+    state.deliver({
       value: frames.findLast((frame) => frame.subtype === 'task_notification')!,
       done: false,
     });
@@ -737,7 +1089,6 @@ it('aborts a pending autonomous receipt when the Claude child stops', async () =
 
 // Prior driver-only cases miss the core settlement barrier that must release a stale steer.
 it('a stale local steer releases the prior ending and autonomous activation', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const { PromptDeliveryQueued } = await import('../../../conversation/contracts.ts');
   const f = setup();
@@ -781,6 +1132,10 @@ it('a stale local steer releases the prior ending and autonomous activation', as
       done: false,
     });
     native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
+      done: false,
+    });
+    native.deliver({
       value: frames.findLast((frame) => frame.subtype === 'task_notification')!,
       done: false,
     });
@@ -803,7 +1158,6 @@ it('a stale local steer releases the prior ending and autonomous activation', as
 
 // Gap: Stop must interrupt SDK work even when core admission declines its new turn.
 it('interrupts a refused autonomous activation and keeps a fresh prompt separate', async () => {
-  const { setup } = await import('../../../tests/conversation_core_fixture.ts');
   const { observe_promise } = await import('../../../core/promise_observer.ts');
   const f = setup();
   await f.start();
@@ -851,6 +1205,10 @@ it('interrupts a refused autonomous activation and keeps a fresh prompt separate
     ) as ClaudeSdkMessage[];
     native.deliver({
       value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+      done: false,
+    });
+    native.deliver({
+      value: frames.find((frame) => frame.subtype === 'task_started')!,
       done: false,
     });
     native.deliver({
@@ -969,6 +1327,10 @@ it.each(['owned-first', 'background-first'] as const)(
     try {
       native.deliver({
         value: frames.find((frame) => frame.subtype === 'background_tasks_changed')!,
+        done: false,
+      });
+      native.deliver({
+        value: frames.find((frame) => frame.subtype === 'task_started')!,
         done: false,
       });
       const notice = frames.findLast((frame) => frame.subtype === 'task_notification')!;
@@ -1138,5 +1500,99 @@ it('preserves system notices before and after a turn without a second ending', a
     expect(state.turn_endings[0]!.ending).toBe('completed');
   } finally {
     await state.child.stop();
+  }
+});
+
+// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Panels turn,
+// and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
+// recorded: the lifecycle frame names the scheduler before any other frame of the command.
+it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {
+  const fire = (command_uuid: string, text: string): ClaudeSdkMessage[] => [
+    { type: 'command_lifecycle', command_uuid, state: 'started', wakeup_source: 'schedule_wakeup' },
+    { type: 'system', subtype: 'init', session_id: 'session' },
+    {
+      type: 'assistant',
+      message: {
+        model: 'sample-small',
+        content: [{ type: 'tool_use', id: `${command_uuid}-bash`, name: 'Bash', input: {} }],
+      },
+    },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: `${command_uuid}-bash` }] },
+    },
+    { type: 'assistant', message: { model: 'sample-small', content: [{ type: 'text', text }] } },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      session_id: 'session',
+      uuid: `${command_uuid}-result`,
+    },
+    { type: 'command_lifecycle', command_uuid, state: 'completed' },
+  ];
+  let admit = true;
+  const start_agent_turn = vi.fn(
+    async (_reason: string, _signal?: AbortSignal, _options?: { native_timer: boolean }) =>
+      admit ? { conversation_id: 'timer', turn_number: 2 } : null,
+  );
+  const interrupt_running_command = vi.fn(async () => {});
+  const { child, deliver, reported, turn_endings, prompt, hooks } = await live_child('timer', {
+    vendor_session_cursor: 'session',
+    start_agent_turn,
+    admits_native_timers: true,
+    client: { interrupt_running_command },
+  });
+  try {
+    for (const frame of fire('first', 'Fired')) deliver({ value: frame, done: false });
+    await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
+    expect(turn_endings[0]!.ending).toBe('completed');
+    expect(start_agent_turn).toHaveBeenCalledExactlyOnceWith(
+      'A timer that the agent scheduled fired',
+      expect.any(AbortSignal),
+      { native_timer: true },
+    );
+    const first = reported.slice();
+    expect(first.some((event) => event instanceof ToolCallStarted)).toBe(true);
+    expect(first.some((event) => event instanceof AgentMessageCompleted)).toBe(true);
+
+    admit = false;
+    const [started, ...rest] = fire('second', 'Not admitted');
+    deliver({ value: started!, done: false });
+    await vi.waitFor(() => expect(interrupt_running_command).toHaveBeenCalledOnce());
+    // A prompt waits until the stopped run settles, so their frames cannot mix.
+    let prompted = false;
+    const prompting = prompt(3, 'low').then(() => (prompted = true));
+    for (const frame of rest) deliver({ value: frame, done: false });
+    await prompting;
+    expect(prompted).toBe(true);
+    const second = reported.slice(first.length);
+    expect(second.filter((event) => event instanceof SystemNoticeReported)).toHaveLength(1);
+    expect(second.some((event) => event instanceof AgentMessageCompleted)).toBe(false);
+    expect(turn_endings).toHaveLength(1);
+
+    // Claude's hooks report what can still fire: a scheduling call, then each turn's list.
+    const signal = new AbortController().signal;
+    const timers = () =>
+      reported
+        .filter((event) => event instanceof NativeTimersReported)
+        .map((e) => e.timers_can_fire);
+    await hooks.PostToolUse![0]!.hooks[0]!(
+      { hook_event_name: 'PostToolUse', tool_name: 'CronCreate' } as never,
+      undefined,
+      { signal },
+    );
+    await hooks.Stop![0]!.hooks[0]!({ hook_event_name: 'Stop' } as never, undefined, { signal });
+    await hooks.Stop![0]!.hooks[0]!(
+      { hook_event_name: 'Stop', session_crons: [] } as never,
+      undefined,
+      { signal },
+    );
+    await vi.waitFor(() => expect(timers()).toEqual([true, false]));
+  } finally {
+    await child.stop();
   }
 });

@@ -7,6 +7,8 @@ import type {
   MachineUpdateState,
   UpdateInterruption,
   UpdateAttemptView,
+  ServerUpdateStep,
+  UpdateConfirmation,
 } from './view_contracts.d.ts';
 export type {
   UpdateState,
@@ -15,6 +17,8 @@ export type {
   MachineUpdateState,
   UpdateInterruption,
   UpdateAttemptView,
+  ServerUpdateStep,
+  UpdateConfirmation,
 } from './view_contracts.d.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { ExecutorIdentity } from '../../execution_identity.ts';
@@ -141,22 +145,16 @@ export type UpdateExperience = readonly [
 export interface UpdateProvider {
   readonly refresh_interval_seconds?: number;
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;
-  download_artifact(
-    artifact_id: number,
-    destination: string,
-    signal?: AbortSignal,
-    source?: ArtifactSource,
-  ): Promise<void>;
+  download_artifact(artifact_id: number, destination: string, signal?: AbortSignal): Promise<void>;
 }
 /** Required adapters; callers cannot silently replace an unavailable operation. */
 export interface ReleaseStaging {
   stage(provider: UpdateProvider, release: PublishedUpdate, current_root: string): Promise<string>;
 }
 export interface InstallerOperations {
-  readonly requires_snapshot?: boolean;
   /** Refuse a database off the staged chain. True when the installer must run steps. */
   node_schema_steps_pending(database: string, staged_app: string): boolean | Promise<boolean>;
-  /** While the home serves: copy the database into the backup directory and check it fully. */
+  /** Prepare an unpublished online copy. The installer checks the final stopped source. */
   stage_snapshot(database: string, backup_directory: string): Promise<string>;
   prepare(options: {
     current_root: string;

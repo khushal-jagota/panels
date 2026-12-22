@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { publish_github_release } from './github_publication.ts';
 
-async function fixture() {
+async function fixture(historical = false) {
   const root = await mkdtemp(join(tmpdir(), 'github-publication-'));
   await mkdir(join(root, 'inputs'));
   await mkdir(join(root, 'receipt'));
@@ -33,8 +33,7 @@ async function fixture() {
     'mac-home.zip',
     'build.zip',
     'mac-home-build.zip',
-    'machine-compatibility-linux.zip',
-    'machine-compatibility-darwin.zip',
+    ...(historical ? ['machine-compatibility-linux.zip', 'machine-compatibility-darwin.zip'] : []),
   ];
   const artifacts = [];
   for (const [index, name] of names.entries()) {
@@ -69,15 +68,23 @@ async function fixture() {
     join(root, 'receipt/publication-audit.json'),
     JSON.stringify({
       source_run,
+      release_checks: historical ? ['machine-compatibility'] : [],
       publishing_run: { ...source_run, source_sha: main_sha },
+      ios_review: {
+        external_testflight: {
+          group: 'Panels beta',
+          build: 42,
+          expires_at: '2099-01-01T00:00:00Z',
+        },
+      },
       artifacts,
     }),
   );
   return { root, sha, main_sha, receipt };
 }
 
-test('permanent server publication keeps desktop latest and binds every consumer to permanent assets', async () => {
-  const { root, sha, main_sha, receipt } = await fixture();
+async function permanentAssets(historical: boolean) {
+  const { root, sha, main_sha, receipt } = await fixture(historical);
   const requests: { method: string; url: string; body: Record<string, unknown> }[] = [];
   const uploaded = new Map<string, { id: number; bytes: string }>();
   const desktop = 'desktop-v1';
@@ -150,33 +157,40 @@ test('permanent server publication keeps desktop latest and binds every consumer
         artifact_source: 'github-release',
         artifact_id: uploaded.get(name!)!.id,
       });
-    expect([...uploaded.keys()]).toEqual([
-      'app.zip',
-      'mac.zip',
-      'linux-executor.zip',
-      'mac-home.zip',
-      'build.zip',
-      'mac-home-build.zip',
-      'machine-compatibility-linux.zip',
-      'machine-compatibility-darwin.zip',
-      'publication-audit.json',
-      'publication-actions.json',
-      'publication.json',
-    ]);
-    const workflow = parse(
-      await readFile(
-        new URL('../../../.github/workflows/publish-typescript-release.yml', import.meta.url),
-        'utf8',
-      ),
-    );
-    expect(workflow.permissions.contents).toBe('read');
-    expect(workflow.jobs.receipt.permissions.contents).toBe('write');
-    const steps = workflow.jobs.receipt.steps;
-    expect(steps.at(-1).run).toContain('github_publication_main.ts');
-    expect(steps.at(-2).with.name).toBe('panels-publication-proof');
+    return [...uploaded.keys()];
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+test('historical checks add only their evidence to the permanent release and keep desktop latest', async () => {
+  const packages = [
+    'app.zip',
+    'mac.zip',
+    'linux-executor.zip',
+    'mac-home.zip',
+    'build.zip',
+    'mac-home-build.zip',
+  ];
+  const receipts = ['publication-audit.json', 'publication-actions.json', 'publication.json'];
+  expect(await permanentAssets(false)).toEqual([...packages, ...receipts]);
+  expect(await permanentAssets(true)).toEqual([
+    ...packages,
+    'machine-compatibility-linux.zip',
+    'machine-compatibility-darwin.zip',
+    ...receipts,
+  ]);
+  const workflow = parse(
+    await readFile(
+      new URL('../../../.github/workflows/publish-typescript-release.yml', import.meta.url),
+      'utf8',
+    ),
+  );
+  expect(workflow.permissions.contents).toBe('read');
+  expect(workflow.jobs.receipt.permissions.contents).toBe('write');
+  const steps = workflow.jobs.receipt.steps;
+  expect(steps.at(-1).run).toContain('github_publication_main.ts');
+  expect(steps.at(-2).with.name).toBe('panels-publication-proof');
 });
 
 test('changed checked ZIP leaves the release as a draft and never publishes', async () => {
@@ -226,8 +240,22 @@ test('staging runs fast suites and only the main release path schedules installe
   for (const suite of ['server-suite', 'web-suite']) {
     expect(staging.jobs[suite].uses).toEqual(release.jobs[suite].uses);
   }
-  expect(release.jobs['release-gate'].needs).toEqual(
-    expect.arrayContaining(['linux-upgrade', 'mac-upgrade']),
-  );
+  expect(release.on.pull_request.types).toContain('edited');
+  const choices = [
+    'linux-upgrade',
+    'mac-upgrade',
+    'mac-join',
+    'first-install',
+    'machine-compatibility',
+    'web-suite',
+    'server-suite',
+  ];
+  expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
+  for (const job of choices) {
+    expect(release.jobs[job].needs).toContain('inventory');
+    expect(release.jobs[job].if).toContain(`'${job}'`);
+  }
+  expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
+  expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
 });

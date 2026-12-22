@@ -89,6 +89,27 @@ export function remove_ticket_block(
     });
   touch_blocked_ticket(tx, blocked, now);
 }
+/** Only live outgoing links lose a block. Incoming links do not release work. */
+export function deletion_blocks(sql: ReadSql, id: string) {
+  return sql.all<{ id: string; title: string }>(
+    `SELECT child.id,child.title FROM ticket_blocks b
+     JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
+     JOIN tickets child ON child.id=b.blocked_ticket_id
+     WHERE blocker.id=? AND ${LIVE_BLOCKER_PREDICATE} ORDER BY child.id`,
+    [id],
+  );
+}
+/** Open Tickets outside a Manager that lose their last live blocker when all its Tickets go. */
+export function manager_deletion_blocks(sql: ReadSql, manager_id: string) {
+  return sql.all<{ id: string; title: string }>(
+    `SELECT child.id,child.title FROM ticket_blocks b
+     JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
+     JOIN tickets child ON child.id=b.blocked_ticket_id
+     WHERE child.stage != 'done' AND child.manager_id IS NOT ? AND ${LIVE_BLOCKER_PREDICATE}
+     GROUP BY child.id HAVING min(blocker.manager_id IS ?) = 1 ORDER BY child.id`,
+    [manager_id, manager_id],
+  );
+}
 export function blocked_ticket_ids(sql: ReadSql): Set<string> {
   return new Set(
     sql

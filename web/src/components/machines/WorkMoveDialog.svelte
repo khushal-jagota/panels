@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
+  import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
   import type { WorkMoveOwner, WorkMoveOperation } from "../../../../server/work_moves/contracts";
   import { queries } from "../../lib/queryCatalogue";
@@ -74,8 +76,8 @@
     : workMoveFinishedTitle(items, everything, progressTarget));
   const activeItem = $derived(activeIndex >= 0 ? items[activeIndex]! : null);
   const announcement = $derived(!shown ? "" : active
-    ? `${everything && activeItem ? `${activeItem.title}: ` : ""}${currentRowLabel(activeItem ?? single)}`
-    : title);
+    ? `${everything && activeItem ? `${linkLabels(activeItem.title)}: ` : ""}${currentRowLabel(activeItem ?? single)}`
+    : linkLabels(title));
   const retryable = $derived(Boolean(single?.result?.error && !single.result.moved));
 
   function rowLabel(index: number | null): string {
@@ -156,7 +158,7 @@
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
   <form onsubmit={event => { event.preventDefault(); void move(); }}>
     <div class="head">
-      <h2 id={id}>{title}</h2>
+      <h2 id={id}>{linkLabels(title)}</h2>
       <span class="head-end">
         {#if everything && active}<span class="count num">{Math.min(completed + 1, items.length)} of {items.length}</span>{/if}
         {#if shown}<span class="timer num">{workMoveDuration(totalMs)}</span>{/if}
@@ -207,7 +209,7 @@
               {:else if state === "failed"}<svg class="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
               {:else}<span class="ring"></span>{/if}
             </span>
-            <span class="what">{item.title}{#if isActive}<span class="sub">{currentRowLabel(item)}</span>{/if}</span>
+            <span class="what">{linkLabels(item.title)}{#if isActive}<span class="sub">{currentRowLabel(item)}</span>{/if}</span>
             <span class="time">
               {#if row?.slow}<span class="slow">longer than usual</span>{/if}
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>
@@ -241,10 +243,10 @@
 
     <div class="slot" class:two={everything}>
       {#if !shown}
-        <p class="note">{everything ? "Unfinished Tickets, active Managers and the Chief start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
+        <p class="note">{everything ? "Unfinished Tickets, active Managers and the Boss start new conversations from their records." : "Starts a new conversation from its record."} Push work before the move.</p>
         {#if !machines.isPending && !choices.length && !targetMachineId}<p class="note">No other machine is registered.</p>{/if}
-        {#if machines.error}<ErrorLine error={machines.error} />{/if}
-        {#if moves.error}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
+        {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
+        {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
       {:else if finished && !summary.ok}
         <div class="outcome">

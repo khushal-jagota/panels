@@ -44,7 +44,8 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
   }
   syncBuiltinESMExports();
   vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', 'sdk-py');
-  vi.stubEnv('SDK_INHERITED_TEST_VALUE', 'inherited');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'synthetic');
+  vi.stubEnv('CLAUDE_CONFIG_DIR', '/synthetic/profile');
   vi.stubEnv('CLAUDECODE', '1');
   vi.stubEnv('NODE_OPTIONS', '--sdk-environment-probe');
   vi.stubEnv('DEBUG', 'sdk-environment-probe');
@@ -53,14 +54,15 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
   try {
     // Builtin process entry points are fail-closed before the real SDK loads.
     const server_environment = { ...process.env };
-    const expected_environment: NodeJS.ProcessEnv = {
-      ...process.env,
-      CLAUDE_CODE_ENTRYPOINT: 'panels',
-      CLAUDE_AGENT_SDK_VERSION: '0.3.334',
-    };
-    delete expected_environment.CLAUDECODE;
     const { CLAUDE_AGENT_SDK_VERSION } = await import('./sdk.ts');
-    expect(CLAUDE_AGENT_SDK_VERSION).toBe('0.3.334');
+    const expected_environment: NodeJS.ProcessEnv = {
+      CLAUDE_CONFIG_DIR: '/synthetic/profile',
+      CLAUDE_CODE_ENTRYPOINT: 'panels',
+      CLAUDE_AGENT_SDK_VERSION,
+    };
+    for (const key of ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER']) {
+      if (process.env[key] !== undefined) expected_environment[key] = process.env[key];
+    }
     const { probe_claude_model_catalog } = await import('./model_catalog.ts');
     await expect(
       probe_claude_model_catalog('/synthetic/claude-metadata-probe', children),
@@ -73,16 +75,7 @@ it('pins real SDK child metadata and leaves the server environment unchanged', a
     expect(captured).toBeDefined();
     expect(captured!.command).toBe('/synthetic/claude-metadata-probe');
     expect(captured!.options.env).toEqual(expected_environment);
-    expect(captured!.options.env!.NODE_OPTIONS).toBe('--sdk-environment-probe');
-    expect(captured!.options.env!.DEBUG).toBe('sdk-environment-probe');
-    expect(captured!.options.env).not.toHaveProperty('CLAUDECODE');
-    expect(captured!.options.env).not.toHaveProperty('NoDefaultCurrentDirectoryInExePath');
-    expect(process.env).not.toHaveProperty('NoDefaultCurrentDirectoryInExePath');
     expect({ ...process.env }).toEqual(server_environment);
-    expect(captured!.options.env!.CLAUDE_CODE_ENTRYPOINT).toBe('panels');
-    expect(captured!.options.env!.CLAUDE_AGENT_SDK_VERSION).toBe('0.3.334');
-    expect(captured!.options.env!.SDK_INHERITED_TEST_VALUE).toBe('inherited');
-    expect(captured!.options.env!.HOME).toBe(process.env.HOME);
     expect(unexpected).toEqual([]);
   } finally {
     children.seal();

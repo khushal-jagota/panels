@@ -4,18 +4,19 @@
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
-  import type { NavigationHealth } from "../lib/navigation/owner";
-  import { releaseState, requestReleaseReload } from "../lib/releaseMonitor";
+  import { isStep, pictureUrl, type SidebarCard } from "../lib/sidebarCards";
+  import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
-  import type { UpdateStatus } from "../lib/updates/contracts";
-  import { machineFailureCard, updateCard, type UpdateCardState } from "../lib/updates/logic/presentation";
-  import { RAIL_MOTION } from "../lib/workspaceRailMotion";
+  import { isMoving, move, release } from "../lib/motion/engine";
+  import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
+  import { TIMINGS, timingProgress } from "../lib/motion/timings";
 
-  let { connectionState, navigationHealth = null, showsSavedSession = false, status, presentation,
-    blocked, actionError, oninstall, onretry }: {
-    connectionState: ConnectionStatus; navigationHealth?: NavigationHealth; showsSavedSession?: boolean;
-    status: UpdateStatus | undefined; presentation: UpdateCardState | null;
-    blocked: boolean; actionError: string | null;
+  let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
+    connectionState: ConnectionStatus;
+    request: SidebarCard | null;
+    attempt?: string;
+    actionError: string | null;
+    ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
   const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
@@ -28,7 +29,10 @@
   async function openReachDialog(): Promise<void> {
     reachFailed = false;
     serverAddress = await desktopBridge().storedServerAddress() ?? "";
-    if (!reachDialog?.open) reachDialog?.showModal();
+    if (reachDialog) openDialog(reachDialog, { away: POP_AWAY });
+  }
+  function closeReachDialog(): void {
+    if (reachDialog) void closeDialog(reachDialog, { away: POP_AWAY });
   }
 
   async function retryServer(): Promise<void> {
@@ -41,47 +45,36 @@
       }
       retryChangeStream();
       void refreshScreen();
-      reachDialog?.close();
+      closeReachDialog();
     } finally { checking = false; }
   }
 
   $effect(() => {
-    if (connectionState === "connected") reachDialog?.close();
+    if (connectionState === "connected") closeReachDialog();
   });
 
-  // The desktop app opens with the last session's data. Until the server replaces it on
-  // screen, the line says so. A navigation warning, when there is one, says more.
-  const SAVED_SESSION = { state: "saved_session" } as const;
-  type ShownHealth = NavigationHealth | typeof SAVED_SESSION;
-  // One signal at a time. While the card says Panels cannot be reached, or that it is
-  // updating, the line under it says nothing more: a lost connection is the card's to report.
-  const shownHealth = $derived<ShownHealth>(blocked || presentation === "unreachable" || presentation === "offline" ? null
-    : navigationHealth ?? (showsSavedSession ? SAVED_SESSION : null));
-  const statusKey = $derived(presentation ?? (shownHealth ? "navigation" : null));
-  let displayedWord = $state<UpdateCardState | "navigation" | null>(null);
-  const desktopUnreachable = $derived(desktop && displayedWord === "unreachable");
-  let displayedHealth = $state.raw<ShownHealth>(null);
+  let displayed = $state.raw<SidebarCard | null>(null);
   let textOut = $state(false);
-  // The card follows the displayed word, so its text changes with the crossfade.
-  const card = $derived(displayedWord === "machine_failed" ? machineFailureCard(status)
-    : displayedWord === null || displayedWord === "navigation" ? null : updateCard(displayedWord, status));
-  const additionalFailure = $derived(
-    (displayedWord === "available" || displayedWord === "mac_available" || displayedWord === "failed") &&
-    connectionState === "connected" && !$releaseState.pageBehindServer ? machineFailureCard(status) : null);
-  function activate(): void {
-    if (!card?.action) return;
-    switch (card.action.does) {
-      case "install": oninstall(); break;
-      case "refresh": requestReleaseReload(); break;
-      case "reconnect": retryChangeStream(); break;
-      case "retry": onretry("retry"); break;
-      case "retry_machines": onretry("retry_machines"); break;
+  async function reconnect() {
+    checking = true;
+    try {
+      retryChangeStream();
+      await probeServer();
+    } finally { checking = false; }
+  }
+  function press(card: SidebarCard) {
+    switch (card.statusAction) {
+      case "install": return oninstall;
+      case "refresh": return desktop ? undefined : requestReleaseReload;
+      case "reconnect": return desktop && card.id === "unreachable" ? openReachDialog : reconnect;
+      case "retry": return () => onretry("retry");
+      case "retry_machines": return () => onretry("retry_machines");
+      default: return card.press;
     }
   }
   let open = $state(false);
   let closing = $state(false);
   let slot = $state<HTMLDivElement | null>(null);
-  let resize: Animation | null = null;
 
   // The slot's height has one lifecycle and one rule: every handover starts from the
   // size on screen. The 0fr to 1fr row carries an entrance and an exit on its own, but
@@ -91,20 +84,11 @@
   // rendered size first. Opposite directions share the rule, so neither can expose a
   // size the user was not already looking at.
   //
-  // A cancelled animation settles its promise after the replacement is already in
-  // hand, so cleanup releases the handle only while it still owns it. Otherwise a
-  // later handover has nothing to cancel, and a stale effect outlives it.
+  // A new handover starts from the size on screen.
   function animateHeight(from: number, to: number, delay = 0): void {
-    dropResize();
-    if (!slot || typeof slot.animate !== "function") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (Math.abs(to - from) <= 0.5) return;
-    const animation = slot.animate([{ height: `${from}px` }, { height: `${to}px` }],
-      { duration: RAIL_MOTION.space, delay, easing: RAIL_MOTION.ease, fill: "backwards" });
-    resize = animation;
-    void animation.finished.catch(() => {}).then(() => {
-      if (resize === animation) resize = null;
-    });
+    if (!slot) return;
+    if (Math.abs(to - from) <= 0.5) { dropResize(); return; }
+    move(slot, { height: to }, "move", { from: { height: from }, delay });
   }
 
   // The endpoint is always the card's own height. The slot is not a reliable endpoint:
@@ -131,40 +115,36 @@
   // which reads as a jump up before the fall. The row still collapses underneath on the
   // same schedule, so both land on zero together.
   function collapseHeight(): void {
-    if (!resize || !slot) { dropResize(); return; }
-    animateHeight(slot.getBoundingClientRect().height, 0, RAIL_MOTION.exit);
+    if (!slot || !isMoving(slot)) { dropResize(); return; }
+    animateHeight(slot.getBoundingClientRect().height, 0, TIMINGS.state.duration * 1000);
   }
 
   function dropResize(): void {
-    resize?.cancel();
-    resize = null;
+    if (slot) release(slot);
   }
 
   // The slot leaves with the component. A detached node keeps a running effect alive.
   onDestroy(dropResize);
-  const motionStyle = `--glide-space:${RAIL_MOTION.space}ms;--glide-fade:${RAIL_MOTION.fadeIn}ms;--glide-delay:${RAIL_MOTION.fadeDelay}ms;--glide-exit:${RAIL_MOTION.exit}ms;--glide-ease:${RAIL_MOTION.ease};--glide-enter:${RAIL_MOTION.enter};--glide-leave:${RAIL_MOTION.leave}`;
 
   $effect(() => {
-    const word = statusKey;
-    const health = shownHealth;
+    const next = request;
     let obsolete = false;
     let frame: number | undefined;
     let timer: number | undefined;
-    if (word !== null) {
+    if (next) {
       // A swap between two open occupants owns its own distance. An entrance does not:
       // the row glide already carries it.
-      const replacing = untrack(() => open && displayedWord !== null && (displayedWord !== word || displayedHealth !== health));
+      const replacing = untrack(() => open && displayed && displayed.id !== next.id);
       const previousHeight = replacing && slot ? slot.getBoundingClientRect().height : null;
       // A return during the collapse keeps the size the collapse had reached.
       const returningHeight = untrack(() =>
-        !replacing && !open && resize !== null && slot ? slot.getBoundingClientRect().height : null);
+        !replacing && !open && slot && isMoving(slot) ? slot.getBoundingClientRect().height : null);
       const applyWord = async () => {
         if (obsolete) return;
         // The row can still move during the text fade. Start from its current
         // rendered height, rather than the height from before that fade.
         const handoverHeight = previousHeight !== null && slot ? slot.getBoundingClientRect().height : null;
-        displayedWord = word;
-        displayedHealth = health;
+        displayed = next;
         textOut = false;
         closing = false;
         await tick();
@@ -194,10 +174,9 @@
       open = false;
       closing = true;
       timer = window.setTimeout(() => {
-        displayedWord = null;
-        displayedHealth = null;
+        displayed = null;
         closing = false;
-      }, RAIL_MOTION.exit + RAIL_MOTION.space);
+      }, timingProgress("state").duration + timingProgress("move").duration);
     }
     return () => {
       obsolete = true;
@@ -207,55 +186,69 @@
   });
 </script>
 
-<div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={status?.attempt?.attempt_id}
+<div bind:this={slot} class="status-slot" data-shell-status data-update-attempt={attempt}
   data-open={open ? "" : undefined} data-closing={closing ? "" : undefined}
-  aria-hidden={statusKey === null ? "true" : undefined} style={motionStyle}>
-  <div role="status" aria-live="polite" inert={closing ? true : undefined}>
-    {#if displayedWord}
-      <div class="status-card" data-state={card?.tone ?? "changing"}
-        data-connection-status data-connection-state={connectionState} data-status-state={presentation ?? "none"}>
-        {#if card}
-          <span class="status-base">
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="status-word swap" data-out={textOut ? "" : undefined}>{card.word}</span>
-            {#if card.action && !desktopUnreachable && !(desktop && card.action.does === "refresh")}
-              <button type="button" class="swap status-action" data-out={textOut ? "" : undefined}
-                data-shell-refresh={card.action.does === "refresh" ? "" : undefined} onclick={activate}>{card.action.label}</button>
-            {/if}
-            {#if desktopUnreachable}
-              <button type="button" class="swap status-info status-info--alone" aria-label="Server connection details" data-out={textOut ? "" : undefined}
-                data-desktop-connection-info onclick={openReachDialog}>i</button>
-            {/if}
-          </span>
-          {#if actionError && !blocked}<span role="alert">{actionError}</span>{/if}
-          {#if card.detail && !desktopUnreachable}<span class="swap status-detail" data-out={textOut ? "" : undefined}>{card.detail}</span>{/if}
+  aria-hidden={!request ? "true" : undefined}>
+  <div role="status" aria-live="polite" inert={closing || textOut}>
+    {#if displayed}
+      {@const card = displayed}
+      {@const action = press(card)}
+      {@const phase = checking && card.statusAction === "reconnect" ? "running" : card.phase ?? "rest"}
+      {@const done = phase === "done"}
+      {@const copy = done && card.done ? card.done : card}
+      {@const slim = card.size === "slim"}
+      {@const picture = done && card.done?.picture || card.picture}
+      {#snippet pill()}
+        {#if phase === "running"}
+          <span class="card-action"><span class="spin"></span>{card.running}</span>
+        {:else if done && !slim}
+          <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
+        {:else if !done && action}
+          <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d={card.statusAction === "reconnect"
+              ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
+              : "M5 12h13M13 6.5l5.5 5.5-5.5 5.5"}/>
+          </svg></span>
         {/if}
-        {#if displayedHealth}
-          <span class="navigation-health" data-navigation-health={displayedHealth.state} data-state={"changing"}>
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="navigation-health-text"><span>{displayedHealth.state === "saved_session" ? "Showing your last session" : `Navigation ${displayedHealth.state}`}</span>
-            </span>
+      {/snippet}
+      <div class="status-card" data-size={card.size} data-phase={phase} data-picture={picture}
+        data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
+        data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
+        <button type="button" class="card-button" disabled={phase !== "rest" || !action}
+          aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
+          {#if card.picture}
+            {#key card.picture}
+              <span class={slim ? "tile" : "scene"} style:background-image={`url(${pictureUrl(card.picture)})`}></span>
+            {/key}
+          {/if}
+          {#if card.done?.picture}
+            {#key card.done.picture}
+              <span class="scene scene-done" style:background-image={`url(${pictureUrl(card.done.picture)})`}></span>
+            {/key}
+          {/if}
+          <span class="swap" data-out={textOut ? "" : undefined}>
+            <span class="title">{copy.title}</span>
+            {#if copy.line && (!slim || done)}<span class="line">{copy.line}</span>{/if}
+            {#if slim}{@render pill()}{/if}
           </span>
+          {#if !slim}{@render pill()}{/if}
+          {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
+        </button>
+        {#if isStep(card) && !done}
+          <button type="button" class="dismiss" aria-label={`Dismiss ${card.title}`} onclick={() => ondismiss(card)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
         {/if}
       </div>
-      {#if additionalFailure}
-        <div class="status-card" data-state="wrong">
-          <span class="status-base">
-            <span class="status-mark" aria-hidden="true"></span>
-            <span class="status-word">{additionalFailure.word}</span>
-            {#if additionalFailure.action}
-              <button type="button" class="status-action" onclick={() => onretry("retry_machines")}>{additionalFailure.action.label}</button>
-            {/if}
-          </span>
-        </div>
-      {/if}
+      {#if actionError && card.statusAction}<span class="status-error" role="alert">{actionError}</span>{/if}
     {/if}
   </div>
 </div>
 
 {#if desktop}
   <dialog bind:this={reachDialog} aria-labelledby={reachTitle} data-desktop-connection-dialog
-    onclick={(event) => { if (event.target === reachDialog) reachDialog?.close(); }}>
+    oncancel={(event) => { event.preventDefault(); closeReachDialog(); }}
+    onclick={(event) => { if (event.target === reachDialog) closeReachDialog(); }}>
     <div class="reach-dialog">
       <h2 id={reachTitle}>Can't reach the server</h2>
       <p>{serverAddress}</p>
@@ -272,59 +265,124 @@
 
 <style>
   dialog { width: min(var(--desktop-dialog-width), calc(100% - var(--space-5))); margin: auto; padding: 0; border: var(--border-hairline) solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-default); box-shadow: var(--shadow-float); }
-  dialog[open] { animation: reach-in var(--motion-slow) var(--motion-ease); }
   dialog::backdrop { background: var(--scrim); }
   .reach-dialog { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   .reach-dialog h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--text-strong); margin: 0; }
   .reach-dialog p { font-size: var(--type-body); color: var(--text-muted); overflow-wrap: anywhere; margin: 0; }
   .reach-dialog .reach-problem { color: var(--accent-error); }
   .reach-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: reach-spin var(--motion-loop-spin) linear infinite; }
-  @keyframes reach-spin { to { transform: rotate(360deg); } }
-  @keyframes reach-in { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { dialog[open], .reach-spinner { animation: none; } }
+  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
-  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--glide-space) var(--glide-ease); }
+  /* The slot opens on the move timing. The card arrives on the move timing once the slot has
+     begun to open, and leaves on the state timing. */
+  .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--timing-move-duration) var(--timing-ease); }
   .status-slot > div { min-height: 0; overflow: hidden; }
   .status-slot[data-open] { grid-template-rows: 1fr; }
-  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--glide-exit); }
+  .status-slot[data-closing] { grid-template-rows: 0fr; transition-delay: var(--timing-state-duration); }
   .status-card {
-    display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); width: 100%; border: 0; font: inherit; text-align: left; padding: var(--space-2); margin-bottom: var(--space-2);
-    border-radius: var(--radius-sm); background: var(--accent-surface); color: var(--accent-text); font-size: var(--type-xs);
+    container-type: inline-size;
+    --wall: var(--sidebar-card-day-wall); --ink: var(--sidebar-card-day-ink); --soft-ink: var(--sidebar-card-day-soft-ink);
+    --action: var(--sidebar-card-day-ink); --action-ink: var(--sidebar-card-light-ink); --tick: var(--sidebar-card-day-tick);
+    position: relative; margin-bottom: var(--stage-gap);
     opacity: 0; transform: translateY(var(--space-1));
-    transition: opacity var(--glide-fade) var(--glide-enter) var(--glide-delay), transform var(--glide-fade) var(--glide-enter) var(--glide-delay), background-color var(--motion-slow) var(--motion-ease);
+    transition: opacity var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), transform var(--timing-move-duration) var(--timing-ease) var(--timing-make-room), background-color var(--timing-move-duration) var(--timing-ease);
   }
   .status-slot[data-open] .status-card { opacity: 1; transform: none; }
   .status-slot[data-closing] .status-card {
     opacity: 0; transform: translateY(calc(var(--space-1) * -1));
-    transition: opacity var(--glide-exit) var(--glide-leave), transform var(--glide-exit) var(--glide-leave);
+    transition: opacity var(--timing-state-duration) var(--timing-ease), transform var(--timing-state-duration) var(--timing-ease);
   }
-  .status-card[data-state="wrong"] { background: var(--error-surface); color: var(--text-strong); }
-  .status-card[data-state="done"] .status-mark { background: var(--accent-done); }
   .swap { transition: opacity var(--motion-fast) var(--motion-ease); }
   .swap[data-out] { opacity: 0; }
-  .status-detail { flex-basis: 100%; }
-  .status-base { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-  .navigation-health { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-  .navigation-health .status-mark { align-self: start; margin-top: .4em; }
-  .navigation-health-text { min-width: 0; overflow-wrap: anywhere; }
-  .status-mark { width: 7px; height: 7px; flex: none; border-radius: var(--radius-pill); background: var(--accent-bright); }
-  .status-card[data-state="wrong"] .status-mark { background: var(--accent-error); }
-  .status-card[data-state="changing"] .status-mark { animation: status-pulse 1.6s var(--motion-ease) infinite; }
-  .navigation-health[data-state="changing"] .status-mark { background: var(--accent-bright); animation: status-pulse 1.6s var(--motion-ease) infinite; }
-  .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .status-action { flex: none; margin-left: auto; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 660; cursor: pointer; }
-  .status-action:hover { text-decoration: underline; }
-  .status-info { flex: none; width: 16px; height: 16px; margin-left: var(--space-1); padding: 0; border: var(--border-hairline) solid currentColor; border-radius: var(--radius-pill); background: transparent; color: inherit; font: 600 10px/14px var(--font-ui); opacity: .75; cursor: pointer; }
-  .status-info--alone { margin-left: auto; }
-  .status-info:hover { opacity: 1; }
-  .status-action:focus-visible, .status-info:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
-  @keyframes status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  @media (max-width: 720px) {
-    .status-card { margin: 0; border-radius: 0; padding: var(--space-3); }
+  .status-error { display: block; margin: calc(var(--space-1) * -1) var(--space-1) var(--stage-gap); color: var(--accent-error); font-size: var(--type-small); white-space: normal; }
+  /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
+     own light, so its colours are the same in both themes. */
+  [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
+  [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  [data-size="slim"] { --ink: var(--tone-strong); }
+  /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
+     stands inside it, in the card's own ink. */
+  .status-card button { --focus-ring: var(--ink); --focus-offset: -3px; }
+  .card-button {
+    --copy-width: 152px;
+    position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start;
+    width: 100%; height: 150px; padding: 14px 14px 14px 16px; border: 0; border-radius: var(--sidebar-card-radius);
+    overflow: hidden; text-align: left; font: inherit; color: var(--ink); opacity: 1; background: var(--wall);
+    transition: background-color var(--timing-move-duration) var(--timing-ease), color var(--timing-move-duration) var(--timing-ease);
+  }
+  .card-button:disabled { cursor: default; -webkit-text-fill-color: currentColor; }
+  button:enabled { cursor: pointer; }
+  .swap { position: relative; width: var(--copy-width); }
+  .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.08; letter-spacing: -.035em; overflow-wrap: anywhere;
+    /* The tight lines clip a descender without this. */
+    padding-bottom: 3px; margin-bottom: -3px; }
+  .line { display: block; margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
+  .card-action {
+    position: relative; margin-top: auto; height: 28px; padding: 0 13px; border-radius: var(--radius-pill);
+    background: var(--action); color: var(--action-ink); font-size: 13px; font-weight: 500; display: flex;
+    align-items: center; gap: 6px; white-space: nowrap;
+    transition: transform var(--timing-state-duration) var(--timing-ease);
+  }
+  svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  /* Behind the button's own focus ring, which it would cover. */
+  .scene {
+    position: absolute; z-index: -1; inset: 0 0 0 auto; width: 100%; background-position: right 80%; background-size: cover; transform-origin: 85% 60%;
+    transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-move-duration) var(--timing-ease);
+  }
+  [data-open] .scene { animation: rise var(--timing-move-duration) var(--timing-ease) var(--timing-make-room) backwards; }
+  @keyframes rise { from { transform: translateX(18px) scale(1.04); opacity: 0; } }
+  .scene-done { opacity: 0; }
+  [data-phase="done"] .scene-done { opacity: 1; }
+  [data-phase="done"] .scene:has(+ .scene-done) { opacity: 0; }
+  /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
+  [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  [data-phase="done"] .card-action svg { color: var(--tick); }
+  [data-size="large"] .card-button { height: 196px; }
+  [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
+  [data-size="large"] .line { font-size: 13px; }
+  [data-phase="running"] .card-action {
+    max-width: var(--copy-width); white-space: normal; text-wrap: balance; line-height: 15px;
+  }
+  .card-button:disabled .card-action { background: none; padding: 0; --action-ink: var(--ink); }
+  .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
+  .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
+  @keyframes progress { to { transform: translateX(150%); } }
+  .dismiss { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--sidebar-card-light-ink) 85%, transparent); color: var(--sidebar-card-day-ink); }
+  .dismiss svg { width: 12px; height: 12px; stroke-width: 2.4; }
+  [data-size="slim"] .card-button { --copy-width: 100%; height: 72px; padding: 8px 36px 8px 8px; flex-direction: row; align-items: center; gap: 12px; background: var(--surface-rail); }
+  [data-kind="notice"] .card-button { padding-inline: 14px; color: var(--tone-secondary); }
+  [data-size="slim"] .dismiss { background: rgb(var(--lift-rgb) / 9%); color: var(--tone-secondary); }
+  .tile { flex: none; width: 56px; height: 56px; border-radius: 10px; background-size: cover; background-position: center; transition: transform var(--timing-move-duration) var(--timing-ease); }
+  [data-size="slim"] .swap { width: auto; min-width: 0; flex: 1; }
+  [data-size="slim"] .title { font-size: 15px; line-height: 19px; letter-spacing: -.015em; }
+  [data-size="slim"] .card-action { margin-top: 4px; height: auto; padding: 0; background: none; font-size: 12.5px; color: var(--tone-secondary); }
+  [data-size="slim"] .line { margin-top: 2px; font-size: 12px; color: var(--tone-secondary); opacity: 1; }
+  [data-phase="done"] .tile { opacity: .4; }
+  /* The scene is drawn for the sidebar's own width. A wider card keeps it that size, at the right. */
+  @container (min-width: 321px) {
+    .scene { width: 320px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  }
+  @container (max-width: 260px) {
+    .card-button { --copy-width: 132px; }
+    .scene { right: -28px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+    [data-size="large"] .title { font-size: 18px; line-height: 1.08; }
+    [data-size="large"] .line { font-size: 12px; }
+    [data-size="slim"] .card-button { gap: 6px; padding-right: 28px; }
+    [data-size="slim"] .title { font-size: 13px; line-height: 15px; }
+    [data-size="slim"] .card-action { white-space: normal; font-size: 12px; line-height: 13px; }
+    [data-phase="done"] .card-button { padding-right: 8px; }
+    [data-size="slim"] .line { line-height: 13px; }
+  }
+  @media (hover: hover) {
+    .card-button:enabled:hover .card-action { transform: translateX(3px); }
+    .card-button:enabled:hover .scene { transform: scale(1.05); }
+    [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
+    .card-button:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .status-slot, .status-card, .swap { transition-duration: 0ms; transition-delay: 0ms; }
-    .status-card[data-state="changing"] .status-mark, .navigation-health[data-state="changing"] .status-mark { animation: none; }
+    .status-slot, .status-slot * { transition: none !important; animation: none !important; }
+    .track::before { animation: none; }
   }
 </style>

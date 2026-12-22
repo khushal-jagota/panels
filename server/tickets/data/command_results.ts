@@ -2,14 +2,14 @@
  * The core's receiver for a command run's result, keyed by its attempt. A pass files the output as
  * the stage's proposal through the same writer and checks as a Worker's proposal, so the ceiling
  * decides what happens next. A check that refuses the output turns the run into a fail. A fail
- * errors the attempt, with the run record named in its reason, and wakes nobody but the
- * supervisor. A result for an attempt that moved on, such as a run that a send back stopped,
- * changes nothing.
+ * errors the attempt, with the end of the command's log or its run record in the reason, and wakes
+ * nobody but the supervisor. A result for an attempt that moved on, such as a run that a send back
+ * stopped, changes nothing.
  */
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { CommandRunEnded } from '../../command_runs/contracts.ts';
-import { judge_command_run, run_record_link } from '../logic/rules/command_results.ts';
+import { judge_command_run, run_record_links } from '../logic/rules/command_results.ts';
 import { stage_definition } from '../logic/rules/stages.ts';
 import { file_current_proposal, read_ticket } from './index.ts';
 import * as step_attempts from './step_attempts.ts';
@@ -21,6 +21,7 @@ export type CommandRunFacts = Pick<
   | 'exit_status'
   | 'output'
   | 'output_too_large'
+  | 'log_tail'
   | 'detail'
   | 'run_record'
   | 'checkout_changed'
@@ -35,16 +36,14 @@ export function receive_command_result(
   if (!step_attempts.is_running_command_attempt(tx, attempt_id)) return;
   const ticket = read_ticket(tx, result.ticket_id);
   const command = stage_definition(ticket.workflow, ticket.stage).command!;
-  const record = run_record_link(ticket.id, result.run_record);
-  let judged = judge_command_run(result, command, {
-    record,
-    output: run_record_link(ticket.id, result.run_record, 'output.md'),
-  });
+  const links = run_record_links(ticket.id, result.run_record);
+  let judged = judge_command_run(result, command, links);
   if (judged.kind === 'passed') {
     const body = judged.body;
     try {
       // The checks refuse before anything is written. The savepoint keeps that true.
-      tx.savepoint((inner) =>
+      tx.savepoint((inner) => {
+        step_attempts.command_received_send_back(inner, attempt_id);
         file_current_proposal(inner, ticket.id, {
           body,
           principal: { kind: 'ticket', id: ticket.id },
@@ -55,8 +54,8 @@ export function receive_command_result(
             run_record: result.run_record,
             checkout_changed: result.checkout_changed,
           },
-        }),
-      );
+        });
+      });
       return;
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
@@ -67,7 +66,10 @@ export function receive_command_result(
     }
   }
   // Machine code's detail can end in its own period.
-  const reason = `${judged.reason.replace(/\.+$/, '')}. Run record: ${record}`;
-  if (judged.kind === 'interrupted') step_attempts.command_interrupted(tx, attempt_id, reason, now);
+  const reason = `${judged.reason.replace(/\.+$/, '')}. ${judged.ends ?? `Run record: ${links.record}`}`;
+  // The step is due again, as when an opener was never handed over.
+  if (judged.kind === 'not_started') step_attempts.opener_not_sent(tx, attempt_id, now);
+  else if (judged.kind === 'interrupted')
+    step_attempts.command_interrupted(tx, attempt_id, reason, now);
   else step_attempts.command_failed(tx, attempt_id, reason, now);
 }

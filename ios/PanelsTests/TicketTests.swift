@@ -1,15 +1,9 @@
 import XCTest
+import os
 import UniformTypeIdentifiers
 @testable import Panels
 
 final class TicketTests: XCTestCase {
-    func testLinkedArtifactKeepsItsActualOwner() {
-        let baseURL = URL(string: "https://ticket-stub.invalid")!
-        let link = URL(string: "/files/tickets/t_other/artifacts/proof.html")!
-        XCTAssertEqual(TicketArtifactRoute.linkedDestination(link, baseURL: baseURL, title: "Proof", conversationOwner: .ticket("t_here")),
-                       .artifact(owner: ArtifactOwner(kind: .ticket, id: "t_other"), path: "artifacts/proof.html", title: "Proof", dock: .conversation(.ticket("t_here"))))
-    }
-
     private func ticket() throws -> TicketDetail {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json"))
         return try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: url))
@@ -17,17 +11,18 @@ final class TicketTests: XCTestCase {
 
     func testManifestControlsCompletionAndApprovalFloor() throws {
         let manifest = TicketWorkerType(workerType: "product_design", label: "Product design", stages: [
-            .init(id: "needs_brief", label: "Kickoff", gatingField: "brief", isTerminal: false, ownershipMode: "agent"),
-            .init(id: "needs_wireframe", label: "Draw it", gatingField: "wireframe", isTerminal: false, ownershipMode: "agent"),
+            .init(id: "needs_brief", label: "Kickoff", gatingField: "brief", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "needs_wireframe", label: "Draw it", gatingField: "wireframe", isTerminal: false, ownershipMode: "worker"),
             .init(id: "done", label: "Finished", gatingField: nil, isTerminal: true, ownershipMode: nil)
         ], fields: [.init(id: "brief", label: "Kickoff"), .init(id: "wireframe", label: "Drawing")],
             ceilingRange: ["needs_brief", "needs_wireframe", "done"])
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
-        XCTAssertEqual(presentation.completedCount, 1)
-        XCTAssertEqual(presentation.ceilingOptions.map(\.id), ["needs_wireframe", "done"])
+        XCTAssertTrue(presentation.isComplete("brief"))
+        XCTAssertFalse(presentation.isComplete("wireframe"))
+        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "done"])
         XCTAssertEqual(presentation.ceilingLabel, "Draw it")
-        XCTAssertEqual(presentation.heading, "Currently working on Drawing")
-        XCTAssertTrue(presentation.working)
+        XCTAssertEqual(presentation.currentField, "wireframe")
+        XCTAssertEqual(presentation.currentStage?.label, "Draw it")
     }
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {
@@ -39,22 +34,47 @@ final class TicketTests: XCTestCase {
         let ticket = try ticket()
         try await client.setTicketBacklogged(ticket, backlogged: true)
         try await client.setTicketBacklogged(ticket, backlogged: false)
-        try await client.setTicketApprovalLimit(ticket.id, ceiling: nil, holder: Principal(kind: "chief", id: "chief"))
-        try await client.setTicketApprovalLimit(ticket.id, ceiling: "done", holder: Principal(kind: "owner", id: "owner"))
+        try await client.setReviewer(ticket, stage: ticket.stage, reviewer: ticket.manager)
+        try await client.setReviewer(ticket, stage: "needs_implementation", reviewer: nil)
         let delivery = try await client.requestTicketRecap(ticket.id)
         XCTAssertNil(delivery.note)
     }
 
+    func testDeletionNeedsFreshStopConsentAndOnlyReadsAfterLostReply() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TicketStubProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = APIClient(baseURL: URL(string: "https://delete-stub.invalid")!, session: session)
+        let id = try ticket().id
+        TicketStubProtocol.deletionRequests.withLock { $0 = [] }
+        let idle = TicketDeletionPreview(title: "Atlas", blocks: [], stopRequired: false, confirmation: "idle")
+        guard case .confirm(let active, changed: true) = await client.deleteTicket(id, confirmed: idle),
+              active.stopRequired else { return XCTFail("A new Worker needs fresh consent") }
+
+        guard case .unknown = await client.deleteTicket(id, confirmed: active) else {
+            return XCTFail("A different Ticket's 404 cannot confirm deletion")
+        }
+        guard case .deleted = await client.previewDeletion(id, reason: .check) else {
+            return XCTFail("A matching not_found confirms deletion")
+        }
+        let path = "/api/tickets/\(id)"
+        XCTAssertEqual(TicketStubProtocol.deletionRequests.withLock { $0 }, [
+            "DELETE \(path)?confirmation=idle", "GET \(path)/deletion",
+            "DELETE \(path)?confirmation=active&force=true", "GET \(path)/deletion", "GET \(path)/deletion"
+        ])
+    }
+
     func testConsequencesRemainsAReviewBoundary() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom workflow", stages: [
-            .init(id: "needs_wireframe", label: "Review design", gatingField: "design", isTerminal: false, ownershipMode: "agent"),
-            .init(id: "land", label: "Land it", gatingField: "consequences", isTerminal: false, ownershipMode: "agent"),
+            .init(id: "needs_wireframe", label: "Review design", gatingField: "design", isTerminal: false, ownershipMode: "worker"),
+            .init(id: "land", label: "Land it", gatingField: "consequences", isTerminal: false, ownershipMode: "worker"),
             .init(id: "done", label: "Done", gatingField: nil, isTerminal: true, ownershipMode: nil)
         ], fields: [.init(id: "design", label: "Design"), .init(id: "consequences", label: "Consequences")],
             ceilingRange: ["needs_wireframe", "land", "done"], advance: ["needs_wireframe": "land", "land": "done"])
         let presentation = TicketPresentation(ticket: try ticket(), manifest: manifest)
         XCTAssertFalse(presentation.finalApproval)
-        XCTAssertEqual(presentation.ceilingOptions.map(\.id), ["needs_wireframe", "land", "done"])
+        XCTAssertEqual(ReviewWorkerManifest(workflow: manifest).reviewStages(from: presentation.ticket.stage).map(\.id), ["needs_wireframe", "land", "done"])
         XCTAssertEqual(manifest.stages.map(\.id), ["needs_wireframe", "land", "done"])
         let review = ReviewWorkerManifest(workflow: manifest)
         XCTAssertTrue(review.approvalBoundaries.contains { $0.id == "land" })
@@ -71,6 +91,7 @@ final class TicketTests: XCTestCase {
         let client = APIClient(baseURL: URL(string: "https://edit-stub.invalid")!, session: session)
         let ticket = try ticket()
         try await client.setTicketWorkerConfiguration(ticket.id, backend: "codex", model: nil, effort: nil)
+        try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
     }
 
     @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() throws {
@@ -78,7 +99,7 @@ final class TicketTests: XCTestCase {
         let proposal = try XCTUnwrap(ticket.pendingProposal)
         let manifest = TicketWorkerType(workerType: "product_design", label: "Product design", stages: [], fields: [])
         let presentation = TicketPresentation(ticket: ticket, manifest: manifest)
-        let api = APIClient(baseURL: URL(string: "https://ticket-note-stub.invalid")!)
+        let api = APIClient(baseURL: URL(string: "https://ticket-note-\(UUID().uuidString).invalid")!)
         let server = LocalStore.server(api.baseURL)
         let draftID = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
         defer { try? LocalStore.shared.remove(server: server, kind: "draft", id: draftID) }
@@ -92,6 +113,20 @@ final class TicketTests: XCTestCase {
         let restored = TicketDecisionState()
         restored.load(presentation: presentation, proposal: proposal, api: api)
         XCTAssertEqual(restored.guidance, "A newer note")
+        let handoff = TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
+                                     createdAt: proposal.createdAt, proposalID: proposal.proposalID + 1)
+        // A different device changed the reviewer while both screens were closed.
+        let reopened = TicketDecisionState()
+        reopened.load(presentation: presentation, proposal: handoff, api: api)
+        let transferredKey = try XCTUnwrap(reopened.noteDraftID)
+        defer { try? LocalStore.shared.remove(server: server, kind: "draft", id: transferredKey) }
+        XCTAssertEqual(reopened.guidance, "A newer note")
+        XCTAssertEqual(reopened.capture(presentation: presentation, proposal: handoff, api: api).guidance?.proposalID, handoff.proposalID)
+        XCTAssertFalse(reopened.matches(presentation: presentation, proposal: proposal, api: api))
+        let replacement = TicketProposal(field: proposal.field, body: "Different", proposedBy: proposal.proposedBy,
+                                         createdAt: proposal.createdAt, proposalID: handoff.proposalID + 1)
+        reopened.load(presentation: presentation, proposal: replacement, api: api)
+        XCTAssertEqual(reopened.guidance, "")
         let other = APIClient(baseURL: URL(string: "https://other-note-stub.invalid")!)
         XCTAssertFalse(state.matches(presentation: presentation, proposal: proposal, api: other))
         XCTAssertNil(state.capture(presentation: presentation, proposal: proposal, api: other).guidance)
@@ -119,13 +154,29 @@ final class TicketTests: XCTestCase {
         state.load(presentation: presentation, proposal: proposal, api: api)
         let attached = await state.noteAttachments.attach(Data("Notes for the worker".utf8), type: .plainText, fileName: "notes.txt")
         XCTAssertTrue(attached)
-        try await state.approve(state.capture(presentation: presentation, proposal: proposal, api: api))
+        try await state.approve(state.capture(presentation: presentation, proposal: proposal, api: api), isCurrent: { true })
         let work = try XCTUnwrap(Outbox.shared.entries(server).last)
         XCTAssertEqual(work.draftID, draftID, "The note's draft identity goes with its pictures and files")
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(work.protectedDecisionBody))
+        XCTAssertEqual(command.expectedStageReviewers, ticket.stageReviewers)
+        XCTAssertNil(command.nextCeiling)
+        XCTAssertNil(command.nextHolder)
         XCTAssertEqual(command.attachments?.map(\.fileName), ["notes.txt"])
         XCTAssertNil(command.message)
         XCTAssertTrue(state.pending)
+
+        // Send back uses a separate capture path. No text means there is no guidance snapshot.
+        let revision = TicketProposal(field: proposal.field, body: "Revised", proposedBy: proposal.proposedBy,
+                                      createdAt: proposal.createdAt + 1, proposalID: proposal.proposalID + 1)
+        state.load(presentation: presentation, proposal: revision, api: api)
+        let added = await state.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertTrue(added)
+        try await state.sendBack(state.capture(presentation: presentation, proposal: revision, api: api))
+        let returned = try XCTUnwrap(Outbox.shared.entries(server).first { $0.kind == .sendBack })
+        let back = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(returned.protectedDecisionBody))
+        XCTAssertEqual(back.attachments?.map(\.fileName), ["map.txt"])
+        XCTAssertEqual(back.proposalID, revision.proposalID)
+        XCTAssertEqual(returned.draftID, state.noteDraftID)
     }
 
     func testWriteFailureRemainsAnErrorAndRefusedRecapIsNotSuccess() async throws {
@@ -148,6 +199,7 @@ final class TicketTests: XCTestCase {
 }
 
 private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
+    static let deletionRequests = OSAllocatedUnfairLock(initialState: [String]())
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -165,14 +217,43 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
                     data.append(buffer, count: count)
                 }
             }
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let body: [String: Any]
+            if url.host == "delete-stub.invalid" {
+                XCTAssertTrue(data.isEmpty)
+                body = [:]
+            } else {
+                body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            }
             var response = "{}"
             var status = 200
-            if url.host == "refusal-stub.invalid" {
+            if url.host == "delete-stub.invalid" {
+                let step = Self.deletionRequests.withLock { requests in
+                    requests.append("\(request.httpMethod!) \(url.path)" + (url.query.map { "?" + $0 } ?? ""))
+                    return requests.count
+                }
+                switch step {
+                case 1:
+                    status = 409
+                    response = #"{"error":{"code":"already_running","message":"Worker started"}}"#
+                case 2:
+                    response = #"{"title":"Atlas","blocks":[],"stop_required":true,"confirmation":"active"}"#
+                case 3: throw URLError(.networkConnectionLost)
+                case 4, 5:
+                    status = 404
+                    let id = step == 4 ? "other" : "t_02zd37tz"
+                    response = #"{"error":{"code":"not_found","message":"Ticket missing","detail":{"ticket_id":"\#(id)"}}}"#
+                default: XCTFail("Unexpected request after deletion")
+                }
+            } else if url.host == "refusal-stub.invalid" {
                 status = 409
                 response = #"{"error":{"message":"Ticket changed. Refresh before trying again."}}"#
             } else if url.host == "edit-stub.invalid" {
                 switch url.path {
+                case "/api/tickets/t_02zd37tz":
+                    XCTAssertEqual(request.httpMethod, "PATCH")
+                    XCTAssertEqual(body as? [String: [String: String]], [
+                        "field_values": ["brief": "New brief"], "replaced_field_values": ["brief": "First brief\n"]
+                    ])
                 case "/api/tickets/t_02zd37tz/employee-configuration":
                     XCTAssertEqual(request.httpMethod, "PUT")
                     XCTAssertEqual(body["employee_backend"] as? String, "codex")
@@ -193,13 +274,14 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
             } else {
                 XCTAssertEqual(request.httpMethod, "PATCH")
                 XCTAssertEqual(url.path, "/api/tickets/t_02zd37tz")
-                let holder = try XCTUnwrap(body["ceiling_holder"] as? [String: String])
-                if holder["kind"] == "chief" {
-                    XCTAssertNil(body["ceiling"])
-                    XCTAssertEqual(holder["id"], "chief")
+                let plan = try XCTUnwrap(body["expected_stage_reviewers"] as? [String: Any])
+                XCTAssertTrue(plan["needs_implementation"] is NSNull)
+                let patch = try XCTUnwrap(body["stage_reviewers"] as? [String: Any])
+                XCTAssertEqual(patch.count, 1)
+                if let holder = patch["needs_wireframe"] as? [String: String] {
+                    XCTAssertEqual(holder, ["kind": "manager", "id": "si_rhx8xa9d"])
                 } else {
-                    XCTAssertEqual(body["ceiling"] as? String, "done")
-                    XCTAssertEqual(holder, ["kind": "owner", "id": "owner"])
+                    XCTAssertTrue(patch["needs_implementation"] is NSNull)
                 }
             }
             let http = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))

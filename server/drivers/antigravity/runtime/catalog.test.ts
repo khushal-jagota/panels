@@ -20,8 +20,9 @@ const home = process.argv[process.argv.indexOf('--gemini-dir') + 1];
 if (process.argv.includes('--app-data-dir')) process.exit(2);
 const state = join(home, 'antigravity-cli');
 const recorded = JSON.parse(readFileSync(join(home, 'session_new.json'), 'utf8'));
-const levels = (model) => model === 'gemini-4-hydrogen' ? ['low', 'medium', 'high', 'xhigh']
-  : model === 'gpt-oss-120b-medium' ? null : ['low', 'medium', 'high'];
+const choices = recorded.configOptions.find(o => o.category === 'model').options;
+const levels = (model) => model === choices[1].value ? ['low', 'medium', 'high', 'xhigh']
+  : model === choices.at(-1).value ? null : ['low', 'medium', 'high'];
 const options = (model) => recorded.configOptions.flatMap((option) =>
   option.category !== 'thought_level' ? [{ ...option, currentValue: option.category === 'model' ? model : option.currentValue }]
   : levels(model) === null ? [] : [{ ...option, options: levels(model).map((value) => ({ value, name: value })) }]);
@@ -67,11 +68,13 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 test('the catalog reads each model from a throwaway session it then removes', async () => {
   const read = await catalog().read(agy);
   if (!read.signed_in) throw new Error('the fake agy is signed in');
-  expect([...read.after_selecting.keys()]).not.toContain('gemini-4-argon');
-  const hydrogen = read.after_selecting
-    .get('gemini-4-hydrogen')!
+  const menu = read.initial.find((option) => option.category === 'model');
+  if (menu?.type !== 'select') throw Error('missing menu');
+  expect([...read.after_selecting.keys()]).not.toContain(menu.currentValue);
+  const extended = read.after_selecting
+    .get([...read.after_selecting.keys()][0]!)!
     .find((option) => option.category === 'thought_level');
-  expect(hydrogen?.type === 'select' && hydrogen.options).toHaveLength(4);
+  expect(extended?.type === 'select' && extended.options).toHaveLength(4);
   const session = 'd054a0e0-e154-41e0-8aa7-38cef63181da';
   expect(existsSync(join(home, 'antigravity-cli', 'conversations', `${session}.db`))).toBe(false);
   expect(existsSync(join(home, 'antigravity-cli', 'brain', session))).toBe(false);

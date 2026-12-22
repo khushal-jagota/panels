@@ -1,28 +1,42 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import type { Snippet } from "svelte";
 
   /* One flat Settings row: label and description on the left, the control on the right.
-     A row with `href` is a link row with a chevron. `rowId` names the row for a test. */
-  let { label, tag, description, control, lead, after, error = null, href, rowId }: {
+     A row with `href` is a link row with a chevron. `rowId` names the row for a test.
+     A `danger` row names a setting that removes a safeguard: its title is in the error color. */
+  let { label, tag, description, value, control, lead, after, error = null, href, rowId, danger = false }: {
     label: string;
     tag?: string;
     description?: string | Snippet;
+    /** A read-only value and its secondary line, in the control column. */
+    value?: { text: string; detail?: string | null; failed?: boolean };
     control?: Snippet;
     lead?: Snippet;
     after?: Snippet;
     error?: string | null;
     href?: string;
     rowId?: string;
+    danger?: boolean;
   } = $props();
 </script>
 
 {#snippet body()}
   {@render lead?.()}
   <div class="settings-row-label">
-    <div class="settings-row-title">{label}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
-    {#if typeof description === "string"}<div class="settings-row-description">{description}</div>
+    <div class="settings-row-title" class:settings-row-title--danger={danger}>{linkLabels(label)}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
+    {#if typeof description === "string"}<div class="settings-row-description">{#if href}{linkLabels(description)}{:else}<LinkedText text={description} standalone />{/if}</div>
     {:else if description}<div class="settings-row-description">{@render description()}</div>{/if}
   </div>
+  {#if value}
+    <div class="settings-row-value">
+      {value.text}
+      {#if value.detail}
+        <div class="settings-row-description" class:settings-row-failed={value.failed}>{value.detail}</div>
+      {/if}
+    </div>
+  {/if}
   {@render control?.()}
   {#if href}<svg class="settings-row-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>{/if}
 {/snippet}
@@ -46,8 +60,11 @@
   .settings-row--link:focus-visible::before { outline:var(--focus-width) solid var(--focus-ring); }
   .settings-row-label { flex:1; min-width:0; }
   .settings-row-title { display:flex; align-items:baseline; gap:var(--space-2); font-size:var(--type-body); color:var(--tone-primary); }
+  .settings-row-title--danger { color:var(--accent-error); }
   .settings-row-tag { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
   .settings-row-description { margin-top:2px; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
+  .settings-row-value { max-width:49%; color:var(--tone-secondary); font-size:var(--type-row); font-variant-numeric:tabular-nums; text-align:right; overflow-wrap:anywhere; }
+  .settings-row-failed { color:var(--accent-error); }
   .settings-row-chevron { flex:none; width:14px; height:14px; color:var(--tone-faint); }
   .settings-row--link:hover .settings-row-chevron { color:var(--tone-secondary); }
   .settings-row-error { padding:0 0 var(--space-3); font-size:var(--type-small); color:var(--accent-error); }
@@ -55,6 +72,7 @@
   @media (max-width: 720px) {
     .settings-row { flex-wrap:wrap; row-gap:var(--space-2); }
     .settings-row-label { flex-basis:60%; }
+    .settings-row-value { max-width:100%; flex-basis:100%; text-align:left; }
   }
   @media (prefers-reduced-motion: reduce) { .settings-row--link::before { transition:none; } }
 </style>

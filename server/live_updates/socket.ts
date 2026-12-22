@@ -17,7 +17,7 @@ import {
   type StreamCloseSink,
   type StreamClosedBy,
 } from '../core/http/live_streams/records.ts';
-import { remember_client_version } from '../client_versions/data.ts';
+import { client_removed, remember_client_version } from '../client_versions/data.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
 import { parse_client_identity } from '../client_versions/identity.ts';
 import { client_update_required } from '../client_versions/policy.ts';
@@ -25,7 +25,6 @@ import { coalesced_change_pings, type ChangePings } from './change_pings.ts';
 import {
   LIVE_BACKPRESSURE_CLOSE_CODE,
   LIVE_CLOSE_CODES,
-  LIVE_COMPRESSION_MIN_BYTES,
   LIVE_FIRST_FRAME_MS,
   LIVE_HEARTBEAT_MS,
   LIVE_MAX_BUFFERED_BYTES,
@@ -36,6 +35,7 @@ import {
   type LiveSink,
   type LiveSubscriptionHandle,
 } from './contracts.ts';
+import { live_requests } from './requests.ts';
 import type { LiveSubscriptions } from './registry.ts';
 
 export interface LiveSocketServices {
@@ -45,6 +45,7 @@ export interface LiveSocketServices {
   changes: { subscribe(callback: () => void): () => void };
   subscriptions: LiveSubscriptions;
   stream_close_sink?: StreamCloseSink;
+  traffic?: { admitTraffic(): boolean; maxLiveConnections: number; maxLiveSubscriptions: number };
 }
 
 interface Subscription {
@@ -67,6 +68,7 @@ class LiveSession {
   readonly #sessions: Set<LiveSession>;
   readonly #subscriptions = new Map<string, Subscription>();
   readonly #opened_at = Date.now();
+  readonly #requests: ReturnType<typeof live_requests>;
   #client: ClientIdentity | null = null;
   #pings: ChangePings | undefined;
   #release: (() => void) | undefined;
@@ -87,11 +89,13 @@ class LiveSession {
     services: LiveSocketServices,
     counter: ClientLiveStreams,
     sessions: Set<LiveSession>,
+    requests: ReturnType<typeof live_requests>,
   ) {
     this.#socket = socket;
     this.#services = services;
     this.#counter = counter;
     this.#sessions = sessions;
+    this.#requests = requests;
     sessions.add(this);
     this.#first_frame = setTimeout(
       () => this.#close(LIVE_CLOSE_CODES.bad_first_frame, 'bad first frame'),
@@ -146,6 +150,8 @@ class LiveSession {
   }
 
   #receive(data: RawData, binary: boolean): void {
+    if (this.#services.traffic && !this.#services.traffic.admitTraffic())
+      return this.#close(1013, 'too many requests');
     let frame: LiveClientFrame | null = null;
     try {
       if (!binary) frame = JSON.parse((data as Buffer).toString('utf8')) as LiveClientFrame;
@@ -153,6 +159,17 @@ class LiveSession {
       // Unreadable text counts as a bad frame below.
     }
     if (this.#client === null) return this.#admit(frame);
+    if (
+      frame?.op === 'request' &&
+      this.#requests &&
+      Number.isSafeInteger(frame.id) &&
+      (this.#client.kind === 'browser' || this.#client.kind === 'desktop')
+    ) {
+      void this.#requests(this.#client, frame)
+        .then((result) => this.#send(null, 'response', JSON.stringify(result)))
+        .catch(() => this.#close(LIVE_PROTOCOL_CLOSE_CODE, 'request failed'));
+      return;
+    }
     if (frame?.op === 'subscribe') return void this.#subscribe(frame);
     if (frame?.op === 'unsubscribe' && typeof frame.id === 'string')
       return this.#unsubscribe(frame.id);
@@ -172,12 +189,26 @@ class LiveSession {
     if (client === null) return this.#close(LIVE_CLOSE_CODES.bad_first_frame, 'bad first frame');
     clearTimeout(this.#first_frame);
     this.#client = client;
+    if (this.#services.database.read((sql) => client_removed(sql, client)))
+      return this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
     remember_client_version(this.#services.database, client, this.#services.clock.nowUnix());
     if (client_update_required(client))
       return this.#close(LIVE_CLOSE_CODES.update_needed, 'update needed');
     this.#release = this.#counter.open(client, LIVE_SOCKET_PATH);
-    this.#send(null, 'ready', JSON.stringify({ heartbeat_ms: LIVE_HEARTBEAT_MS }));
+    this.#send(
+      null,
+      'ready',
+      JSON.stringify({
+        heartbeat_ms: LIVE_HEARTBEAT_MS,
+        requests: !!this.#requests && (client.kind === 'browser' || client.kind === 'desktop'),
+      }),
+    );
     this.#pings = coalesced_change_pings(this.#services.changes, () => {
+      // Remove commits, and the signal reaches every open socket. The removed one closes at once.
+      if (this.#services.database.read((sql) => client_removed(sql, client))) {
+        this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
+        return true;
+      }
       this.#send(null, 'change');
       return true;
     });
@@ -206,6 +237,11 @@ class LiveSession {
     if (typeof id !== 'string' || !id || id.length > 128)
       return refuse(422, 'subscription id is required');
     if (this.#subscriptions.has(id)) return refuse(409, 'subscription id is already in use');
+    if (
+      this.#services.traffic &&
+      this.#subscriptions.size >= this.#services.traffic.maxLiveSubscriptions
+    )
+      return refuse(429, 'too many subscriptions');
     const opener = this.#services.subscriptions.get(frame.kind);
     if (!opener) return refuse(422, 'unknown subscription kind');
     const params = frame.params ?? {};
@@ -315,21 +351,18 @@ class LiveSession {
 const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 
 /**
- * Accepts upgrades at `LIVE_SOCKET_PATH`. The Tailscale login at the upgrade is the gate, and a
- * present Origin must be the web origin or `panels://app`. A socket with no Origin is a native
- * client. Raw upgrades skip the request hooks, so this runs the same login check itself.
+ * Accepts upgrades at `LIVE_SOCKET_PATH`. A present Origin must be the server's own address or
+ * `panels://app`. A socket with no Origin is a native client. With trusted ingress, the upgrade
+ * also needs the Tailscale login. Raw upgrades skip the request hooks, so this runs the same
+ * check itself.
  */
 export function install_live_socket(app: FastifyInstance, services: LiveSocketServices): void {
-  // Compression is offered, never forced: a client that does not ask gets plain frames. Each
-  // frame stands alone, so the server keeps no compression memory for each socket.
+  // Each direction can reuse its own compression history on this connection. The
+  // repeated keys, scope and status of a turn then cost only references to earlier frames.
   const server = new WebSocketServer({
     noServer: true,
     maxPayload: LIVE_MAX_CLIENT_FRAME_BYTES,
-    perMessageDeflate: {
-      threshold: LIVE_COMPRESSION_MIN_BYTES,
-      serverNoContextTakeover: true,
-      clientNoContextTakeover: true,
-    },
+    perMessageDeflate: true,
   });
   const sessions = new Set<LiveSession>();
   const counter = new ClientLiveStreams();
@@ -339,6 +372,15 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
     if (stopping) {
       socket.end(
         'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+      );
+      return;
+    }
+    if (
+      services.traffic &&
+      (!services.traffic.admitTraffic() || sessions.size >= services.traffic.maxLiveConnections)
+    ) {
+      socket.end(
+        'HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n',
       );
       return;
     }
@@ -358,7 +400,7 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
       return;
     }
     server.handleUpgrade(request, socket, head, (ws) => {
-      new LiveSession(ws, services, counter, sessions);
+      new LiveSession(ws, services, counter, sessions, live_requests(app, request));
     });
   };
   app.server.on('upgrade', upgrade);

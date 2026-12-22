@@ -4,23 +4,15 @@ import Foundation
 struct ShareClient: MessageTransport {
     let baseURL: URL
     var session: URLSession = .shared
+    var homeCompatibility = HomeCompatibility()
 
     func data(for request: URLRequest, navigation: Bool) async throws -> (Data, URLResponse) {
-        try await session.data(for: request)
+        try await requireCompatibleHome(homeCompatibility, session: session, fresh: request.httpMethod != "GET")
+        return try await session.data(for: request)
     }
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
-        try await session.upload(for: request, fromFile: file)
-    }
-
-    /// The Managers that are not settled, as the app's Sidebar lists them.
-    func activeManagers() async throws -> [ShareManager] {
-        struct Page: Decodable { let managers: [ShareManager] }
-        var request = try self.request(try url("/api/managers", query: [.init(name: "detail", value: "summary"),
-            .init(name: "settled", value: "false"), .init(name: "limit", value: "100")]))
-        request.timeoutInterval = 25
-        let (data, response) = try await self.data(for: request, navigation: false)
-        try Self.validate(response, data: data)
-        return try Self.decoder().decode(Page.self, from: data).managers
+        try await requireCompatibleHome(homeCompatibility, session: session, fresh: true)
+        return try await session.upload(for: request, fromFile: file)
     }
 
     /// Uploads each video from its file and names it by its upload, as the app's outbox does.
@@ -44,10 +36,4 @@ struct ShareClient: MessageTransport {
         }
         return resolved
     }
-}
-
-struct ShareManager: Decodable, Hashable, Identifiable, Sendable {
-    let id: String
-    let title: String
-    let project: String
 }

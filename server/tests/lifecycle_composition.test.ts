@@ -4,8 +4,11 @@
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { get, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import type { ServerResponse } from 'node:http';
+import { Readable, Transform } from 'node:stream';
+import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import {
   create as create_ticket,
   fixture,
@@ -14,7 +17,7 @@ import {
   read,
   propose,
 } from './ticket_fixture.ts';
-import { OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { SCHEMA_VERSION } from '../navigation/contracts.ts';
@@ -58,14 +61,35 @@ import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
-import { ConversationViewRebuilder } from '../conversation/views/data/rebuild.ts';
 import * as recovery from '../conversation/deploy_interruptions/coordinator.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { HttpRequestScope } from '../core/http/lifetime.ts';
+import { MAX_PENDING_HTTP_WORK_LOG_ENTRIES } from '../core/http/configuration.ts';
+import { observe_promise } from '../core/promise_observer.ts';
 
 const next_turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test('HTTP diagnostics list only the oldest pending work and give the total', async () => {
+  const scope = new HttpRequestScope();
+  const held = done<void>();
+  const count = MAX_PENDING_HTTP_WORK_LOG_ENTRIES + 2;
+  for (let index = 0; index < count; index++)
+    void scope.track(`Producer ${index}`, 'test operation', () => held.promise);
+  const { total, oldest } = scope.pending_summary();
+  expect(total).toBe(count);
+  expect(oldest).toHaveLength(MAX_PENDING_HTTP_WORK_LOG_ENTRIES);
+  expect(oldest.map(({ name }) => name)).toEqual(
+    Array.from({ length: MAX_PENDING_HTTP_WORK_LOG_ENTRIES }, (_, index) => `Producer ${index}`),
+  );
+  expect(
+    oldest.every(({ operation, age_ms }) => operation === 'test operation' && age_ms >= 0),
+  ).toBe(true);
+  held.resolve();
+  await scope.settled();
+  expect(scope.pending_summary()).toEqual({ total: 0, oldest: [] });
+});
 
 // A combined HTTP host can hide one untracked path behind another held path.
 // Independent gates prove each actual lifetime without another connected host.
@@ -73,7 +97,7 @@ test('HTTP lifetime independently retains a handler and a pending iterator retur
   const began = performance.now();
   const scope = new HttpRequestScope();
   const handler = done<void>();
-  const handled = scope.run(() => handler.promise);
+  const handled = scope.run('/held', 'handler', () => handler.promise);
   let handler_done = false;
   const handler_drain = scope.settled().then(() => {
     handler_done = true;
@@ -92,7 +116,7 @@ test('HTTP lifetime independently retains a handler and a pending iterator retur
       await release.promise;
     }
   })();
-  const iterator = scope.iterator(source)[Symbol.asyncIterator]();
+  const iterator = scope.iterator('/tail', source)[Symbol.asyncIterator]();
   await iterator.next();
   scope.seal();
   const returning = iterator.return!();
@@ -104,7 +128,9 @@ test('HTTP lifetime independently retains a handler and a pending iterator retur
   try {
     await next_turn();
     expect(iterator_done).toBe(false);
-    await expect(scope.run(() => 'new work')).rejects.toMatchObject({ statusCode: 503 });
+    await expect(scope.run('/held', 'handler', () => 'new work')).rejects.toMatchObject({
+      statusCode: 503,
+    });
   } finally {
     release.resolve();
     await Promise.all([returning, iterator_drain]);
@@ -180,9 +206,21 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   const began = performance.now();
   const { context, database } = setup(),
     time = context.clock.nowUnix();
-  const tickets = ['current', 'inactive', 'superseded'].map((body) =>
-    propose(database, create(database, { now: time }), body, time),
-  );
+  const current = propose(database, create(database, { now: time }), 'current', time);
+  const superseded = propose(database, create(database, { now: time }), 'superseded', time);
+  const assigned = create(database, {
+    now: time,
+    brief: null,
+    settle_kickoff: false,
+    stated_holder: CHIEF,
+    workflow: {
+      ...current.workflow,
+      specialist_skill: null,
+      stages: current.workflow.stages.map((stage) =>
+        stage.gating_field === 'brief' ? { ...stage, ownership_mode: 'user' } : stage,
+      ),
+    },
+  });
   database.write((sql) => {
     notificationData.initialize_notifications(sql, time);
     notificationData.register_subscription(sql, {
@@ -205,18 +243,14 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
         (rows) => rows.map((row) => row.edge.subject_id).sort(),
       ),
     );
-  expect(pending(time + 299)).toEqual([
-    tickets.map((t) => t.id).sort(),
-    tickets.map((t) => t.id).sort(),
-  ]);
+  const all = [current.id, assigned.id, superseded.id].sort();
+  expect(pending(time + 299)).toEqual([all, all]);
+  // The Chief now holds the Brief. Both queues must drop the owner's assignment.
+  propose(database, assigned, 'For Chief review', time + 299);
   database.write((sql) => {
     sql.run(
-      "UPDATE notification_attention_state SET active=0 WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [tickets[1]!.id],
-    );
-    sql.run(
       "UPDATE notification_attention_state SET generation=generation+1 WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [tickets[2]!.id],
+      [superseded.id],
     );
   });
   const sources = () =>
@@ -229,13 +263,13 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
       ),
     ]);
   const before = sources();
-  expect(pending(time + 299)).toEqual([[tickets[0]!.id], [tickets[0]!.id]]);
+  expect(pending(time + 299)).toEqual([[current.id], [current.id]]);
   // Renew the retry itself: the original edge still expires at the inclusive boundary.
   database.write((sql) => {
     for (const table of ['notification_deliveries', 'notification_apns_deliveries'])
       sql.run(`UPDATE ${table} SET created_at=?,status='retry' WHERE subject_id=?`, [
         time + 299,
-        tickets[0]!.id,
+        current.id,
       ]);
   });
   expect(pending(time + 300)).toEqual([[], []]);
@@ -244,12 +278,12 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   database.write((sql) => {
     sql.run(
       "UPDATE notification_attention_edges SET occurred_at=? WHERE subject_id=? AND notification_type='awaiting_approval'",
-      [time + 300, tickets[0]!.id],
+      [time + 300, current.id],
     );
     for (const table of ['notification_deliveries', 'notification_apns_deliveries'])
       sql.run(`UPDATE ${table} SET created_at=?,status='retry' WHERE subject_id=?`, [
         time,
-        tickets[0]!.id,
+        current.id,
       ]);
   });
   expect(pending(time + 300)).toEqual([[], []]);
@@ -768,7 +802,7 @@ test('notification deadline fences late web and native results and bounds adapte
   expect(nativeRecord).not.toHaveBeenCalled();
 });
 
-test('startServer reconciles before core construction and a route collision starts no producers', async () => {
+test('startServer reconciles alerts from what it published and a route collision starts no producers', async () => {
   const { database, path } = setup();
   database.write((sql) =>
     sql.run("INSERT INTO navigation_meta VALUES(1,'unit21',?,'unit21-epoch',0)", [SCHEMA_VERSION]),
@@ -801,7 +835,6 @@ test('startServer reconciles before core construction and a route collision star
   const producers = [
     vi.spyOn(PreviewService.prototype, 'start'),
     vi.spyOn(ScopedDelivery.prototype, 'start'),
-    vi.spyOn(ConversationViewRebuilder.prototype, 'start'),
     vi.spyOn(recovery, 'run_automatic_recovery'),
     vi.spyOn(MetricsRuntime.prototype, 'start'),
     vi.spyOn(UpdateService.prototype, 'start'),
@@ -818,7 +851,7 @@ test('startServer reconciles before core construction and a route collision star
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(trace).toEqual(['reconcile']);
+          expect(trace).toEqual([]);
           expect(existsSync(uploads)).toBe(false);
           expect(() => acquireRuntimeOwnership(path)).toThrow();
           trace.push('core');
@@ -856,6 +889,8 @@ test('startServer reconciles before core construction and a route collision star
     ).rejects.toThrow(/already declared/);
     for (const producer of producers) expect(producer).not.toHaveBeenCalled();
     expect(background).not.toHaveBeenCalled();
+    // The alerts read the published status, which needs the core. An earlier run reads stale state.
+    expect(trace).toEqual(['core', 'reconcile']);
     expect(reconcile).toHaveBeenCalledTimes(1);
     const owner = acquireRuntimeOwnership(path);
     owner.close();
@@ -891,7 +926,6 @@ test('startServer closes both services after a background start failure while re
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(reconcile).toHaveBeenCalledOnce();
           const no_provider = (): never => {
             throw new Error('provider outside failed-start proof');
           };
@@ -937,6 +971,7 @@ test('startServer closes both services after a background start failure while re
         }),
       }),
     ).rejects.toThrow('synthetic service refusal');
+    expect(reconcile).toHaveBeenCalledOnce();
     expect(trace).toEqual([
       'notification start',
       'stall start',
@@ -950,6 +985,143 @@ test('startServer closes both services after a background start failure while re
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+// Injected replies cannot reproduce TCP backpressure or shutdown's owned socket cutoff.
+// Reuse the lifecycle database fixture and one loopback listener for all stream checks.
+test('gzip cancels a paused source and shutdown waits for its cleanup', async () => {
+  const began = performance.now();
+  const database = fixture();
+  const path = fixture_path(database);
+  database.write((sql) =>
+    sql.run("INSERT INTO navigation_meta VALUES(1,'gzip-proof',?,'gzip-proof',0)", [
+      SCHEMA_VERSION,
+    ]),
+  );
+  database.close();
+  for (const [key, value] of Object.entries({
+    PLAN_DB_PATH: path,
+    PLAN_CONFIG_PATH: path + '.absent-config',
+    PLAN_PORT: '0',
+    PLAN_TEST_MODE: '1',
+    PLAN_DISPATCH_ENABLED: 'false',
+    PLAN_CREDENTIAL_KEY_PATH: path + '.key',
+  }))
+    vi.stubEnv(key, value);
+
+  const chunk = randomBytes(64 * 1024);
+  const bounded = 'complete response';
+  const cases = ['disconnect', 'gzip-error', 'cutoff'] as const;
+  const streams = new Map(
+    cases.map((name) => [
+      name,
+      { cleaning: done<void>(), release: done<void>(), closed: done<void>() },
+    ]),
+  );
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  let closing: Promise<void> | undefined;
+  let scope!: HttpRequestScope;
+  let source!: Readable;
+  let gzip!: Transform;
+  try {
+    server = await startServer({
+      testAreas: [
+        {
+          prefix: '/proof',
+          routes: async (app) => {
+            scope = app.request_lifetime!;
+            app.addHook('onSend', async (_request, reply, payload) => {
+              if (payload instanceof Transform && reply.getHeader('content-encoding') === 'gzip')
+                gzip = payload;
+              return payload;
+            });
+            app.get<{ Params: { mode: (typeof cases)[number] } }>(
+              '/stream/:mode',
+              (request, reply) => {
+                const { cleaning, release, closed } = streams.get(request.params.mode)!;
+                source = Readable.from(
+                  (async function* () {
+                    try {
+                      for (let index = 0; index < 1024; index++) yield chunk;
+                    } finally {
+                      cleaning.resolve();
+                      await release.promise;
+                    }
+                  })(),
+                );
+                source.once('close', () => closed.resolve());
+                return reply.type('text/plain').send(source);
+              },
+            );
+            app.get('/complete', (_request, reply) =>
+              reply.type('text/plain').send(Readable.from([bounded])),
+            );
+          },
+        },
+      ],
+    });
+    const request = (path: string, encoding: string): Promise<IncomingMessage> =>
+      new Promise((resolve, reject) => {
+        get(
+          new URL(path, server!.address),
+          {
+            agent: false,
+            headers: { 'accept-encoding': encoding },
+            signal: AbortSignal.timeout(3000),
+          },
+          resolve,
+        ).once('error', reject);
+      });
+    for (const encoding of ['gzip', 'identity']) {
+      const response = await request('/proof/complete', encoding);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers.vary).toBe('Accept-Encoding');
+      expect(response.headers['content-encoding']).toBe(encoding === 'gzip' ? 'gzip' : undefined);
+      const parts: Buffer[] = [];
+      for await (const part of response) parts.push(part);
+      const body = Buffer.concat(parts);
+      expect((encoding === 'gzip' ? gunzipSync(body) : body).toString()).toBe(bounded);
+    }
+
+    for (const mode of cases) {
+      const { cleaning, release, closed } = streams.get(mode)!;
+      const response = await request(`/proof/stream/${mode}`, 'gzip');
+      response.on('error', () => {});
+      expect(response.headers['content-encoding']).toBe('gzip');
+      await vi.waitFor(() => expect(source.isPaused()).toBe(true));
+      expect(source.readableEnded).toBe(false);
+      expect(source.destroyed).toBe(false);
+      if (mode === 'disconnect') response.destroy();
+      else if (mode === 'gzip-error') gzip.destroy(new Error('scripted gzip failure'));
+      else closing = server.close({ deadline: performance.now() / 1000 });
+
+      expect((await observe_promise(cleaning.promise, 1000)).completed).toBe(true);
+      expect(source.destroyed).toBe(true);
+      expect(source.closed).toBe(false);
+      if (closing) {
+        await next_turn();
+        expect(server.shutdown_state.pending).toContain('HTTP work');
+        expect(scope.pending_summary().oldest).toContainEqual({
+          name: '/proof/stream/:mode',
+          operation: 'gzip pipeline',
+          age_ms: expect.any(Number),
+        });
+      }
+      release.resolve();
+      expect((await observe_promise(closed.promise, 1000)).completed).toBe(true);
+    }
+    await closing;
+    expect(server.shutdown_state).toEqual({ kind: 'closed', pending: [], failures: [] });
+  } finally {
+    for (const stream of streams.values()) stream.release.resolve();
+    source?.destroy();
+    try {
+      await (closing ?? server?.close({ deadline: performance.now() / 1000 }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+  console.info(`Gzip loopback proof: ${(performance.now() - began).toFixed(1)} ms`);
 });
 
 // Gap: startup failures do not prove custody of a factory result returned after stop.

@@ -1,11 +1,14 @@
+import { requireAbove } from '../core/authority/service.ts';
+import { panels, workTarget } from '../core/authority/logic.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
+import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -20,7 +23,8 @@ import {
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { live_command_run } from '../command_runs/home.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { command_run_is_live } from '../command_runs/home.ts';
 import { read_manager } from '../managers/data.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
@@ -42,6 +46,32 @@ export interface WorkMoveServices {
   system: ConversationSystem;
   registry: Pick<HomeExecutorRegistry, 'work_move_source'>;
   now: () => number;
+  principal: Principal;
+}
+/** A stopped command ends within its machine's own stop budget. */
+const COMMAND_STOP_LIMIT_MS = 30_000;
+/**
+ * A command stops before the Git proof reads its checkout, as the Worker does. The step queues
+ * again first, so the mover stops the run that lost its attempt. No step starts while the move
+ * holds the Ticket. After a move that failed, a second move or a restart lets it start.
+ */
+async function stop_command_run(
+  database: Database,
+  ticket_id: string,
+  machine_id: string,
+  now: () => number,
+): Promise<void> {
+  const is_live = () => database.read((sql) => command_run_is_live(sql, ticket_id, machine_id));
+  if (!is_live()) return;
+  database.write((tx) =>
+    apply(tx, 'worker_restarted', ticket_id, { killed_conversation_id: null, now: now() }),
+  );
+  const limit = AbortSignal.timeout(COMMAND_STOP_LIMIT_MS);
+  while (is_live()) {
+    if (limit.aborted)
+      throw new PlannerError('retry_later', 'The command did not stop, so the work stays here.');
+    await pause(100);
+  }
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -61,16 +91,13 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
         const previous = database.read((sql) => {
+          requireAbove(sql, services.principal, workTarget(owner));
           const work = read_work(sql, owner);
           title = work.title;
+          if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
+            throw new PlannerError('validation', 'Restore this archived Manager before a move.');
           read_machine(sql, machine_id);
           if (work.machine_id === machine_id) return work;
-          // A run changes the checkout until it ends, so the move's Git proof cannot read it.
-          if (owner.kind === 'ticket' && live_command_run(sql, owner.id) !== null)
-            throw new PlannerError(
-              'already_running',
-              'A command runs on this Ticket. Wait for its run to end before a move.',
-            );
           for (const selected of [machine_id, work.machine_id])
             if (
               !can_execute_machine(selected, sql) ||
@@ -96,11 +123,18 @@ export async function move_work(
         release_admission_leases();
         // The link remains current until both exact process cleanup and the Git proof succeed.
         progress('stopping');
-        if (previous.conversation_id !== null) await system.kill(previous.conversation_id);
+        if (previous.conversation_id !== null)
+          await system.kill(previous.conversation_id, {
+            reason: 'work_moved',
+            principal: services.principal,
+          });
+        if (owner.kind === 'ticket')
+          await stop_command_run(database, owner.id, previous.machine_id, now);
         progress('verifying');
         const proof = await registry.work_move_source(previous.machine_id, owner);
         progress('recording');
         database.write((tx) => {
+          requireAbove(tx, services.principal, workTarget(owner));
           write_work_destination(tx, owner, previous, machine_id, proof, now());
           finish_recipient_lifecycle(tx, lifecycle_target, generation);
         });
@@ -108,7 +142,7 @@ export async function move_work(
         progress('recovering');
         const record = database.read((sql) => read_work(sql, owner).record);
         const prompt =
-          'The owner moved your work to this machine. This is a fresh conversation. ' +
+          'Your work moved to this machine. This is a fresh conversation. ' +
           'Recover your context from the following canonical record and read your Panels skill layers. ' +
           (owner.kind === 'ticket'
             ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
@@ -191,6 +225,7 @@ export async function move_everything(
   machine_id: string,
 ): Promise<WorkMoveBatchResult> {
   const owners = services.database.read((sql) => {
+    requireAbove(sql, services.principal, panels);
     if (work_move_status(sql).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',

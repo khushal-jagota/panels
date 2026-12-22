@@ -154,7 +154,7 @@ function bareModelName(key: string): string {
 }
 
 /**
- * Drops a bracketed variant suffix such as `claude-fable-5-1[1m]`, which
+ * Drops a bracketed variant suffix which
  * Claude Code writes for the 1M context tier. The rate table only knows the
  * base name. Prompt token counts select its context tier separately.
  */
@@ -163,21 +163,8 @@ function stripVariantSuffix(key: string): string {
   return bracket === -1 ? key : key.slice(0, bracket);
 }
 
-/**
- * Models we never price, regardless of the table.
- *
- * `<synthetic>` marks locally generated messages that were never billed. Bare
- * family names ("opus", "sonnet") are genuinely ambiguous across generations,
- * so we report them as unpriced instead of guessing a generation.
- */
-const UNPRICEABLE_MODELS = new Set([
-  '<synthetic>',
-  'synthetic',
-  'opus',
-  'sonnet',
-  'haiku',
-  'fable',
-]);
+// These local transcript markers never represent a billed request.
+const UNPRICEABLE_MODELS = new Set(['<synthetic>', 'synthetic']);
 
 export function lookupRate(table: RateTable, model: string): ModelRate | null {
   const key = stripVariantSuffix(normalizeRateKey(model));

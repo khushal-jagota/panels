@@ -14,7 +14,7 @@ export type AcceptanceReceipt = {
 };
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
-export type AgentTurnStarted = { reason: string };
+export type AgentTurnStarted = { native_timer?: boolean; reason: string };
 export type AnswerApplication = { answer_id: string; applied_at_mac_ms: number; ask: AskReference };
 export type AnswerPermission = {
   answer?: DurableAnswer | null;
@@ -62,6 +62,7 @@ export type BackendEventMethod =
   | 'composer_catalog_reported'
   | 'background_task_started'
   | 'background_task_ended'
+  | 'native_timers_reported'
   | 'backend_stream_ended';
 export type BackendIdentity = {
   account_label?: string | null;
@@ -86,13 +87,16 @@ export type BackendPermissionAsk = {
   detail: string | null;
   options: PermissionAskOption[];
   title: string;
+  withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
+  allow_queue?: boolean;
   backend_key: string;
   operation:
     | 'capabilities'
     | 'refresh_usage'
     | 'update_backend'
+    | 'cancel_update'
     | 'sign_in_read'
     | 'sign_in_start'
     | 'sign_in_cancel'
@@ -101,6 +105,7 @@ export type BackendRequest = {
     | 'read_usage_summary';
   secret_id?: string;
   session_id?: string;
+  update_id?: string;
   usage_summary_input?: UsageSummaryRequest;
 };
 export type BackendSnapshot = {
@@ -126,8 +131,14 @@ export type BackendUpdateAdvisory = {
   update_command: string[] | null;
 };
 export type BackendUserInputRequest = { questions: UserInputQuestion[]; request_id: string };
-export type BackgroundTaskEnded = { task_id: string; task_status: string };
-export type BackgroundTaskStarted = { task_description: string; task_id: string };
+export type BackgroundTaskEnded = { run_id?: string; task_id: string; task_status: string };
+export type BackgroundTaskStarted = {
+  parent_task_id?: string;
+  run_id?: string;
+  task_description: string;
+  task_id: string;
+  tool_call_id?: string;
+};
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
   required_skill_names: string[];
@@ -146,6 +157,7 @@ export type ChildCommandArguments = (
   | StartRun
   | WritePrompt
   | Steer
+  | PrepareSteerFiles
   | CancelTurn
   | AnswerPermission
   | AnswerUserInput
@@ -156,6 +168,7 @@ export type ChildOperation =
   | 'start'
   | 'write_prompt'
   | 'steer'
+  | 'prepare_steer_files'
   | 'cancel_running_turn'
   | 'answer_permission_ask'
   | 'answer_user_input'
@@ -204,13 +217,15 @@ export type CommandRunEnded = {
   ended_at_ms: number;
   ending: CommandRunEnding;
   exit_status: number | null;
+  log_tail: string | null;
   output: string | null;
   output_too_large: boolean;
   run_record: string;
   started_at_ms: number | null;
   ticket_id: string;
 };
-export type CommandRunEnding = 'exited' | 'timed_out' | 'interrupted' | 'stopped';
+export type CommandRunEnding =
+  'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
 export type CommandRunRequest = {
   attempt_id: string;
   command_text: string;
@@ -322,6 +337,7 @@ export type LeaseReply = {
   agent_started_turns?: boolean;
   away_after_seconds: number;
   mailbox_high_sequence: number;
+  native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
   update: MacUpdateCheck;
 };
@@ -335,10 +351,13 @@ export type LeaseRequest = {
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
   mac_wall_clock_ms: number;
+  manager_workspace_handoff?: boolean;
   oldest_item_age_ms: number | null;
+  prepare_steer_files?: boolean;
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
+  simulator_public_key?: string;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
@@ -430,7 +449,7 @@ export type MailboxCommand = {
   preview_request?: PreviewRequest | null;
   work_move_request?: WorkMoveSourceRequest | null;
 };
-export type MailboxPollReply = { commands: MailboxCommand[] };
+export type MailboxPollReply = { commands: MailboxCommand[]; warm_repository?: string };
 export type MessageContent = MessagePiece[];
 export type MessageFile = {
   byte_count: number;
@@ -447,11 +466,13 @@ export type MessagePiece = MessageText | MessageImage | MessageFile;
 export type MessageText = { text: string };
 export type ModelListRequest = { backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
+export type NativeTimersReported = { timers_can_fire: boolean };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
 export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
 export type PlanEntryStatus = 'pending' | 'in_progress' | 'completed';
 export type PlanUpdated = { entries: PlanEntry[] };
+export type PrepareSteerFiles = { kind: 'prepare_steer_files'; stored_file_ids: string[] };
 export type PresenceClass = 'present' | 'asleep' | 'not_heard_from' | 'never' | 'refused';
 export type PreviewRequest = { generation: string; port: number; ticket_id: string };
 export type PreviewResult = { error: string | null };
@@ -491,6 +512,7 @@ export type ResolvedConversationStart = {
   access: ConversationAccess;
   backend_key: ConversationBackendKey;
   conversation_id: string;
+  dangerous_mode?: boolean;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
@@ -507,6 +529,7 @@ export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
+  previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
   vendor_session_cursor?: string | null;
@@ -516,6 +539,7 @@ export type StartRun = {
 export type Steer = {
   content: MessageContent;
   kind?: 'steer';
+  prepared_files_command_id?: string;
   sender_content?: MessageContent | null;
   sender_label: string;
 };
@@ -611,9 +635,18 @@ export type WorkspaceRetirementRequest = {
   state: WorkspaceState;
   workspace: WorkspaceIdentity;
 };
-export type WorkspaceState = { deleted: boolean; ended_at: number | null; ticket_id: string };
-export type WorkspaceStatesReply = { at_vps_ms: number; states: WorkspaceState[] };
-export type WorkspaceStatesRequest = { ticket_ids: string[] };
+export type WorkspaceState = {
+  deleted: boolean;
+  ended_at: number | null;
+  is_backlogged?: boolean;
+  ticket_id: string;
+};
+export type WorkspaceStatesReply = {
+  at_vps_ms: number;
+  simulator_public_key?: string;
+  states: WorkspaceState[];
+};
+export type WorkspaceStatesRequest = { simulator_issuer?: string; ticket_ids: string[] };
 export type WritePrompt = {
   automatic_compaction?: boolean;
   content: MessageContent;
@@ -640,6 +673,7 @@ export interface WireTypes {
   BackendStreamEnded: BackendStreamEnded;
   BackgroundTaskEnded: BackgroundTaskEnded;
   BackgroundTaskStarted: BackgroundTaskStarted;
+  NativeTimersReported: NativeTimersReported;
   CancelTurn: CancelTurn;
   CanonicalSkillSnapshot: CanonicalSkillSnapshot;
   CanonicalSkillSource: CanonicalSkillSource;

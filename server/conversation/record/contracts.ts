@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../cancellations.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
 import type {
@@ -105,17 +106,13 @@ export class ConversationRecord implements ConversationRecordValues {
     });
   }
 }
+
 export interface StoredConversationEvent {
   readonly conversation_id: string;
   readonly sequence: number;
   readonly kind: ConversationEventKind;
   readonly payload: ConversationEventPayload;
   readonly created_at: number;
-}
-export interface ConversationAttentionFacts {
-  readonly unread_message_to_owner: boolean;
-  readonly last_turn_failed: boolean;
-  readonly has_live_background_task: boolean;
 }
 export interface OpenRunTurn {
   readonly turn_number: number;
@@ -145,6 +142,8 @@ export interface RunningTurn {
   permission_provider_ids: Map<string, string>;
   user_input_provider_ids: Map<string, string>;
   pending_user_input_questions: Map<string, readonly UserInputQuestion[]>;
+  /** Requests with an answer on its way. They stay open, but take no second answer. */
+  answering_request_ids: ReadonlySet<string>;
   automatic_notice: boolean;
   memory_notice_only: boolean;
   ended: boolean;
@@ -180,17 +179,14 @@ export type EventParticipant = (
   payloads: readonly ConversationEventPayload[],
 ) => readonly ConversationEventPayload[];
 
-/** Changes to pass to an owner-prepared attention projection after the source write. */
-export interface AttentionChange {
-  readonly written: readonly StoredConversationEvent[];
-  readonly owner_read_through_sequence: number;
-  readonly occurred_at: number;
+export interface DeliveryEvidence {
+  readonly composed_content_delivered?: boolean;
+  readonly sender_message_ids?: readonly (string | null)[];
+  readonly failure_reason?: string | null;
 }
-export type PreparedAttention = (tx: TransactionSql, change: AttentionChange) => void;
-export interface DeliverySettlement {
+export interface DeliverySettlement extends DeliveryEvidence {
   readonly facts: readonly LifecycleFact[];
   readonly now: number;
-  readonly composed_content_delivered?: boolean;
 }
 /** Each callback uses the record's existing transaction and never commits or awaits. */
 export interface RecordParticipants {
@@ -200,20 +196,17 @@ export interface RecordParticipants {
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null,
+    sender_message_ids: readonly (string | null)[],
   ) => void;
   readonly admit_bound_recovery?: (
     tx: TransactionSql,
     conversation_id: string,
     turn_number: number,
     explicit_admissions: readonly DeploymentRecoveryReference[] | null,
-    now: number,
+    sender_message_ids: readonly (string | null)[],
   ) => string | null;
   readonly event_participant?: EventParticipant;
   readonly transaction_participant?: LifecycleParticipant;
-  readonly prepare_attention?: (
-    tx: TransactionSql,
-    conversation_id: string,
-  ) => PreparedAttention | null;
   readonly settle_delivery?: (
     tx: TransactionSql,
     conversation_id: string,
@@ -229,7 +222,7 @@ export interface RecordParticipants {
     sql: ReadSql,
     conversation_id: string,
     sender: Principal | null,
-    reason: 'message' | 'idle_compaction',
+    reason: 'message' | 'idle_compaction' | 'native_timer',
   ) => string | null;
   /**
    * Asked just before a held message leaves the queue: a message that carries a need goes only
@@ -268,6 +261,7 @@ export interface RecordParticipants {
     context?: {
       readonly blocked: readonly CapturedTurn[];
       readonly proven: readonly CapturedTurn[];
+      readonly open_runs: ReadonlyMap<string, OpenRunTurn>;
     },
   ) => void;
 }
@@ -318,7 +312,7 @@ export interface ConversationRecordStore {
   ): Promise<boolean>;
   settle_recorded_source(
     conversation_id: string,
-    options?: { inspect_only?: boolean; deadline?: number },
+    options?: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin },
   ): Promise<RecordedSourceSettlement | null>;
   settled_recorded_turn(conversation_id: string): TurnToken | null;
   prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void>;
@@ -333,6 +327,7 @@ export interface ConversationRecordStore {
     turn_number: number,
     references?: readonly DeploymentRecoveryReference[] | null,
     recovery_sender_message_ids?: ReadonlyMap<string, string> | null,
+    sender_message_ids?: readonly (string | null)[],
   ): void;
   settle_recording<T>(
     conversation_id: string,
@@ -364,16 +359,28 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  withdrew_for_edit(conversation_id: string, edit_request: string): boolean;
   answer_operation_outcome(
     conversation_id: string,
     operation_id: string,
   ): StoredConversationEvent | null;
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null;
+  newest_question(
+    conversation_id: string,
+    kind: 'permission_asked' | 'user_input_requested',
+    identities: Iterable<string>,
+  ): StoredConversationEvent | null;
+  conversations_with_waiting_permission_asks(): readonly string[];
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean;
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number>;
   has_delivered_prompt(conversation_id: string): boolean;
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number;
   reserve_turn(conversation_id: string, requests?: readonly StartRequest[]): number;
   lifecycle_facts(conversation_id: string): readonly LifecycleFact[];
+  /** Requests of any turn that wait for an answer or for its delivery. */
+  open_requests(conversation_id: string): readonly LifecycleFact[];
+  has_request(conversation_id: string, identity: string): boolean;
   append_events(
     conversation_id: string,
     payloads: readonly ConversationEventPayload[],
@@ -390,7 +397,11 @@ export interface ConversationRecordStore {
     payloads: readonly ConversationEventPayload[],
     options?: AppendOptions,
   ): readonly StoredConversationEvent[];
-  transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void;
+  transition_lifecycle(
+    conversation_id: string,
+    facts: readonly LifecycleFact[],
+    delivery?: DeliveryEvidence,
+  ): void;
   update_session_in_transaction(
     tx: TransactionSql,
     conversation_id: string,
@@ -441,9 +452,6 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_ids: readonly (string | null)[],
   ): boolean;
-  attention_facts(
-    conversation_ids: readonly string[],
-  ): ReadonlyMap<string, ConversationAttentionFacts>;
   record_background_task_started_in_transaction(
     tx: TransactionSql,
     conversation_id: string,
@@ -454,6 +462,7 @@ export interface ConversationRecordStore {
     tx: TransactionSql,
     conversation_id: string,
     task_id: string,
+    run_id?: string,
   ): string | null;
   take_background_tasks_in_transaction(
     tx: TransactionSql,
@@ -466,6 +475,11 @@ export interface ConversationRecordStore {
   ): readonly string[];
   read_live_background_task_ids(): ReadonlyMap<string, readonly string[]>;
   conversation_ids_with_live_background_tasks(): ReadonlySet<string>;
+  native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null;
+  reserve_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void;
+  release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void;
+  release_native_timer_slot(conversation_id: string): void;
+  read_native_timer_slots(): ReadonlyMap<string, string | null>;
   read_answer_events_in_transaction(
     tx: TransactionSql,
     conversation_id: string,

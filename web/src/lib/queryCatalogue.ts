@@ -1,4 +1,4 @@
-import type { ExecutorHealth } from "./ticketMachines";
+import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
 import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
@@ -63,6 +63,8 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
   serverMove: () => {
@@ -77,8 +79,9 @@ export const queries = {
     meta: { followsChangeStream: false }
   }),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
-  ticketBackends: (ticketId: string, context: readonly unknown[] = [], refresh = false) =>
-    backendQuery(["ticket", ticketId, "backends", ...context], ticketId, refresh),
+  ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
+    values: ConversationStartValues | null | undefined, refresh = false) =>
+    backendQuery(["ticket", ticketId, "backends", machineId, locale, values?.workspace_folder, values?.workspace_path_policy], ticketId, refresh),
   // No revision: health comes from the executor's presence service, which can read the database
   // itself and so cannot answer inside the revision check's read. It needs no timer: presence
   // moves announce a change (server/executor/home_presence.ts), and the change check reads it
@@ -114,8 +117,10 @@ export const queries = {
     refetchOnReconnect: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
+  avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => versionedJsonQuery<import("../../../server/navigation/views/review_queue_contracts").ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
   managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
+  archivedManagers: () => jsonQuery<ManagersResponse>(["managers", "archived"], "/api/managers?detail=full&archived=true"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(
       ["manager", itemId, "workspace-content"],
@@ -126,6 +131,11 @@ export const queries = {
       ["manager", itemId, "workspace"],
       `/api/managers/${encodeURIComponent(itemId)}/workspace`
     ),
+  // Only the title, for a chat row that names a Ticket or a Manager.
+  ticketTitle: (ticketId: string) =>
+    versionedJsonQuery<{ title: string }>(["ticket", ticketId, "title"], `/api/tickets/${encodeURIComponent(ticketId)}/title`),
+  managerTitle: (itemId: string) =>
+    versionedJsonQuery<{ title: string }>(["manager", itemId, "title"], `/api/managers/${encodeURIComponent(itemId)}/title`),
   managerLaunchDefaults: () =>
     jsonQuery<EmployeeConfigurationSnapshot>(["manager-launch-defaults"], "/api/managers/launch-defaults"),
   managerConversationStartValues: (itemId: string) =>
@@ -133,6 +143,15 @@ export const queries = {
       ["manager", itemId, "conversation-start-values"],
       `/api/managers/${encodeURIComponent(itemId)}/conversation/start-values`
     ),
+  // An owner's artifacts: one entry, so a change check watches one folder, and the file count.
+  artifactCatalogSummary: (kind: import("./catalogs/artifacts").ArtifactOwnerKind, id: string) =>
+    jsonQuery<import("./catalogs/artifacts").ArtifactDirectoryPage>(["artifact-catalog-summary", kind, id],
+      `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?limit=1`),
+  artifactCatalogCount: (kind: import("./catalogs/artifacts").ArtifactOwnerKind, id: string) => ({
+    ...jsonQuery<{ files: number; truncated?: boolean }>(["artifact-catalog-count", kind, id],
+      `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?count=files`),
+    meta: { resourceBody: true, followsChangeStream: false }
+  }),
   workspaceTicket: (ticketId: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`),
   workspaceTicketField: (ticketId: string, field: string) =>
@@ -146,7 +165,7 @@ export const queries = {
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.
   ticketConversationStartValues: (ticketId: string) =>
-    jsonQuery<ConversationStartValues>(
+    versionedJsonQuery<ConversationStartValues>(
       ["ticket", ticketId, "conversation-start-values"],
       `/api/tickets/${encodeURIComponent(ticketId)}/conversation/start-values`
     ),
@@ -200,5 +219,7 @@ export const queries = {
     jsonQuery<NotificationSettingsResponse>(
       ["notification-settings"],
       "/api/notifications/settings"
-    )
+    ),
+  dangerousMode: () =>
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

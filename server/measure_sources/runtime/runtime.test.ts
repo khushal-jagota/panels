@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import type { RequestListener } from 'node:http';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { Runtime } from './supervisor.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { parse_runtime_json, stringify_runtime_json } from './json.ts';
 import { DEFAULT_LIMITS } from '../configuration.ts';
 import { failure_message } from '../notices.ts';
@@ -25,11 +27,9 @@ import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credenti
 import { SIGNED_TOKEN_EXAMPLE } from '../guidance.ts';
 
 const cleanup: Array<() => void | Promise<void>> = [];
-test('source JSON preserves exact integers and approximate numeric types', () => {
+test('source JSON preserves exact integers and approximate numeric types, and refuses a nonfinite value', () => {
   const value = { integer: 900719925474099312345n, reading: 9.007199254740993e20 };
   expect(parse_runtime_json(stringify_runtime_json(value))).toEqual(value);
-});
-test('source JSON refuses a nonfinite value instead of coercing it to null', () => {
   expect(() => stringify_runtime_json({ value: NaN })).toThrow(RangeError);
 });
 
@@ -197,14 +197,18 @@ test('parent kills a non-cooperative script at its wall deadline', async () => {
   expect(result.metrics.elapsed_milliseconds).toBeLessThan(3000);
 });
 test('server interruption cancels an active child and prevents candidate retention', async () => {
+  const spawn = vi.spyOn(ChildProcesses.prototype, 'spawn');
+  cleanup.push(() => spawn.mockRestore());
   const runtime = new Runtime();
-  const result = runtime.execute(admission(module('await new Promise(()=>{});')), noCredentials);
-  const timer = setTimeout(() => runtime.cancel('run-test'), 100);
-  try {
-    expect((await result).failure?.code).toBe('interrupted');
-  } finally {
-    clearTimeout(timer);
-  }
+  const result = runtime.execute(
+    admission(module("console.log('running'); await new Promise(()=>{});")),
+    noCredentials,
+  );
+  // Cancel once the child's script is running, not after a fixed pause.
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce(), { interval: 5 });
+  await once(spawn.mock.results[0]!.value.stdout!, 'data');
+  runtime.cancel('run-test');
+  expect((await result).failure?.code).toBe('interrupted');
 });
 test('credential use crosses private IPC from an encrypted temporary store to a local provider', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-credential-'));
@@ -365,7 +369,7 @@ test('a fields credential reaches the script, which signs its own App Store Conn
           fields: { key_id: 'SYNTHKEY01', issuer_id: 'synthetic-issuer', private_key },
         },
       },
-      { principal: OWNER, now: 1800000000, key_path },
+      { now: 1800000000, key_path },
     ),
   );
   const credentials: CredentialResolver = {

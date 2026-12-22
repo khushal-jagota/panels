@@ -5,7 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
+    inputs:
+      checks:
+        description: "Comma-separated release checks or none (see scripts/release-prep/README.md)"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -20,7 +26,42 @@ defaults:
     shell: bash
 
 jobs:
+  inventory:
+    if: github.event_name != 'push'
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the release Ticket's check selection
+        id: plan
+        run: python3 server/environments/release/testing/check_promotion.py plan
+      - name: Check approval for test limits
+        if: github.event_name == 'pull_request'
+        env:
+          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+        run: node scripts/check-test-limits.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: '22'
+      - name: Count tests before qualification
+        if: github.event_name == 'pull_request'
+        run: |
+          npm ci --prefix server
+          npm ci --prefix web
+          npm ci --prefix tests/e2e
+          node scripts/check-test-inventory.mjs
+          node scripts/check-test-inventory.mjs --list web
+          node scripts/check-test-inventory.mjs --list server
+
   linux:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -91,6 +132,7 @@ jobs:
           retention-days: 30
 
   linux-executor:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -151,11 +193,13 @@ jobs:
           compression-level: 0
 
   mac:
+    needs: inventory
     if: github.event_name != 'push'
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
       artifact_id: ${{ steps.mac.outputs.artifact-id }}
+      signature_result: ${{ steps.signature.outcome }}
       mac_home_artifact_id: ${{ steps.mac_home.outputs.artifact-id }}
       mac_home_build_artifact_id: ${{ steps.mac_home_build.outputs.artifact-id }}
     steps:
@@ -219,6 +263,8 @@ jobs:
           compression-level: 0
 
       - name: Exercise the signature-only promotion on disposable bytes
+        id: signature
+        if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'mac-signature')
         run: |
           node server/environments/release/promote_mac.ts \
             "$RUNNER_TEMP/panels-mac-publication/mac" "$RUNNER_TEMP/test-signed" - \
@@ -290,8 +336,8 @@ jobs:
 
   machine-compatibility:
     name: Historical machine compatibility (${{ matrix.platform }})
-    needs: [mac, linux-executor]
-    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.linux-executor.result == 'success') }}
+    needs: [inventory, mac, linux-executor]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'machine-compatibility')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
@@ -361,7 +407,8 @@ jobs:
           retention-days: 30
 
   linux-upgrade:
-    needs: [linux, linux-executor]
+    needs: [inventory, linux, linux-executor]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'linux-upgrade')
     uses: ./.github/workflows/installed-release-upgrade.yml
     with:
       system: linux
@@ -370,7 +417,8 @@ jobs:
       machine_artifact_id: ${{ needs.linux-executor.outputs.artifact_id }}
 
   mac-upgrade:
-    needs: mac
+    needs: [inventory, mac]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'mac-upgrade')
     uses: ./.github/workflows/installed-release-upgrade.yml
     with:
       system: darwin
@@ -379,36 +427,42 @@ jobs:
       machine_artifact_id: ${{ needs.mac.outputs.artifact_id }}
 
   server-suite:
+    needs: inventory
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'server-suite')
     uses: ./.github/workflows/typescript-backend-server.yml
 
   web-suite:
+    needs: inventory
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'web-suite')
     uses: ./.github/workflows/development-tools.yml
 
-  mac-machine-suite:
-    needs: mac
+  mac-join:
+    needs: [inventory, mac]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'mac-join')
     with:
       machine_artifact_id: ${{ needs.mac.outputs.artifact_id }}
     uses: ./.github/workflows/typescript-mac-executor.yml
 
   first-install:
-    needs: [linux, linux-executor, mac]
+    needs: [inventory, linux, linux-executor, mac]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'first-install')
     with:
       use_release_packages: true
     uses: ./.github/workflows/typescript-first-install.yml
 
   release-gate:
     name: Release qualification
-    needs: [linux, mac, linux-executor, machine-compatibility, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-machine-suite, first-install]
+    needs: [inventory, linux, mac, linux-executor, machine-compatibility, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install]
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Require every candidate build, compatibility and installed upgrade
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Require every build and exactly the selected checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: python3 server/environments/release/testing/check_promotion.py gate
       - name: Verify the publisher refuses red, canceled and stale proofs
         run: python3 server/environments/release/testing/check_promotion_test.py
       - name: Bind the successful qualification to the tested merge tree
@@ -519,7 +573,7 @@ jobs:
           compression-level: 0
 
   receipt:
-    needs: [select, sign, server-suite, web-suite]
+    needs: [select, sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

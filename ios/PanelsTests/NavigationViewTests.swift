@@ -101,7 +101,7 @@ final class NavigationViewTests: XCTestCase {
 
     /// The server decides each Ticket's group and flags; the phone copies them as sent.
     func testTicketCarriesTheServersDecision() throws {
-        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "paired",
+        let source = sourceTicket(["ticket_status": "awaiting_approval", "blocked": true, "stage_ownership": "user",
                                    "group": "awaiting_approval", "awaiting_approval": true, "awaiting_agent_approval": false, "assigned": true, "agent_state": "working"])
         let records = [source, conversation("conversation"), sourceManager, project("project", "Project"), chiefRecord(nil), sourceAddress]
         let presentation = NavigationPresentation(try snapshot(records).content.records)
@@ -202,7 +202,6 @@ final class NavigationViewTests: XCTestCase {
         let payload: [String: Any] = [
             "available": true,
             "installation_id": "install-1",
-            "running_worker_count": 2,
             "counts": ["new_entries": 2, "skipped_entries": 0, "new_cards": 3, "skipped_cards": 1],
             "entries": [
                 [
@@ -249,7 +248,6 @@ final class NavigationViewTests: XCTestCase {
         ]
         let decoded = try ReviewQueueResponse.decode(JSONSerialization.data(withJSONObject: payload))
         let review = try XCTUnwrap(decoded.reviewResponse(current: true))
-        XCTAssertEqual(review.runningWorkerCount, 2)
         XCTAssertEqual(review.entryTotal, 2)
         XCTAssertEqual(review.items.map(\.reviewItemType), ["proposal", "message", "ask", "ask"])
         XCTAssertEqual(review.items.map(\.serverSkipped), [true, false, false, false])
@@ -267,7 +265,7 @@ final class NavigationViewTests: XCTestCase {
 
         // Fail closed when the server says the queue is unavailable.
         let unavailableData = try JSONSerialization.data(withJSONObject: [
-            "available": false, "installation_id": NSNull(), "running_worker_count": NSNull(), "counts": NSNull(), "entries": []
+            "available": false, "installation_id": NSNull(), "counts": NSNull(), "entries": []
         ])
         let unavailable = try ReviewQueueResponse.decode(unavailableData)
         XCTAssertFalse(unavailable.available)
@@ -357,7 +355,7 @@ final class NavigationViewTests: XCTestCase {
             "ticket_status": "empty", "blocked": false, "created_at": 1, "updated_at": 1, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "p",
             "manager_kind": "manager", "manager_id": "parent", "conversation_id": "a-conversation", "is_backlogged": false, "ceiling": "needs_plan",
             "ceiling_holder": ["kind": "owner", "id": "owner"], "gating_field": "plan", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(),
-            "stage_ownership": "agent", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
+            "stage_ownership": "worker", "terminal": false, "locale": "macos", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": "a", "value": value.merging(changes) { $1 }]
     }
     private func parentManager(settled: Bool = false) -> [String: Any] {
@@ -369,7 +367,7 @@ final class NavigationViewTests: XCTestCase {
             "worker_type": "coding", "stage_label": "Implementation", "workflow_label": "Coding", "stage": "needs_implementation", "ticket_status": "empty", "blocked": false,
             "created_at": 1, "updated_at": 11, "worker_step_claim_out": false, "deadline": NSNull(), "project_id": "project", "manager_kind": "manager", "manager_id": "item",
             "conversation_id": "conversation", "is_backlogged": false, "ceiling": "needs_implementation", "ceiling_holder": ["kind": "owner", "id": "owner"],
-            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(), "stage_ownership": "agent",
+            "gating_field": "implementation", "proposal_field": NSNull(), "proposal_id": 0, "proposal_created_at": NSNull(), "stage_ownership": "worker",
             "terminal": false, "locale": "en", "recap_reference": NSNull()]
         return ["kind": "ticket", "id": id, "value": value.merging(changes) { $1 }]
     }

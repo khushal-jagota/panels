@@ -20,7 +20,10 @@ export interface ClaudeCatalogSource {
   /** Seals the source, drains its probes and retries a failed native close. May be called again. */
   dispose(options?: StopOptions): Promise<void>;
 }
-export function create_claude_catalog_source(children: OwnedOneShotChildren): ClaudeCatalogSource {
+export function create_claude_catalog_source(
+  children: OwnedOneShotChildren,
+  environment?: Readonly<NodeJS.ProcessEnv>,
+): ClaudeCatalogSource {
   const failed_cleanup = new Set<ModelCatalogCleanupFailed>();
   const cleanup_history = new Set<unknown>();
   const probes = new Set<Promise<unknown>>();
@@ -38,7 +41,7 @@ export function create_claude_catalog_source(children: OwnedOneShotChildren): Cl
     }
   };
   return {
-    async source(executable) {
+    async source(executable, signal) {
       if (closed) throw new ClaudeModelCatalogUnavailable('Claude model discovery is shut down.');
       if (backend_io_is_test())
         throw new ClaudeModelCatalogUnavailable(
@@ -47,7 +50,9 @@ export function create_claude_catalog_source(children: OwnedOneShotChildren): Cl
       try {
         return await owned(
           probe_claude_model_catalog(executable, children, {
-            signal: children.signal,
+            // The probe adds the children's own signal.
+            signal: signal ?? children.signal,
+            environment,
             stop_options: () => stop_options,
           }),
         );
@@ -65,6 +70,7 @@ export function create_claude_catalog_source(children: OwnedOneShotChildren): Cl
           signal: options.signal
             ? AbortSignal.any([children.signal, options.signal])
             : children.signal,
+          environment,
           stop_options: () => stop_options,
         }),
       );

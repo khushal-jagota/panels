@@ -2,7 +2,7 @@
 // under the wrong heading everywhere at once. The rule is pure, so a table proves it. The rows
 // marked "was split" are the overlaps where the server, web and iPhone copies disagreed.
 import { expect, test } from 'vitest';
-import { messageOwnerIsLive, ticket_presentation } from './logic.ts';
+import { reviewPartIsLive, ticket_presentation } from './logic.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
 const chief = { kind: 'chief', id: 'chief' };
@@ -20,7 +20,7 @@ const live = {
   terminal: false,
   is_backlogged: false,
   ceiling_holder: owner,
-  stage_ownership: 'agent',
+  stage_ownership: 'worker',
   gating_field: 'plan',
   blocked: false,
 };
@@ -36,21 +36,21 @@ test.each([
   ],
   [
     'backlog wins over an owner proposal and a message',
-    { ...live, is_backlogged: true, ticket_status: 'awaiting_approval' },
+    { ...live, is_backlogged: true, blocked: true, ticket_status: 'awaiting_approval' },
     message,
     'backlog',
     'backlog',
   ],
   [
-    'backlog wins over done',
+    'done wins over a saved backlog pause',
     { ...live, is_backlogged: true, terminal: true },
     null,
-    'backlog',
-    'backlog',
+    'done',
+    'done',
   ],
   [
     'done wins over an owner proposal and a message',
-    { ...live, terminal: true, ticket_status: 'awaiting_approval' },
+    { ...live, terminal: true, blocked: true, ticket_status: 'awaiting_approval' },
     message,
     'done',
     'done',
@@ -77,8 +77,8 @@ test.each([
     'owner_answer',
   ],
   [
-    'paired Stage',
-    { ...live, ticket_status: 'empty', stage_ownership: 'paired' },
+    'user-owned Stage',
+    { ...live, ticket_status: 'empty', stage_ownership: 'user' },
     quiet,
     'assigned',
     'owner_stage',
@@ -106,18 +106,11 @@ test.each([
     'agent_approval',
   ],
   [
-    'was split: agent proposal at a paired Stage',
-    { ...parkedForAgent, stage_ownership: 'paired' },
+    'was split: agent proposal at a user-owned Stage',
+    { ...parkedForAgent, stage_ownership: 'user' },
     quiet,
     'status_awaiting_approval',
     'agent_approval',
-  ],
-  [
-    'blocked outranks a live turn',
-    { ...live, ticket_status: 'blocked', blocked: true },
-    working,
-    'blocked',
-    'blocked',
   ],
   ['errored claim', { ...live, ticket_status: 'errored' }, null, 'errored', 'errored'],
   ['failed last turn', { ...live, ticket_status: 'empty' }, failed, 'errored', 'errored'],
@@ -162,15 +155,35 @@ test.each([
   expect([decided.group, decided.needs]).toEqual([group, needs]);
 });
 
-test("a paired Stage is the owner's unless an agent holds its proposal, as its group says", () => {
-  const userStage = { ...live, stage_ownership: 'paired', ticket_status: 'empty' };
-  expect(ticket_presentation(userStage, null)).toMatchObject({ group: 'assigned', assigned: true });
-  expect(ticket_presentation({ ...parkedForAgent, stage_ownership: 'paired' }, null)).toMatchObject(
-    {
-      group: 'status_awaiting_approval',
+// A blocker must also win when the Stage or conversation calls for the owner's attention.
+test('active blockers take precedence in lists, CLI needs and owner assignments', () => {
+  const reaction = { ...live, stage: 'needs_reaction', stage_ownership: 'user', blocked: true };
+  for (const [value, attention] of [
+    [reaction, quiet],
+    [{ ...reaction, stage: 'needs_brief' }, message],
+    [{ ...live, blocked: true }, asking],
+    [{ ...live, blocked: true, ticket_status: 'awaiting_approval' }, quiet],
+    [{ ...live, blocked: true, ticket_status: 'blocked' }, working],
+    [{ integrity_error: { reason: 'broken' }, blocked: true }, null],
+  ] as const) {
+    expect(ticket_presentation(value, attention)).toMatchObject({
+      group: 'blocked',
+      needs: 'blocked',
       assigned: false,
-    },
-  );
+      awaiting_approval: false,
+      awaiting_reply: false,
+      awaiting_answer: attention === asking,
+    });
+  }
+});
+
+test("a user-owned Stage is the owner's unless an agent holds its proposal, as its group says", () => {
+  const userStage = { ...live, stage_ownership: 'user', ticket_status: 'empty' };
+  expect(ticket_presentation(userStage, null)).toMatchObject({ group: 'assigned', assigned: true });
+  expect(ticket_presentation({ ...parkedForAgent, stage_ownership: 'user' }, null)).toMatchObject({
+    group: 'status_awaiting_approval',
+    assigned: false,
+  });
 });
 
 test('the approval flags name who holds a parked proposal, and only while it waits', () => {
@@ -191,17 +204,15 @@ test('the approval flags name who holds a parked proposal, and only while it wai
 
 // Distinct risk: Review message and ask liveness must use the workflow's terminal flag (not a
 // hardcoded "done" string) and must drop child Tickets of a settled Manager.
-test('messageOwnerIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
-  expect(messageOwnerIsLive('ticket', { ...live }, false)).toBe(true);
-  expect(messageOwnerIsLive('ticket', { ...live }, true)).toBe(false);
-  expect(messageOwnerIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
+test('reviewPartIsLive rejects custom terminal stages, backlogged Tickets, settled Managers, and children of settled Managers', () => {
+  expect(reviewPartIsLive('ticket', { ...live }, false)).toBe(true);
+  expect(reviewPartIsLive('ticket', { ...live }, true)).toBe(false);
+  expect(reviewPartIsLive('ticket', { ...live, stage: 'archived', terminal: true }, false)).toBe(
     false,
   );
-  expect(messageOwnerIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
-  expect(messageOwnerIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(
-    false,
-  );
-  expect(messageOwnerIsLive('manager', { settled: false })).toBe(true);
-  expect(messageOwnerIsLive('manager', { settled: true })).toBe(false);
-  expect(messageOwnerIsLive('chief', {})).toBe(true);
+  expect(reviewPartIsLive('ticket', { ...live, is_backlogged: true }, false)).toBe(false);
+  expect(reviewPartIsLive('ticket', { integrity_error: { reason: 'broken' } }, false)).toBe(false);
+  expect(reviewPartIsLive('manager', { settled: false })).toBe(true);
+  expect(reviewPartIsLive('manager', { settled: true })).toBe(false);
+  expect(reviewPartIsLive('chief', {})).toBe(true);
 });

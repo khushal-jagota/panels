@@ -99,6 +99,8 @@ export interface ManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  /** Only an archived Manager carries it. */
+  archived_at?: number;
   conversation_id: string | null;
 }
 
@@ -196,11 +198,12 @@ export interface ConversationValue {
   latest_owner_message_sequence?: number | null;
   /** The ask that waits on the owner, while it waits and fits the record. */
   pending_ask?: PendingAsk | null;
+  /** Review retains the request identity even when the body exceeds the record budget. */
+  pending_ask_identity?: string | null;
   latest_sequence: number;
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;
   latest_agent_activity_at: number | null;
-  error_acknowledged_through_sequence: number;
   lifecycle_summary: LifecycleSummary;
   attention: AttentionKnowledge;
 }
@@ -408,6 +411,7 @@ export interface ViewContentReference {
 
 /** The server's decision about a Ticket goes out with it. A stored record does not hold it. */
 export interface ViewTicketValue extends TicketPresentation {
+  stage_display?: { label: string; mark: string };
   title: string;
   recap: string;
   recap_preview: string;
@@ -475,6 +479,8 @@ export interface ViewManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  /** Only an archived Manager carries it. */
+  archived_at?: number;
   conversation_id: string | null;
   recap_reference: ViewContentReference | null;
 }
@@ -493,7 +499,6 @@ export interface ViewConversationValue {
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
   owner_read_through_sequence: number;
-  error_acknowledged_through_sequence: number;
   attention: AttentionKnowledge;
 }
 
@@ -588,6 +593,8 @@ export interface ViewPatch {
   previous_content_version: string;
   upserts: Array<ViewRecord>;
   evictions: Array<RecordKey>;
+  /** Present when `windows` holds only the changed windows: the identities of all windows, in order. */
+  window_order?: Array<string>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
 }
@@ -616,8 +623,6 @@ export interface ViewReset {
 /** The answer to a scope change on the same subscription: a patch that also moves the view and scope. */
 export interface ViewRescope extends Omit<ViewPatch, "event"> {
   event: "rescope";
-  /** Present when `windows` holds only the changed windows: the identities of all windows, in order. */
-  window_order?: Array<string>;
 }
 
 export type ViewFrame = ViewSnapshot | ViewPatch | ViewRescope | ViewCheckpoint | ViewReset;
@@ -641,6 +646,7 @@ export interface NavigationReviewProposalItem {
 }
 
 export interface ReviewMessageItem {
+  owner_read_through_sequence: number;
   review_item_type: "message";
   conversation_id: string;
   address_id: string;
@@ -665,6 +671,7 @@ export interface ReviewTicketItem {
 
 /** A question, permission ask or key request waits on an answer only the owner can give. */
 export interface ReviewAskItem {
+  request_identity: string;
   review_item_type: "ask";
   conversation_id: string;
   /** The Manager's or Chief's canonical address, which is how the queue holds this card. A Ticket's ask is held by the Ticket. */

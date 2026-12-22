@@ -4,12 +4,13 @@
  * update, a send waiting for its answer, or a Review reply still being checked. They are
  * read once into the ledger, and their old keys are removed. This file can go one release
  * after the ledger ships, when no tab can hold the old keys any more. */
-import type { PendingAttachment } from "../videoUploads/contracts";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import type { PromptDeliveryMode } from "../wire";
 import { KEPT_NOTE, recalled, runSelectionEntry, sentMessagePieceFrom } from "./store";
 import type { SentMessage, SentMessageFate } from "./fate";
 import { NOT_DELIVERED } from "./fate";
+import { previousManagerKey } from "../managerPersistence";
 
 const OUTGOING_PREFIX = "panels.conversation.outgoing.";
 const COMPOSER_PREFIX = "panels:composer-local-sends:";
@@ -102,7 +103,7 @@ function composerEntries(key: string): SentMessage[] {
       if (typeof context?.messageId !== "string" || !attempt?.draftBeforeSend || !Array.isArray(attempt.content)) return [];
       const sentAt = typeof entry.sentAtUnixMilliseconds === "number" ? entry.sentAtUnixMilliseconds : Date.now();
       const mode = entry.mode as PromptDeliveryMode;
-      const uploads = (attempt.draftBeforeSend.pendingVideos ?? []) as PendingAttachment[];
+      const uploads = ((attempt.draftBeforeSend as { pendingVideos?: unknown }).pendingVideos ?? []) as PendingAttachment[];
       const content = attempt.content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
       const message: SentMessage = {
         messageId: context.messageId, restored: true, conversationId: context.expectedConversationId ?? null,
@@ -164,16 +165,21 @@ export async function importLegacySentMessages(sources: LegacySources): Promise<
   const messages: SentMessage[] = [];
   const keys: string[] = [];
   for (const { key, conversationId } of sources.conversationKeys ?? []) {
-    if (readSession(OUTGOING_PREFIX + key) === null) continue;
-    keys.push(OUTGOING_PREFIX + key);
-    for (const entry of await readOldRecords(key)) {
-      const message = oldMessage(entry, conversationId);
-      if (message) messages.push(message);
+    for (const source of new Set([previousManagerKey(key), key])) {
+      if (readSession(OUTGOING_PREFIX + source) === null) continue;
+      keys.push(OUTGOING_PREFIX + source);
+      for (const entry of await readOldRecords(source)) {
+        const message = oldMessage(entry, conversationId);
+        if (message) messages.push(message);
+      }
     }
   }
-  if (sources.composerKey !== undefined && readSession(COMPOSER_PREFIX + sources.composerKey) !== null) {
-    keys.push(COMPOSER_PREFIX + sources.composerKey);
-    messages.push(...composerEntries(sources.composerKey));
+  if (sources.composerKey !== undefined) {
+    for (const source of new Set([previousManagerKey(sources.composerKey), sources.composerKey])) {
+      if (readSession(COMPOSER_PREFIX + source) === null) continue;
+      keys.push(COMPOSER_PREFIX + source);
+      messages.push(...composerEntries(source));
+    }
   }
   if (sources.review && readSession(sources.review.metadataKey) !== null) {
     keys.push(sources.review.metadataKey, OUTGOING_PREFIX + sources.review.payloadKey);

@@ -1,10 +1,10 @@
 # Share a running application through a preview
 
-Only the Chief publishes previews. `panels preview` refuses Workers and Managers on every
-machine, and the server admits only the Chief. Every command names the Ticket with
+The owner and Chief can publish previews. Workers and Managers ask the Chief to publish theirs.
+Every command names the Ticket with
 `--ticket <ticket-id>`. The design, the trust boundary, and the limits are in
 [docs/previews.md](../../docs/previews.md).
-Only put code you trust behind a preview: it runs in Headroom's own browser origin.
+Only put code you trust behind a preview: it runs in Regular Staff's own browser origin.
 
 The server reserves the address. The Ticket's machine code checks the application
 locally and relays it through the server. The Ticket can run on a different machine
@@ -25,7 +25,7 @@ from the Chief.
 5. When finished, the Chief runs `panels preview stop --ticket <ticket-id>`, and the Worker
    stops the application process. A preview also ends when the Ticket is done.
 
-`panels preview show --ticket <ticket-id>` prints the current generation and link.
+`panels preview show --ticket <ticket-id>` prints the current generation and link. For an ended preview it also prints the reason.
 
 If the Ticket's machine is away, or its machine code is too old for previews, `prepare` and
 `register` say so. Nothing waits for the machine.
@@ -45,5 +45,5 @@ Assets, API calls, redirects, cookies, and hot reload all use the generation pre
 
 ## Restarts
 
-Do not reuse a generation for a restarted process. Prepare and register a new one.
+A restarted app can keep its generation if it listens on the same port in the same Ticket worktree and passes the ownership checks within 30 seconds. If the preview ends, prepare and register a new one.
 A server restart, machine restart, or lost relay ends the generation. Prepare and register again after it.

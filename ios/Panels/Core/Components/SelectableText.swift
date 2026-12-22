@@ -2,16 +2,48 @@ import SwiftUI
 import UIKit
 import ObjectiveC
 
+extension EnvironmentValues {
+    @Entry var markdownLinkInk: Color = PanelsTheme.accent
+}
+
+/// The builder hands the main thread an immutable copy. TextKit's layout
+/// manager, storage and mutable attributes never leave the measurement task.
+struct PreparedSelectableText: @unchecked Sendable {
+    let text: NSAttributedString
+    let size: CGSize
+
+    /// Code and table cells scroll horizontally without wrapping.
+    init(line: AttributedString, font: UIFont, color: UIColor) {
+        let value = PanelsSelectableText.nativeText(line, font: font, color: color)
+        self.init(value, width: ceil(value.size().width) + 1)
+    }
+
+    init(_ value: NSAttributedString, width: CGFloat) {
+        text = NSAttributedString(attributedString: value)
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: .init(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+        let bounds = manager.usedRect(for: container)
+        size = CGSize(width: min(width, ceil(bounds.width)), height: ceil(bounds.height))
+    }
+}
+
 /// Read-only native text, with the system's selection handles, Copy menu, and link actions.
 /// Callers supply their existing font so selection does not change the type scale.
 struct PanelsSelectableText: UIViewRepresentable {
     let text: AttributedString
+    private var prepared: PreparedSelectableText?
     var font: UIFont
     var color: UIColor
     var lineSpacing: CGFloat
     var lineLimit: Int?
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
+    @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
@@ -29,6 +61,11 @@ struct PanelsSelectableText: UIViewRepresentable {
          onSelectionChanged: @escaping (Bool) -> Void = { _ in }) {
         self.text = text; self.font = font; self.color = color; self.lineSpacing = lineSpacing
         self.lineLimit = lineLimit; self.tracking = tracking; self.onSelectionChanged = onSelectionChanged
+    }
+
+    init(prepared: PreparedSelectableText, onSelectionChanged: @escaping (Bool) -> Void) {
+        self.init("", onSelectionChanged: onSelectionChanged)
+        self.prepared = prepared
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -53,7 +90,11 @@ struct PanelsSelectableText: UIViewRepresentable {
             selectionChanged(active)
         }
         context.coordinator.openURL = { url in openURL(url) }
-        let value = attributedText()
+        // UIKit adds its own attributes during selection. Reapplying the
+        // same prepared text would clear the native range and menu.
+        if let prepared, context.coordinator.applied === prepared.text { return }
+        context.coordinator.applied = prepared?.text
+        let value = prepared?.text ?? attributedText()
         if !view.attributedText.isEqual(to: value) {
             context.coordinator.updating = true
             view.attributedText = value
@@ -67,12 +108,14 @@ struct PanelsSelectableText: UIViewRepresentable {
         }
         view.textContainer.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
-        view.linkTextAttributes = [.foregroundColor: UIColor(PanelsTheme.accent), .underlineStyle: NSUnderlineStyle.single.rawValue]
+        view.linkTextAttributes = [.foregroundColor: UIColor(linkInk)]
         view.invalidateIntrinsicContentSize()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? uiView.attributedText.size().width
+        if let prepared { return prepared.size }
+        // Unproposed (code that scrolls sideways): the whole line, rounded up, so it never breaks at a hyphen.
+        let width = proposal.width ?? ceil(uiView.attributedText.size().width) + 1
         guard width.isFinite, width > 0 else { return .zero }
         let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let occupied = uiView.attributedText.boundingRect(
@@ -152,6 +195,18 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     private func attributedText() -> NSAttributedString {
+        let alignment: NSTextAlignment
+        switch multilineTextAlignment {
+        case .center: alignment = .center
+        case .trailing: alignment = layoutDirection == .rightToLeft ? .left : .right
+        case .leading: alignment = layoutDirection == .rightToLeft ? .right : .left
+        }
+        return Self.nativeText(text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking, alignment: alignment)
+    }
+
+    /// The text exactly as the view draws it, so a caller can measure it before it is drawn.
+    nonisolated static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
+                           tracking: CGFloat = 0, alignment: NSTextAlignment = .natural) -> NSAttributedString {
         let result = NSMutableAttributedString(string: "")
         for run in text.runs {
             let part = AttributedString(text[run.range])
@@ -172,14 +227,14 @@ struct PanelsSelectableText: UIViewRepresentable {
             value.addAttribute(.font, value: runFont, range: range)
             value.addAttribute(.foregroundColor, value: run.uiKit.foregroundColor ?? run.swiftUI.foregroundColor.map { UIColor($0) } ?? color, range: range)
             if let background = run.swiftUI.backgroundColor { value.addAttribute(.backgroundColor, value: UIColor(background), range: range) }
+            // The UIKit bridge above omits SwiftUI text decorations.
+            if run.swiftUI.underlineStyle == .single {
+                value.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+            }
             if tracking != 0 { value.addAttribute(.kern, value: tracking, range: range) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = lineSpacing
-            switch multilineTextAlignment {
-            case .center: paragraph.alignment = .center
-            case .trailing: paragraph.alignment = layoutDirection == .rightToLeft ? .left : .right
-            case .leading: paragraph.alignment = layoutDirection == .rightToLeft ? .right : .left
-            }
+            paragraph.alignment = alignment
             value.addAttribute(.paragraphStyle, value: paragraph, range: range)
             result.append(value)
         }
@@ -189,6 +244,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var onSelectionChanged: (Bool) -> Void = { _ in }
         var openURL: (URL) -> Void = { _ in }
+        var applied: NSAttributedString?
         var updating = false
         private var selected = false
 
@@ -356,6 +412,7 @@ extension EnvironmentValues {
         menuText = text
         guard becomeFirstResponder() else { return }
         onPresent?()
+        Haptics.play(.press)
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil,
             sourcePoint: point ?? CGPoint(x: bounds.midX, y: bounds.midY)))
     }
@@ -365,12 +422,49 @@ extension EnvironmentValues {
     override func copy(_ sender: Any?) { UIPasteboard.general.string = menuText }
 }
 
+/// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
+/// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
+private struct CardHold: UIGestureRecognizerRepresentable {
+    let present: () -> Void
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let hold = UILongPressGestureRecognizer()
+        hold.delegate = context.coordinator
+        return hold
+    }
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.state == .began { present() }
+    }
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 private struct SystemCopyText: ViewModifier {
     let text: String
+    var tookPress: Binding<Bool>? = nil
+    var usesNativeHold = false
     @State private var anchor = CopyMenuAnchorView()
-    func body(content: Content) -> some View {
-        content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-            .highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+    @ViewBuilder func body(content: Content) -> some View {
+        let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
+        if usesNativeHold, let tookPress {
+            anchored.gesture(CardHold {
+                tookPress.wrappedValue = true
+                anchor.present()
+            })
+        } else if let tookPress {
+            anchored.simultaneousGesture(LongPressGesture()
+                // Keep the touch-down report: a walk without it showed the control's pressed
+                // look about 140 ms into the press, not at its start.
+                .onChanged { _ in tookPress.wrappedValue = false }
+                .onEnded { _ in
+                    // A long press never opens the control's page, even if the menu cannot show.
+                    tookPress.wrappedValue = true
+                    anchor.present()
+                })
+        } else {
+            anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
+        }
     }
 }
 
@@ -383,4 +477,10 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
+    /// The long press runs beside the control's own press, so the control shows its pressed look at once.
+    /// A recognized hold marks the press even if the menu cannot show. The control skips its action
+    /// for that press and clears the mark when the press ends or a drag cancels it.
+    func systemCopyText(_ text: String, tookPress: Binding<Bool>, usesNativeHold: Bool = false) -> some View {
+        modifier(SystemCopyText(text: text, tookPress: tookPress, usesNativeHold: usesNativeHold))
+    }
 }

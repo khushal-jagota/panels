@@ -11,6 +11,7 @@ protocol GroupedWorker: Identifiable where ID == String {
     /// Where the server placed the Ticket.
     var group: String? { get }
     var awaitingApproval: Bool { get }
+    var awaitingAgentApproval: Bool { get }
     var awaitingAnswer: Bool { get }
     var assigned: Bool { get }
     var agentState: String { get }
@@ -25,16 +26,26 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .approval: "Needs Your Approval"
-        case .answer: "Needs Your Answer"
-        case .yours: "Yours"
+        case .approval: "Needs User review"
+        case .answer: "Needs User answer"
+        case .yours: "Paired"
         case .errored: "Errored"
-        case .agent: "Agent owned"
-        case .agentApproval: "Awaiting an Agent’s Approval"
+        case .agent: "Staff owned"
+        case .agentApproval: "Needs Manager review"
         case .empty: "Empty"
         case .blocked: "Blocked"
         case .backlogged: "Backlogged"
         case .done: "Done"
+        }
+    }
+    // The original titles remain part of the automation identifiers.
+    var identifierTitle: String {
+        switch self {
+        case .approval: "Needs Your Approval"
+        case .answer: "Needs Your Answer"
+        case .agent: "Agent owned"
+        case .agentApproval: "Awaiting an Agent’s Approval"
+        default: title
         }
     }
     // Only the groups that wait on the owner start open; the reader's choice then holds for the visit.
@@ -62,5 +73,42 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
             let order = $0.title.localizedCaseInsensitiveCompare($1.title)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+    }
+}
+
+/// Matches web/src/lib/railMark.ts. A hidden spinner still takes priority over agent approval.
+enum TicketRowMark: String {
+    case message = "Unread message"
+    case review = "Needs your approval"
+    case answer = "Needs your answer"
+    case paired = "Paired"
+    case errored = "Errored"
+    case agentReview = "Awaiting an agent's approval"
+    case working = "Working"
+    case settingUp = "Setting up"
+
+    var spokenLabel: String {
+        switch self {
+        case .review: WorkerGroup.approval.title
+        case .answer: WorkerGroup.answer.title
+        case .agentReview: WorkerGroup.agentApproval.title
+        default: rawValue
+        }
+    }
+
+    static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?) -> Self? {
+        if ticket.conversationSignal?.messageForOwner == true { return .message }
+        if ticket.awaitingApproval { return .review }
+        switch ticket.group {
+        case "awaiting_answer": return .answer
+        case "assigned": return .paired
+        case "errored": return .errored
+        default: break
+        }
+        let working = ticket.stage != "done" && ticket.conversationSignal?.working == true
+        if ticket.awaitingAgentApproval && !working { return .agentReview }
+        guard ticket.stage != "done", !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
+        if working { return .working }
+        return ticket.agentState == "setting_up" ? .settingUp : nil
     }
 }

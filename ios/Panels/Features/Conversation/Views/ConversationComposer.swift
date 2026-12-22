@@ -7,18 +7,22 @@ struct ConversationComposer: View {
     let owner: ConversationOwner
     var reviewReply = false
     var placeholder: String? = nil
-    var sendReply: (() async -> Bool)? = nil
+    var sendReply: (() -> Void)? = nil
+    var replySendDisabled = false
+    var replySendError: String?
     var statusNote: String?
     var retryReply = false
     var onCaptureChanged: ((Bool) -> Void)? = nil
-    /// Off where the words go somewhere that takes no pictures or files, such as an ask's answer.
-    var attaches = true
+    var answeringQuestion = false
+    private var sendLabel: String { answeringQuestion ? "Send answer" : "Send message" }
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var speech = ConversationSpeech()
     var refreshError: String?
     var retry: (() async -> Void)?
+    /// A conversation's dock or full page, which hand the keyboard to each other across their push and pop.
+    var passesKeyboard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
     @State private var modelSheet = false
@@ -29,6 +33,7 @@ struct ConversationComposer: View {
     private var stopsTurn: Bool { !reviewReply && model.status?.turnRunning == true && model.draft.isEmpty && model.attachments.isEmpty && !speech.recording }
     private var card: Bool { (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
+    private var replySending: Bool { reviewReply && model.sending }
 
     var body: some View {
         composer
@@ -38,11 +43,25 @@ struct ConversationComposer: View {
             onCaptureChanged?(capturing)
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
-        .onAppear { speech.shown(by: inputID) }
+        .onAppear {
+            speech.shown(by: inputID)
+            // The keyboard passes to a conversation composer that arrives by its own push or pop.
+            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
+        }
+        .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
+            ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
+        }
+        // A sent message the server refuses later comes back to this composer with its reason.
+        .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }
         .onDisappear { speech.hidden(by: inputID) }
     }
 
     @ViewBuilder private var feedback: some View {
+        if let sendError = replySendError ?? model.sendFailure {
+            Text(sendError)
+                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let error = speech.error ?? model.error ?? refreshError {
             HStack(alignment: .center) {
                 Text(error).frame(maxWidth: .infinity, alignment: .leading)
@@ -69,7 +88,7 @@ struct ConversationComposer: View {
             HStack {
                 Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
                 if retryReply {
-                    Button("Retry reply") { Haptics.light(); Task { _ = await sendReply?() } }
+                    Button("Retry reply") { Haptics.play(.tap); sendReply?() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -101,7 +120,7 @@ struct ConversationComposer: View {
             }
             .frame(minHeight: card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
         }
-        .background(PanelsTheme.surface, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
+        .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
         .overlay(RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.border))
         .overlay {
             if dropTargeted { RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.accent, lineWidth: 2) }
@@ -115,13 +134,13 @@ struct ConversationComposer: View {
         .accessibilityIdentifier("conversation-input-box")
         // In Review's dock the composer spans the row of buttons below it.
         .padding(.horizontal, reviewReply ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
-        .animation(reduceMotion ? nil : ConversationLayout.shapeMotion, value: card)
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
     private var controls: some View {
             HStack(spacing: 0) {
                 if speech.recording || speech.transcribing || speech.starting {
-                    Button { speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
+                    Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
                         Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
                     } else {
@@ -130,23 +149,21 @@ struct ConversationComposer: View {
                                 Capsule().fill(PanelsTheme.muted).frame(width: 2, height: 2 + CGFloat(speech.level) * CGFloat(8 + (index * 7 % 17)))
                             }
                         }.frame(maxWidth: .infinity, maxHeight: 24)
-                            .animation(reduceMotion ? nil : .linear(duration: PanelsTheme.Motion.fast), value: speech.level)
+                            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: speech.level)
                             .accessibilityLabel(speech.recording ? "Recording" : "Turning speech into text")
                         if speech.recording, let start = speech.startedAt { Text(start, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
                         else { RingSpinner(size: .compact) }
                     }
                     Spacer(minLength: 0)
                 } else {
-                    if attaches {
-                        AttachmentMenu(model: model, command: {
-                            model.draft = "/"; textEntry?.requestFocus(inputID)
-                        }) {
-                            Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                                .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Add attachment or command")
+                    AttachmentMenu(model: model, command: answeringQuestion ? nil : {
+                        model.draft = "/"; textEntry?.requestFocus(inputID)
+                    }) {
+                        Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
+                            .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel(answeringQuestion ? "Add attachment" : "Add attachment or command")
                     if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
                     Spacer(minLength: 0)
                 }
@@ -154,12 +171,18 @@ struct ConversationComposer: View {
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
                 }
                 Button { primaryAction() } label: {
-                    Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
-                        .font(.system(size: min(iconSize, 28), weight: .medium)).foregroundStyle(PanelsTheme.ink)
+                    Group {
+                        if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
+                        else {
+                            Image(systemName: speech.recording || stopsTurn ? "stop.fill" : card || !model.attachments.isEmpty ? "arrow.up" : "mic")
+                                .font(.system(size: min(iconSize, 28), weight: .medium))
+                        }
+                    }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
-                }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto || model.failedAttachment != nil)
-                    .accessibilityLabel(speech.recording ? "Stop recording" : stopsTurn ? "Stop turn" : card || !model.attachments.isEmpty ? "Send message" : "Record voice input")
+                }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
+                    || model.failedAttachment != nil || (card && replySendDisabled))
+                    .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
@@ -174,29 +197,34 @@ struct ConversationComposer: View {
     }
 
     private var field: some View {
-        TextField(placeholder ?? (reviewReply ? "Reply…" : "Message"), text: $model.draft, axis: .vertical)
-            .font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body).lineLimit(1...5)
-            .disabled(capturingSpeech).allowsHitTesting(!capturingSpeech)
-            .accessibilityHidden(capturingSpeech)
-            .textFieldStyle(.plain).accessibilityIdentifier("conversation-input")
-            .modifier(ImagePaste(model: model, enabled: attaches))
+        let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
+        return ComposerEditor(model: model, inputID: inputID, placeholder: prompt, style: reviewReply ? .body : .subheadline)
+            .overlay(alignment: .leading) {
+                if model.draft.isEmpty {
+                    Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
+                        .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
     }
     private func primaryAction() {
-        if speech.recording { speech.stop() }
+        if speech.recording { Haptics.play(.press); speech.stop() }
         else if card || !model.attachments.isEmpty {
-            Haptics.light()
+            // Review's reply plays its own outcome; a send the model refuses without a
+            // reason (already sending, a photo still preparing) stays silent.
+            if let sendReply { sendReply(); return }
+            let shownError = model.error
             Task {
-                let accepted: Bool
-                if let sendReply { _ = await sendReply(); return }
-                else { accepted = await model.send(to: owner, using: store.client) }
-                if accepted { Haptics.success() } else { Haptics.error() }
+                let accepted = await model.send(to: owner, using: store.client)
+                if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
             }
         } else if stopsTurn, let id = model.conversationID {
-            Haptics.light()
+            Haptics.play(.press)
             Task {
                 do { try await store.client.interruptConversation(id); await model.refresh(using: store.client, transcript: true) }
-                catch { model.error = error.localizedDescription }
+                catch { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         } else { startVoice() }
     }
@@ -208,8 +236,9 @@ struct ConversationComposer: View {
             Task { @MainActor in
                 if let data {
                     let fileName = (name as NSString).pathExtension.isEmpty ? name + "." + (type.preferredFilenameExtension ?? "png") : name
-                    await model.attach(data, type: type, fileName: fileName)
-                } else if let error { model.error = error.localizedDescription }
+                    let shown = model.error
+                    if await model.attach(data, type: type, fileName: fileName) == false { Haptics.playError(shown: shown, now: model.error) }
+                } else if let error { model.error = error.localizedDescription; Haptics.play(.error) }
             }
         }
     }
@@ -217,6 +246,103 @@ struct ConversationComposer: View {
         textEntry?.endEditing()
         let prefix = model.draft
         Task { await speech.start { model.updateSpeechTranscript($0, prefix: prefix) } }
+    }
+}
+
+/// The focused view owns selection and marked text. A saved send changes its
+/// contents in place, before another keyboard event can read the sent draft.
+private struct ComposerEditor: UIViewRepresentable {
+    let model: ConversationModel
+    let inputID: UUID
+    let placeholder: String
+    let style: UIFont.TextStyle
+    @Environment(\.screenTextEntry) private var entry
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(PanelsTheme.text)
+        view.accessibilityIdentifier = "conversation-input"
+        context.coordinator.view = view
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let coordinator = context.coordinator
+        if view.isFirstResponder, coordinator.editor.model !== model {
+            coordinator.editor.model.focusedEditor = nil
+            model.focusedEditor = coordinator
+        }
+        coordinator.editor = self
+        view.font = .preferredFont(forTextStyle: style)
+        view.accessibilityLabel = placeholder
+        coordinator.displayDraft(model.draft)
+        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
+            view.becomeFirstResponder()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, let font = uiView.font else { return nil }
+        let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: min(ceil(5 * font.lineHeight), max(ceil(font.lineHeight), height)))
+    }
+
+    static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        view.resignFirstResponder()
+        view.delegate = nil
+    }
+
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate, ConversationDraftEditor {
+        var editor: ComposerEditor
+        weak var view: UITextView?
+        private var applyingDraft = false
+        private var editRevision: Int?
+
+        init(_ editor: ComposerEditor) { self.editor = editor }
+
+        func displayDraft(_ draft: String) {
+            guard let view, view.text != draft else { return }
+            applyingDraft = true
+            defer { applyingDraft = false }
+            if view.markedTextRange != nil { view.unmarkText() }
+            view.text = draft
+            if draft.isEmpty { view.setContentOffset(.zero, animated: false) }
+        }
+
+        func textViewDidBeginEditing(_ view: UITextView) {
+            editor.model.focusedEditor = self
+            editor.entry?.requestFocus(editor.inputID)
+        }
+
+        func textViewDidEndEditing(_ view: UITextView) {
+            if editor.model.focusedEditor === self { editor.model.focusedEditor = nil }
+            if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
+        }
+
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            editRevision = editor.model.composerRevision
+            return true
+        }
+
+        func textViewDidChange(_ view: UITextView) {
+            let model = editor.model
+            defer { editRevision = nil }
+            guard !applyingDraft, model.focusedEditor === self else { return }
+            // UIKit reports the live buffer. A replacement begun before a clear
+            // cannot write its old contents into the next draft.
+            if let editRevision, editRevision != model.composerRevision {
+                displayDraft(model.draft)
+            } else if view.text != model.draft {
+                model.draft = view.text
+            }
+        }
     }
 }
 
@@ -267,11 +393,18 @@ struct ConversationAttachmentTile: View {
     let piece: ConversationSend.Piece
     var preparing = false
     var conversationText = true
+    var focusPicture = false
     var remove: (() -> Void)? = nil
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
+    private var pictureHeight: CGFloat {
+        guard focusPicture else { return side }
+        let image = ConversationBody.Piece(piece: "image", text: nil, fileName: piece.fileName,
+                                           width: piece.width, height: piece.height)
+        return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
+    }
     private var byteCount: Int64 { piece.localVideo?.byteCount ?? Int64((piece.data?.utf8.count ?? 0) / 4 * 3) }
     var body: some View {
         Group {
@@ -280,7 +413,8 @@ struct ConversationAttachmentTile: View {
                     PanelsTheme.raised
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
-                .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: 10))
+                .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
+                .clipShape(RoundedRectangle(cornerRadius: focusPicture ? PanelsTheme.Focus.radius : 10))
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
@@ -301,7 +435,7 @@ struct ConversationAttachmentTile: View {
                 .frame(minHeight: side).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border))
+        .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
         .overlay(alignment: .bottom) {
             if preparing {
                 Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.caption)
@@ -310,7 +444,7 @@ struct ConversationAttachmentTile: View {
         }
         .overlay(alignment: .topTrailing) {
             if let remove {
-                Button { Haptics.light(); remove() } label: {
+                Button { Haptics.play(.tap); remove() } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(PanelsTheme.text)
                         .frame(width: 22, height: 22).background(PanelsTheme.surface, in: Circle())
                         .overlay(Circle().stroke(PanelsTheme.border))

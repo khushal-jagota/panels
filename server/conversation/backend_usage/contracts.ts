@@ -35,10 +35,14 @@ export interface CachedBackendUsage extends BackendUsageAccount {
 }
 /** The latest refresh that did not succeed, kept beside the last good figures. */
 export interface FailedBackendUsage {
+  /** The account at the time of the attempt, independent of the last good figures. */
+  readonly account_label: string | null;
   readonly outcome: Exclude<BackendUsageOutcome, 'succeeded'>;
   readonly detail: string | null;
   readonly failed_at: Date;
 }
+/** The detail of a refresh that never reached its machine. No machine answers with it. */
+export const MACHINE_UNAVAILABLE_DETAIL = 'The machine is unavailable.';
 export interface BackendUsageAdapter {
   refresh(options?: { signal?: AbortSignal }): Promise<BackendUsageResult>;
 }

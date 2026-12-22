@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /** The ⌘K command menu: a search field over every command, grouped. "This page" holds the
    *  current page's actions, "Go to" the places, "App" the window's own. Typing also lists
    *  Managers and Tickets from the sidebar's data, which is already loaded. Every row shows its
@@ -12,6 +13,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
+  import { closeDialog, dropDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
 
@@ -29,21 +31,28 @@
 
   const open = $derived(keyboardOverlay.open === "commands");
 
+  /** The menu stays on screen while it leaves, so it can turn back if it is opened again. */
+  let closing = $state(false);
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-      query = "";
-      cursor = 0;
-      dialog.showModal();
+    const sheet = dialog;
+    if (open && (!sheet.open || closing)) {
+      if (!sheet.open) {
+        returnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+        query = "";
+        cursor = 0;
+      }
+      closing = false;
+      openDialog(sheet);
       void tick().then(() => field?.focus());
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!open && sheet.open && !closing) {
+      closing = true;
+      void closeDialog(sheet).then((closed) => { if (closed) closing = false; });
     }
   });
 
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
-    { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send it back" }, { id: "skip", name: "Skip" },
+    { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send back" }, { id: "skip", name: "Skip" },
     { id: "openTicket", name: "Open ticket" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
     { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
@@ -55,13 +64,13 @@
   }
 
   const groups = $derived.by((): [string, Row[]][] => {
-    if (!open) return [];
+    if (!open && !closing) return [];
     const presentation = navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective) : null;
     const waiting = presentation?.globalCounts?.review ?? 0;
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
-      { label: "Chief of Staff", run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
+      { label: "The Boss", run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
       ...(shortcutAction("usage") ? [{ label: "Usage", key: "usage" as const, run: () => runShortcut("usage") }] : []),
       ...(place === "settings" ? [] : [{ label: "Settings", key: "settings" as const, run: () => runShortcut("settings") }]),
     ];
@@ -78,7 +87,7 @@
         run: () => { window.location.hash = workspaceAddress({ kind: "manager", id: manager.id }); },
       }))]);
       all.push(["Tickets", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
-        label: ticket.title, detail: ticket.awaiting_approval ? "Needs your approval" : ticket.stage_label ?? ticket.stage,
+        label: ticket.title, detail: ticket.awaiting_approval ? "Needs User review" : ticket.stage_label ?? ticket.stage,
         run: () => { window.location.hash = workspaceAddress({ kind: "ticket", id: ticket.id }); },
       }))]);
     }
@@ -100,8 +109,12 @@
     returnFocus = null;
   }
 
+  /** A command takes over the screen, so the menu goes at once: the page and the focus must be
+   *  free for the command now, and a modal that is still leaving keeps the page inert. */
   function run(row: Row | undefined): void {
     if (!row) return;
+    if (dialog) dropDialog(dialog);
+    closing = false;
     close();
     row.run();
   }
@@ -126,7 +139,7 @@
 <dialog class="command-menu" bind:this={dialog} aria-label="Commands" data-command-menu
   oncancel={(event) => { event.preventDefault(); close(); }}
   onclick={(event) => { if (event.target === dialog) close(); }}>
-  {#if open}
+  {#if open || closing}
     <input bind:this={field} class="command-search" placeholder="Search pages and commands…" autocomplete="off" spellcheck="false"
       role="combobox" aria-expanded="true" aria-controls="command-results" aria-activedescendant={rows.length ? `command-row-${at}` : undefined}
       bind:value={query} oninput={() => (cursor = 0)} onkeydown={onKeydown} data-command-search />
@@ -138,8 +151,8 @@
           <button type="button" class="command-row" class:current={offset + index === at} id={`command-row-${offset + index}`} role="option" tabindex="-1"
             aria-selected={offset + index === at} data-command-current={offset + index === at || undefined} data-command-row={row.label}
             onmousemove={() => { if (cursor !== offset + index) cursor = offset + index; }} onmousedown={(event) => event.preventDefault()} onclick={() => run(row)}>
-            <span class="command-label">{row.label}</span>
-            {#if row.detail}<small>{row.detail}</small>{/if}
+            <span class="command-label">{linkLabels(row.label)}</span>
+            {#if row.detail}<small>{linkLabels(row.detail)}</small>{/if}
             {#if row.key}<KeyCaps id={row.key} />{/if}
           </button>
         {/each}
@@ -153,10 +166,8 @@
 <style>
   /* On the raised plane, over a scrim, a little below the window's top. */
   .command-menu { width:min(600px, calc(100% - 32px)); max-width:none; max-height:none; margin:min(14vh, 120px) auto auto; padding:0; border:0; border-radius:var(--radius-lg);
-    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), 0 24px 64px rgb(0 0 0 / 50%); overflow:hidden; }
-  .command-menu[open] { animation:command-rise var(--motion-base) var(--motion-ease); }
+    background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-dialog); overflow:hidden; }
   .command-menu::backdrop { background:var(--scrim); }
-  @keyframes command-rise { from { opacity:0; transform:translateY(-6px) scale(.985); } }
   .command-search { display:block; width:100%; height:52px; margin:0; padding:0 var(--space-5) 0 20px; border:0; border-bottom:var(--border-hairline) solid var(--border-color); border-radius:0; outline:0;
     background:none; color:var(--tone-strong); font:15px var(--font-ui); }
   .command-search::placeholder { color:var(--tone-tertiary); }
@@ -168,5 +179,4 @@
   .command-row small { max-width:45%; overflow:hidden; color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; text-overflow:ellipsis; }
   .command-row.current { background:var(--surface-hover); color:var(--tone-strong); }
   .command-none { padding:14px 12px; color:var(--tone-tertiary); font-size:var(--type-row); }
-  @media (prefers-reduced-motion: reduce) { .command-menu[open] { animation:none; } }
 </style>

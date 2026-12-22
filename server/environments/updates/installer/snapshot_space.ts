@@ -9,6 +9,7 @@ export async function require_snapshot_space(
   destination: string,
   read_space: (path: string) => Promise<{ bsize: bigint; bavail: bigint }> = (path) =>
     statfs(path, { bigint: true }),
+  reserve_for_install = false,
 ): Promise<void> {
   await mkdir(destination, { recursive: true });
   const space = await read_space(destination);
@@ -38,7 +39,8 @@ export async function require_snapshot_space(
     }
     await add_entry(root);
   }
-  if (space.bavail * block < needed)
+  // A speculative copy must leave space for the actual update.
+  if (space.bavail * block < (reserve_for_install ? 2n * needed : needed))
     throw new SnapshotSpaceShortage(
       'The required snapshot cannot fit in the backup directory. The home is still running.',
     );

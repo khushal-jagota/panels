@@ -9,6 +9,7 @@ import { validate_graph } from '../measures/logic/formulas.ts';
 import type { PageDocument } from './contracts.ts';
 import { document_readings_json, reading_calendar, page_part_query } from './views.ts';
 import { with_calendar_iso } from './calendar.ts';
+import { projectsRevision } from '../projects/data/index.ts';
 import {
   prepare_document,
   charts,
@@ -52,7 +53,7 @@ export function configure_page_documents(): void {
         calendar_iso,
         part: page_part_query(part?.part, part?.ranges, part?.chart_ranges),
       }),
-    // Measure and data set data, and the day in each zone read.
+    // Measure and data set data, the day in each zone read, and project names on charts split by project.
     document_readings_revision: (sql, subject, now, calendar_iso) => {
       const [dates, next] = reading_calendar(sql, subject, with_calendar_iso(now, calendar_iso)),
         data =
@@ -60,7 +61,7 @@ export function configure_page_documents(): void {
             'SELECT revision FROM resource_source_versions WHERE source_kind=? AND source_id=?',
             ['automatic-measures', 'all'],
           )?.revision ?? 0;
-      return [data, dates, next].join(':');
+      return [data, dates, next, projectsRevision(sql)].join(':');
     },
   });
 }

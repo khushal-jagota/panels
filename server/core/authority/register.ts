@@ -1,22 +1,25 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
-import type { Database } from '../database/index.ts';
+import { withWriteAdmission, type Database } from '../database/index.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
 import type { ChangeSignal } from '../changes/index.ts';
 import { requestContext, TRUSTED_INGRESS_CONFIGURED, REQUEST_IDENTITY_READER } from './identity.ts';
 import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
-import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { SignalNavigationAuthority } from '../../conversation/publication/authority.ts';
+import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
-  uploads?: VideoUploadService;
+  uploads?: AttachmentUploadService;
+  chatPreviews?: ChatPreviews;
   signalAuthority?: SignalNavigationAuthority;
   /** Where each feed registers how the live socket opens it. */
   live_subscriptions?: LiveSubscriptions;
+  allowsResourceKey?: (key: string) => boolean;
   database: Database;
   config: Config;
   clock: Clock;
@@ -54,6 +57,17 @@ export function registerArea(
       });
       scope.addHook('preHandler', async (request: FastifyRequest) => {
         services.database.read((sql) => requestAdmission(sql, request, area.admission));
+      });
+      scope.addHook('onRoute', (route) => {
+        if (route.method === 'GET' || route.method === 'HEAD' || route.method === 'OPTIONS') return;
+        const handle = route.handler;
+        route.handler = function (request, reply) {
+          return withWriteAdmission(
+            services.database,
+            (sql) => requestAdmission(sql, request, area.admission),
+            () => handle.call(this, request, reply),
+          );
+        };
       });
       await scope.register(area.routes, {
         ...services,

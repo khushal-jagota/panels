@@ -4,6 +4,7 @@ import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
 import type { JsonNumber } from '../../core/http/numeric_json.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
+import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { BackendCommandOptions } from './commands.ts';
 import type { BackendUsageResult } from '../backend_usage/contracts.ts';
 import type { RemoteCatalogSource } from '../model_resolution/contracts.ts';
@@ -28,7 +29,10 @@ export interface BackendModel {
   readonly version: readonly (number | JsonNumber)[];
   readonly resolved_model_id: string | null;
 }
+// Local execution details never enter the JSON card, mailbox or HTTP result.
+export const local_action = Symbol('local backend update');
 export interface BackendUpdateAdvisory {
+  readonly [local_action]?: { beside: true } | { pkg: string } | { command: readonly string[] };
   readonly install_method: BackendInstallMethod;
   readonly update_command: readonly string[] | null;
   readonly latest_version: string | null;
@@ -55,7 +59,9 @@ export interface BackendCardRead {
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
 export interface BackendUpdateResult {
-  readonly outcome: 'succeeded' | 'unchanged' | 'failed';
+  readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
+  readonly update_id?: string;
+  readonly workers?: number;
   readonly detail: string;
   readonly output_tail: string;
 }
@@ -64,20 +70,35 @@ export interface CommandOutcome {
   readonly standard_output: string;
   readonly standard_error: string;
 }
+export interface ProbeCommandOptions extends Pick<
+  BackendCommandOptions,
+  'timeout_seconds' | 'signal'
+> {
+  readonly home?: DriverManifest['home'];
+}
 export interface BackendProbeEnvironment {
+  site_updater?(path: string): readonly string[] | undefined;
+  install_bundled?(
+    name: string,
+    pkg: string,
+    previous: Pick<BackendSnapshot, 'executable_path' | 'version'>,
+    options: ProbeCommandOptions,
+  ): Promise<CommandOutcome>;
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
   modified_time_ms?(path: string): number | null;
   user_local_npm_prefix(): string;
   prefix_is_owned_and_writable(prefix: string): boolean;
-  run(argv: readonly string[], options: BackendCommandOptions): Promise<CommandOutcome>;
+  run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome>;
   latest_released_version(
     package_name: string,
     options: { timeout_seconds: number; signal?: AbortSignal },
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  /** An earlier read can predate the change, even if it was a forced read. */
+  readonly after_change?: boolean;
   readonly signal?: AbortSignal;
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
@@ -128,6 +149,7 @@ export interface BackendCardSource {
   readonly instance_id: BackendInstanceId;
   /** Machine mode runs this executable's `--version` before reusing a kept card. */
   readonly executable_name: string;
+  readonly home?: DriverManifest['home'];
   readonly status: DriverStatus;
 }
 export interface BackendSnapshotServiceOptions {
@@ -137,6 +159,12 @@ export interface BackendSnapshotServiceOptions {
   readonly environment: BackendProbeEnvironment;
   readonly now?: () => Date;
   readonly machine_catalog?: boolean;
+  readonly write_when_idle?: <T>(
+    backend: string,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+  ) => Promise<T>;
+  readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }
 export interface CatalogAnswer {
   readonly models: readonly BackendModel[];
@@ -157,4 +185,6 @@ export type CatalogReader = (options: {
   readonly executable_path: string;
   readonly version: string | null;
   readonly refresh: boolean;
+  /** Aborts when the card's reader stops, or when the time of an app read is over. */
+  readonly signal?: AbortSignal;
 }) => Promise<CatalogAnswer>;

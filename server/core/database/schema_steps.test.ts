@@ -1,3 +1,4 @@
+import { claim_run } from '../../measure_sources/run_actions.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -309,7 +310,7 @@ it('a database at the last numbered step upgrades through a date-named step', ()
   assert.deepEqual(state(path).revision, [dated.revision]);
 });
 
-it('release upgrades preserve Manager order, recipient fences, and activity reconciliation', () => {
+it('release upgrades preserve source ownership, Manager order, recipient fences and activity reconciliation', () => {
   const recovery_index = SCHEMA_STEPS.findIndex(
     (step) => step.revision === 'ts_20261202_agent_reset_ownership',
   );
@@ -328,6 +329,8 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
              ('second','ticket','later-restart','fresh','{"lifecycle_generation":2,"retired_conversation_id":"old"}','{}','refused','second')`,
     "INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Project',0,0)",
     "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES('z','Old','p','codex','model',1,5),('b','Tie B','p','codex','model',2,6),('a','Tie A','p','codex','model',2,7)",
+    "INSERT INTO measure_sources(id,name,project_id,account,responsible_kind,responsible_manager_id,responsibility_revision,source_revision,created_at,updated_at) VALUES('owned','Owned','p','account','manager','z',3,5,0,0)",
+    "INSERT INTO measure_source_runs(id,source_id,mode,trigger,status,source_revision,script_revision,script_sha256,frozen_at,required_outputs,created_at) VALUES('legacy','owned','collection','manual','pending',5,1,'hash',0,'[]',0)",
     "INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at) VALUES ('phone','owner','ab','com.example.panels','production',1,0,0)",
     "INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,started_at,last_cards_json,updated_at) VALUES ('phone','cc','dd',1,'[]',1)",
   ]);
@@ -335,6 +338,36 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     release_steps(path).applied,
     SCHEMA_STEPS.slice(recovery_index).map((step) => step.revision),
   );
+  // A fresh seed cannot prove that the rebuild keeps a Manager and a pending run linked.
+  const db = createDatabase(path);
+  try {
+    assert.deepEqual(
+      db.read((sql) =>
+        sql.get(
+          "SELECT responsible_kind,legacy_id AS responsible_manager_id,responsible_ticket_id,responsibility_revision,s.source_revision,requested_by FROM measure_sources s JOIN manager_id_replacements ON manager_id=responsible_manager_id JOIN measure_source_runs r ON r.source_id=s.id WHERE r.id='legacy'",
+        ),
+      ),
+      {
+        responsible_kind: 'manager',
+        responsible_manager_id: 'z',
+        responsible_ticket_id: null,
+        responsibility_revision: 3,
+        source_revision: 5,
+        requested_by: null,
+      },
+    );
+    assert.equal(
+      db.write((tx) => claim_run(tx, 'legacy', { now: 10 })),
+      null,
+    );
+    assert.deepEqual(
+      db.read((sql) => sql.get("SELECT status FROM measure_source_runs WHERE id='legacy'")),
+      { status: 'interrupted' },
+    );
+  } finally {
+    db.close();
+  }
+
   const reader = createReadAccess(path);
   try {
     assert.deepEqual(
@@ -362,7 +395,8 @@ it('release upgrades preserve Manager order, recipient fences, and activity reco
     // including tied timestamps, or that migration leaves ordinary recency facts intact.
     assert.deepEqual(
       reader.read((sql) =>
-        sql.all('SELECT id,sidebar_position,updated_at FROM managers ORDER BY sidebar_position'),
+        sql.all(`SELECT legacy_id AS id,sidebar_position,updated_at
+          FROM managers JOIN manager_id_replacements ON manager_id=managers.id ORDER BY sidebar_position`),
       ),
       [
         { id: 'z', sidebar_position: 0, updated_at: 5 },
@@ -471,12 +505,11 @@ it('the frozen step names keep their order at the start of the chain', () => {
   );
 });
 
-it('step 1 brings a baseline database, with either trigger text and with or without the navigation table, to the exact seed with its rows', () => {
-  // A wrong rebuild loses rows, breaks a reference or leaves the seed and the stepped schema
-  // apart, and every update would roll back. Every used database holds the navigation table
-  // the server created at run time. Real SQLite, the release chain and seed.
+it('step 1 gives every accepted baseline the same schema and preserves navigation rows', () => {
   const live_variant = live_baseline_variant(BASELINE_SEED.statements);
   assert(live_variant !== null);
+  const first_step = SCHEMA_STEPS[0]!;
+  let normal_schema: string[] | undefined;
   for (const [statements, navigation_table] of [
     [BASELINE_SEED.statements, false],
     [BASELINE_SEED.statements, true],
@@ -485,92 +518,119 @@ it('step 1 brings a baseline database, with either trigger text and with or with
   ] as const) {
     const path = baseline_database({ ...BASELINE_SEED, statements });
     if (navigation_table) write(path, [RUNTIME_NAVIGATION_VIEW_ORDERED, ORDERED_ROW]);
-    write(path, [
-      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project', 'Project', 0, 0)",
-      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project_panels', 'Panels', 0, 0), ('project_wren', 'Wren', 0, 0), ('project_rewire', 'Rewire', 0, 0), ('project_vylo', 'Vylo', 0, 0), ('project_personal', 'Personal', 0, 0)",
-      ...keyed_rows('codex'),
-      // Step 1 rebuilds goals with an open backend key. The goals step later drops it.
-      "INSERT INTO goals (id, project_id, title, why, kind, active, completed, page, revision, created_at, updated_at, employee_backend, employee_launch_model) VALUES ('goal_codex', 'project', 'Goal', 'Why', 'binary', 1, 0, '{}', 1, 0, 0, 'codex', 'model')",
-      "INSERT INTO backend_usage_windows (backend_key, window_kind, model_id, used_percent, resets_at) VALUES ('codex', 'five_hour', '', 40, 2)",
-      "INSERT INTO measure_sources (id, name, project_id, account, responsible_kind, responsible_goal_id, responsibility_revision, source_revision, created_at, updated_at) VALUES ('source', 'Source', 'project', 'account', 'goal', 'goal_codex', 1, 1, 0, 0)",
-      "INSERT INTO notification_preferences VALUES ('panels', 'stall_alarm', 0, 5)",
-    ]);
-    // The baseline refuses a new backend key in every one of these columns.
-    for (const statement of keyed_rows('acme'))
-      assert.throws(() => write(path, [statement]), /CHECK constraint failed/);
-    const before = rows(path);
-    assert(before.every((table) => table.length === 1));
     const ordered_before = navigation_table ? ordered_rows(path) : [];
-    assert.equal(ordered_before.length, navigation_table ? 1 : 0);
-
-    assert.deepEqual(release_steps(path), {
-      from_revision: BASELINE_SEED.alembicRevision,
-      to_revision: HEAD_REVISION,
-      applied: SCHEMA_STEPS.map((step) => step.revision),
-    });
-    assert.deepEqual(state(path), {
-      revision: [HEAD_REVISION],
-      statements: application_schema_seed.statements,
-    });
-    const project_reader = createReadAccess(path);
-    try {
-      assert.deepEqual(
-        project_reader.read((sql) =>
-          sql.all(
-            "SELECT id, repository_url, default_branch FROM projects WHERE id IN ('project_panels', 'project_wren', 'project_rewire', 'project_vylo', 'project_personal') ORDER BY id",
-          ),
-        ),
-        [
-          {
-            id: 'project_panels',
-            repository_url: 'https://github.com/khushal-jagota/panels.git',
-            default_branch: 'staging',
-          },
-          { id: 'project_personal', repository_url: null, default_branch: null },
-          {
-            id: 'project_rewire',
-            repository_url: 'https://github.com/khushal-jagota/rewire.git',
-            default_branch: 'main',
-          },
-          {
-            id: 'project_vylo',
-            repository_url: 'https://github.com/khushal-jagota/vylo-convex.git',
-            default_branch: 'main',
-          },
-          {
-            id: 'project_wren',
-            repository_url: 'https://github.com/khushal-jagota/Wren.git',
-            default_branch: 'main',
-          },
-        ],
-      );
-    } finally {
-      project_reader.close();
-    }
-    // The goals step hands the goal's source to its holder, the Chief, and drops its column.
-    const [measure_sources_before] = before.splice(
-      REBUILT_AND_REFERENCING.indexOf('measure_sources'),
-      1,
+    assert.deepEqual(
+      applySchemaSteps(path, [first_step], {
+        head_revision: first_step.revision,
+        expected_statements: null,
+        refuse_pending: false,
+        baseline: BASELINE_SEED,
+      }),
+      {
+        from_revision: BASELINE_SEED.alembicRevision,
+        to_revision: first_step.revision,
+        applied: [first_step.revision],
+      },
     );
-    const after = rows(path);
-    const [measure_sources_after] = after.splice(
-      REBUILT_AND_REFERENCING.indexOf('measure_sources'),
-      1,
-    );
-    assert.deepEqual(after, before);
-    const { responsible_goal_id, ...kept } = measure_sources_before![0] as Record<string, unknown>;
-    assert.equal(responsible_goal_id, 'goal_codex');
-    assert.deepEqual(measure_sources_after, [
-      { ...kept, responsible_kind: 'chief', responsibility_revision: 2 },
-    ]);
-    // Step 1 keeps an existing navigation table and its rows, and creates an empty one otherwise.
+    const schema = state(path).statements;
+    normal_schema ??= schema;
+    assert.deepEqual(schema, normal_schema);
     assert.deepEqual(ordered_rows(path), ordered_before);
-    assert.deepEqual(foreign_key_violations(path), []);
-    // Every formerly checked column now stores a new backend key.
-    write(path, keyed_rows('acme'));
-    // The Panels subject now accepts its Backup failed switch.
-    write(path, ["INSERT INTO notification_preferences VALUES ('panels', 'backup_failed', 1, 6)"]);
   }
+});
+
+it('the release chain brings a used database to the exact seed and preserves its rows', () => {
+  // All supported baseline schemas converge at step 1. One used database then
+  // exercises the whole release chain, including rows that later steps change.
+  const statements = live_baseline_variant(BASELINE_SEED.statements);
+  assert(statements !== null);
+  const path = baseline_database({ ...BASELINE_SEED, statements });
+  write(path, [RUNTIME_NAVIGATION_VIEW_ORDERED, ORDERED_ROW]);
+  write(path, [
+    "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project', 'Project', 0, 0)",
+    "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project_panels', 'Panels', 0, 0), ('project_wren', 'Wren', 0, 0), ('project_rewire', 'Rewire', 0, 0), ('project_vylo', 'Vylo', 0, 0), ('project_personal', 'Personal', 0, 0)",
+    ...keyed_rows('codex'),
+    // Step 1 rebuilds goals with an open backend key. The goals step later drops it.
+    "INSERT INTO goals (id, project_id, title, why, kind, active, completed, page, revision, created_at, updated_at, employee_backend, employee_launch_model) VALUES ('goal_codex', 'project', 'Goal', 'Why', 'binary', 1, 0, '{}', 1, 0, 0, 'codex', 'model')",
+    "INSERT INTO backend_usage_windows (backend_key, window_kind, model_id, used_percent, resets_at) VALUES ('codex', 'five_hour', '', 40, 2)",
+    "INSERT INTO measure_sources (id, name, project_id, account, responsible_kind, responsible_goal_id, responsibility_revision, source_revision, created_at, updated_at) VALUES ('source', 'Source', 'project', 'account', 'goal', 'goal_codex', 1, 1, 0, 0)",
+    "INSERT INTO notification_preferences VALUES ('panels', 'stall_alarm', 0, 5)",
+  ]);
+  // The baseline refuses a new backend key in every one of these columns.
+  for (const statement of keyed_rows('acme'))
+    assert.throws(() => write(path, [statement]), /CHECK constraint failed/);
+  const before = rows(path);
+  assert(before.every((table) => table.length === 1));
+  const ordered_before = ordered_rows(path);
+  assert.equal(ordered_before.length, 1);
+
+  assert.deepEqual(release_steps(path), {
+    from_revision: BASELINE_SEED.alembicRevision,
+    to_revision: HEAD_REVISION,
+    applied: SCHEMA_STEPS.map((step) => step.revision),
+  });
+  assert.deepEqual(state(path), {
+    revision: [HEAD_REVISION],
+    statements: application_schema_seed.statements,
+  });
+  const project_reader = createReadAccess(path);
+  try {
+    assert.deepEqual(
+      project_reader.read((sql) =>
+        sql.all(
+          "SELECT id, repository_url, default_branch FROM projects WHERE id IN ('project_panels', 'project_wren', 'project_rewire', 'project_vylo', 'project_personal') ORDER BY id",
+        ),
+      ),
+      [
+        {
+          id: 'project_panels',
+          repository_url: 'https://github.com/khushal-jagota/panels.git',
+          default_branch: 'staging',
+        },
+        { id: 'project_personal', repository_url: null, default_branch: null },
+        {
+          id: 'project_rewire',
+          repository_url: 'https://github.com/khushal-jagota/rewire.git',
+          default_branch: 'main',
+        },
+        {
+          id: 'project_vylo',
+          repository_url: 'https://github.com/khushal-jagota/vylo-convex.git',
+          default_branch: 'main',
+        },
+        {
+          id: 'project_wren',
+          repository_url: 'https://github.com/khushal-jagota/Wren.git',
+          default_branch: 'main',
+        },
+      ],
+    );
+  } finally {
+    project_reader.close();
+  }
+  // The goals step hands the goal's source to its holder, the Chief, and drops its column.
+  const [measure_sources_before] = before.splice(
+    REBUILT_AND_REFERENCING.indexOf('measure_sources'),
+    1,
+  );
+  const after = rows(path);
+  const [measure_sources_after] = after.splice(
+    REBUILT_AND_REFERENCING.indexOf('measure_sources'),
+    1,
+  );
+  assert.deepEqual(after, before);
+  const { responsible_goal_id, ...kept } = measure_sources_before![0] as Record<string, unknown>;
+  assert.equal(responsible_goal_id, 'goal_codex');
+  assert.deepEqual(measure_sources_after, [
+    { ...kept, responsible_kind: 'chief', responsible_ticket_id: null, responsibility_revision: 2 },
+  ]);
+  // The rest of the chain must also keep the navigation rows.
+  assert.deepEqual(ordered_rows(path), ordered_before);
+  assert.deepEqual(foreign_key_violations(path), []);
+  // Every formerly checked column now stores a new backend key.
+  write(path, keyed_rows('acme'));
+  // The Panels subject now accepts its Backup failed switch.
+  write(path, ["INSERT INTO notification_preferences VALUES ('panels', 'backup_failed', 1, 6)"]);
 });
 
 it('the answer receipt step indexes the receipt lookup', () => {
@@ -650,7 +710,15 @@ it('the empty-attachment step preserves every upload field and only relaxes the 
       .prepare('INSERT INTO conversation_video_uploads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(
         'upload_' + index,
-        JSON.stringify({ kind: 'ticket', id: 'ticket', expected_conversation_id: 'conversation' }),
+        JSON.stringify({
+          kind: 'ticket',
+          id: 'ticket',
+          expected_conversation_id: 'conversation',
+          message_scope:
+            index === 0
+              ? JSON.stringify(['manager', 'manager_id', 'sender', 'message'])
+              : undefined,
+        }),
         'proof_' + index + '.bin',
         17,
         17,
@@ -673,7 +741,11 @@ it('the empty-attachment step preserves every upload field and only relaxes the 
   try {
     assert.deepEqual(
       upgraded.prepare('SELECT * FROM conversation_video_uploads ORDER BY upload_id').all(),
-      expected,
+      expected.map((row, index) => ({
+        ...(row as object),
+        uploader:
+          index === 0 ? '{"kind":"manager","id":"manager_id"}' : '{"kind":"owner","id":"owner"}',
+      })),
     );
     const insert = upgraded.prepare(
       "INSERT INTO conversation_video_uploads(upload_id,destination_json,filename,byte_count,state,expires_at,stored_file_id) VALUES (?,'{}','empty.bin',?,'reserved',999,'f_empty')",

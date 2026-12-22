@@ -22,7 +22,10 @@ import {
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
 import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
+import { failure_reason } from './logic/failure_reason.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { ChildProcess } from 'node:child_process';
+import { BackendLaunchGuard } from './backend_launch_guard.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
   prune_ticket_scratch,
@@ -30,6 +33,8 @@ import {
   WorkerScratch,
 } from '../../../conversation/worker_scratch.ts';
 import { ExecutorPaths } from '../configuration.ts';
+import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
+import { launch_server_folders } from '../server_folders.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
@@ -42,7 +47,7 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
-test('initialization retries wait for exact cleanup, stay bounded and exclude other failures', async () => {
+test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
     executor_incarnation: 'inc',
@@ -54,7 +59,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
     resolved_start: {
       conversation_id: reference.conversation_id,
       backend_key: 'claude',
-      model: 'haiku',
+      model: 'sample-small',
       reasoning_effort: null,
       access: 'full',
       workspace_folder: root,
@@ -77,7 +82,14 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       let attempts = 0;
       const cleanup_started = new Deferred<void>();
       const cleanup_release = new Deferred<void>();
+      const guard = new BackendLaunchGuard();
+      guard.register('claude', () => '/same/tool');
+      guard.register('custom', () => '/same/tool');
+      const launches: string[] = [];
+      const recovered_process = new ChildProcess();
       const owner = new MachineNativeChildren({
+        backend_launch_guard: guard,
+        on_backend_launch: (backend) => launches.push(backend),
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
@@ -86,7 +98,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           on_failure: (error) => {
             throw error;
           },
-          factory: () => () => {
+          factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
               stop_outside_lock: false,
@@ -97,12 +109,20 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
               cancel_running_turn: unexpected,
               answer_permission_ask: unexpected,
               answer_user_input: unexpected,
+              async check_resume(resolved, cursor) {
+                expect(resolved.workspace_folder).toBe(root);
+                expect(cursor).toBe('retained-session');
+                events.push('checked');
+              },
               async start(_resolved, options) {
                 expect(options.vendor_session_cursor).toBe('retained-session');
                 events.push(`start${attempt}`);
                 if (mode === 'other') throw new BackendSpawnFailed('ordinary startup failure');
                 if (mode === 'exhaust' || attempt < 3)
                   throw new BackendInitializationTimeout('initialize');
+                const processes = new ChildProcesses();
+                vi.spyOn(processes, 'spawn').mockReturnValue(recovered_process);
+                guard.launch_processes('claude', processes, launch).spawn('synthetic', [], {});
               },
               async stop() {
                 events.push(`stop${attempt}`);
@@ -129,6 +149,13 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       await cleanup_started.promise;
       expect(attempts).toBe(1);
       expect(vi.mocked(pause)).not.toHaveBeenCalled();
+      // A retry must retain the backend through failed start cleanup. A cancelled
+      // updater must never run later or send a stop to the child.
+      const cancelled = new AbortController();
+      const write = vi.fn(async () => {});
+      const pending = guard.write_when_idle('claude', cancelled.signal, write);
+      cancelled.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
       cleanup_release.resolve();
       const error = await outcome;
       if (mode === 'recover') expect(error).toBeNull();
@@ -136,16 +163,55 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
         expect(error).toBeInstanceOf(
           mode === 'other' ? BackendSpawnFailed : BackendInitializationTimeout,
         );
+      if (mode !== 'recover')
+        expect(failure_reason(error)).toBe(
+          mode === 'other' ? 'Cause unknown' : 'Backend initialization timed out',
+        );
       expect(attempts).toBe(mode === 'other' ? 1 : 3);
+      expect(launches).toEqual(Array(attempts).fill('claude'));
+      expect(write).not.toHaveBeenCalled();
       expect(setup_reports).toEqual(
         Array.from({ length: attempts }, () => ['preparing_workspace', 'starting_worker']).flat(),
       );
       expect(vi.mocked(pause).mock.calls.map((call) => call[0])).toEqual(
         mode === 'other' ? [] : [5000, 5000],
       );
-      expect(events.slice(0, 4)).toEqual(
-        mode === 'other' ? ['start1', 'stop1'] : ['start1', 'stop1', 'start2', 'stop2'],
+      expect(events.slice(0, 6)).toEqual(
+        mode === 'other'
+          ? ['checked', 'start1', 'stop1']
+          : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
+      if (mode === 'recover') {
+        // The native child can remain retained after its process closes.
+        const signal = AbortSignal.timeout(2000);
+        const writing = new Deferred<void>();
+        const finish = new Deferred<void>();
+        const update = guard.write_when_idle('custom', signal, async () => {
+          writing.resolve();
+          await finish.promise;
+        });
+        // A queued update blocks only this installation, including its aliases.
+        const resumed = vi.fn();
+        const blocked = guard.begin_launch('claude', signal).then((release) => {
+          resumed();
+          release();
+        });
+        await guard.write_when_idle('other', signal, write);
+        expect(resumed).not.toHaveBeenCalled();
+        expect(writing.settled).toBe(false);
+        recovered_process.emit('close', 0);
+        await writing.promise;
+        expect(resumed).not.toHaveBeenCalled();
+        finish.resolve();
+        await Promise.all([update, blocked]);
+        expect(resumed).toHaveBeenCalledOnce();
+        const active = await guard.begin_launch('claude', signal);
+        const stale = guard.write_when_idle('claude', signal, write);
+        guard.register('claude', () => '/another/installation');
+        active();
+        await expect(stale).rejects.toThrow('installation changed');
+        expect(write).toHaveBeenCalledOnce();
+      }
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();
     }
@@ -157,7 +223,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a Worker stop whose scratch folder cannot be deleted does not fault the Mac runner', async () => {
+test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -175,7 +241,10 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
     throw new Error('No prompt belongs to this stop');
   };
   try {
+    const report_failure = vi.fn();
+    const stop = vi.fn(() => scratch.close());
     const owner = new MachineNativeChildren({
+      report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
         workspace_home: root,
@@ -192,39 +261,56 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
           async start() {},
-          stop: () => scratch.close(),
+          stop,
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
     });
-    await owner.start(
-      reference,
-      {
-        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
-        resolved_start: {
-          conversation_id: reference.conversation_id,
-          backend_key: 'claude',
-          model: 'haiku',
-          reasoning_effort: null,
-          access: 'full',
-          workspace_folder: root,
-          workspace_path_policy: 'absolute',
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+    const start = () =>
+      owner.start(
+        reference,
+        {
+          canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+          resolved_start: {
+            conversation_id: reference.conversation_id,
+            backend_key: 'claude',
+            model: 'sample-small',
+            reasoning_effort: null,
+            access: 'full',
+            workspace_folder: root,
+            workspace_path_policy: 'absolute',
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+            },
           },
         },
-      },
-      () => {},
-    );
+        () => {},
+      );
+    await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('Worker scratch folder stays in place'),
     );
+    expect(failures).toEqual([]);
+    expect(report_failure).not.toHaveBeenCalled();
+    owner.retire(reference);
+    stop
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockResolvedValueOnce(undefined);
+    await start();
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
+    await owner.stop_child(reference, () => {});
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toEqual([]);
+    expect(failures).toHaveLength(1);
+    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+      'worker_stop_failed',
+      'Permission denied',
+    );
   } finally {
     await chmod(locked, 0o700);
     warn.mockRestore();
@@ -290,7 +376,8 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
     );
     expect(localized.role_materials!.role_text).toContain(
       `Write reviewable artifacts and evidence under ${join(folder, 'artifacts')}, ` +
-        'and link them as /files/tickets/t_one/artifacts/<relative-path>.',
+        'and link them as /files/tickets/t_one/artifacts/<relative-path>. ' +
+        'To open a file that your Brief or a message names, run `panels file get <link>`.',
     );
     expect(
       new Map(localized.role_materials!.identity_environment_variables).get(
@@ -389,7 +476,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     expect(existsSync(join(paths.ticket_folders, 't_missing1', 'worktree'))).toBe(false);
 
     const ticket_id = 't_c1aned01';
-    const managed_start: StartRun = {
+    const start_for = (id: string): StartRun => ({
       ...missing_repo_start,
       workspace_repository: { repository_url: remote, default_branch: 'main' },
       resolved_start: {
@@ -397,15 +484,85 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
         role_materials: {
           role_text: '',
           identity_environment_variables: [
-            ['PLAN_TICKET_ID', ticket_id],
+            ['PLAN_TICKET_ID', id],
             ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
             ['PLAN_TICKET_PROJECT_ID', 'project_wren'],
           ],
         },
       },
+    });
+    const managed_start = start_for(ticket_id);
+    const worktree = join(paths.ticket_folders, ticket_id, 'worktree');
+    // Gap: a first clone can fail after transport initialization. Neither a thread nor
+    // a durable registration may escape, and a retry must get the latest branch.
+    const events: string[] = [];
+    const unexpected = async (): Promise<never> => {
+      throw new Error('Unexpected native call');
     };
-    const cloned = await localize_start(managed_start, reference, 'capability', root, options);
-    const worktree = join(paths.ticket_folders, 't_c1aned01', 'worktree');
+    const register = vi.fn(async () => {
+      expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('hello\n');
+      events.push('registered');
+    });
+    const owner = new MachineNativeChildren({
+      ...options,
+      register_workspace: register,
+      factory: () =>
+        Object.assign(
+          () => ({
+            stop_outside_lock: false,
+            withdraw_delivery: unexpected,
+            detach: unexpected,
+            write_prompt: unexpected,
+            steer: unexpected,
+            cancel_running_turn: unexpected,
+            answer_permission_ask: unexpected,
+            answer_user_input: unexpected,
+            async start(_resolved: unknown, launch: { before_thread?: () => Promise<void> }) {
+              events.push('transport');
+              await launch.before_thread?.();
+              events.push('thread');
+            },
+            async stop() {
+              events.push('stop');
+            },
+          }),
+          { can_overlap_checkout: true },
+        ),
+    });
+    const invoke = () => {
+      events.push('admitted');
+    };
+    if (process.platform === 'linux') {
+      await expect(
+        owner.start(
+          reference,
+          {
+            ...managed_start,
+            workspace_repository: { repository_url: remote, default_branch: 'missing' },
+          },
+          invoke,
+        ),
+      ).rejects.toThrow('Ticket worktree unavailable');
+      expect(register).not.toHaveBeenCalled();
+      expect(events.splice(0)).toEqual(['transport', 'stop']);
+      expect(existsSync(worktree)).toBe(false);
+      // A retirement during the home acknowledgement must still fence thread creation.
+      register.mockImplementationOnce(async () => {
+        events.push('retired');
+        owner.begin_retirement(reference);
+      });
+      const retired = start_for('t_c1aned02');
+      await expect(owner.start(reference, retired, invoke)).rejects.toThrow('retiring');
+      expect(events.splice(0)).toEqual(['transport', 'retired', 'stop']);
+    }
+    const child = await owner.start(reference, managed_start, invoke);
+    const cloned = child.localized_start;
+    expect(events).toEqual(
+      process.platform === 'linux'
+        ? ['transport', 'registered', 'admitted', 'thread']
+        : ['registered', 'admitted', 'transport', 'thread'],
+    );
+    await owner.stop_child(reference, () => {});
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);
@@ -415,7 +572,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     mkdirSync(join(folder, 'artifacts'), { recursive: true });
     writeFileSync(join(folder, 'logs', 'keep.md'), 'log');
     writeFileSync(join(folder, 'artifacts', 'evidence.md'), 'artifact');
-    const lifecycle = new Map([[ticket_id, { ticket_id, ended_at: 1, deleted: false }]]);
+    const lifecycle = new Map([[ticket_id, { ticket_id, done_at: 1, deleted: false }]]);
     const cleanup_options = {
       git_execution: options.workspace_git,
       snapshot_ticket_scratch: (id: string) => snapshot_ticket_scratch(id, root),
@@ -434,6 +591,8 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     }
     const scratch = join(root, '.pw', `${ticket_id}-123456`);
     mkdirSync(join(root, '.pw'), { mode: 0o700 });
+    const branch = (await git(worktree, ['branch', '--show-current'])).stdout.trim();
+    expect(branch).toContain(ticket_id);
     for (const cleanup_at of [2, 1 + RETENTION_SECONDS]) {
       mkdirSync(scratch);
       writeFileSync(join(worktree, 'ignored-output'), 'build output');
@@ -459,6 +618,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
         options,
       );
       expect(resumed.workspace_folder).toBe(folder);
+      expect((await git(worktree, ['branch', '--show-current'])).stdout.trim()).toBe(branch);
       expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     }
   } finally {
@@ -534,14 +694,82 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     // Worker priority, scratch and per-Ticket process records follow this identity.
     expect(worker_ticket_id(remote)).toBeNull();
 
+    // The replacement start binds the private directory before the provider sees it.
+    writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
+    writeFileSync(
+      join(own.root, 'manager-workspaces.json'),
+      JSON.stringify({ m_missing: 'missing-home' }),
+    );
+    const rebound = new ExecutorPaths(own.root);
+    const replacement = {
+      ...start([
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_new'],
+      ]),
+      previous_manager_id: 'm_one',
+      vendor_session_cursor: 'existing-provider-session',
+    };
+    const { localized: continued } = await localize(rebound, replacement);
+    expect(continued.workspace_folder).toBe(remote.workspace_folder);
+    expect(
+      new Map(continued.role_materials!.identity_environment_variables).get('PLAN_MANAGER_ID'),
+    ).toBe('m_new');
+    expect(await readFile(join(continued.workspace_folder, 'CLAUDE.md'), 'utf8')).toBe(
+      'the existing provider workspace',
+    );
+    expect(existsSync(join(own.managers, 'm_new'))).toBe(false);
+    await expect(localize(rebound, manager)).rejects.toThrow('belongs to its replacement identity');
+    await expect(
+      localize(
+        rebound,
+        start([
+          ['PLAN_ACTOR', 'manager'],
+          ['PLAN_MANAGER_ID', 'm_missing'],
+        ]),
+      ),
+    ).rejects.toThrow('Manager home unavailable');
+    expect(existsSync(join(own.managers, 'missing-home'))).toBe(false);
+
+    // A former home retains its saved private path, including the former served root.
+    const former_files = join(root, 'former-home', 'data', 'files');
+    const former_root = join(root, 'former-machine');
+    mkdirSync(former_root);
+    writeFileSync(
+      join(former_root, 'server-folders.json'),
+      JSON.stringify({
+        tickets: join(former_files, 'tickets'),
+        chief: join(former_files, 'chief'),
+        managers: join(former_files, 'sprint-items'),
+      }),
+    );
+    const former = new ExecutorPaths(
+      former_root,
+      launch_server_folders(former_root, HOME_MACHINE_ID, 'https://new-home.invalid'),
+    );
+    await expect(localize(former, replacement)).rejects.toThrow('Cannot find the workspace');
+    expect(existsSync(former.managers)).toBe(false);
+    const former_home = join(former_files, 'sprint-items', 'm_one');
+    mkdirSync(former_home, { recursive: true });
+    writeFileSync(join(former_home, 'CLAUDE.md'), 'former home memory');
+    expect((await localize(former, replacement)).localized.workspace_folder).toBe(former_home);
+    expect(await readFile(join(former_home, 'CLAUDE.md'), 'utf8')).toBe('former home memory');
+    expect(existsSync(join(former.managers, 'm_new'))).toBe(false);
+    const fresh = start([
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_fresh'],
+    ]);
+    expect((await localize(former, fresh)).localized.workspace_folder).toBe(
+      join(former_files, 'managers', 'm_fresh'),
+    );
+
     // Machine code also prepares the Manager home on the local link.
     const served = join(root, 'data', 'files');
     const shared = new ExecutorPaths(join(root, 'shared'), {
       tickets: join(served, 'tickets'),
       chief: join(served, 'chief'),
-      managers: join(served, 'sprint-items'),
+      managers: join(served, 'managers'),
     });
-    const served_home = join(served, 'sprint-items', 'm_one');
+    const served_home = join(served, 'managers', 'm_one');
     mkdirSync(served_home, { recursive: true });
     const { localized: local } = await localize(shared, manager);
     expect(local.workspace_folder).toBe(served_home);

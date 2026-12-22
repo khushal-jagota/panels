@@ -2,12 +2,13 @@
 import { is_record as object } from '../core/records.ts';
 import type { FastifyReply } from 'fastify';
 import { HttpError } from '../core/http/errors.ts';
-import type { VideoSendAdmission } from './video_send_admission.ts';
+import type { AttachmentSendAdmission } from './attachment_send_admission.ts';
 import type { ConversationMessageFiles } from './message_files.ts';
 import {
   MessageText,
   MessageImage,
   MessageFile,
+  media_size_entries,
   media_size_from,
   type MediaSize,
   type MessageContent,
@@ -39,6 +40,9 @@ export type SentPiece =
       data: string;
       media_type: string;
       file_name: string | null;
+      /** The size the phone measured, so the message keeps the picture's box. */
+      width?: number;
+      height?: number;
     }
   | {
       piece: 'file';
@@ -257,6 +261,8 @@ export function parse_owner_send_body(
             data: value.data as string,
             media_type: value.media_type as string,
             file_name: (value.file_name as string | null) ?? null,
+            // A size out of range is only a lost display hint, so it does not refuse the picture.
+            ...media_size_entries(media_size_from(value)),
           });
         continue;
       }
@@ -387,14 +393,14 @@ export async function conversation_message_content(
   sent: SentPiece[],
   options: {
     sender_message_id?: string | null;
-    video_admission?: Pick<VideoSendAdmission, 'adopt'>;
+    attachment_admission?: Pick<AttachmentSendAdmission, 'adopt'>;
   } = {},
 ): Promise<MessageContent> {
-  const video_count = sent.filter(
+  const upload_count = sent.filter(
     (p) => p.piece === 'video_upload' || p.piece === 'attachment_upload',
   ).length;
-  if (video_count && !options.video_admission)
-    throw new HttpError(422, 'video upload requires send admission');
+  if (upload_count && !options.attachment_admission)
+    throw new HttpError(422, 'an upload requires send admission');
   const validated = validated_sent_files(sent);
   const pieces = [];
   for (const [index, piece] of sent.entries()) {
@@ -404,7 +410,11 @@ export async function conversation_message_content(
     }
     if (piece.piece === 'video_upload' || piece.piece === 'attachment_upload') {
       pieces.push(
-        options.video_admission!.adopt(piece.upload_id, conversation_id, sent_upload_size(piece)),
+        options.attachment_admission!.adopt(
+          piece.upload_id,
+          conversation_id,
+          sent_upload_size(piece),
+        ),
       );
       continue;
     }
@@ -420,6 +430,7 @@ export async function conversation_message_content(
             stored_file_id: kept.stored_file_id,
             media_type: value.media_type,
             file_name: piece.file_name,
+            media_size: media_size_from(piece),
           })
         : new MessageFile({
             stored_file_id: kept.stored_file_id,

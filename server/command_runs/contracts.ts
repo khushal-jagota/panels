@@ -35,6 +35,19 @@ export const MAX_COMMAND_OUTPUT_BYTES = 256 * 1024;
 export const MAX_COMMAND_OUTPUT_FILE_BYTES = 16 * 1024 * 1024;
 /** The run record keeps the last part of standard error, up to this size. */
 export const COMMAND_LOG_TAIL_BYTES = 1024 * 1024;
+/** A fail's reason shows this many of the last lines that the command wrote, up to this size. */
+const LAST_LINES = 8;
+const LAST_LINES_CHARACTERS = 800;
+/** The last lines of a command's log or output, for a fail's reason. Null when it wrote nothing. */
+export function last_lines(text: string): string | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== '');
+  const last = lines.slice(-LAST_LINES).join('\n');
+  if (last.length <= LAST_LINES_CHARACTERS) return last || null;
+  return `…${last.slice(-LAST_LINES_CHARACTERS).toWellFormed()}`;
+}
 /** The outbox orders each run's result on its own stream, apart from every conversation. */
 export function command_run_stream(attempt_id: string): string {
   return `command-run-${attempt_id}`;

@@ -20,12 +20,14 @@ export const ConversationEventKind = {
   prompt_discarded: 'prompt_discarded',
   agent_message: 'agent_message',
   message_to_owner: 'message_to_owner',
+  message_to_agent: 'message_to_agent',
   retired_explicit_reply_missing: 'explicit_reply_missing',
   tool_call_started: 'tool_call_started',
   tool_call_finished: 'tool_call_finished',
   permission_asked: 'permission_asked',
   permission_answered: 'permission_answered',
   answer_applied: 'answer_applied',
+  dangerous_mode_released: 'dangerous_mode_released',
   user_input_requested: 'user_input_requested',
   user_input_answered: 'user_input_answered',
   user_input_failed: 'user_input_failed',
@@ -37,6 +39,8 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  proposal_filed: 'proposal_filed',
+  proposal_decided: 'proposal_decided',
   turn_ended: 'turn_ended',
 } as const;
 export type ConversationEventKind =
@@ -145,8 +149,20 @@ export class BackgroundTaskStartedEventPayload {
   readonly kind = ConversationEventKind.background_task_started;
   readonly task_id: string;
   readonly task_description: string;
-  constructor(values: { task_id: string; task_description: string }) {
+  declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
+  declare readonly tool_call_id?: string;
+  constructor(values: {
+    run_id?: string;
+    parent_task_id?: string;
+    tool_call_id?: string;
+    task_id: string;
+    task_description: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
+    if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
 }
@@ -155,11 +171,41 @@ export class BackgroundTaskEndedEventPayload {
   readonly task_id: string;
   readonly task_description: string;
   readonly task_status: string;
-  constructor(values: { task_id: string; task_description: string; task_status: string }) {
+  declare readonly run_id?: string;
+  constructor(values: {
+    run_id?: string;
+    task_id: string;
+    task_description: string;
+    task_status: string;
+  }) {
     this.task_id = values.task_id;
+    if (values.run_id !== undefined) this.run_id = values.run_id;
     this.task_description = values.task_description;
     this.task_status = values.task_status;
   }
+}
+
+/** The sender label of the prompt that opens or resumes a Ticket's Worker step. */
+export const WORKER_STEP_SENDER_LABEL = 'loop';
+
+/**
+ * A decision on a Ticket proposal, as the Worker step opener that carries it records it: what
+ * was decided, on which field, by whom, and the note. The opener's words for the Worker start
+ * with each decision's `worker_text`, in order, each followed by a blank line.
+ */
+export interface StepDecision {
+  readonly decision: 'approve' | 'send_back';
+  /** The field's label when the decision was made, such as "Wireframe". */
+  readonly field_label: string;
+  readonly proposal_id: number | null;
+  readonly decided_by: Principal;
+  /** The decider's name when the decision was made. */
+  readonly decided_by_label: string;
+  readonly note: string | null;
+  /** Pictures and files sent with the note. They follow the opener's words. */
+  readonly attachment_count: number;
+  /** This decision's words in the opener, exactly as the Worker received them. */
+  readonly worker_text: string;
 }
 
 export class PromptEventPayload {
@@ -174,6 +220,8 @@ export class PromptEventPayload {
   readonly recovery_references: readonly DeploymentRecoveryReference[];
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
+  /** The decisions a Worker step opener carries, in the order its words give them. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -185,6 +233,7 @@ export class PromptEventPayload {
     recovery_references?: readonly DeploymentRecoveryReference[];
     reconciles_sequence?: number | null;
     system_generated?: boolean;
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -200,6 +249,7 @@ export class PromptEventPayload {
     this.reconciles_sequence =
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 
@@ -207,7 +257,10 @@ export class PromptDeliveryRefusedEventPayload {
   readonly kind = ConversationEventKind.prompt_delivery_refused;
   readonly content: MessageContent;
   readonly sender_label: string;
+  /** How the delivery was tried, which can differ from the sender's choice. */
   readonly mode: PromptDeliveryMode;
+  /** What the sender chose. Null on a refusal saved before this was kept. */
+  readonly requested_mode: PromptDeliveryMode | null;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
   readonly sender_message_id: string | null;
@@ -215,10 +268,13 @@ export class PromptDeliveryRefusedEventPayload {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
+  /** A Worker step opener's decisions, so the refused opener still shows who decided what. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
     mode: PromptDeliveryMode;
+    requested_mode?: PromptDeliveryMode | null;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
     sender_message_id?: string | null;
@@ -226,10 +282,12 @@ export class PromptDeliveryRefusedEventPayload {
     sender?: Principal | null;
     recipient?: Principal | null;
     recovery_references?: readonly DeploymentRecoveryReference[];
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
     this.mode = values.mode;
+    this.requested_mode = values.requested_mode ?? null;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
     this.sender_message_id =
@@ -240,6 +298,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.recovery_references =
       values.recovery_references === undefined ? [] : values.recovery_references;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 
@@ -255,6 +314,8 @@ export class PromptDeliveryUncertainEventPayload {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly recovery_references: readonly DeploymentRecoveryReference[];
+  /** A Worker step opener's decisions, kept so that a late steer sends them again. */
+  readonly step_decisions: readonly StepDecision[];
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -265,6 +326,7 @@ export class PromptDeliveryUncertainEventPayload {
     sender?: Principal | null;
     recipient?: Principal | null;
     recovery_references?: readonly DeploymentRecoveryReference[];
+    step_decisions?: readonly StepDecision[];
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -278,6 +340,7 @@ export class PromptDeliveryUncertainEventPayload {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.recovery_references =
       values.recovery_references === undefined ? [] : values.recovery_references;
+    this.step_decisions = values.step_decisions ?? [];
   }
 }
 
@@ -294,6 +357,7 @@ export class PromptDiscardedEventPayload {
   /** The person took the queued message back into the composer to edit it. Its words
    *  live on in the composer, so the transcript draws no "Discarded" for it. */
   readonly withdrawn_for_edit: boolean;
+  readonly edit_request: string | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -304,6 +368,7 @@ export class PromptDiscardedEventPayload {
     recovery_references?: readonly DeploymentRecoveryReference[];
     suppression_reason?: string | null;
     withdrawn_for_edit?: boolean;
+    edit_request?: string | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -318,6 +383,7 @@ export class PromptDiscardedEventPayload {
     this.suppression_reason =
       values.suppression_reason === undefined ? null : values.suppression_reason;
     this.withdrawn_for_edit = values.withdrawn_for_edit === true;
+    this.edit_request = values.edit_request ?? null;
   }
 }
 
@@ -364,6 +430,39 @@ export class RetiredExplicitReplyMissingEventPayload {
   }
 }
 
+/** A message this conversation's agent sent to another agent: a Ticket, a Manager or the
+ *  Chief. The recipient's conversation receives it as a prompt; this is the sender's record. */
+export class MessageToAgentEventPayload {
+  readonly kind = ConversationEventKind.message_to_agent;
+  readonly content: MessageContent;
+  readonly sender: Principal;
+  readonly recipient: Principal;
+  readonly sender_label: string;
+  readonly sender_message_id: string | null;
+  readonly sent_at_unix_milliseconds: number | null;
+  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  readonly delivery_failure: string | null;
+  constructor(values: {
+    content: MessageContent;
+    sender: Principal;
+    recipient: Principal;
+    sender_label: string;
+    sender_message_id?: string | null;
+    sent_at_unix_milliseconds?: number | null;
+    delivery_failure?: string | null;
+  }) {
+    this.content = values.content;
+    this.sender = values.sender;
+    this.recipient = values.recipient;
+    this.sender_label = values.sender_label;
+    this.sender_message_id =
+      values.sender_message_id === undefined ? null : values.sender_message_id;
+    this.sent_at_unix_milliseconds =
+      values.sent_at_unix_milliseconds === undefined ? null : values.sent_at_unix_milliseconds;
+    this.delivery_failure = values.delivery_failure ?? null;
+  }
+}
+
 export class ToolCallStartedEventPayload {
   readonly kind = ConversationEventKind.tool_call_started;
   readonly tool_call_id: string;
@@ -406,18 +505,27 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
+  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  readonly withheld_options: readonly PermissionAskOption[];
+  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+   * so the ask waits for no one and raises no alert. */
+  readonly dangerous_mode_option_id: string | null;
   constructor(values: {
     ask_id: string;
     title: string;
     detail: string | null;
     reason?: string | null;
     options: readonly PermissionAskOption[];
+    withheld_options?: readonly PermissionAskOption[];
+    dangerous_mode_option_id?: string | null;
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
     this.detail = values.detail;
     this.reason = values.reason ?? null;
     this.options = values.options;
+    this.withheld_options = values.withheld_options ?? [];
+    this.dangerous_mode_option_id = values.dangerous_mode_option_id ?? null;
   }
 }
 
@@ -429,18 +537,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** Dangerous mode gave this answer. No person chose it. */
+  readonly answered_by_dangerous_mode: boolean;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    answered_by_dangerous_mode?: boolean;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
   }
 }
 
@@ -449,6 +561,18 @@ export class AnswerAppliedEventPayload {
   readonly answer_id: string;
   constructor(values: { answer_id: string }) {
     this.answer_id = values.answer_id;
+  }
+}
+
+/**
+ * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
+ * failed. From here the ask waits for a person, with its alert and Review card.
+ */
+export class DangerousModeReleasedEventPayload {
+  readonly kind = ConversationEventKind.dangerous_mode_released;
+  readonly ask_id: string;
+  constructor(values: { ask_id: string }) {
+    this.ask_id = values.ask_id;
   }
 }
 
@@ -595,6 +719,39 @@ export class TicketCreatedEventPayload {
   }
 }
 
+/** The agent in this chat filed a proposal on a Ticket. Names are the ones at filing. */
+export class ProposalFiledEventPayload {
+  readonly kind = ConversationEventKind.proposal_filed;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+  }
+}
+
+/** The agent in this chat approved or sent back a proposal on a Ticket. */
+export class ProposalDecidedEventPayload {
+  readonly kind = ConversationEventKind.proposal_decided;
+  readonly ticket_id: string;
+  readonly ticket_title: string;
+  readonly field_label: string;
+  readonly decision: 'approve' | 'send_back';
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    decision: 'approve' | 'send_back';
+  }) {
+    this.ticket_id = values.ticket_id;
+    this.ticket_title = values.ticket_title;
+    this.field_label = values.field_label;
+    this.decision = values.decision;
+  }
+}
+
 export class CredentialRequestEventPayload {
   readonly kind = ConversationEventKind.credential_request;
   readonly request: CredentialRequestRowBody;
@@ -639,6 +796,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
+  | DangerousModeReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload
@@ -650,7 +808,10 @@ export type ConversationEventPayload =
   | SystemNoticeEventPayload
   | CommandReplyEventPayload
   | SafetyCheckRefusedEventPayload
+  | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | ProposalFiledEventPayload
+  | ProposalDecidedEventPayload
   | TurnEndedEventPayload;
 
 export type ConversationLiveTailFrame =
@@ -666,6 +827,7 @@ const conversationOnlyKinds: ReadonlySet<ConversationEventKind> = new Set([
   'command_reply',
   'safety_check_refused',
   'system_notice',
+  'message_to_agent',
 ]);
 export function conversation_event_kinds_need_the_change_signal(
   kinds: Iterable<ConversationEventKind>,

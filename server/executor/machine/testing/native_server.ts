@@ -51,7 +51,7 @@ async function wait_until<T>(
   }
 }
 
-export const NATIVE_CODEX_MODEL = 'gpt-6.1-sol';
+export const NATIVE_CODEX_MODEL = 'sample-primary';
 
 export async function start_native_server(
   reopen_credential?: string,
@@ -183,7 +183,7 @@ export async function start_native_server(
       content: MessageContent = text_message_content('[CASE:plain]'),
     ) {
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
-      const model = backend === 'claude' ? 'haiku' : NATIVE_CODEX_MODEL;
+      const model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL;
       const ticket = context.database.write((tx) =>
         apply(tx, 'create', {
           title: 'Native ' + backend + ' rehearsal',

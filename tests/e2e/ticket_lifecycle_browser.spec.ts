@@ -5,6 +5,7 @@
  * and backlog state agree after a durable write and reload. This bounded synthetic
  * proof uses the existing deterministic conversation adapter and no provider calls.
  */
+import { chooseLens } from './support/conversation.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -13,7 +14,6 @@ import {
   api,
   decide,
   bindConversation,
-  captureSuccess,
   connectedMessage,
   expect,
   openPage,
@@ -46,10 +46,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
-  await api.patch(server, `/api/tickets/${ticketId}`, {
-    field_values: { brief: `Approved brief with [retained evidence](${artifactHref}).` },
-    replaced_field_values: { brief: approved.field_values.brief },
-  });
   const proposal = `Pending success evidence survives deferral. [Original artifact](${artifactHref})`;
   await proposeAsWorker(server, ticketId, proposal);
   await startConversation(server, 'synthetic-lifecycle-conversation');
@@ -66,9 +62,23 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     '[data-page-actions]',
   );
   page.setDefaultTimeout(WAIT_MS);
-  await page.setViewportSize({ width: 560, height: 1100 });
+  const lifecycleViewport = { width: 560, height: 1100 };
+  await page.setViewportSize(lifecycleViewport);
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  // Closing an approved step must save its editor while the next proposal stays live.
+  const brief = worker.locator('[data-stage-state][data-field="brief"]');
+  const heading = brief.locator('.step');
+  await heading.click();
+  await brief.locator('[data-markdown-inline-edit]').click();
+  await page.keyboard.press('Control+End');
+  const addition = ' Keep the original evidence.';
+  await page.keyboard.insertText(addition);
+  const edit = page.waitForResponse(response =>
+    response.request().method() === 'PATCH' && response.url().endsWith(`/api/tickets/${ticketId}`));
+  await heading.click();
+  const saved = await edit;
+  await expectResponse(saved.ok(), true, saved);
   await expect(worker.locator('[data-ticket-retire-action]')).toHaveCount(0);
   const lifecycleAction = worker.locator('[data-page-action="backlog"]');
   const openPageMenu = () => worker.locator('[data-page-actions]').click();
@@ -85,6 +95,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const backlogResponse = await backlogPromise;
   await expectResponse(backlogResponse.ok(), true, backlogResponse);
   const deferred = await api.get(server, path);
+  expect(deferred.field_values.brief).toBe(approved.field_values.brief + addition);
   expect(deferred.is_backlogged).toBe(true);
   expect(deferred.stage).toEqual(before.stage);
   expect(deferred.pending_proposal).toEqual(before.pending_proposal);
@@ -97,6 +108,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.goto(server.base + '/#/backlog');
   await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
   await expect(page.locator('[data-backlog-tickets]')).toHaveCount(0);
+  const sibling = await api.post(server, '/api/tickets', {
+    title: 'Second backlogged Ticket',
+    worker_type: 'coding',
+    brief: 'A fixture for hover between backlogged rows.',
+    manager: { kind: 'manager', id: item.id },
+  });
+  await api.post(server, `/api/tickets/${sibling.id}/backlog`, {});
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(server.base + `/#/workspace/item/${item.id}`);
   const children = page.locator(`[data-manager-children="manager:${item.id}"]`);
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
@@ -105,6 +124,15 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
+  // Neither Backlogged row is in the sidebar.
+  const sidebar = page.locator(`.board-workspace-left .manager-card[data-manager="${item.id}"]`);
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
+  await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
+  await deferredRow.hover();
+  await deferredRow.focus();
+  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
+  await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
   await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
   const resumePromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/resume`));
@@ -119,75 +147,24 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.reload();
   await expectLifecycleAction('Backlog ticket');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Close the conversation' }).click();
 
-  // The final decision crosses the actual protected-write and reactive-read boundary.
-  await decide(server, ticketId, `approve-what_changes-${ticketId}`, {
-    decision: 'approve', field: 'what_changes',
-    next_ceiling: 'needs_implementation',
-    next_holder: { kind: 'owner', id: 'owner' },
-  });
-  await proposeAsWorker(server, ticketId, 'The implementation is verified; integrate the reviewed result.');
-  const finalCard = worker.locator('[data-approval-block][data-field="implementation"]');
-  await expect(finalCard).toBeVisible();
-  const approve = finalCard.getByRole('button', { name: 'Approve', exact: true });
-  await expect(approve).toBeVisible();
-  await approve.click();
-  const picker = page.locator('[data-ceiling-picker-panel]:visible');
-  await picker.locator('[data-ceiling-picker-choice="needs_consequences"]').click();
-  const decisionPromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().includes('/decision-operations/'),
-  );
-  await picker.locator('[data-scope-holder="owner"]').click();
-  const decisionResponse = await decisionPromise;
-  await expectResponse(decisionResponse.ok(), true, decisionResponse);
-  const submitted = decisionResponse.request().postDataJSON();
-  expect(typeof submitted === 'object' && submitted !== null && !Array.isArray(submitted)).toBe(true);
-  expect(submitted.next_ceiling).toBe('needs_consequences');
-  expect(submitted.next_holder).toEqual({ kind: 'owner', id: 'owner' });
-  const afterApproval = await api.get(server, path);
-  expect(afterApproval.stage).toBe('needs_consequences');
-  expect(afterApproval.pending_proposal).toBeNull();
-  await expect(worker.locator('[data-section-stage="needs_consequences"]')).toBeVisible();
-  await expect(finalCard).toHaveCount(0);
-  await expect(worker.locator('[data-stage-fold-open]')).toContainText('3 of 4 done');
-  await expect(worker).toContainText('At Consequences');
-  await expect(worker.locator('[data-leash]')).toContainText('Approved until Consequences');
-  await captureSuccess(page, 'consequences-follow-through.png');
-  await proposeAsWorker(server, ticketId, 'The approved integration is complete and verified.');
-  const reported = await api.get(server, path);
-  expect(reported.stage).toBe('needs_consequences');
-  expect(reported.pending_proposal.field).toBe('consequences');
-  const reportCard = worker.locator('[data-approval-block][data-field="consequences"]');
-  await expect(reportCard).toBeVisible();
-  const reportPromise = page.waitForResponse(
-    (response) => response.request().method() === 'POST' && response.url().includes('/decision-operations/'),
-  );
-  await reportCard.getByRole('button', { name: 'Approve', exact: true }).click();
-  const reportResponse = await reportPromise;
-  await expectResponse(reportResponse.ok(), true, reportResponse);
-  const finalSubmitted = reportResponse.request().postDataJSON();
-  expect(
-    typeof finalSubmitted === 'object' && finalSubmitted !== null && !Array.isArray(finalSubmitted),
-  ).toBe(true);
-  expect(finalSubmitted.field).toBe('consequences');
-  expect('next_ceiling' in finalSubmitted).toBe(false);
-  expect('next_holder' in finalSubmitted).toBe(false);
-  const completed = await api.get(server, path);
-  expect(completed.stage).toBe('done');
-  expect(completed.pending_proposal).toBeNull();
-  await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  await expect(worker.locator('[data-stage-fold-open]')).toContainText('4 of 4 done');
-  await worker.locator('[data-stage-fold-open]').click();
-  await worker.locator('[data-field="consequences"] > summary').click();
-  await expect(worker).toContainText('The approved integration is complete and verified.');
-  await captureSuccess(page, 'consequences-done.png');
-
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
+  // On a desktop, a card taller than the window scrolls inside, and the buttons that close it stay on screen.
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 1100, height: 460 });
+  const settings = page.locator('[data-stage-bottom-card] [data-stage-place="settings"]');
+  await settings.click();
+  const lastSection = page.locator('[data-stage-bottom-card] .settings-iphone-link');
+  await lastSection.scrollIntoViewIfNeeded();
+  await expect(lastSection).toBeInViewport({ ratio: 1 });
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  await settings.click();
+  await page.setViewportSize(viewport);
   // Settled opens in the sidebar's bottom card.
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();

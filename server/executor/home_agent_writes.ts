@@ -9,7 +9,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import type { Clock } from '../core/clock.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
-import { failure_payload } from '../cli/http.ts';
+import { failure_payload, is_failure_response } from '../cli/http.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
@@ -22,6 +22,7 @@ import type {
 import { scoped_message_attachments } from '../message_delivery/message_attachments.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
+import { current_manager_id } from '../managers/id_replacements.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import {
   read_agent_message,
@@ -34,15 +35,18 @@ import {
   message_text,
   message_delivery_mode,
   result_json,
-  machine_waiting_fields,
 } from '../message_delivery/routes.ts';
+import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import {
   write_create_ticket,
   write_patch_ticket,
   ticket_created_event,
 } from '../tickets/routes.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { proposal_filed_event } from '../tickets/logic/proposal_events.ts';
+import type { ConversationEventPayload } from '../conversation/events.ts';
 import { ticket_json } from '../tickets/views.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
@@ -145,7 +149,7 @@ export function agent_response_json(
   } catch {
     parsed = false;
   }
-  const refused = is_json_object(data) && Object.hasOwn(data, 'error');
+  const refused = is_failure_response(data);
   if (status < 200 || status >= 300 || refused) {
     const payload = failure_payload(status, data, body) as Json;
     // A receipt and an IPC error carry an error object, never bare text.
@@ -175,8 +179,26 @@ export function write_ticket_mutation(
   clock: Clock,
 ): Json {
   const args = write.arguments;
-  const body = args.body;
-  if (!is_json_object(body)) throw new PlannerError('validation', 'ticket mutation needs a body');
+  if (!is_json_object(args.body))
+    throw new PlannerError('validation', 'ticket mutation needs a body');
+  const body = { ...args.body };
+  for (const key of ['stage_reviewers', 'expected_stage_reviewers']) {
+    const plan = body[key];
+    if (is_json_object(plan))
+      body[key] = Object.fromEntries(
+        Object.entries(plan).map(([stage, p]) => [
+          stage,
+          is_json_object(p) && p.kind === 'manager' && typeof p.id === 'string'
+            ? { ...p, id: current_manager_id(tx, p.id) }
+            : p,
+        ]),
+      );
+  }
+  for (const key of ['manager', 'ceiling_holder']) {
+    const target = body[key];
+    if (is_json_object(target) && target.kind === 'manager' && typeof target.id === 'string')
+      body[key] = { ...target, id: current_manager_id(tx, target.id) };
+  }
   let route = '/api/tickets/{ticket_id}',
     method = 'PATCH';
   let params: Record<string, string> = { ticket_id: args.ticket_id as string };
@@ -220,8 +242,6 @@ export function write_ticket_mutation(
   if (typeof ticket_id !== 'string')
     throw new PlannerError('validation', 'ticket mutation needs ticket_id');
   if (write.operation === 'ticket.propose') {
-    if (principal.kind !== 'ticket' || principal.id !== ticket_id)
-      throw new PlannerError('agent_forbidden', "only the Ticket's Worker can propose");
     if (typeof body.body !== 'string')
       throw new PlannerError('validation', 'proposal body must be text');
     if (body.expected_stage != null && typeof body.expected_stage !== 'string')
@@ -329,26 +349,33 @@ export class AgentWrites {
     };
     const options = { identity, published };
     const chat = context.conversationId;
-    const receipt =
-      write.operation === 'ticket.create' &&
-      chat !== null &&
-      this.conversations.record_events_transaction
-        ? await this.conversations.record_events_transaction(chat, (tx) => {
-            // A replayed submission is not fresh, so the chat records the Ticket once.
-            const [receipt, fresh] = this.store.accept_in_transaction(
-              tx,
-              envelope,
-              mutate,
-              now_ms(),
-              options,
-            );
-            return {
-              value: receipt,
-              payloads: fresh ? [ticket_created_event(receipt.result as Json)] : [],
-            };
-          })
-        : this.store.accept(envelope, mutate, now_ms(), options);
-    return receipt;
+    // The chat keeps a row for a Ticket it created and a proposal it filed.
+    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
+      if (write.operation === 'ticket.create') return ticket_created_event(result);
+      return proposal_filed_event(
+        read_ticket(tx, result.id as string),
+        result.filed_stage as string,
+      );
+    };
+    const accept = () => this.store.accept(envelope, mutate, now_ms(), options);
+    if (write.operation !== 'ticket.create' && write.operation !== 'ticket.propose')
+      return accept();
+    return write_with_chat_rows(
+      this.conversations,
+      chat,
+      (tx) => {
+        // A replayed submission is not fresh, so the chat records it once.
+        const [receipt, fresh] = this.store.accept_in_transaction(
+          tx,
+          envelope,
+          mutate,
+          now_ms(),
+          options,
+        );
+        return { value: receipt, payloads: fresh ? [kept(tx, receipt.result as Json)] : [] };
+      },
+      accept,
+    );
   }
   private async deliver_message(
     envelope: WireValue<'QueuedEnvelope'>,
@@ -357,15 +384,20 @@ export class AgentWrites {
     identity: ExecutorIdentity,
     published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
-    const body = write.arguments.body;
-    if (!is_json_object(body))
+    const input = write.arguments.body;
+    if (!is_json_object(input))
       throw new PlannerError('validation', 'message body must be an object');
+    const target = message_principal(input.target);
+    const recipient =
+      target.kind === 'manager'
+        ? { ...target, id: this.store.database.read((sql) => current_manager_id(sql, target.id)) }
+        : target;
+    const body: Record<string, unknown> = { ...input, target: recipient };
     if ('files' in body && (!Array.isArray(body.files) || body.files.length))
       throw new PlannerError(
         'validation',
         'Update the sending machine to send message attachments.',
       );
-    const recipient = message_principal(body.target);
     if (recipient.kind === 'owner') {
       if ('attachment_upload_ids' in body)
         throw new PlannerError('validation', 'Files require an agent recipient.');
@@ -432,7 +464,7 @@ export class AgentWrites {
         {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
-          in_admission: (tx, conversation_id) => {
+          in_admission: (tx, conversation_id, queue_reason) => {
             // The core can still finish a raw operation after its observer is canceled.
             // Check before custody and its receipt commit in the same transaction.
             chief_admission?.signal.throwIfAborted();
@@ -459,7 +491,7 @@ export class AgentWrites {
                 conversation_id,
                 fate: 'accepted',
                 submission_id: envelope.submission_id,
-                ...machine_waiting_fields(tx, conversation_id),
+                ...acceptance_wait_fields(tx, conversation_id, queue_reason),
               },
             };
             write_agent_message_receipt(
@@ -506,7 +538,7 @@ export class AgentWrites {
             error: {
               code: 'message_admission_timed_out',
               message:
-                'Home did not accept the message to Chief before the deadline. Send it again.',
+                'Home did not accept the message to The Boss before the deadline. Send it again.',
               detail: {},
             },
           },
@@ -656,7 +688,7 @@ export class AgentWrites {
     // the database closes. An HTTP observation timeout must not discard the final receipt.
     const response = await inject_agent_request(this.app, context, reserved.request);
     const result = agent_response_json(response.statusCode, response.body, response.headers);
-    const disposition = Object.hasOwn(result, 'error') ? 'refused' : 'accepted';
+    const disposition = is_failure_response(result) ? 'refused' : 'accepted';
     return this.store.database.write((tx) =>
       this.finish_dispatch(tx, envelope, result, disposition),
     );

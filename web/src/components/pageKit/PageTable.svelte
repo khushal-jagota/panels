@@ -1,6 +1,9 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
+  import { linkLabels } from "../../lib/markdownLinks";
   import { getContext } from "svelte";
-  import { fade } from "svelte/transition";
+  import { isMoving, move, valueNow } from "../../lib/motion/engine";
+  import { arrive, leave } from "../../lib/motion/presence";
   import type { Block, TableBlock } from "../../lib/pageKit";
 
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
@@ -18,7 +21,6 @@
   type Line = { key: number; cells: string[] };
 
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  const glideMs = 680;
 
   let sort = $state<{ index: number; direction: Direction } | null>(null);
   let selected = $state<number[]>([]);
@@ -301,7 +303,7 @@
   }
 
   function sortLabel(index: number): string {
-    const name = block.columns[index];
+    const name = linkLabels(block.columns[index]);
     const state = ariaSort(index);
     if (state === "none") return `Sort by ${name}`;
     return `Sort by ${name}, currently ${state}`;
@@ -351,35 +353,19 @@
     next.focus();
   }
 
-  /** Underdamped spring from `from` toward 0, with a short settle and a small overshoot. */
-  function springOffset(from: number, elapsedMs: number): number {
-    const stiffness = 64;
-    const damping = 14;
-    const t = elapsedMs / 1000;
-    const decay = Math.exp((-damping / 2) * t);
-    const w = Math.sqrt(Math.max(0.001, stiffness - (damping * damping) / 4));
-    const bounce = (damping / 2) / w;
-    return decay * (from * Math.cos(w * t) + from * bounce * Math.sin(w * t));
-  }
-
+  /** A sorted row glides from where it stood to its new place on the move timing. Its cells
+   *  move, because a table row cannot. A sort during a glide starts from where each cell is. */
   function rowGlide(node: HTMLTableRowElement, { from, to }: { from: DOMRect; to: DOMRect }) {
     const dy = from.top - to.top;
     if (!dy || reduced) return { duration: 0 };
-    const cells = [...node.cells];
-    const started = performance.now();
-    for (const cell of cells) cell.style.zIndex = "2";
-    return {
-      duration: glideMs,
-      easing: (t: number) => t,
-      tick: (t: number) => {
-        const y = t >= 1 ? 0 : springOffset(dy, performance.now() - started);
-        const moving = Math.abs(y) > 0.4;
-        for (const cell of cells) {
-          cell.style.transform = moving ? `translateY(${y}px)` : "";
-          if (!moving) cell.style.zIndex = "";
-        }
-      }
-    };
+    let duration = 0;
+    for (const cell of node.cells) {
+      cell.style.zIndex = "2";
+      const glide = move(cell, { y: 0 }, "move", { from: { y: dy + valueNow(cell, "y") } });
+      duration = Math.max(duration, glide.duration);
+      void glide.finished.then(() => { if (!isMoving(cell)) cell.style.zIndex = ""; });
+    }
+    return { duration };
   }
 </script>
 
@@ -418,7 +404,7 @@
 {/snippet}
 
 <div class="table-block" class:reduced data-block="table" data-selectable={selectable ? "" : undefined} use:keys>
-  {#if block.caption}<div class="caption"><PageText blockId={block.id} field="caption" value={block.caption} label="Table caption" update={(old, raw) => {
+  {#if block.caption}<div class="caption"><PageText links blockId={block.id} field="caption" value={block.caption} label="Table caption" update={(old, raw) => {
     if (old.type !== "table") throw new Error("This table no longer exists.");
     return { ...old, caption: raw };
   }} /></div>{/if}
@@ -426,7 +412,7 @@
     <div class="scroller" data-scrolled={scrolled ? "" : undefined} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft > 0)}>
       {#if band}<span class="band" style:left="{band.left}px" style:width="{band.width}px" aria-hidden="true"></span>{/if}
       <table bind:this={tableEl} data-fixed={widths ? "" : undefined} data-resized={pixelWidths ? "" : undefined} style:width={pixelWidths ? `calc(${pixelWidths.reduce((sum, width) => sum + width, 0)}px + ${selectable ? "var(--space-7)" : "0px"})` : undefined} style:min-width={pixelWidths ? "0" : undefined} style:--table-min-width={!pixelWidths && !block.column_widths && measuredWidths ? `${measured?.minWidth}px` : undefined} data-selectable={selectable ? "" : undefined}>
-        {#if block.caption}<caption class="sr">{block.caption}</caption>{/if}
+        {#if block.caption}<caption class="sr">{linkLabels(block.caption)}</caption>{/if}
         {#if widths || selectable}
           <colgroup>
             {#if selectable}<col class="select-col" />{/if}
@@ -461,7 +447,7 @@
                 {:else}
                   <button type="button" class="sort" data-nav="head" aria-label={sortLabel(index)} onclick={() => sortBy(index)}>
                     <span class="sort-inner">
-                      <span class="header-copy">{column}</span>
+                      <span class="header-copy">{linkLabels(column)}</span>
                       <span class="sort-icon" aria-hidden="true">
                         <svg class="sort-hint" viewBox="0 0 16 16"><path d="M8 12.25V3.75M4.75 7 8 3.75 11.25 7" /></svg>
                         <svg class="sort-arrow" viewBox="0 0 16 16"><path d="M8 12.25V3.75M4.75 7 8 3.75 11.25 7" /></svg>
@@ -497,7 +483,7 @@
           {#if ordered.length === 0}
             <tr>
               <td class="empty" colspan={block.columns.length + (selectable ? 1 : 0)}>
-                {#if block.empty_message !== undefined}<PageText blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
+                {#if block.empty_message !== undefined}<PageText links blockId={block.id} field="empty_message" value={block.empty_message} label="Table empty message" update={(old, raw) => {
                   if (old.type !== "table") throw new Error("This table no longer exists.");
                   return { ...old, empty_message: raw };
                 }} />{:else if block.binding && !reading}Loading table…{:else}No rows to show{/if}
@@ -513,7 +499,7 @@
               >
                 {#if selectable}
                   <td class="select-cell">
-                    {@render box(selectedSet.has(line.key), false, `Select ${line.cells[0] || "row"}`, "row", "", (extend) => toggleRow(line.key, extend))}
+                    {@render box(selectedSet.has(line.key), false, `Select ${linkLabels(line.cells[0] || "row")}`, "row", "", (extend) => toggleRow(line.key, extend))}
                   </td>
                 {/if}
                 {#each line.cells as cell, index (index)}
@@ -529,9 +515,9 @@
                     <div class="cell-copy">
                       {#if toned[index]}<span class="cell-status-dot" aria-hidden="true"></span>{/if}
                       {#if block.binding}
-                        {cell}
+                        <LinkedText text={cell} />
                       {:else}
-                        <PageText blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} />
+                        <PageText links blockId={block.id} field={`rows.${line.key}.${index}`} value={cell} label={`${block.columns[index] ?? `Column ${index + 1}`}, row ${line.key + 1}`} update={(old, raw) => cellText(line.key, index, raw, old)} />
                       {/if}
                     </div>
                   </td>
@@ -547,7 +533,7 @@
     <div class="footer">
       <p class="count" data-active={selectable && selectedCount > 0 ? "" : undefined}>{countLabel}</p>
       {#if selectable && selectedCount > 0}
-        <button type="button" class="clear" data-clear transition:fade={{ duration: reduced ? 0 : 140 }} onclick={clearSelection}>Clear</button>
+        <button type="button" class="clear" data-clear in:arrive={{ from: { opacity: 0 }, timing: "state" }} out:leave={{ to: { opacity: 0 } }} onclick={clearSelection}>Clear</button>
       {/if}
     </div>
     {/if}
@@ -705,7 +691,7 @@
     background: var(--text-strong);
     opacity: 0;
     transform: scale(0.6);
-    transition: opacity var(--motion-fast) linear, transform 180ms cubic-bezier(0.16, 1.4, 0.3, 1);
+    transition: opacity var(--motion-fast) linear, transform var(--timing-state-duration) var(--timing-ease);
   }
   .box[data-on] .fill { opacity: 1; transform: scale(1); }
   .glyph {
@@ -795,7 +781,7 @@
     transition:
       opacity var(--motion-base) var(--motion-ease),
       filter var(--motion-base) var(--motion-ease),
-      transform 280ms cubic-bezier(0.16, 1.4, 0.3, 1);
+      transform var(--timing-move-duration) var(--timing-ease);
   }
   th[aria-sort="ascending"] .sort-arrow {
     opacity: 1;

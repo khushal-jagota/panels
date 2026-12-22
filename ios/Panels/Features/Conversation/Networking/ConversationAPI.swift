@@ -93,7 +93,9 @@ extension APIClient {
         }
         return params
     }
-    func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) -> AsyncThrowingStream<ConversationTailFrame, Error> {
+    // A reconnect serializes every retained range. Keep that work off the
+    // scroll view's executor, just like the frame decoding in liveEvents.
+    func conversationTail(_ id: String, lens: ConversationLens, transcript: Bool = true, ranges: [ConversationRetainedRange] = [], after: Int? = nil) async -> AsyncThrowingStream<ConversationTailFrame, Error> {
         let params: [String: String]
         do { params = try conversationTailParams(lens: lens, transcript: transcript, ranges: ranges, after: after) }
         catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
@@ -112,7 +114,27 @@ extension APIClient {
         case .userInput(let requestID):
             path = "user-input-answers"; body["request_id"] = requestID
             // Question IDs are sent exactly as the server named them.
-            body["answers"] = Dictionary(answer.questions.map { ($0.id, ["answers": $0.answers]) }, uniquingKeysWith: { _, last in last })
+            var answers: [String: Any] = [:]
+            let encoder = JSONEncoder()
+            encoder.keyEncodingStrategy = .convertToSnakeCase
+            for question in answer.questions {
+                var entry: [String: Any] = ["answers": question.answers]
+                if let attachments = question.attachments, !attachments.isEmpty {
+                    guard attachments.allSatisfy({ $0.localVideo == nil && $0.preparationError == nil }) else {
+                        throw APIError(status: 0, message: "An attachment is not ready.")
+                    }
+                    // The answer route takes only these four fields on a picture or file, so
+                    // a photo's size stays on the phone. Uploads carry theirs.
+                    let wire = attachments.map { piece in
+                        var piece = piece
+                        if piece.uploadId == nil { piece.width = nil; piece.height = nil }
+                        return piece
+                    }
+                    entry["attachments"] = try JSONSerialization.jsonObject(with: encoder.encode(wire))
+                }
+                answers[question.id] = entry
+            }
+            body["answers"] = answers
         }
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"

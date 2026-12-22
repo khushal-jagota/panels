@@ -14,13 +14,14 @@ import type {
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
 import { read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
+import { orderedReviewCards } from '../logic/review_cards.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Fact } from './contracts.ts';
 import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
 import { askWaitingSince } from './projection.ts';
 import { continuity } from './read.ts';
-import { record, reviewMessageItems } from './review.ts';
+import { messageWaitingSince, record, ticketReviewMessage } from './review.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueCounts,
@@ -70,6 +71,16 @@ export function canonicalProposalIdentity(ticketId: string, ticket: Fact): strin
 
 function isPartSkipped(skip: ReviewSkipEntry | undefined, partMark: ReviewSkipMarks): boolean {
   return skip !== undefined && !shows_newer(skip.marks, partMark);
+}
+
+// Clients merge skips by map key, so two requests in one conversation must have different
+// keys even if their timestamps match. Attention alone can still yield a card without an ask.
+function askMark(conversation: Fact | null, id: string, raised: number): ReviewSkipMarks {
+  return {
+    proposal: null,
+    messages: {},
+    asks: { [conversation?.pending_ask_identity ?? id]: raised },
+  };
 }
 
 function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
@@ -122,10 +133,9 @@ function buildEntry(
     }
 
     const messages: ReviewQueueMessage[] = [];
-    for (const item of reviewMessageItems(sql, id)) {
-      const conversation = record(sql, ['conversation', item.conversation_id]);
-      const address = record(sql, ['address', item.address_id]);
-      if (!conversation || !address) continue;
+    const item = ticketReviewMessage(sql, id, value);
+    if (item) {
+      const { conversation } = item;
       const latest_sequence =
         typeof conversation.latest_owner_message_sequence === 'number'
           ? conversation.latest_owner_message_sequence
@@ -138,11 +148,11 @@ function buildEntry(
       messages.push({
         conversation_id: item.conversation_id,
         address_id: item.address_id,
-        address_current: Boolean(address.current),
+        address_current: true,
         owner_kind: 'ticket',
         owner_id: id,
         title,
-        waiting_since: Number(item.waiting_since),
+        waiting_since: item.waiting_since,
         owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
         latest_sequence,
         recap: ticketRecap.recap,
@@ -157,11 +167,7 @@ function buildEntry(
     if (askWaiting !== null && value.conversation_id) {
       const conversationId = String(value.conversation_id);
       const conversation = record(sql, ['conversation', conversationId]);
-      const skip_mark: ReviewSkipMarks = {
-        proposal: null,
-        messages: {},
-        asks: { [conversationId]: askWaiting },
-      };
+      const skip_mark = askMark(conversation, conversationId, askWaiting);
       ask = {
         conversation_id: conversationId,
         address_id: null,
@@ -198,6 +204,8 @@ function buildEntry(
       id,
       title,
       stage: String(value.stage ?? ''),
+      manager_id: value.manager_kind === 'chief' ? null : value.manager_id,
+      project_id: typeof value.project_id === 'string' ? value.project_id : null,
       waiting_since: rank,
       skipped: partSkipped.every(Boolean),
       skip_mark: combinedMark(partMarks),
@@ -220,10 +228,8 @@ function buildEntry(
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
-  if (
-    conversation.attention?.durable?.message_for_owner &&
-    conversation.first_unread_owner_message_at != null
-  ) {
+  const messageTime = messageWaitingSince(conversation);
+  if (messageTime !== null) {
     const latest_sequence =
       typeof conversation.latest_owner_message_sequence === 'number'
         ? conversation.latest_owner_message_sequence
@@ -240,7 +246,7 @@ function buildEntry(
       owner_kind: ownerKind,
       owner_id: ownerId,
       title,
-      waiting_since: Number(conversation.first_unread_owner_message_at),
+      waiting_since: messageTime,
       owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
       latest_sequence,
       recap,
@@ -253,11 +259,7 @@ function buildEntry(
   let ask: ReviewQueueAsk | null = null;
   const askWaiting = askWaitingSince(sql, ownerKind, owner, conversationId);
   if (askWaiting !== null) {
-    const skip_mark: ReviewSkipMarks = {
-      proposal: null,
-      messages: {},
-      asks: { [conversationId]: askWaiting },
-    };
+    const skip_mark = askMark(conversation, conversationId, askWaiting);
     ask = {
       conversation_id: conversationId,
       address_id: id,
@@ -291,6 +293,8 @@ function buildEntry(
     address_id: id,
     owner_kind: ownerKind,
     owner_id: ownerId,
+    project_id:
+      ownerKind === 'manager' && typeof owner.project_id === 'string' ? owner.project_id : null,
     title,
     waiting_since: rank,
     skipped: partSkipped.every(Boolean),
@@ -323,10 +327,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       sql.get<{ installation_id: string }>(
         'SELECT installation_id FROM navigation_signal_installation WHERE singleton=1',
       )?.installation_id ?? null;
-    const running_worker_count =
-      sql.get<{ value: number }>(
-        "SELECT value FROM navigation_view_globals WHERE name='running_conversations'",
-      )?.value ?? 0;
     const skips = new Map<string, ReviewSkipEntry>(
       read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]),
     );
@@ -380,7 +380,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: true,
       installation_id,
-      running_worker_count,
       counts,
       entries,
     };
@@ -394,7 +393,6 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: false,
       installation_id: null,
-      running_worker_count: null,
       counts: null,
       entries: [],
     };
@@ -405,10 +403,10 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available) return { available: false, total: null, cards: [] };
-  const cards: ReviewCard[] = queue.entries.map((entry) => {
+  const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(({ kind, part: entry }) => {
     const waiting_since =
       entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
-    if (entry.kind === 'ticket') {
+    if (kind === 'ticket') {
       const waits: ReviewWait[] = [];
       if (entry.proposal) waits.push('proposal');
       if (entry.messages.length) waits.push('message');
@@ -423,17 +421,14 @@ export function review_body(sql: ReadSql): ReviewBody {
         conversation_id: null,
       };
     }
-    const waits: ReviewWait[] = [];
-    if (entry.message) waits.push('message');
-    if (entry.ask) waits.push('question');
     return {
       kind: entry.owner_kind,
       id: entry.owner_id,
       title: entry.title,
-      waits,
+      waits: [kind === 'message' ? 'message' : 'question'],
       stage: null,
       waiting_since,
-      conversation_id: entry.id,
+      conversation_id: entry.conversation_id,
     };
   });
   return { available: true, total: cards.length, cards };

@@ -1,9 +1,10 @@
+import type { Principal } from '../../core/contracts.ts';
 /** Answer uploads use the same managed files and aggregate limits as ordinary messages. */
 import { HttpError } from '../../core/http/errors.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
-import { adopt_upload_piece } from '../video_send_admission.ts';
-import type { VideoUploadService } from '../video_uploads/service.ts';
-import type { CheckedVideoUpload } from '../video_uploads/contracts.ts';
+import { adopt_upload_piece } from '../attachment_send_admission.ts';
+import type { AttachmentUploadService } from '../attachment_uploads/service.ts';
+import type { CheckedAttachmentUpload } from '../attachment_uploads/contracts.ts';
 import { Fields } from './intake.ts';
 import {
   conversation_message_content,
@@ -59,7 +60,8 @@ export async function keep_answer_attachments(
   operation_id: string | null,
   answers: readonly UserInputAnswer[],
   uploads: ReadonlyMap<string, SentAnswerAttachment[]>,
-  service?: VideoUploadService,
+  sender: Principal,
+  service?: AttachmentUploadService,
 ): Promise<{
   answers: UserInputAnswer[];
   finish: (outcome: 'accepted' | 'refused' | 'uncertain') => void;
@@ -69,7 +71,7 @@ export async function keep_answer_attachments(
   );
   const sent = ordered.flatMap((answer) => uploads.get(answer.question_id) ?? []);
   if (!sent.length) return { answers: [...answers], finish: () => {} };
-  const checked = new Map<string, CheckedVideoUpload>();
+  const checked = new Map<string, CheckedAttachmentUpload>();
   const references = sent.filter(
     (piece) => piece.piece === 'attachment_upload' || piece.piece === 'video_upload',
   );
@@ -105,6 +107,7 @@ export async function keep_answer_attachments(
         checked.set(
           piece.upload_id,
           service.preflight(
+            sender,
             piece.upload_id,
             { ...destination, expected_conversation_id: conversation_id },
             JSON.stringify(['answer', request_id, operation_id]),
@@ -120,7 +123,7 @@ export async function keep_answer_attachments(
   const content = (await conversation_message_content(files, conversation_id, sent, {
     sender_message_id:
       operation_id === null ? null : JSON.stringify(['answer', request_id, operation_id]),
-    video_admission: {
+    attachment_admission: {
       adopt: (upload_id, id, size) =>
         adopt_upload_piece(service!, checked.get(upload_id)!, id, budget, size),
     },
