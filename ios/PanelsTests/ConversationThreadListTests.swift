@@ -329,16 +329,19 @@ import XCTest
     func testRowsAboveStayOnScreenWhileTheKeyboardOpens() async throws {
         let thread = try await thread(rows("r", 20), bottomAligned: true)
         let top = thread.view.contentOffset.y + thread.view.adjustedContentInset.top
-        func drawn(_ y: CGFloat) -> Bool { thread.view.subviews.contains { $0.frame.width > 300 && $0.frame.minY <= y && $0.frame.maxY > y } }
-        XCTAssertTrue(drawn(top + 10))
+        // The rows that leave are pictures. Nothing else in the list has the size of a row.
+        func pictures() -> [UIView] { thread.view.subviews.filter { !($0 is UICollectionViewCell) && $0.frame.height == 80 } }
+        XCTAssertEqual(pictures().count, 0)
         UIView.animate(withDuration: 0.3) {
             thread.view.frame.size.height -= 260
             thread.view.layoutIfNeeded()
         }
         XCTAssertGreaterThan(thread.view.contentOffset.y, top + 200, "The thread moves up with the keyboard")
-        for y in stride(from: top + 10, to: top + 260, by: 40) { XCTAssertTrue(drawn(y), "The row at \(y - top) leaves with the motion") }
-        try await Task.sleep(for: .milliseconds(600))
-        XCTAssertFalse(drawn(top + 10), "No picture of a row stays behind")
+        let left = thread.rows.rows.compactMap { thread.layout.frame(of: $0.id) }.filter { $0.maxY > top && $0.maxY <= thread.view.contentOffset.y }
+        XCTAssertGreaterThan(left.count, 1)
+        XCTAssertEqual(pictures().map(\.frame.minY).sorted(), left.map(\.minY), "Each row that leaves moves out with the motion")
+        for _ in 0..<60 where !pictures().isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(pictures().count, 0, "No picture of a row stays behind")
     }
 
     // Risk: the keyboard of a key card's field covers the card's buttons, because the thread keeps the
