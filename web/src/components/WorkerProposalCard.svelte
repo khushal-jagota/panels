@@ -144,10 +144,12 @@
   const nextCeiling = $derived(plan ? lifecycle.stageOrder.slice(lifecycle.stageOrder.indexOf(stage)+1).find(id=>plan[id]) ?? "done" : preferredScopeCeilingFor(lifecycle,newStage));
   let originalPlan: TicketDetail["stage_reviewers"];
   let finalApproval = $derived(finalApprovalFor(lifecycle, stage));
+  // With no later review saved there is no next review to pick, so Approve keeps the plan and asks nothing.
+  let approvesDirectly = $derived(finalApproval || nextCeiling === "done");
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
-  async function approve(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
+  async function sendApproval(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
     if (!change.holder || disabled || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
     const proposalId = proposal.proposal_id;
@@ -216,6 +218,12 @@
       revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
     }
   }
+  function approve(button: HTMLElement): void {
+    if (approvesDirectly) {
+      originalPlan=plan;
+      void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
+    } else openApproval(button);
+  }
   // The stage picker gives focus back to where the owner was: the note when they approved from
   // it, else the page. Never to Approve.
   function openApproval(button: HTMLElement): void {
@@ -231,7 +239,7 @@
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
     reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
-    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void approve(change)} />
+    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void sendApproval(change)} />
 {/snippet}
 
 {#snippet notices()}
@@ -265,9 +273,9 @@
           onclick={() => void sendItBack()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 9.5 2.5 6 6 2.5" /><path d="M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>Send back</Button>
       {/if}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
-      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => finalApproval ? void approve({ holder }) : openApproval(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
+      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
+        onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
     </div>
   </div>
 {/snippet}

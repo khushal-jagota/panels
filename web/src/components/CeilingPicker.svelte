@@ -146,7 +146,7 @@
     if (showing === "ceiling") {
       draftCeiling = value;
       ceilingTouched = true;
-      if (holderTouched || (intent==="approve" && value==="done")) return commit();
+      if (holderTouched) return commit();
       if(intent==="approve") draftHolder=reviewers?.[value] ?? null;
       return show("holder");
     }
@@ -207,7 +207,7 @@
       <PickerRailRow
         on={showing === "holder"}
         label="Reviewer"
-        detail={intent==="approve" && draftCeiling==="done" ? "None" : linkLabels(draftHolderName)}
+        detail={linkLabels(draftHolderName)}
         attributes={{
           "data-ceiling-part": "holder",
           "aria-pressed": showing === "holder" ? "true" : "false"
