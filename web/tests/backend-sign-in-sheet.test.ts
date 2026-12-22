@@ -72,10 +72,110 @@ it("a switch signs out then in on each machine in turn, and a failed machine doe
   timers.shift()!();
   await running;
 
-  expect(calls).toEqual(["sign out mac", "reload mac", "sign out vps", "start vps", "read vps", "reload vps"]);
+  expect(calls).toEqual(["sign out mac", "reload mac", "sign out vps", "read vps", "start vps", "read vps", "reload vps"]);
   expect(last!.finished).toBe(true);
   expect(last!.steps.map(step => [step.name, step.status, step.detail])).toEqual([
     ["Studio Mac", "failed", "Not signed out. The selected machine is unavailable."],
     ["VPS 1", "done", "Signed in as ana@vps."]
   ]);
+});
+
+/** A sheet on one machine whose answers come when the test gives them. `before` is the sign-in
+ *  the machine already has, or an error when that read fails. */
+function held(before: BackendSignIn | null | Error) {
+  const cancels: string[] = [];
+  let answerStart!: (value: { sign_in: BackendSignIn }) => void;
+  const started = new Promise<{ sign_in: BackendSignIn }>(resolve => { answerStart = resolve; });
+  let starts = 0;
+  const ports: SheetPorts = {
+    machine: () => ({
+      start: () => { starts += 1; return started; },
+      read: async () => {
+        if (before instanceof Error) throw before;
+        return { sign_in: before };
+      },
+      cancel: async (_key, sessionId) => { cancels.push(sessionId); return { sign_in: signIn("vps", { state: "ended" }) }; },
+      submitReturnUrl: () => new Promise(() => {})
+    }),
+    signOut: async () => {},
+    reloadCards: async () => {},
+    setTimer: () => 0,
+    clearTimer: () => {}
+  };
+  const sheet = new BackendSignInSheet("claude", "Claude Code", "sign_in", [{ machineId: "vps", name: "VPS 1" }], ports, () => {});
+  void sheet.run();
+  return { sheet, cancels, answerStart, starts: () => starts };
+}
+
+// Risk: Close before the start answers leaves a sign-in that nobody sees waiting on the server.
+// The start can also return one that another device began, which is not this sheet's to cancel.
+it("a start that answers after the sheet left is not cancelled when it can be another person's", async () => {
+  for (const before of [signIn("vps"), new Error("The read did not arrive.")]) {
+    const { sheet, cancels, answerStart, starts } = held(before);
+    await expect.poll(starts).toBe(1);
+    sheet.leave();
+    answerStart({ sign_in: signIn("vps") });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(cancels).toEqual([]);
+  }
+});
+
+// Risk: while the agent starts, the server names no sign-in and answers every start with the same
+// one. The late cancel of a closed sheet then ends the sign-in that the next sheet shows. The
+// switch also signed the machine out, so its card must be read again although the sheet left.
+it("a sheet opened again waits for the closed one's start and its cancel, and keeps its own sign-in", async () => {
+  const calls: string[] = [];
+  let session: BackendSignIn | null = null;
+  let ready!: () => void;
+  const agentStarted = new Promise<void>(resolve => { ready = resolve; });
+  let made = 0;
+  const ports: SheetPorts = {
+    machine: () => ({
+      start: async () => {
+        calls.push("start");
+        await agentStarted;
+        if (session?.state !== "pending") session = signIn("vps", { session_id: `s${++made}` });
+        return { sign_in: session };
+      },
+      read: async () => ({ sign_in: session }),
+      cancel: async (_key, id) => {
+        calls.push(`cancel ${id}`);
+        if (session?.session_id === id) session = { ...session, state: "ended" };
+        return { sign_in: session! };
+      },
+      submitReturnUrl: async () => ({ sign_in: session! })
+    }),
+    signOut: async () => { calls.push("sign out"); },
+    reloadCards: async () => { calls.push("reload"); },
+    setTimer: () => 0,
+    clearTimer: () => {}
+  };
+  const open = () => {
+    const sheet = new BackendSignInSheet("claude", "Claude Code", "switch", [{ machineId: "vps", name: "VPS 1" }], ports, () => {});
+    void sheet.run();
+    return sheet;
+  };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const closed = open();
+  await settle();
+  closed.leave();
+  const shown = open();
+  await settle();
+  expect(calls).toEqual(["sign out", "start", "reload", "sign out"]);
+  ready();
+  await settle();
+  expect(calls.slice(4)).toEqual(["cancel s1", "start"]);
+  expect(shown.current().signIn.signIn).toMatchObject({ session_id: "s2", state: "pending" });
+  expect(session).toMatchObject({ session_id: "s2", state: "pending" });
+});
+
+// Risk: the session refuses a cancel while a paste is on its way, so Close cancelled nothing.
+it("leaving while a pasted code is on its way cancels the sign-in", async () => {
+  const { sheet, cancels, answerStart } = held(null);
+  answerStart({ sign_in: signIn("vps", { state: "awaiting_return_url", paste: "code" }) });
+  await expect.poll(() => sheet.current().signIn.signIn?.state).toBe("awaiting_return_url");
+  sheet.submit("the-code");
+  sheet.leave();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(cancels).toEqual(["session-vps"]);
 });

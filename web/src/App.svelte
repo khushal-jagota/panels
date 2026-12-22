@@ -246,7 +246,6 @@
   }
   /** What the card says of the decisions once the connection is back. */
   function backAgain(card: SidebarCard, waiting: SavedDecision[], returned: ReturnedDecision[], open: string | null): SidebarCard | null {
-    const title = "Back again";
     if (cameBack.length) {
       const decided = !returned.some(entry => cameBack.some(back => back.operationId === entry.operationId));
       return decided || open === cameBack[0].ticketId ? null : card;
@@ -256,13 +255,14 @@
     // An update or a sign-in comes first, and has its own card.
     if (left.some(entry => entry.held)) return null;
     const base = { ...card, id: "back", statusAction: undefined };
-    if (left.length) return { ...base, phase: "sending", done: { title, line: sendingLine(returning) } };
+    const says = (line: string) => ({ ...card.done!, line });
+    if (left.length) return { ...base, phase: "sending", done: says(sendingLine(returning)) };
     const sent = returning;
     returning = [];
     cameBack = returned.filter(entry => sent.some(({ operationId }) => operationId === entry.operationId));
     return cameBack.length
-      ? { ...base, phase: "done", press: openReturned, done: { title, line: cameBackLine(sent, cameBack.length), action: "Open it" } }
-      : { ...base, phase: "done", done: { title, line: wentThroughLine(sent) } };
+      ? { ...base, phase: "done", press: openReturned, done: { ...says(cameBackLine(sent, cameBack.length)), action: "Open it" } }
+      : { ...base, phase: "done", done: says(wentThroughLine(sent)) };
   }
   $effect(() => {
     const cards: SidebarCard[] = [];

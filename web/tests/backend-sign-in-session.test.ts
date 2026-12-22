@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BackendSignInSession,
+  SIGN_IN_POLL_MS,
   type SignInPageState,
   type SignInPorts
 } from "../src/lib/conversation/backendSignInSession";
@@ -309,6 +310,26 @@ describe("starting and cancelling", () => {
 
     expect(bench.session.current().error).toContain("not the one in force");
     expect(bench.session.current().signIn?.session_id).toBe("s9");
+  });
+
+  it("asks again when a cancel fails and the reading after it does not arrive", async () => {
+    // Risk: neither answer arrives, nothing is armed, and "Signing in" stays for ever.
+    const bench = new Bench();
+    bench.readings = [
+      { sign_in: signIn() },
+      new Error("The request did not succeed.") as never,
+      { sign_in: signIn({ state: "confirmed", user_code: null }) }
+    ];
+    bench.cancelAnswer = new Error("The request did not succeed.");
+
+    await bench.session.enter("codex");
+    await bench.session.cancel("codex");
+    expect(bench.session.current().signIn?.state).toBe("pending");
+    expect(bench.timers.at(-1)!.ms).toBe(SIGN_IN_POLL_MS);
+    await bench.fireTimer();
+
+    expect(bench.session.current().signIn?.state).toBe("confirmed");
+    expect(bench.armedTimers()).toBe(0);
   });
 
   it("ignores a second press while one is in flight", async () => {

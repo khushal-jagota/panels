@@ -2,26 +2,17 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { IncomingMessage } from 'node:http';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
-import { DESKTOP_APP_ORIGIN, raw_header_map } from '../core/http/middleware.ts';
+import { raw_header_map } from '../core/http/middleware.ts';
 import { live_method, live_report, type LiveRequest, type LiveResponse } from './contracts.ts';
 
 /** Use only the admitted browser upgrade. Never accept credentials or a method from a frame. */
-export function live_requests(app: FastifyInstance, upgrade: IncomingMessage, hosted: boolean) {
+export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
   const headers = raw_header_map(upgrade);
   const origin = upgrade.headers.origin;
   if (
     !origin ||
     headers.has('authorization') ||
     [...headers.keys()].some((key) => key.startsWith('x-plan-'))
-  )
-    return null;
-  // Hosted upgrades already checked the canonical origin and login. A standalone home
-  // must also reject writes from a web page at another origin.
-  if (
-    !hosted &&
-    origin !== DESKTOP_APP_ORIGIN &&
-    origin !== 'http://' + upgrade.headers.host &&
-    origin !== 'https://' + upgrade.headers.host
   )
     return null;
   const forwarded = upgrade.headers['x-forwarded-proto'];

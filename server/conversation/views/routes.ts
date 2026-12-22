@@ -15,6 +15,7 @@ import { resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationLiveTail } from '../live_tail.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
+import { current_attention } from '../publication/attention.ts';
 import {
   CONVERSATION_VIEW_LENSES,
   VIEW_PROJECTION_VERSION,
@@ -57,11 +58,7 @@ export interface ConversationViewRuntime {
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationLiveTail;
   readonly sse_heartbeat_ms: number;
-  runtime_facts(conversation_id: string): Promise<{
-    running: boolean | null;
-    permissions: readonly string[];
-    inputs: readonly string[];
-  }>;
+  runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
 }
 class HttpFailure extends Error {
   readonly status: number;
@@ -312,8 +309,7 @@ export async function conversation_view_snapshot(
       runtime.live_tail.views,
       {
         running: facts.running,
-        permission_ids: facts.permissions,
-        input_ids: facts.inputs,
+        attention: current_attention(sql, [conversation_id]).get(conversation_id),
       },
       view,
     );
@@ -528,8 +524,7 @@ export async function* conversation_view_frames(
             runtime.live_tail.views,
             {
               running: facts.running,
-              permission_ids: facts.permissions,
-              input_ids: facts.inputs,
+              attention: current_attention(sql, [conversation_id]).get(conversation_id),
             },
             view,
           );
