@@ -107,7 +107,8 @@ const options: WorkspaceOptions = {
   prune_ticket_scratch: () => true,
 };
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-workspaces-proof-')));
+  // Leave room for files/tickets/<ticket>/s within the Mac socket path limit.
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'ws-')));
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -144,7 +145,7 @@ async function published_project(files: Record<string, string>) {
 }
 
 // Risk: the selected branch differs from the Project default, and later edits must not move existing work.
-test('new checkout starts from the selected branch and an existing checkout stays put', async () => {
+test('a Ticket keeps its checkout or restores its branch and warns only on a fresh copy', async () => {
   const { remote, project } = await published_project({ 'tracked.txt': 'main' });
   await command(project, ['switch', '-c', 'feature/shared']);
   writeFileSync(join(project, 'tracked.txt'), 'feature');
@@ -165,6 +166,49 @@ test('new checkout starts from the selected branch and an existing checkout stay
     options,
   );
   expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('feature');
+  // Prefer the pushed Ticket branch over the Project default.
+  const repository = { repository_url: remote, default_branch: 'main' };
+  const branch = await command(checkout, ['branch', '--show-current']);
+  const revision = await command(checkout, ['rev-parse', 'HEAD']);
+  await command(checkout, ['push', 'origin', 'HEAD']);
+  writeFileSync(join(path, 'artifacts', 'keep.txt'), 'evidence');
+  rmSync(checkout, { recursive: true });
+  const notices: (() => void)[] = [];
+  const resume = { ...options, on_fresh_copy: (delivered: () => void) => notices.push(delivered) };
+  await prepare_workspace(path, ticket, repository, resume);
+  expect(notices).toHaveLength(0);
+  expect(await command(checkout, ['branch', '--show-current'])).toBe(branch);
+  expect(await command(checkout, ['rev-parse', 'HEAD'])).toBe(revision);
+  expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('evidence');
+  await command(project, ['push', 'origin', '--delete', branch]);
+  rmSync(checkout, { recursive: true });
+  // A clean backlogged Ticket may never have pushed its own branch.
+  // Recovery must use the current starting branch, even on a retry before delivery.
+  writeFileSync(join(project, 'tracked.txt'), 'new feature');
+  await command(project, ['commit', '-am', 'advance the starting branch']);
+  await command(project, ['push', 'origin', 'feature/shared']);
+  const selected = { ...repository, starting_branch: 'feature/shared' };
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(await command(checkout, ['branch', '--show-current'])).toBe(branch);
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('new feature');
+  expect(readFileSync(join(path, 'artifacts', 'keep.txt'), 'utf8')).toBe('evidence');
+  expect(notices).toHaveLength(1);
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(notices).toHaveLength(2);
+  notices[1]!();
+  await prepare_workspace(path, ticket, selected, resume);
+  expect(notices).toHaveLength(2);
+  rmSync(checkout, { recursive: true });
+  await prepare_workspace(path, ticket, repository, resume);
+  expect(readFileSync(join(checkout, 'tracked.txt'), 'utf8')).toBe('main');
+  expect(notices).toHaveLength(3);
+  rmSync(checkout, { recursive: true });
+  mkdirSync(checkout);
+  writeFileSync(join(checkout, 'untracked.txt'), 'local only');
+  await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
+    'independent Git checkout',
+  );
+  expect(readFileSync(join(checkout, 'untracked.txt'), 'utf8')).toBe('local only');
   await expect(
     prepare_workspace(
       folder('t_missing'),
@@ -189,6 +233,9 @@ test('identity rejects replacement during retirement and preparation resumes the
     identity = workspace_identity(admit(path));
   expect(await prepare_workspace(path, ticket, null, options)).toBe(join(path, 'worktree'));
   expect(await prepare_workspace(path, ticket, null, options)).toBe(join(path, 'worktree'));
+  rmSync(join(path, 'worktree'), { recursive: true });
+  await prepare_workspace(path, ticket, null, options);
+  expect(lstatSync(join(path, 'worktree')).isDirectory()).toBe(true);
   await expect(
     prepare_workspace(
       path,
@@ -442,6 +489,30 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       }),
     );
     expect(await prepare_workspace(path, ticket, null, options)).toBe(managed);
+    await command(primary, ['worktree', 'remove', managed]);
+    await prepare_workspace(path, ticket, null, options);
+    expect(await command(managed, ['branch', '--show-current'])).toBe(`ticket/${ticket}`);
+    // A linked checkout with no local source left can use the Project remote.
+    const legacy = folder('t_00000001');
+    writeFileSync(
+      join(legacy, '.panels-workspace.json'),
+      JSON.stringify({
+        ...workspace_identity(legacy),
+        ticket_id: 't_00000001',
+        repository: join(root, 'absent-source'),
+        branch: 'ticket/t_00000001',
+        worktree: join(legacy, 'worktree'),
+        preparing: false,
+      }),
+    );
+    const restored = await prepare_workspace(
+      legacy,
+      't_00000001',
+      { repository_url: remote, default_branch: 'published' },
+      options,
+    );
+    expect(await command(restored, ['branch', '--show-current'])).toBe('ticket/t_00000001');
+    expect(readFileSync(join(restored, 'tracked.txt'), 'utf8')).toBe('published');
     const other = admit(join(root, 'unrelated')),
       locked = admit(join(root, 'locked'));
     await command(primary, ['worktree', 'add', '-b', 'unrelated', other]);
@@ -489,6 +560,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## logs/');
     expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
     const marker = read_workspace_identity(path);
+    const branch = await command(checkout, ['branch', '--show-current']);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
     const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     const cache = join(path, 'build-cache');
@@ -538,6 +610,9 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     );
     expect(expired.removed).toContain(path);
     expect(readdirSync(path)).toEqual(['logs']);
+    // Even an untouched branch with no matching remote ref can reopen after expiry.
+    await prepare_workspace(path, ticket, { repository_url: remote }, options);
+    expect(await command(checkout, ['branch', '--show-current'])).toBe(branch);
   },
 );
 
@@ -604,13 +679,16 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       '.gitignore': 'node_modules/\n',
       'tracked.txt': 'published',
     });
+    // A previous move must not undo newer work on a different branch after reopen.
+    const repository = {
+      repository_url: remote,
+      default_branch: 'main',
+      published_branch: `ticket/${ticket}-moved`,
+      published_revision: await command(project, ['rev-parse', 'HEAD']),
+    };
     const path = folder(),
-      checkout = await prepare_workspace(
-        path,
-        ticket,
-        { repository_url: remote, default_branch: 'main' },
-        options,
-      );
+      checkout = await prepare_workspace(path, ticket, repository, options);
+    await command(checkout, ['switch', '-c', `ticket/${ticket}-continued`]);
     writeFileSync(join(checkout, 'tracked.txt'), 'squash-merged');
     await command(checkout, [
       '-c',
@@ -633,6 +711,23 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
     const cache = join(path, 'build-cache');
+    mkdirSync(cache);
+    // A pause may drop only the cache. Running Git clean here would lose
+    // untracked work before the Worker can resume and commit it.
+    const paused = new Map([
+      [ticket, { ticket_id: ticket, done_at: null, deleted: false, is_backlogged: true }],
+    ]);
+    const head = await command(checkout, ['rev-parse', 'HEAD']);
+    const nested = join(cache, 'nested');
+    await command(root, ['clone', project, nested]);
+    await cleanup_local_workspaces(dirname(path), paused, 1, options);
+    expect(existsSync(join(nested, '.git'))).toBe(true);
+    rmSync(nested, { recursive: true });
+    const pause = await cleanup_local_workspaces(dirname(path), paused, 1, options);
+    expect(pause.removed).toEqual([cache]);
+    expect(await command(checkout, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(readFileSync(join(checkout, 'scratch-review', 'notes.md'), 'utf8')).toBe('scratch');
+    expect(existsSync(join(checkout, 'node_modules'))).toBe(true);
     mkdirSync(cache);
     const kept = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(kept.removed).toEqual([cache]);
@@ -663,17 +758,28 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
       { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
     ]);
+    const side = await command(checkout, ['rev-parse', 'side']);
+    await command(checkout, ['branch', '-D', 'side']);
+    const changed = await cleanup_local_workspaces(dirname(path), states, 1, {
+      ...options,
+      async before_remove() {
+        await command(checkout, ['branch', 'side', side]);
+        return null;
+      },
+    });
+    expect(changed.removed).toEqual([]);
+    expect(await command(checkout, ['rev-parse', 'side'])).toBe(side);
     await command(checkout, ['branch', '-D', 'side']);
     scratch();
     const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(done).toEqual({ removed: [checkout], skipped: [] });
     // Unpushed work also goes at day seven, with everything else except logs.
-    const again = await prepare_workspace(
-      path,
-      ticket,
-      { repository_url: remote, default_branch: 'main' },
-      options,
-    );
+    const again = await prepare_workspace(path, ticket, repository, options);
+    await prepare_workspace(path, ticket, repository, options);
+    // A successful clone alone did not prove that reopen recovered the pull request.
+    expect(await command(again, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await command(again, ['branch', '--show-current'])).toBe(work_branch);
+    expect(readFileSync(join(again, 'tracked.txt'), 'utf8')).toBe('squash-merged');
     writeFileSync(join(again, 'tracked.txt'), 'unpushed');
     await command(again, [
       '-c',
@@ -1279,6 +1385,22 @@ test('a move recovers untouched and published work but refuses unpublished work'
   await prepare_workspace(target, ticket, { ...repository, ...proof }, options);
   expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(proof.published_revision);
   expect(readFileSync(join(moved, 'work.txt'), 'utf8')).toBe('work');
+  // A move was already applied, then the checkout and Ticket ref disappeared.
+  // Only a pull request still names this commit. No cleanup record exists.
+  await command(checkout, ['push', 'origin', 'HEAD:refs/pull/42/head']);
+  await command(checkout, ['push', 'origin', '--delete', 'published-elsewhere']);
+  rmSync(moved, { recursive: true });
+  const fresh = vi.fn();
+  await prepare_workspace(
+    target,
+    ticket,
+    { ...repository, ...proof },
+    { ...options, on_fresh_copy: fresh },
+  );
+  expect(await command(moved, ['rev-parse', 'HEAD'])).toBe(proof.published_revision);
+  expect(await command(moved, ['branch', '--show-current'])).toBe(current_branch);
+  expect(fresh).not.toHaveBeenCalled();
+  await command(checkout, ['push', 'origin', 'HEAD:refs/heads/published-elsewhere']);
   writeFileSync(join(moved, 'work.txt'), 'normal in-progress work');
   await prepare_workspace(target, ticket, { ...repository, ...proof }, options);
   expect(readFileSync(join(moved, 'work.txt'), 'utf8')).toBe('normal in-progress work');

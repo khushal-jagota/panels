@@ -99,7 +99,7 @@
     draftKey,
     uploadDestination = null,
     sentMessages = null,
-    onMessageComposed,
+    preparePlacement,
     backendKey = null,
     conversationExists = false,
     running = false,
@@ -148,7 +148,7 @@
      *  in this tab, waits there and goes in order. */
     sentMessages?: SentMessageLedger | null;
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
-    onMessageComposed?: () => void;
+    preparePlacement?: (messageId: string) => () => void;
     /** The backend this conversation runs on — or, before there is one, the backend a
      *  message sent from here would create it on. */
     backendKey?: ConversationBackendKey | null;
@@ -631,6 +631,7 @@
     };
     const key = draftKey;
     const submitted = text;
+    const place = preparePlacement?.(context.messageId);
     saving = true;
     try {
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
@@ -661,7 +662,7 @@
         cursorAt = 0;
       }
       intakeError = null;
-      onMessageComposed?.();
+      place?.();
     } finally {
       if (!destroyed && key === draftKey) {
         saving = false;

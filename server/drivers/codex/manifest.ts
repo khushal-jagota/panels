@@ -65,4 +65,6 @@ export const codex_manifest: DriverManifest = {
     manual_only_detail:
       "Regular Staff only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself.",
   },
+  // Codex signs in through its app-server's device code (runtime/login_session.ts).
+  sign_out: { kind: 'command', arguments: ['logout'] },
 };

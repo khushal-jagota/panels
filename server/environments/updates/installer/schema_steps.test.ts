@@ -111,7 +111,8 @@ function damage_with_push_device(path: string): void {
   try {
     connection.exec(`
       INSERT INTO notification_web_push_identity VALUES (1, 'private', 'public', 0);
-      INSERT INTO notification_push_subscriptions VALUES ('device', 'https://push.invalid/device', 'key', 'auth', 0, 0, NULL);
+      INSERT INTO notification_push_subscriptions (subscription_id, endpoint, p256dh, auth, created_at, updated_at, disabled_at)
+        VALUES ('device', 'https://push.invalid/device', 'key', 'auth', 0, 0, NULL);
       CREATE TABLE damaged (x TEXT, y TEXT);
       CREATE INDEX damaged_x ON damaged(x);
       INSERT INTO damaged VALUES ('x1', 'y1'), ('x2', 'y2');`);

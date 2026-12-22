@@ -56,6 +56,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     const bend = marked && width < 240 && (!stack || name.offsetHeight === 24);
     name.style.width = available - x - (stack ? 12 : large ? 36 : 30) + "px";
     textHeight = name.offsetHeight;
+    header.toggleAttribute("data-wrapped", large && textHeight > 24);
     const height = stack ? 104 + textHeight : large ? Math.max(96, textHeight + 24) : Math.max(60, textHeight + 8);
     const px = !large || stack ? 12 : small ? 0 : 4;
     const py = stack ? 12 : large ? height - size + (small ? 8 : 12) : (height - size) / 2;
@@ -64,7 +65,13 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title }: { l
     else header.style.removeProperty("--print-mask");
     place(header, { height }, instant);
     if (portrait) place(portrait, { x: px, y: py, scale: size / 104 }, instant);
-    place(signal, { x: available - (large ? 28 : 30), y: stack ? 36 : (height - 24) / 2 }, instant);
+    if (large && marked) {
+      release(signal);
+      goals.delete(signal);
+      signal.style.transform = "";
+    } else {
+      place(signal, { x: available - (large ? 28 : 30), y: (height - 24) / 2 }, instant);
+    }
     name.toggleAttribute("data-bend", bend && textHeight === 24);
     if (name.hasAttribute("data-bend")) {
       release(name);

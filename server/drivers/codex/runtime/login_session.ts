@@ -127,6 +127,7 @@ function view(session: Session): SignInSession {
     deadline_at: session.deadline_at,
     detail: session.detail,
     account_label: session.account_label,
+    paste: null,
   };
 }
 

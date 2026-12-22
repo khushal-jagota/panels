@@ -31,6 +31,13 @@ export const muse_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Muse Code on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      link: /https:\/\/auth\.meta\.com\/oauth\/device\/\S*/,
+      code: /confirm this code matches:\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,
+    },
+    sign_out: { kind: 'command', arguments: ['logout'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

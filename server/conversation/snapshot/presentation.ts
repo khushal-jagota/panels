@@ -172,6 +172,7 @@ export function sign_in_json(sign_in: SignInSession) {
       deadline_at: sign_in_timestamp(sign_in.deadline_at),
       detail: sign_in.detail,
       account_label: sign_in.account_label,
+      paste: sign_in.paste ?? null,
     },
   };
 }

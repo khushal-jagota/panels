@@ -1,9 +1,17 @@
 /** Distinct host boundary: catalog cancellation precedes actual shutdown and root release. */
 import { test, expect, vi } from 'vitest';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { ScriptedChild } from '../../../conversation/testing/scripted_child.ts';
+import { text_message_content } from '../../../conversation/message_content.ts';
+import { load_claude_sdk } from '../../../drivers/claude/runtime/sdk.ts';
+import * as compatibility from '../../../conversation/backends/cli_compatibility.ts';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as supervision from '../../../worker_supervision/composition.ts';
+import { BackendCommands } from '../../../conversation/snapshot/commands.ts';
 import { MachineHostService } from './service.ts';
 import { production_bindings } from './entry.ts';
 import type { MachineHostBindings, MachineHostContext, MachineInvocation } from './contracts.ts';
@@ -22,7 +30,124 @@ import { credential_path } from '../../credential_file.ts';
 import type { MachineUpdateController } from '../updates/controller.ts';
 import { ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 
-test('quiesce cancels a catalog probe before native dispatch and joins HTTP before root reuse', async () => {
+async function check_probe_isolation(service: MachineHostService, root: string) {
+  const reference = {
+    executor_incarnation: 'fixture',
+    child_id: 'worker',
+    conversation_id: 'work',
+  };
+  const worker = await service.runner.native_children.start(
+    reference,
+    {
+      canonical_skill_snapshot: {
+        required_skill_names: ['panels', 'panels-worker'],
+        sources: ['panels', 'panels-worker'].map((skill_name) => ({
+          skill_name,
+          source_text: `---\nname: ${skill_name}\ndescription: Test skill\n---\nTest.`,
+        })),
+      },
+      resolved_start: {
+        conversation_id: reference.conversation_id,
+        backend_key: 'codex',
+        model: 'sample',
+        reasoning_effort: null,
+        access: 'full',
+        workspace_folder: root,
+        workspace_path_policy: 'absolute',
+        role_materials: {
+          role_text: '',
+          identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+        },
+      },
+      vendor_session_cursor: null,
+    },
+    () => {},
+  );
+  assert.ok(worker.native instanceof ScriptedChild);
+  const token = { conversation_id: reference.conversation_id, turn_number: 1 };
+  const prompt = text_message_content('keep working');
+  await worker.native.write_prompt(token, prompt, {
+    mode: 'send_now',
+    sender_label: 'User',
+    sender_content: prompt,
+    selection_change: null,
+  });
+
+  const probe = Object.assign(new EventEmitter(), {
+    pid: 424242,
+    exitCode: null,
+    signalCode: null,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+  const compatible = vi.spyOn(compatibility, 'ensure_cli_compatible').mockResolvedValue(undefined);
+  const spawn = vi.spyOn(service.one_shot_children, 'spawn').mockReturnValue(probe as never);
+  const kill = vi
+    .spyOn(process, 'kill')
+    .mockReturnValueOnce(true)
+    .mockImplementation(() => {
+      throw Object.assign(new Error('private fixture detail'), { code: 'EPERM' });
+    });
+  const answer = {
+    initializationResult: async () => ({ models: [{ value: 'sample' }] }),
+    close() {},
+  };
+  const query = vi
+    .spyOn(await load_claude_sdk(), 'query')
+    .mockReturnValue(answer as never)
+    .mockImplementationOnce((options) => {
+      options.options!.spawnClaudeCodeProcess!({ command: 'claude', args: [] } as never);
+      return answer as never;
+    });
+  const warn = vi.spyOn(console, 'warn');
+  const exit = vi.spyOn(service, 'request_exit');
+  async function refresh() {
+    const result = await service.catalog.read_result('refresh', {
+      backend_key: 'claude',
+      refresh: true,
+    });
+    try {
+      return decode_json(await read_canonical_body(await result.open()), 'CommandResult')
+        .model_list;
+    } finally {
+      await result.close();
+    }
+  }
+  try {
+    expect(await refresh()).toBeNull();
+    expect(kill).toHaveBeenCalledWith(-probe.pid, 'SIGKILL');
+    expect(warn).toHaveBeenCalledWith(
+      'Model probe cleanup failed',
+      'claude',
+      'SIGKILL_EXIT_TIMEOUT',
+    );
+    expect(await refresh()).toBeNull();
+    expect(warn).toHaveBeenCalledWith('Model probe cleanup failed', 'claude', 'EPERM');
+    expect(query).toHaveBeenCalledOnce();
+    expect(service.runner.admission_stopped).toBe(false);
+    expect((await worker.native.inspect()).token).toEqual(token);
+    probe.emit('exit', null, 'SIGKILL');
+    expect(await refresh()).toMatchObject({ available_models: [{ model_id: 'sample' }] });
+    expect(probe.stdout.destroyed && probe.stderr.destroyed && probe.stdin.destroyed).toBe(true);
+    expect(kill.mock.calls).toEqual([
+      [-probe.pid, 'SIGKILL'],
+      [-probe.pid, 'SIGKILL'],
+    ]);
+    expect(exit).not.toHaveBeenCalled();
+  } finally {
+    // Even a failed assertion must retire the fake process before real signals resume.
+    if (!probe.stdout.destroyed) probe.emit('exit', null, 'SIGKILL');
+    compatible.mockRestore();
+    kill.mockRestore();
+    spawn.mockRestore();
+    query.mockRestore();
+    warn.mockRestore();
+    exit.mockRestore();
+  }
+}
+
+test('probe cleanup leaves a Worker active, then quiesce cancels discovery and joins HTTP before root reuse', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-host-'));
   const environment = {
     ...process.env,
@@ -71,6 +196,7 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
       credential_entered.resolve();
       await credential_release.promise;
     }
+    override async report_worker_setup() {}
     async lease() {
       assert.equal(http_closed, false);
       return decode_value(
@@ -121,13 +247,20 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
       new ScriptedClient(url, executor, parse_identity(who), options),
     adapters(owners) {
       invocation = owners;
-      return create_machine_adapter_host({
+      const adapters = create_machine_adapter_host({
         ...owners,
         drivers,
         panels_server_url: configuration.panels_server_url,
         environment,
         executable_path: () => null,
       });
+      return {
+        ...adapters,
+        factory:
+          () =>
+          ({ event_sink }) =>
+            new ScriptedChild(event_sink),
+      };
     },
     catalog(adapters, owners, on_failure) {
       assert.equal(owners.child_processes, invocation.child_processes);
@@ -137,12 +270,14 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
         ...owners,
         on_failure,
         environment: {
-          executable_path: () => '/synthetic/codex',
+          executable_path: (name) => '/synthetic/' + name,
           real_path: (path) => path,
           user_local_npm_prefix: () => join(root, 'npm'),
           prefix_is_owned_and_writable: () => false,
           latest_released_version: async () => null,
           async run(argv, options) {
+            if (argv[0] === '/synthetic/claude')
+              return { exit_code: 0, standard_output: '2.1.326', standard_error: '' };
             if (argv[1] === '--version')
               return { exit_code: 0, standard_output: 'codex 1.0.0', standard_error: '' };
             assert.deepEqual(argv, ['/synthetic/codex', 'login', 'status']);
@@ -171,6 +306,7 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
       return updates;
     },
   };
+  const runtime = vi.spyOn(supervision, 'create_worker_supervision_runtime');
   let service: MachineHostService | undefined;
   const options = () => ({ deadline: performance.now() / 1000 + 10 });
   try {
@@ -213,6 +349,8 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
       options(),
       'Catalog login probe did not start.',
     );
+    await check_probe_isolation(service, root);
+    expect(catalog_cancelled).toBe(false);
     const quiescence = await request(
       'quiesce',
       { exit_when_ready: false },
@@ -227,16 +365,27 @@ test('quiesce cancels a catalog probe before native dispatch and joins HTTP befo
     expect(catalog_outcome).toBeNull();
     expect(catalog_cancelled).toBe(true);
     expect(probes).toBe(1);
-    await expect(service.stop({ deadline: performance.now() / 1000 })).rejects.toBeInstanceOf(
-      ShutdownDeadlineExceeded,
+    // A scripted child skips the launchctl probe that proves a Mac job stopped.
+    // Exercise the same command path after normal admission closes, on either platform.
+    const commands = runtime.mock.calls[0]![0].one_shot_children;
+    const cleanup = service.worker_supervision.operation(() =>
+      new BackendCommands(commands).run([process.execPath, '--version'], { timeout_seconds: 5 }),
     );
+    const stop = service.stop({ deadline: performance.now() / 1000 });
+    expect(service.one_shot_children.signal.aborted).toBe(true);
+    await Promise.all([
+      expect(stop).rejects.toBeInstanceOf(ShutdownDeadlineExceeded),
+      expect(cleanup).resolves.toMatchObject({ exit_code: 0 }),
+    ]);
     await service.settled();
+    expect(commands.signal.aborted).toBe(true);
     expect(native_probe).not.toHaveBeenCalled();
     expect(http_closed).toBe(true);
     const replacement = await MachineHostService.open(service.configuration, bindings, options());
     await replacement.stop(options());
     await replacement.settled();
   } finally {
+    runtime.mockRestore();
     credential_release.resolve();
     if (service) {
       await service.stop(options()).catch(() => {});

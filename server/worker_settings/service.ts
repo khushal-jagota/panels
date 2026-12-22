@@ -226,7 +226,9 @@ export function save_worker_type_definition(
         profile.default_model,
         HOME_MACHINE_ID,
         stored?.worker_profile.default_backend === profile.default_backend &&
-          stored.worker_profile.default_model === profile.default_model,
+          stored.worker_profile.default_model === profile.default_model
+          ? 'saved'
+          : 'pick',
       );
       const name = profile.specialist_skill;
       const patch = skill === null ? null : normalize_skill_patch(name, skill);

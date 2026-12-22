@@ -14,6 +14,7 @@ import {
   powerMonitor,
   session,
   shell,
+  ShareMenu,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -32,9 +33,10 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
-import { holdNotificationStream } from './notifications';
+import { holdNotificationStream, onDeviceRemoved } from './notifications';
+import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
@@ -328,6 +330,19 @@ function returnFromUpdate(updated = false): void {
 }
 
 /** A click on a notification opens its link in the screens, and brings the window forward. */
+/** The home refused this Mac as removed, to a page or to the notification stream. Ask it
+ *  again from here, then erase and show the start, also with no window open. */
+async function eraseIfRemoved(): Promise<boolean> {
+  const address = serverAddress();
+  if (!address || !(await homeRemovedThisMac(address))) return false;
+  await eraseThisMac();
+  holdNotificationStream(openRoute);
+  updateRun.stop();
+  shellUpdates?.serverChanged();
+  openWindow(`${ADDRESS_PAGE_URL}#removed`);
+  return true;
+}
+
 async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
   if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
@@ -524,6 +539,10 @@ function answerBridgeCalls(): void {
     const address = serverAddress();
     return address ? { address, identity: desktopIdentity() } : null;
   });
+  ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
+    if (!fromAppOrAddressPage(event)) return false;
+    return eraseIfRemoved();
+  });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
@@ -534,6 +553,13 @@ function answerBridgeCalls(): void {
       await openScreensWindow(lastScreenUrl(), true);
     }
     return result;
+  });
+  // Only a connect link, so an artifact cannot put other text in the share menu.
+  ipcMain.handle(bridgeChannel('shareLink'), (event, link: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can share a link.');
+    if (typeof link !== 'string' || !link.startsWith(`${IPHONE_CONNECT_PAGE}#`)) throw new Error('Only an iPhone connect link can be shared.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    new ShareMenu({ urls: [link] }).popup(window ? { window } : {});
   });
 }
 
@@ -670,6 +696,7 @@ void app.whenReady().then(async () => {
   }, SCREEN_CHECK_INTERVAL_MS);
   checkConfirmedUpdate();
   screenInterval.unref();
+  onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.
   handleWindowActivation(app, () => mainWindow, () => {

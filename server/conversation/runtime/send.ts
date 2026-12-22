@@ -40,7 +40,11 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
-import { leading_run_that_can_share_a_turn } from '../logic/held_line.ts';
+import {
+  leading_run_that_can_share_a_turn,
+  user_queue_position,
+  is_task_notice,
+} from '../logic/held_line.ts';
 import { contention_only_write } from './synchronization.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
@@ -329,7 +333,9 @@ async function admit_sender(
           throw new Error('sender_message_id already names a different message');
         return {
           wait: null,
-          fate: new PromptDeliveryQueued({ queue_position: index + 1 }),
+          fate: new PromptDeliveryQueued({
+            queue_position: user_queue_position(state.held_prompts, index),
+          }),
           sequence: state.record.latest_sequence,
         };
       }
@@ -445,7 +451,9 @@ export function hold_prompt(
   state.held_prompts.splice(position, 0, held);
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
-  return new PromptDeliveryQueued({ queue_position: position + 1 });
+  return new PromptDeliveryQueued({
+    queue_position: user_queue_position(state.held_prompts, position),
+  });
 }
 
 export function finish_held_deliveries(
@@ -593,6 +601,16 @@ export async function drain_held_prompts(
         return null;
       }
       const batch = leading_run_that_can_share_a_turn(state.held_prompts);
+      // Task notices enter the held line at event commit, also after a restart.
+      for (const message of batch) {
+        const id = message.sender_message_id;
+        if (id && is_task_notice(message) && !host.start_admission.has_requests([id])) {
+          host.start_admission.register_queued(
+            host.options.store.automatic_start_request(id, state.record.conversation_id),
+          );
+          host.start_admission.handoff(id);
+        }
+      }
       host.mark_eligible_held(state);
       if (!host.start_admission.begin_queued(batch.map((message) => message.sender_message_id))) {
         set_phase(state, 'idle');

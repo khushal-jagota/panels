@@ -35,7 +35,7 @@ import { interpret_backend_event, is_late_turn_event } from '../logic/backend_ev
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
 import type { AcceptedRecordEvent, RecordCommitParticipant } from '../record/contracts.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
-import type { RuntimeMutation, CoreBackendEventSink } from './contracts.ts';
+import type { Message, RuntimeMutation, CoreBackendEventSink } from './contracts.ts';
 import { field_mutation, RemoteEventPrediction } from './save_attempt.ts';
 import { acquire_after_steers } from './synchronization.ts';
 import {
@@ -52,7 +52,12 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
   MODEL_THINKING_PULSE_INTERVAL_SECONDS,
 } from './configuration.ts';
-import { tell_agent_about_lost_background_tasks, TIMER_RUN_STOPPED_NOTICE } from './maintenance.ts';
+import { save_task_notice } from '../record/held_prompts.ts';
+import {
+  task_completion_notice,
+  tell_agent_about_lost_background_tasks,
+  TIMER_RUN_STOPPED_NOTICE,
+} from './maintenance.ts';
 import { randomUUID } from 'node:crypto';
 import { observe_promise } from '../../core/promise_observer.ts';
 import * as answers from './answers.ts';
@@ -302,6 +307,8 @@ export async function take_backend_event_with_receipt(
     }
     const prediction = new RemoteEventPrediction(mutations);
     let ended_task_description: string | null = null;
+    let notice: Message | undefined;
+    let notice_index = -1;
     const compaction_confirmed =
       interpreted.compacted ||
       (event instanceof TurnEnded && running?.compaction_confirmed === true);
@@ -352,6 +359,29 @@ export async function take_backend_event_with_receipt(
                   event.task_id,
                   event.run_id,
                 );
+              const entry = host.options.backend_registry.get(state.record.backend_key);
+              const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
+              if (
+                ended_task_description !== null &&
+                !state.restart_retired &&
+                !state.being_killed &&
+                BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status) &&
+                driver?.capabilities.turns.wakesOnBackgroundCompletion === false
+              ) {
+                // The drain removes its batch under this same lock before it starts delivery.
+                notice_index = state.held_prompts.findIndex(
+                  (held) => held.internal_task_notice && !held.delivery_uncertain,
+                );
+                notice = task_completion_notice(
+                  host,
+                  state,
+                  event,
+                  ended_task_description,
+                  state.held_prompts[notice_index],
+                );
+                if (!save_task_notice(tx, conversation_id, notice, notice_index >= 0))
+                  notice = undefined;
+              }
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)
                 host.options.store.reserve_native_timer_slot_in_transaction(tx, conversation_id);
@@ -432,13 +462,11 @@ export async function take_backend_event_with_receipt(
             'background-timeout',
             `Your background command "${ended_task_description}" timed out. Panels stopped it after six hours without reported progress. Check its output before you retry.`,
           );
-        } else if (BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)) {
-          if (
-            !host.options.backend_registry.require_live(state.record.backend_key).capabilities.turns
-              .wakesOnBackgroundCompletion
-          )
-            host.agent_notices.enqueue_background_tasks(state, [ended_task_description], true);
-        } else {
+        } else if (notice) {
+          if (notice_index < 0) state.held_prompts.push(notice);
+          else state.held_prompts[notice_index] = notice;
+          drain = state.phase === 'idle';
+        } else if (!BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)) {
           state.background_tasks_stopped_since_the_agent_last_acted.set(
             event.task_id,
             ended_task_description,

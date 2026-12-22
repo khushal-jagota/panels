@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { selectThreadOutput } from '../src/lib/conversation/threadOutput';
 import { ConversationViewReader } from '../src/lib/conversation/view/reader.svelte';
 import { forgetKeptConversations } from '../src/lib/conversation/view/keptConversations';
 import { viewSnapshot, viewChanges } from './support/conversation/view-fixture';
@@ -36,7 +37,7 @@ const readers: ConversationViewReader[] = [];
 afterEach(() => { for (const reader of readers) reader.close(); readers.length = 0; forgetKeptConversations(); Source.all = []; vi.useRealTimers(); });
 async function start(initial = snapshot()) {
   vi.useFakeTimers();
-  const reader = new ConversationViewReader('c', 'focus', true); readers.push(reader);
+  const reader = new ConversationViewReader('c', initial.page.lens, true); readers.push(reader);
   const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   return reader;
 }
@@ -115,17 +116,38 @@ it('forgets a kept window that the tail resets and asks its owner for a fresh re
 });
 
 it('does not replay existing live output when its first body read races a newer version', async () => {
-  const initial = snapshot();
-  const reference: ViewBodyReference = { body_id: 'live:turn', version: '1', byte_count: 100, media_type: 'text/markdown' };
-  initial.status.live_output = { runtime_epoch: 'epoch', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  const initial = viewSnapshot('c', 'full', rows);
+  const reference: ViewBodyReference = { body_id: 'live', version: 'fixture:turn:1:0', byte_count: 100, media_type: 'text/markdown' };
+  const output = { runtime_epoch: 'fixture', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  initial.status.live_output = output;
   const reader = await start(initial);
+  const first = selectThreadOutput(reader)!;
   expect(reader.liveOutputIsArrival(reference, false)).toBe(false);
-  const next = { ...reference, version: '2', byte_count: 200 };
-  // A version that overtakes the initial body read is still restoration until
-  // some text actually appears. Replacing painted text is a genuine arrival.
+  // Appends change the length, not the output generation. A version that overtakes
+  // the initial read is restoration until some text actually appears.
+  const next = { ...reference, byte_count: 200 };
+  reader.status = { ...initial.status, live_output: { ...output, version: 2, byte_count: 200, reference: next } };
+  expect(selectThreadOutput(reader)?.generation).toBe(first.generation);
   expect(reader.liveOutputIsArrival(next, false)).toBe(false);
   expect(reader.liveOutputIsArrival(next, true)).toBe(true);
-  reader.status = { ...initial.status, live_output: { ...initial.status.live_output!, turn_key: 'turn:2', reference: next } };
+
+  // The same frame records the reply and clears the old live body.
+  const saved = viewSnapshot('c', 'full', [...rows, { ...rows[0], sequence: 2, kind: 'agent_message' }]);
+  // A page can reach the renderer while the live socket is still paused.
+  const recorded = saved.page.items.at(-1)!;
+  if (recorded.kind === 'row') recorded.turn_key = output.turn_key;
+  expect(selectThreadOutput({id:'c', lens:'full', pages:[saved.page], coverage:1, status:initial.status})).toBeNull();
+  const later = { ...reference, version: 'fixture:turn:1:1' };
+  saved.status.live_output = { ...output, version: 3, byte_count: 0, reference: { ...later, byte_count: 0 } };
+  Source.all.at(-1)!.send('changes', viewChanges(saved, 1));
+  expect(reader.pages[0].items.at(-1)?.key).toBe('row:2');
+  expect(selectThreadOutput(reader)).toBeNull();
+
+  // Equal length, same turn, new report. A delayed read of the first cannot match.
+  reader.status = { ...saved.status, live_output: { ...output, version: 4, reference: later } };
+  expect(selectThreadOutput(reader)!.generation).not.toBe(first.generation);
+  expect(reader.liveOutputIsArrival(later, false)).toBe(true);
+  reader.status = { ...initial.status, live_output: { ...output, turn_key: 'turn:2', reference: next } };
   expect(reader.liveOutputIsArrival(next, false)).toBe(true);
 });
 

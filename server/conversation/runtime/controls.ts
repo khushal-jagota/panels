@@ -56,6 +56,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
+import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
 import { discarded_row, prompt_row, uncertain_row } from './messages.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { ConversationState, same_turn, set_phase } from './state.ts';
@@ -261,7 +262,7 @@ export async function discard_held_prompt(
         host.options.store.withdrew_for_edit(state.record.conversation_id, request)
       );
     const message = state.held_prompts[index];
-    if (message.delivery_uncertain) return false;
+    if (is_task_notice(message) || message.delivery_uncertain) return false;
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
@@ -918,16 +919,18 @@ export async function promote_held_prompt(
     const index = state.held_prompts.findIndex((entry) => entry.held_prompt_id === identity);
     if (index < 0) return null;
     message = state.held_prompts[index];
+    if (is_task_notice(message)) return null;
+    const queue_position = user_queue_position(state.held_prompts, index);
     if (message.delivery_uncertain) return new PromptDeliveryUncertain();
     if (state.dispatch_blocked || state.held_prompts.some((entry) => entry.delivery_uncertain))
-      return new PromptDeliveryQueued({ queue_position: index + 1 });
+      return new PromptDeliveryQueued({ queue_position });
     if (mode === 'send_now') {
       if (!host.start_admission.begin_queued([message.sender_message_id])) {
         host.defer_start_drain(state);
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       }
       if (state.running_turn?.automatic_compaction)
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       if (state.running_turn) {
         try {
           await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
@@ -938,7 +941,7 @@ export async function promote_held_prompt(
       }
       if (state.dispatch_blocked) {
         settle_phase(state);
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       }
       begin_held(state, message);
       state.held_prompts.splice(index, 1);
@@ -954,14 +957,13 @@ export async function promote_held_prompt(
       }
       reservation.mode = PromptDeliveryMode.send_now;
     } else {
-      if (message.selection_change !== null)
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+      if (message.selection_change !== null) return new PromptDeliveryQueued({ queue_position });
       if (
         has_files(message) &&
         state.child?.reference &&
         !state.child.supports_steer_file_preparation?.()
       )
-        return new PromptDeliveryQueued({ queue_position: index + 1 });
+        return new PromptDeliveryQueued({ queue_position });
       begin_held(state, message);
       held_before = state.held_prompts.slice(0, index).map((held) => held.held_prompt_id);
       state.held_prompts.splice(index, 1);

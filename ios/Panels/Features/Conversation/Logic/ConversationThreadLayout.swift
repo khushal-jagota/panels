@@ -38,6 +38,14 @@ final class ConversationThreadLayout: RandomAccessCollection {
     /// including a turn whose head is not drawn: the server places a turn at the row that opens
     /// it, and that row belongs to it.
     init(rows: [ConversationRow], lens: ConversationLens, openedTurns: [Int: String] = [:], backgroundKey: String? = nil) {
+        // Preserve the row until its parent page arrives. Each new page or live
+        // update rebuilds the card from the server's exact parent row key.
+        let parents = Set(rows.compactMap { $0.item?.rowKind == "background_task_started" ? $0.id : nil })
+        let rows = rows.filter { row in
+            guard let key = row.item?.parentTaskKey, parents.contains(key) else { return true }
+            steps[key, default: []].append(row)
+            return false
+        }
         if lens == .focus {
             focus(rows, backgroundKey: backgroundKey)
             for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {
@@ -180,16 +188,20 @@ struct FocusThreadFrame: Equatable {
     var ids: [String] = []
     var measured: [String: Row] = [:]
     var viewport: CGFloat?
+    var overflows = false
     var tap: Tap?
 
     func shift(from old: Self) -> CGFloat {
         guard let first = ids.first, first == old.ids.first else { return 0 }
         var change: CGFloat = 0
         var sent = false
+        // A short thread rests against the bottom. Once the thread fills the screen,
+        // the tap holds the top and only the card itself needs to move.
+        let movesThread = tap != old.tap && !(overflows && old.overflows)
         for (id, row) in measured {
             if let prior = old.measured[id] {
                 if row.text != prior.text || row.note != prior.note || row.settled != prior.settled
-                    || (tap != old.tap && tap?.id == id) {
+                    || (movesThread && tap?.id == id) {
                     change += row.height - prior.height
                 } else {
                     // A send before a live clock can change its gap without changing the clock.

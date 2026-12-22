@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { MessageExits } from '../../../lib/conversation/messageExits';
-  import { reconcileDisplaySlots, isMessageRow, viewSlotItem, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
+  import { isMessageRow, type ThreadController } from '../viewport/threadController.svelte';
   import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   import ProjectedMessage from './ProjectedMessage.svelte';
   import { transcriptHistoryEdges, rowForBody } from '../../../lib/conversation/view/presentation';
@@ -12,7 +11,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
-  import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
+  import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
   import ProjectedRow from './ProjectedRow.svelte';
@@ -22,7 +21,8 @@
   import SystemLine from '../SystemLine.svelte';
   import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
-    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+    destinationName, reader, controller, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+      controller: ThreadController;
       outgoingMessages?: readonly SentMessage[];
       withdrawnDisplayIds?: ReadonlySet<string>;
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
@@ -40,33 +40,12 @@
   let emptyEndings = new SvelteMap<string, string>();
   // Which runs of tool calls the reader opened in Full. Every run starts closed.
   let openRuns = new SvelteSet<string>();
-  const everyItem = $derived.by(() => { const map = new Map<string, ConversationViewItem>(); for (const page of reader.pages)
-      for (const item of page.items)
-          map.set(item.key, item); return map; });
-  /** A run of more than one call stands behind its summary; a run of one is its own row. */
-  function summarized(group: ConversationViewItem | undefined): boolean {
-      return group?.kind === 'work_group' && group.entry_count > 1;
-  }
-  /** A tool call outside every run: a subagent. */
-  function standsAlone(item: ConversationViewItem & { kind: 'row' }): boolean {
-      return item.work_group_key === null && (item.body.kind !== 'inline' || item.body.value.kind !== 'tool_call' || item.body.value.launches_subagent);
-  }
-  /** Each run's steps, in order, for its card. */
-  const runSteps = $derived.by(() => {
-      const steps = new Map<string, (ConversationViewItem & { kind: 'row' })[]>();
-      for (const item of [...everyItem.values()].sort(compareItems))
-          if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null)
-              steps.set(item.work_group_key, [...(steps.get(item.work_group_key) ?? []), item]);
-      return steps;
-  });
-  const items = $derived.by(() => { const map = everyItem; return [...map.values()].filter(item => {
-      // Focus is focus, and so is Team: no step, no run and no count of them is drawn there. A
-      // subagent is not a step: it stands alone, outside every run, and both show it.
-      if (reader.lens !== 'full' && (item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call' && !standsAlone(item))) return false;
-      // The steps of a run of several are drawn in its row's card, not in the thread.
-      if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key))) return false;
-      if (reader.lens === 'full' || item.kind !== 'row' || item.fold_rule !== 'earlier_message' || item.turn_key === null)
-      return true; const turn = map.get(item.turn_key); return turn?.kind !== 'turn' || !turn.settled || turn.latest_message_key === item.key || reader.isExpanded({ kind: 'turn', key: turn.key }); }).sort(compareItems); });
+  const frame = $derived(controller.project(reader, outgoingMessages, withdrawnDisplayIds));
+  const everyItem = $derived(frame.everyItem);
+  const items = $derived(frame.items);
+  const drawnSlots = $derived(frame.slots);
+  const liveOutput = $derived(frame.liveOutput);
+  const runSteps = $derived(frame.runSteps);
   /** What the server counted of a closed run's calls, for its line before they are at hand. */
   function countedRun(group: ConversationViewItem & { kind: 'work_group' }): ToolRunCounts | null {
       const counted = group.call_summary;
@@ -91,23 +70,6 @@
       return rows;
   });
   const historyEdges = $derived(transcriptHistoryEdges(reader.pages, items));
-  const exits = new MessageExits<MessageDisplaySlot>(() => reader.lens === 'focus');
-  let exitRevision = $state(0);
-  let previousDisplay: MessageDisplaySlot[] = [];
-  let ledger: MessageDisplaySlot[] = [];
-  let ledgerConversation: string | null = null;
-  const displaySlots = $derived.by(() => {
-    exitRevision;
-    if (ledgerConversation !== reader.id) { ledger = []; previousDisplay = []; ledgerConversation = reader.id; }
-    const next = reconcileDisplaySlots(ledger, items, viewSlotItem, outgoingMessages, withdrawnDisplayIds, reader.coverage);
-    // A confirmed queue destination transfers the display slot immediately. It is
-    // not a dismissal, so retaining a fading transcript copy would draw it twice.
-    const previous = previousDisplay.filter(slot => !withdrawnDisplayIds.has(slot.key));
-    const retained = exits.retain(next, previous, () => { exitRevision += 1; });
-    ledger = retained.filter(slot => slot.local !== null);
-    previousDisplay = retained;
-    return retained;
-  });
   const focus = $derived(reader.lens === 'focus');
   const workTurn = $derived(reader.status?.rest.background_work);
   const background = $derived(reader.status?.activity === 'background');
@@ -135,22 +97,6 @@
   function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
       return background && workTurn?.key === item.key;
   }
-  /** The thread's slots with each turn moved to just after the last slot of that turn. */
-  const drawnSlots = $derived.by(() => {
-      const turnOf = (item: ConversationViewItem | null): string | null =>
-          item === null ? null : item.kind === 'turn' ? item.key : item.turn_key;
-      const lastSlot = new Map<string, number>();
-      displaySlots.forEach((slot, index) => { const key = turnOf(slot.item); if (key !== null) lastSlot.set(key, index); });
-      const after = new Map<number, MessageDisplaySlot[]>();
-      const result: MessageDisplaySlot[] = [];
-      displaySlots.forEach((slot, index) => {
-          const end = slot.item?.kind === 'turn' ? lastSlot.get(slot.item.key) ?? index : index;
-          if (end > index) after.set(end, [...(after.get(end) ?? []), slot]);
-          else result.push(slot);
-          result.push(...(after.get(index) ?? []));
-      });
-      return result;
-  });
   function hasPresentation(item: ConversationViewItem): boolean {
       if (item.kind === 'turn')
           return turnLineDrawn(item);
@@ -269,7 +215,7 @@
   /** A line drawn after the last item (live output, the stopped line, the stopped line) keeps
    *  the turn gap under a message too. */
   const endsWithMessage = $derived(layout.endsWithMessage);
-  const liveOutputDrawn = $derived(reader.lens === 'full' && (reader.status?.live_output?.byte_count ?? 0) > 0);
+  const liveOutputDrawn = $derived(liveOutput !== null);
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
@@ -329,6 +275,18 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
+{#snippet activityRow(item: ConversationViewRow, nested: boolean)}
+  {@const tasks = runSteps.get(item.key)}
+  {#snippet children()}
+    <div class="task-children">
+      {#each tasks ?? [] as child (child.key)}
+        {@render activityRow(child, true)}
+      {/each}
+    </div>
+  {/snippet}
+  <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
+    {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
@@ -340,7 +298,7 @@
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
     {/each}
     {#if slot.local !== null || item !== null && isMessageRow(item)}
-      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
+      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={controller.exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
         <ProjectedMessage item={item?.kind === 'row' ? item : null} local={slot.local} {reader} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
       </ViewItem>
     {:else if item !== null}
@@ -366,7 +324,7 @@
           {/if}
         </div>
       {:else}
-        <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+        {@render activityRow(item, false)}
       {/if}
     </ViewItem>
     {/if}
@@ -383,12 +341,15 @@
       <TurnAnchor focus active workingSinceUnixMilliseconds={reader.workStartedAt} />
     </ViewItem>
   {/if}
-  {#if reader.lens==='full'&&reader.status?.live_output}
-    <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
+  {#if liveOutput}
+    <ViewItem itemKey="live-output" rhythm={endsWithMessage ? 'turn' : 'block'}>
+      {#key liveOutput.generation}<LiveOutput {reader} output={liveOutput}/>{/key}
+    </ViewItem>
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
 </div>
-<style>.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>
+<style>.task-children { padding: var(--cv-s1) 0 var(--cv-s1) var(--cv-s6); }
+.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>

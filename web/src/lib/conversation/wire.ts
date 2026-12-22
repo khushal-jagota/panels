@@ -892,6 +892,8 @@ export type BackendSignIn = {
   deadline_at: string;
   detail: string | null;
   account_label: string | null;
+  /** While awaiting_return_url: what the person pastes back. Absent from an older machine: an address. */
+  paste?: "code" | "address" | null;
 };
 
 export function startBackendSignIn(
@@ -935,6 +937,14 @@ export function submitBackendSignInReturnUrl(
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
     postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
+  );
+}
+
+/** Sign the backend out on one machine. */
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+  return request<{ sign_in: null }>(
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 

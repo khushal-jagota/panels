@@ -1,8 +1,19 @@
 # Regular Staff for iOS
 
 Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
-On first launch, enter your home's HTTPS address from Tailscale Serve.
-The app keeps that address for later launches.
+On first launch, the app opens on its own scanner. On the Mac, Settings → Add iPhone
+shows one code: a link to `https://regularstaff.com/connect` with the home's Tailscale
+Serve address after `#`. The iPhone's Camera opens that link in the app through the
+associated domain `regularstaff.com`. Without the app, the page sends the person to
+TestFlight, and the new app scans the same code. "Type an address instead", under the
+scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
+Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
+own window above the "can't reach" cover, because anyone's link can reach the app.
+The app saves the address only after the home answers `/api/meta`. Until then it shows
+the Tailscale step: "Get Tailscale" and a line that it is waiting, with "Edit the address"
+for a typing mistake. It checks again every three seconds and carries on by itself. The
+home being tried stays on disk apart from the saved address, so the step resumes after
+iOS ends the app. The app keeps the saved address for later launches.
 To change the address, open Settings from the Sidebar.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
@@ -687,8 +698,9 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the scroll view's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
-A row that opens, such as a step, a run or a failed turn, always opens below and
-keeps its place, also at the bottom. A tap on a row stops following. Output follows
+A step, run or failed turn grows into one card. In Focus the Subagent bubble
+grows into that card and shrinks back on close. The line stays in place as the
+details appear beneath it, even at the bottom. A tap stops following. Output follows
 again once the newest line is back at the bottom, for example after the row
 closes. Until then, output gives Latest its dot.
 See [the Latest review](ConversationLatest.md) for the diagnosis and focused proof.
@@ -703,6 +715,8 @@ to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
 Focus includes messages between agents in both directions, blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
+When the server names a parent row, its card holds the task and outcome.
+A task stays visible on its own until the parent page arrives.
 Earlier pages and deferred bodies load on demand. Turn heads preserve elapsed and
 settled work. Earlier messages in Focus exclude steps and work notes.
 A refused or unconfirmed Worker step keeps all its decisions in Focus and Full.
