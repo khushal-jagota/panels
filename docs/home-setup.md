@@ -34,4 +34,5 @@ A driver names its account in `account_name`. An agent that Regular Staff cannot
 ## Known limits
 
 - In a browser, the empty app can show for a moment before the setup.
+- A signed-out Muse Code can list saved models, and then it looks ready.
 - A home that moves to another machine in the middle of its setup loses the file, so its setup ends.
