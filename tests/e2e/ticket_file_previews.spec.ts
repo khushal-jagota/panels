@@ -339,6 +339,13 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   expect(await page.locator(ticketSelector).count()).toBe(1);
   expect(await artifact.isVisible()).toBe(true);
 
+  // A link to a page of the app opens in the app, also when it names the Ticket under the viewer.
+  writeFileSync(documentPath, `<a href="/#/workspace/${ticketId}">Open the Ticket</a>`, 'utf8');
+  await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
+  await frame.getByRole('link', { name: 'Open the Ticket' }).click({ timeout: WAIT_MS });
+  await page.waitForURL(`${server.base}/#/workspace/${ticketId}`, { timeout: WAIT_MS });
+  await expect(artifact).toHaveCount(0);
+
   writeFileSync(documentPath, '<h1>Standalone index</h1><a href="nested/child.html">Open child</a>', 'utf8');
   await page.goto(`${server.base}/#/preview?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`);
   const standalone = page.locator('[data-file-preview-route]');

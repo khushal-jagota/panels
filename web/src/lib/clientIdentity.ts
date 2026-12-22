@@ -131,7 +131,8 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   } }, { status: 503 });
   // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
   // A decision waits in memory too: `review/decision.ts` keeps it and is the only one that sends it.
-  const keepable = !path.startsWith("/api/credentials/") && !/^\/api\/tickets\/[^/]+\/decision-operations\//.test(path);
+  // So does a voice recording: `voiceNotes` keeps it, and words sent for later would reach no draft.
+  const keepable = !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions" && !/^\/api\/tickets\/[^/]+\/decision-operations\//.test(path);
   let retained: string | null = null;
   try {
     for (;;) {

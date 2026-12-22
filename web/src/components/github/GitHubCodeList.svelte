@@ -51,7 +51,7 @@
   .github-rows.end { padding-bottom:6px; mask-image:none; }
   .github-rows button { display:flex; align-items:center; gap:var(--space-2); height:48px; padding:0 var(--space-3); border:0; border-radius:9px; background:none; color:var(--tone-tertiary); font:var(--type-small) var(--font-ui); text-align:left; cursor:pointer; --focus-offset:calc(-1 * var(--focus-width)); }
   .github-rows button:disabled { opacity:.5; cursor:default; }
-  @media (hover:hover) and (pointer:fine) { .github-rows button:not(:disabled):hover { background:var(--wash-context); } }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .github-rows button:not(:disabled):hover { background:var(--wash-context); } }
   .github-rows b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-strong); font-size:var(--type-body); font-weight:500; }
   .github-rows span { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .github-rows i { flex:none; display:grid; place-items:center; width:20px; height:20px; margin-left:auto; border-radius:6px; background:var(--wash-selected); color:var(--surface-raised); }
