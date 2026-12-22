@@ -30,6 +30,8 @@ struct ManagerRetirementQuestion: View {
 
     var body: some View {
         content
+            // A pushed page brings its own white in light. The sheet stays as it was under the menu.
+            .containerBackground(.clear, for: .navigation)
             .modifier(ServerConnectionBannerInset())
             .panelsNavigationTitle(archives ? "Archive Manager" : "Delete Manager").navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(model.busy || closes)

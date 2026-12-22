@@ -47,6 +47,7 @@ struct ArchivedManagersView: View {
                     HStack(spacing: 11) {
                         FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
                         Text(title).foregroundStyle(PanelsTheme.strong).lineLimit(2).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Open \(title)")
