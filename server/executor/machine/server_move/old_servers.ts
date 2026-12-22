@@ -29,7 +29,8 @@ export function old_server_data_folder(folders: ServerFolders): string {
 /**
  * Where the server of this data folder says it is, or null without a readable answer. It never
  * changes the folder. A stopped server left everything in the main file, so SQLite must not make
- * its side files there. A running server has frames in its log, so the read joins them.
+ * its side files there. A running server has frames in its log, so the read joins them. A log
+ * without its index, as in a copied folder, is no answer, because a read makes the index.
  */
 export function read_old_server_location(data_folder: string): ServerLocation | null {
   const path = join(data_folder, 'planner.db');
@@ -37,6 +38,7 @@ export function read_old_server_location(data_folder: string): ServerLocation | 
   const url = pathToFileURL(path);
   if (!lstatSync(path + '-wal', { throwIfNoEntry: false })?.size)
     url.searchParams.set('immutable', '1');
+  else if (!lstatSync(path + '-shm', { throwIfNoEntry: false })) return null;
   try {
     const database = new DatabaseSync(url, { readOnly: true });
     try {

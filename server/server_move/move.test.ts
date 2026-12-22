@@ -436,7 +436,14 @@ async function silent_target_ends_the_move(folder: Folder) {
       await checked_limits();
       expect(move.view()?.phase).toBe('copying');
     }
+    // The home itself slept through the whole limit, so the silence starts again from there.
     late_ms += SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000;
+    await checked_limits();
+    expect(move.view()?.phase).toBe('copying');
+    late_ms += minutes_14;
+    await checked_limits();
+    expect(move.view()?.phase).toBe('copying');
+    late_ms += minutes_14;
     await until(() => move.view()?.phase === 'failed');
     expect(move.view()?.failure).toMatch(/did not answer for 15 minutes/);
     expect(move.update_refusal()).toBeNull();

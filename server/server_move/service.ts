@@ -38,6 +38,7 @@ import {
   SERVER_MOVE_DRAIN_SECONDS,
   SERVER_MOVE_LIMIT_CHECK_SECONDS,
   SERVER_MOVE_PROBE_INTERVAL_SECONDS,
+  SERVER_MOVE_SILENCE_LIMIT_SECONDS,
 } from './configuration.ts';
 import { ServerMoveAttemptStore } from './data/attempt_store.ts';
 import type { ServerPackageCache } from './packages/cache.ts';
@@ -137,6 +138,7 @@ export class ServerMoveCoordinator {
   private limit_timer: ReturnType<typeof setInterval> | undefined;
   /** When the target last asked for something or took bytes. */
   private heard_at_ms = 0;
+  private limits_checked_at_ms = 0;
   /** The answers that the target still waits for, with the bytes that its connection took. */
   private readonly open_answers = new Map<ServerResponse, { bytes: number; download: boolean }>();
   private probe_timer: ReturnType<typeof setInterval> | undefined;
@@ -531,8 +533,12 @@ export class ServerMoveCoordinator {
   }
   private start_limit_timer(): void {
     this.stop_limit_timer();
-    this.heard_at_ms = this.now();
+    this.heard_at_ms = this.limits_checked_at_ms = this.now();
     this.limit_timer = setInterval(() => {
+      // A home that slept for the whole limit heard nobody. The target gets its time again.
+      if (this.now() - this.limits_checked_at_ms >= SERVER_MOVE_SILENCE_LIMIT_SECONDS * 1000)
+        this.heard_at_ms = this.now();
+      this.limits_checked_at_ms = this.now();
       this.hear_open_answers();
       const attempt = this.current;
       if (attempt === null) return;
