@@ -4,7 +4,8 @@
  * never how long or on which curve. The engine keeps, for every element, each moving value as a
  * plain timed curve that it can read at any instant. A new `move` on an element that is still
  * moving starts from where the element is, on a fresh curve, so a move can turn around halfway
- * without a jump and never swings past its target.
+ * without a jump and never swings past its target. The page can work for a while before it draws
+ * that turn. The fresh curve starts from what is on screen then, so the work cuts nothing off it.
  *
  * The motion itself is handed to the browser as Web Animations keyframes sampled at 120 a second.
  * Transform and opacity then run on the compositor, at the display's own rate, even while the
@@ -27,14 +28,23 @@ export type MoveOptions = {
   pseudoElement?: string;
 };
 
-/** One moving value: from `from` at `start` (after `delay`) to `target` over `duration` ms. */
-type Channel = { from: number; target: number; start: number; delay: number; duration: number; end: number; hold: boolean };
+/** One moving value: from `from` at `start` (after `delay`) to `target` over `duration` ms.
+ *  `turned` is set when it changed target halfway, until the next frame settles its start.
+ *  `before` is the curve that the browser still draws until then. */
+type Channel = {
+  from: number; target: number; start: number; delay: number; duration: number; end: number; hold: boolean;
+  turned: boolean; before: ((at: number) => number) | null;
+};
 /** `movingSince` is when the element began to move from rest, until it rests again. */
 type Track = { channels: Map<Property, Channel>; animation: Animation | null; waiting: (() => void)[]; movingSince: number | null };
 
 const tracks = new WeakMap<Element, Map<string, Track>>();
 const REST: Record<string, number> = { x: 0, y: 0, scale: 1, opacity: 1 };
 const FRAME_MS = 1000 / 120;
+/** The time between two frames that the page draws when it is not busy. */
+const PAGE_FRAME_MS = 1000 / 60;
+/** How long a turn takes to settle and be drawn. */
+const TURN_MS = 3 * PAGE_FRAME_MS;
 
 /** Where a layout value stands now, for a move that starts from rest with no `from`. */
 function measured(node: Element, key: Property): number {
@@ -53,12 +63,28 @@ function reduced(): boolean {
 }
 
 function sample(channel: Channel, at: number): number {
+  if (channel.before) return channel.before(at);
   if (at >= channel.end) return channel.target;
   const t = (at - channel.start - channel.delay) / channel.duration;
   if (t <= 0) return channel.from;
   return channel.from + (channel.target - channel.from) * ease(t);
 }
 
+/** Settle the start of each value that turned halfway in an earlier frame.
+ *
+ *  The browser goes on with position, scale and opacity while the page works, so such a value
+ *  starts from where its old curve has brought it. The page itself draws height, width and margin,
+ *  and they stand still while it works, so such a value only skips the time of the work. */
+function settleTurns(current: Track, at: number): void {
+  for (const channel of current.channels.values()) {
+    if (!channel.turned || channel.start >= at) continue;
+    if (channel.before) channel.from = channel.before(at);
+    channel.start = channel.before ? at : Math.max(channel.start, at - PAGE_FRAME_MS);
+    channel.end = channel.start + channel.delay + (channel.from === channel.target ? 0 : channel.duration);
+    channel.before = null;
+    channel.turned = false;
+  }
+}
 
 function keyframe(values: Map<Property, number>): Keyframe {
   const frame: Keyframe = {};
@@ -81,7 +107,8 @@ function track(node: Element, pseudoElement = ""): Track {
   return found;
 }
 
-function play(node: Element, pseudoElement: string, current: Track): number {
+/** Draw the move. `fromNextDraw` starts it on the next frame the browser draws, even in flight. */
+function play(node: Element, pseudoElement: string, current: Track, fromNextDraw = false): number {
   const start = now();
   current.animation?.cancel();
   current.animation = null;
@@ -99,7 +126,7 @@ function play(node: Element, pseudoElement: string, current: Track): number {
   // A move that continues one in flight keeps the clock, so it carries on from the very instant
   // the last one left off. A move from rest starts on the next frame the browser draws, so its
   // first frame shows where it begins however long this frame takes, and the curves start then.
-  const continuing = current.movingSince !== null && start > current.movingSince;
+  const continuing = !fromNextDraw && current.movingSince !== null && start > current.movingSince;
   if (continuing) animation.startTime = start;
   else current.movingSince = start;
   if (!continuing) animation.ready?.then(() => {
@@ -110,6 +137,19 @@ function play(node: Element, pseudoElement: string, current: Track): number {
       channel.end += shift;
     }
   }, () => {});
+  const turned = [...current.channels.values()].filter((channel) => channel.turned);
+  if (turned.length) {
+    const byBrowser = turned.some((channel) => channel.before);
+    const settle = () => {
+      if (current.animation !== animation) return;
+      settleTurns(current, now());
+      play(node, pseudoElement, current, byBrowser);
+    };
+    // The next frame can be the slow one, which draws all that changed in the page. The browser
+    // moves on through it, so its values settle one frame later, when that frame is on screen.
+    requestAnimationFrame(byBrowser ? () => requestAnimationFrame(settle) : settle);
+    return duration + TURN_MS;
+  }
   animation.finished.then(() => {
     if (current.animation !== animation) return;
     rest(node, pseudoElement, current);
@@ -143,6 +183,10 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
   const current = track(node, pseudoElement);
   const at = now();
   const duration = reduced() ? 0 : TIMINGS[timingName].duration * 1000;
+  settleTurns(current, at);
+  const turned = current.movingSince !== null && at > current.movingSince;
+  // One value that the page must draw makes the page draw the whole move.
+  const drawnByBrowser = [...current.channels.keys(), ...Object.keys(to)].every((key) => key in REST);
   for (const [key, target] of Object.entries(to) as [Property, number][]) {
     const existing = current.channels.get(key);
     const given = options.from?.[key];
@@ -160,7 +204,10 @@ export function move(node: Element, to: MotionValues, timingName: TimingName, op
     const delay = options.delay ?? 0;
     // A value already on its target needs no time. Otherwise it takes the timing's full time.
     const time = value === target ? 0 : duration;
-    current.channels.set(key, { from: value, target, start: at, delay, duration: time, end: at + delay + time, hold: options.hold ?? false });
+    // A FLIP passes an offset from the new layout, so the curve on screen shifts by the difference.
+    const shift = existing ? value - sample(existing, at) : 0;
+    const before = turned && drawnByBrowser ? (later: number) => (existing ? sample(existing, later) + shift : value) : null;
+    current.channels.set(key, { from: value, target, start: at, delay, duration, end: at + delay + time, hold: options.hold ?? false, turned, before });
   }
   const finished = new Promise<void>((resolve) => current.waiting.push(resolve));
   if (reduced()) {

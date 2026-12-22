@@ -42,6 +42,8 @@ describe("the motion module", () => {
     let plays: { frames: Keyframe[]; duration: number }[] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    let nextFrame = () => {};
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { nextFrame = callback; });
     const element = () => ({ animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
       plays.push({ frames, duration: Number(options.duration) });
       return { finished: new Promise(() => undefined), cancel() {} };
@@ -51,11 +53,31 @@ describe("the motion module", () => {
     const turned = element();
     move(turned, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    const stood = y(plays[0].frames[Math.round((plays[0].frames.length - 1) * 100 / 250)]);
+    const at = (ms: number) => y(plays[0].frames[Math.round((plays[0].frames.length - 1) * ms / 250)]);
     move(turned, { y: 0 }, "move");
-    const back = plays[1].frames.map(y);
-    expect(stood).toBeGreaterThan(50);
-    expect(back[0]).toBeCloseTo(stood, 3);
+    expect(at(100)).toBeGreaterThan(50);
+    expect(y(plays[1].frames[0])).toBeCloseTo(at(100), 3);
+    // The page needs 100 ms to draw its change. The first curve stays on screen in that time,
+    // and the way back then starts from there and takes its full time.
+    nextFrame();
+    time = 200;
+    nextFrame();
+    const back = plays.at(-1)!.frames.map(y);
+    expect(back[0]).toBeCloseTo(at(200), 3);
+    expect(back[0]).toBeGreaterThan(at(100));
+    expect(plays.at(-1)!.duration).toBeCloseTo(250, 6);
+    // The page draws a height itself, so a height stands still in those 100 ms and then goes on.
+    const height = (frame: Keyframe) => parseFloat(String(frame.height));
+    time = 0;
+    const drawn = element();
+    move(drawn, { height: 100 }, "move", { from: { height: 0 } });
+    time = 100;
+    move(drawn, { height: 0 }, "move");
+    const stood = height(plays.at(-1)!.frames[0]);
+    time = 200;
+    nextFrame();
+    expect(height(plays.at(-1)!.frames[0])).toBeGreaterThan(stood * 0.8);
+    expect(height(plays.at(-1)!.frames[0])).toBeLessThan(stood);
     expect(back.at(-1)).toBe(0);
     for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
 
@@ -103,6 +125,7 @@ describe("the motion module", () => {
     const plays: Keyframe[][] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal("requestAnimationFrame", () => 0);
     let resized = () => {};
     vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
     const content = { scrollHeight: 218, offsetWidth: 400, getBoundingClientRect() { return { height: this.scrollHeight }; } };

@@ -120,9 +120,14 @@ export async function openPage(
   return page;
 }
 
+/** What Review shows now. While it moves, the item before it is still in the page on its way out,
+ *  with its old text and buttons. */
+export const REVIEW_FRONT = '[data-deck-item]:not([data-deck-leaving])';
+export const reviewFront = (page: Page) => page.locator(REVIEW_FRONT);
+
 /** Enter the new pass through the same summary control as the owner. */
 export async function startReviewNew(page: Page): Promise<void> {
-  await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-return="new"]').click({ timeout: WAIT_MS });
+  await reviewFront(page).locator('[data-review-return="new"]').click({ timeout: WAIT_MS });
   await page.locator('[data-review-empty]').waitFor({ state: 'detached', timeout: WAIT_MS });
 }
 
