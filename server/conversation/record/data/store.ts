@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
@@ -1264,7 +1265,7 @@ export class ConversationStore
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);
       for (const row of sql.all<{ conversation_id: string; title: string; machine_id: string }>(
-        "SELECT a.conversation_id,m.title,c.machine_id FROM conversations c JOIN agents a ON a.conversation_id=c.conversation_id JOIN managers m ON a.agent_key='manager_' || m.id WHERE c.conversation_id IN (SELECT value FROM json_each(?))",
+        `SELECT a.conversation_id,m.title,c.machine_id FROM conversations c JOIN agents a ON a.conversation_id=c.conversation_id JOIN ${ORDINARY_MANAGERS} m ON a.agent_key='manager_' || m.id WHERE c.conversation_id IN (SELECT value FROM json_each(?))`,
         [ids],
       ))
         result.set(row.conversation_id, [row.title, row.machine_id]);

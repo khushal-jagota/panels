@@ -219,7 +219,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     // The recovery waits here until the message is delivered and its turn ended.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const lock = conversation_link_lock('agent:chief_of_staff').run(() => held);
+    const lock = conversation_link_lock('agent:manager_chief').run(() => held);
     resume_recipient_deliveries(b.home.core);
     await b.home.accept(start);
     await b.settle();
@@ -547,9 +547,7 @@ function start_move(b: Bench, proof: () => Promise<WorkMoveSource> = async () =>
   return {
     run() {
       b.database.write((tx) => {
-        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='chief_of_staff'", [
-          HOME_MACHINE_ID,
-        ]);
+        tx.run("UPDATE agents SET machine_id=? WHERE agent_key='manager_chief'", [HOME_MACHINE_ID]);
         seed_machine_lease(tx, HOME_MACHINE_ID);
         const lease = machine_lease_request();
         tx.run('UPDATE machine_presence SET last_lease_at_ms=?,identity_json=?,lease_json=?', [
@@ -955,7 +953,7 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     await wait_in_order(b);
     vi.spyOn(b.home.core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
     await start_move(b).run();
-    await reset_agent_conversation(b.home.core, b.database, 'chief_of_staff');
+    await reset_agent_conversation(b.home.core, b.database, 'manager_chief');
     expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['discarded', 'discarded']);
     await start_move(b).resume();
     await quiet();
@@ -1218,7 +1216,7 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       workspace_root: dirname(fixture_path(b.database)),
     });
     b.database.write((tx) => tx.run('UPDATE agents SET conversation_id=NULL'));
-    const linked = () => read_agent_conversation(b.database, 'chief_of_staff');
+    const linked = () => read_agent_conversation(b.database, 'manager_chief');
     await b.home.send('stopped');
     await until(() => expect(b.home.commands('write_prompt')).toBe(1));
     const started = linked()!;

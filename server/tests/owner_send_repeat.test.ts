@@ -50,7 +50,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
   const manager = database.write((tx) => {
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
     tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
     return create_manager(tx, {
@@ -169,7 +168,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
           database.read(
             (sql) =>
               sql.get<{ conversation_id: string | null }>(
-                "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+                "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
               )?.conversation_id,
           ),
       },

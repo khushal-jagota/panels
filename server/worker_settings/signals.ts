@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ManagedChiefSettings } from './contracts.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
@@ -6,7 +7,7 @@ export function add_chief_conversation_signals(sql: ReadSql, chief: ManagedChief
   const state = (() => {
     const link = sql.get<{ conversation_id: string }>(
       'SELECT conversation_id FROM agents WHERE agent_key = ? AND conversation_id IS NOT NULL',
-      [chief.employee_id],
+      [CHIEF_AGENT_KEY],
     );
     const id = link?.conversation_id ?? null;
     if (id === null)

@@ -185,7 +185,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       database.write((tx) => {
         tx.run('UPDATE managers SET colour_default=? WHERE id=?', [sent, a]);
         tx.run('UPDATE managers SET colour=? WHERE id=?', [sent, c]);
-        tx.run('UPDATE chief_settings SET colour=?', [sent]);
+        tx.run("UPDATE managers SET colour=? WHERE id='chief'", [sent]);
       });
       const saved = await avatars();
       expect(saved.managers[0]).toMatchObject({ id: a, colour: shown, colour_default: shown });

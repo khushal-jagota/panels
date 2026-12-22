@@ -1,3 +1,4 @@
+import { supervisor_of_agent_key } from '../managers/supervisors.ts';
 import {
   holds_moved_messages,
   moved_messages,
@@ -9,7 +10,6 @@ import {
   conversation_has_open_messages,
   end_messages_without_conversation,
 } from '../message_delivery/data/messages.ts';
-import { CHIEF_AGENT_KEY, supervisor_of_agent_key } from '../managers/supervisors.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -61,7 +61,7 @@ import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
-import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { replace_manager_model } from '../managers/data.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
@@ -194,13 +194,7 @@ export function replace_saved_model(
       'SELECT agent_key FROM agents WHERE conversation_id=?',
       [conversation_id],
     );
-    if (agent?.agent_key === CHIEF_AGENT_KEY)
-      tx.run(
-        'UPDATE chief_settings SET employee_launch_model=?,employee_launch_reasoning_effort=? ' +
-          'WHERE employee_id=? AND employee_launch_model=?',
-        [selection.model, selection.reasoning_effort, CHIEF_SETTINGS_KEY, previous_model],
-      );
-    else if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
+    if (agent) replace_manager_model(tx, agent.agent_key, previous_model, selection, now);
   });
 }
 function context(database: Database, overrides: Partial<WorkspaceContext> = {}): WorkspaceContext {

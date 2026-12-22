@@ -71,7 +71,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw new PlannerError('validation', 'Set an avatar for The Boss. A color is optional.');
     const colour = 'colour' in request.body ? parse_colour(request.body.colour) : undefined;
     const avatar = parse_avatar_choice(request.body.avatar);
-    return database.write((tx) => set_chief_avatar(tx, avatar, colour));
+    return database.write((tx) => set_chief_avatar(tx, avatar, colour, services.clock.nowUnix()));
   });
   app.put('/workers/chief-of-staff/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

@@ -824,7 +824,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       );
       tx.run("UPDATE tickets SET conversation_id='worker-conversation' WHERE id=?", [ticket.id]);
       tx.run(
-        "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief-conversation') " +
+        "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','chief-conversation') " +
           'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
       );
     });

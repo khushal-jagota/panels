@@ -339,6 +339,9 @@
     "ts_20270205_messages": [
       "ts_20270204_proposal_messages"
     ],
+    "ts_20270206_chief_manager": [
+      "ts_20270204_worker_type_names"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
